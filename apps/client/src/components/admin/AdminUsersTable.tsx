@@ -39,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@workspace/ui/components/table";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import { useMemo, useReducer, useState } from "react";
@@ -58,7 +59,10 @@ function seenMs(value: string | null): number {
 export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const { rows, rowCount, page, pageSize } = data;
   const format = useFormat();
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
+  const showDesktop = !hydrated || !isMobile;
+  const showMobile = !hydrated || isMobile;
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -184,183 +188,190 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
         <p className="border-t border-rule py-4 text-small text-ink-soft">
           No users match.
         </p>
-      ) : isMobile ? (
-        <div
-          role="list"
-          aria-label="Users"
-          data-slot="admin-users-mobile-cards"
-          className="divide-y divide-rule border-t border-b border-rule"
-        >
-          {visibleRows.map((user) => {
-            const isLastAdmin = isOnlyEnabledAdmin(user, rows);
-
-            return (
-              <div
-                key={user.id}
-                role="listitem"
-                className="flex items-start gap-2 bg-paper py-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="truncate text-body font-medium text-ink">
-                      {user.name}
-                    </span>
-                    <StatusChip flag colour="var(--ink-soft)">
-                      {user.instanceRole === "admin" ? "Admin" : "User"}
-                    </StatusChip>
-                    {user.disabled && (
-                      <StatusChip flag colour="var(--danger)">
-                        Disabled
-                      </StatusChip>
-                    )}
-                  </div>
-
-                  <p className="truncate text-small text-ink-soft">
-                    {user.email}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-micro text-ink-soft tabular-nums">
-                    <span>
-                      {user.lastSeenAt
-                        ? `Last seen ${format.relative(user.lastSeenAt)}`
-                        : "Never signed in"}
-                    </span>
-                    <span aria-hidden className="text-ink-faint">
-                      ·
-                    </span>
-                    <span>{format.bytes(user.storageBytes, 1)}</span>
-                    <span aria-hidden className="text-ink-faint">
-                      ·
-                    </span>
-                    <span>
-                      {user.projectCount}{" "}
-                      {user.projectCount === 1 ? "project" : "projects"}
-                    </span>
-                  </div>
-
-                  {isLastAdmin && (
-                    <p className="pt-0.5 text-micro text-ink-soft">
-                      {LAST_ADMIN_REASON}
-                    </p>
-                  )}
-                </div>
-
-                <IconButton
-                  size="touch"
-                  aria-label={`Actions for ${user.name}`}
-                  onClick={() => setActionUserId(user.id)}
-                >
-                  <DotsVertical aria-hidden />
-                </IconButton>
-              </div>
-            );
-          })}
-        </div>
       ) : (
-        <Table variant="entity">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Last seen</TableHead>
-              <TableHead className="num">Storage</TableHead>
-              <TableHead className="num">Projects</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleRows.map((user) => {
-              const isLastAdmin = isOnlyEnabledAdmin(user, rows);
-              const busy = busyUserId === user.id;
+        <>
+          {showMobile && (
+            <div
+              role="list"
+              aria-label="Users"
+              data-slot="admin-users-mobile-cards"
+              className="divide-y divide-rule border-t border-b border-rule md:hidden"
+            >
+              {visibleRows.map((user) => {
+                const isLastAdmin = isOnlyEnabledAdmin(user, rows);
 
-              return (
-                <TableRow key={user.id}>
-                  <TableCell>{user.name}</TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell>
-                    {user.instanceRole === "admin" ? "Admin" : "User"}
-                  </TableCell>
-                  <TableCell>
-                    {user.lastSeenAt
-                      ? format.relative(user.lastSeenAt)
-                      : "Never"}
-                  </TableCell>
-                  <TableCell className="num tabular-nums">
-                    {format.bytes(user.storageBytes, 1)}
-                  </TableCell>
-                  <TableCell className="num tabular-nums">
-                    {user.projectCount}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col items-end gap-1">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy || isLastAdmin}
-                          onClick={() =>
-                            applyPatch(
-                              user.id,
-                              {
-                                instanceRole:
-                                  user.instanceRole === "admin"
-                                    ? "user"
-                                    : "admin",
-                              },
-                              user.instanceRole === "admin"
-                                ? {
-                                    label: `Removed admin from ${user.name}`,
-                                    patch: { instanceRole: "admin" },
-                                  }
-                                : undefined
-                            )
-                          }
-                        >
-                          {user.instanceRole === "admin"
-                            ? "Remove admin"
-                            : "Make admin"}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy || isLastAdmin}
-                          onClick={() =>
-                            applyPatch(
-                              user.id,
-                              { disabled: !user.disabled },
-                              !user.disabled
-                                ? {
-                                    label: `Disabled ${user.name}`,
-                                    patch: { disabled: false },
-                                  }
-                                : undefined
-                            )
-                          }
-                        >
-                          {user.disabled ? "Enable" : "Disable"}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => handleCreateResetLink(user.id)}
-                        >
-                          Create reset link
-                        </Button>
+                return (
+                  <div
+                    key={user.id}
+                    role="listitem"
+                    className="flex items-start gap-2 bg-paper py-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="truncate text-body font-medium text-ink">
+                          {user.name}
+                        </span>
+                        <StatusChip flag colour="var(--ink-soft)">
+                          {user.instanceRole === "admin" ? "Admin" : "User"}
+                        </StatusChip>
+                        {user.disabled && (
+                          <StatusChip flag colour="var(--danger)">
+                            Disabled
+                          </StatusChip>
+                        )}
                       </div>
+
+                      <p className="truncate text-small text-ink-soft">
+                        {user.email}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-micro text-ink-soft tabular-nums">
+                        <span>
+                          {user.lastSeenAt
+                            ? `Last seen ${format.relative(user.lastSeenAt)}`
+                            : "Never signed in"}
+                        </span>
+                        <span aria-hidden className="text-ink-faint">
+                          ·
+                        </span>
+                        <span>{format.bytes(user.storageBytes, 1)}</span>
+                        <span aria-hidden className="text-ink-faint">
+                          ·
+                        </span>
+                        <span>
+                          {user.projectCount}{" "}
+                          {user.projectCount === 1 ? "project" : "projects"}
+                        </span>
+                      </div>
+
                       {isLastAdmin && (
-                        <p className="text-micro text-ink-soft">
+                        <p className="pt-0.5 text-micro text-ink-soft">
                           {LAST_ADMIN_REASON}
                         </p>
                       )}
                     </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+
+                    <IconButton
+                      size="touch"
+                      aria-label={`Actions for ${user.name}`}
+                      onClick={() => setActionUserId(user.id)}
+                    >
+                      <DotsVertical aria-hidden />
+                    </IconButton>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {showDesktop && (
+            <div className="hidden md:block">
+              <Table variant="entity">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Last seen</TableHead>
+                    <TableHead className="num">Storage</TableHead>
+                    <TableHead className="num">Projects</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visibleRows.map((user) => {
+                    const isLastAdmin = isOnlyEnabledAdmin(user, rows);
+                    const busy = busyUserId === user.id;
+
+                    return (
+                      <TableRow key={user.id}>
+                        <TableCell>{user.name}</TableCell>
+                        <TableCell>{user.email}</TableCell>
+                        <TableCell>
+                          {user.instanceRole === "admin" ? "Admin" : "User"}
+                        </TableCell>
+                        <TableCell>
+                          {user.lastSeenAt
+                            ? format.relative(user.lastSeenAt)
+                            : "Never"}
+                        </TableCell>
+                        <TableCell className="num tabular-nums">
+                          {format.bytes(user.storageBytes, 1)}
+                        </TableCell>
+                        <TableCell className="num tabular-nums">
+                          {user.projectCount}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col items-end gap-1">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy || isLastAdmin}
+                                onClick={() =>
+                                  applyPatch(
+                                    user.id,
+                                    {
+                                      instanceRole:
+                                        user.instanceRole === "admin"
+                                          ? "user"
+                                          : "admin",
+                                    },
+                                    user.instanceRole === "admin"
+                                      ? {
+                                          label: `Removed admin from ${user.name}`,
+                                          patch: { instanceRole: "admin" },
+                                        }
+                                      : undefined
+                                  )
+                                }
+                              >
+                                {user.instanceRole === "admin"
+                                  ? "Remove admin"
+                                  : "Make admin"}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy || isLastAdmin}
+                                onClick={() =>
+                                  applyPatch(
+                                    user.id,
+                                    { disabled: !user.disabled },
+                                    !user.disabled
+                                      ? {
+                                          label: `Disabled ${user.name}`,
+                                          patch: { disabled: false },
+                                        }
+                                      : undefined
+                                  )
+                                }
+                              >
+                                {user.disabled ? "Enable" : "Disable"}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => handleCreateResetLink(user.id)}
+                              >
+                                Create reset link
+                              </Button>
+                            </div>
+                            {isLastAdmin && (
+                              <p className="text-micro text-ink-soft">
+                                {LAST_ADMIN_REASON}
+                              </p>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </>
       )}
 
       <PageLinks page={page} pageSize={pageSize} rowCount={rowCount} />

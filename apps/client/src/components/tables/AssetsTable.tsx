@@ -17,6 +17,7 @@ import {
   AvatarImage,
 } from "@workspace/ui/components/avatar";
 import { Button } from "@workspace/ui/components/button";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -337,7 +338,10 @@ export function AssetsTable({
   const columns = useMemo(() => getColumns(projectId), [projectId]);
   const mutate = useMutate();
   const pinnedIdentityColumn = useSetting("tables.pinnedIdentityColumn");
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
+  const showDesktop = !hydrated || !isMobile;
+  const showMobile = !hydrated || isMobile;
 
   const deleteAssets = useCallback(
     async (ids: number[]) => {
@@ -402,10 +406,15 @@ export function AssetsTable({
     >
       <DataTable.Toolbar />
 
-      {isMobile ? (
-        <AssetsMobileCards projectId={projectId} />
-      ) : (
-        <DataTable.Grid />
+      {showDesktop && (
+        <div className="hidden md:block">
+          <DataTable.Grid />
+        </div>
+      )}
+      {showMobile && (
+        <div className="md:hidden">
+          <AssetsMobileCards projectId={projectId} />
+        </div>
       )}
 
       <DataTable.Paging />
