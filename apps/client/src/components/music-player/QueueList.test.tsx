@@ -161,8 +161,12 @@ describe("QueueList inside a modal sheet", () => {
 });
 
 describe("QueueList without a command registry", () => {
-  it("renders its rows and jumps on a click", () => {
-    const { getByText } = render(<QueueList size="card" />);
+  it("renders its rows with 24px card-mode drag grips and jumps on a click", () => {
+    const { container, getByText } = render(<QueueList size="card" />);
+    const grip = container.querySelector(
+      '[role="button"][aria-roledescription="sortable"]'
+    );
+    expect(grip?.className).toContain("size-6");
     fireEvent.click(getByText("two"));
     expect(jump).toHaveBeenCalledWith(2);
   });

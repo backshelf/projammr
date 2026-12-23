@@ -279,9 +279,9 @@ export function EqCurveOverlay({
               disabled
                 ? "pointer-events-none opacity-50"
                 : "pointer-events-auto cursor-grab focus-visible:ring-2 focus-visible:ring-art/40 active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper",
-              // A coarse pointer gets a 44px target without the mark itself
-              // growing, the same halo technique `IconButton` uses.
-              "coarse:after:absolute coarse:after:-inset-3.5 coarse:after:content-['']"
+              // Fine pointers get a 24px hit area and coarse pointers widen the
+              // same halo to 44px without growing the visual handle.
+              "hit-target-24 coarse:after:-inset-3.5"
             )}
             style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
             onPointerDown={

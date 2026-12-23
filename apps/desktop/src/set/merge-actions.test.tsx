@@ -64,6 +64,10 @@ describe("MergeActions", () => {
     );
 
     const mergeBtn = screen.getByRole("button", { name: "Merge" });
+    const rebaseBtn = screen.getByRole("button", { name: "Rebase" });
+    expect(mergeBtn.className).toContain("min-h-6");
+    expect(rebaseBtn.className).toContain("min-h-6");
+    expect(mergeBtn.parentElement?.className).toContain("gap-1");
     fireEvent.keyDown(mergeBtn, { key: "ArrowDown" });
 
     const mergeList = await screen.findByRole("listbox", {
