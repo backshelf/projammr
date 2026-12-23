@@ -27,8 +27,9 @@ import {
 import { Input } from "@workspace/ui/components/input";
 import { Separator } from "@workspace/ui/components/separator";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 /**
@@ -49,6 +50,8 @@ export function TrackAudioDialog({
 }) {
   const projectRole = useProjectRole();
   const canEdit = projectRole?.can?.("editor") ?? false;
+  const isMobile = useIsMobile();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const format = useFormat();
   const [candidates, setCandidates] = useState<CandidateAudio[]>([]);
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
@@ -173,7 +176,11 @@ export function TrackAudioDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[80vh] flex-col bg-paper sm:max-w-2xl">
+      <DialogContent
+        ref={dialogRef}
+        initialFocus={isMobile ? dialogRef : undefined}
+        className="flex flex-col bg-paper sm:max-w-2xl"
+      >
         <DialogTitle>Track audios</DialogTitle>
         <DialogDescription>
           Every audio file on this track and its sessions. Check the ones that
@@ -184,7 +191,9 @@ export function TrackAudioDialog({
           placeholder="Filter by filename"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          autoFocus
+          // Never auto-focus on phone so opening the dialog does not force the
+          // virtual keyboard up before the user sees the audio list.
+          autoFocus={!isMobile}
         />
 
         <div className="-mx-2 min-h-40 flex-1 overflow-y-auto px-2">

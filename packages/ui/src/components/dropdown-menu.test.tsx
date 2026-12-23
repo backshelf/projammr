@@ -130,4 +130,37 @@ describe("DropdownMenu", () => {
       "data-[variant=destructive]:*:[svg]:text-destructive"
     );
   });
+
+  it("clamps DropdownMenuContent and DropdownMenuSubContent width to calc(100vw - 1rem) with vertical scrolling", () => {
+    render(
+      <DropdownMenu open>
+        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Action</DropdownMenuItem>
+          <DropdownMenuSub open>
+            <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem>Nested action</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+      { wrapper: MotionProvider }
+    );
+
+    const menuContent = document.body.querySelector<HTMLElement>(
+      '[data-slot="dropdown-menu-content"]'
+    )!;
+    const subContent = document.body.querySelector<HTMLElement>(
+      '[data-slot="dropdown-menu-sub-content"]'
+    )!;
+
+    expect(menuContent.className).toContain("max-w-[calc(100vw-1rem)]");
+    expect(menuContent.className).toContain("max-h-(--available-height)");
+    expect(menuContent.className).toContain("overflow-y-auto");
+
+    expect(subContent.className).toContain("max-w-[calc(100vw-1rem)]");
+    expect(subContent.className).toContain("max-h-(--available-height)");
+    expect(subContent.className).toContain("overflow-y-auto");
+  });
 });

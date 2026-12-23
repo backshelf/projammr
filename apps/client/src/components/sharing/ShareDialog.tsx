@@ -328,7 +328,7 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col bg-paper sm:max-w-lg">
+      <DialogContent className="flex flex-col bg-paper sm:max-w-lg">
         <DialogTitle>{link ? "Edit share link" : "Share"}</DialogTitle>
         <DialogDescription>
           Anyone holding the link can play this {entityType} without an account.

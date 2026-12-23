@@ -104,4 +104,24 @@ describe("Dialog", () => {
     surfaces[0]!.confirm?.();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it("centers vertically within 100dvh minus --keyboard and caps height with dvh and safe-area-inset-top", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Keyboard aware</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+      { wrapper: MotionProvider }
+    );
+
+    const popup = content()!;
+    expect(popup.className).toContain(
+      "top-[calc((100dvh-var(--keyboard,0px))/2)]"
+    );
+    expect(popup.className).toContain(
+      "max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))]"
+    );
+    expect(popup.className).not.toContain("top-1/2");
+  });
 });

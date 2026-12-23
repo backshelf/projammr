@@ -224,4 +224,19 @@ describe("ShareDialog new link", () => {
     expect(createSharelinkMock).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith("Server unavailable");
   });
+
+  it("inherits keyboard-aware dvh height bounds from POPUP instead of static vh", async () => {
+    await mount({});
+
+    const popup = document.body.querySelector<HTMLElement>(
+      '[data-slot="dialog-content"]'
+    )!;
+    expect(popup.className).not.toContain("max-h-[85vh]");
+    expect(popup.className).toContain(
+      "top-[calc((100dvh-var(--keyboard,0px))/2)]"
+    );
+    expect(popup.className).toContain(
+      "max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))]"
+    );
+  });
 });
