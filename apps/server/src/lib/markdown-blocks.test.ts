@@ -493,7 +493,7 @@ describe("markdown round trip", () => {
       (_, i) =>
         `Line ${i} with [unclosed bracket and *unmatched star and take_${i}_final.wav`
     );
-    const blocks = withoutIds(markdownToBlocks(lines.join("\n"), "document"));
+    const blocks = markdownToBlocks(lines.join("\n"), "document");
     expect(blocks).toHaveLength(1);
     const first = blocks[0] as {
       type: string;
