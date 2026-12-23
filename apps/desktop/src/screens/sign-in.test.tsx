@@ -99,11 +99,21 @@ describe("SignIn", () => {
       />
     );
 
-    expect(screen.getByText("WDJB-MJHT")).toBeTruthy();
+    const codeText = screen.getByText("WDJB-MJHT");
+    expect(codeText).toBeTruthy();
+    const codeParagraph = codeText.closest("p");
+    expect(codeParagraph?.hasAttribute("aria-label")).toBe(false);
+    expect(codeParagraph?.textContent).toBe("Code: WDJB-MJHT");
     expect(screen.queryByLabelText("Instance")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
     await waitFor(() => expect(copied).toBe("WDJB-MJHT"));
+    await waitFor(() => {
+      const liveRegion = screen
+        .getAllByRole("status")
+        .find((el) => el.getAttribute("aria-live") === "polite");
+      expect(liveRegion?.textContent).toBe("Code copied to clipboard.");
+    });
     fireEvent.click(screen.getByRole("button", { name: "Open again" }));
     await waitFor(() => expect(argsOf(calls, "sign_in")).toEqual([{ host }]));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
