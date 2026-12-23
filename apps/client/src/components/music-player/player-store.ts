@@ -1,5 +1,9 @@
 import { clampEqBandPatch } from "@/components/lab/eq-bands";
 import {
+  DEFAULT_FRAME_MS,
+  startFrameLoop,
+} from "@/components/music-player/frame-loop";
+import {
   type AudioEngine,
   type AudioEngineEvents,
   type CompareStatus,
@@ -656,54 +660,21 @@ export function createPlayerStore({
     progressListeners.forEach((listener) => listener(seconds));
   }
 
-  let frame = 0;
-  let visibilityCleanup: (() => void) | null = null;
+  let stopLoop: (() => void) | null = null;
 
   function stopProgressLoop() {
-    visibilityCleanup?.();
-    visibilityCleanup = null;
-    if (!frame) return;
-    cancelAnimationFrame(frame);
-    frame = 0;
+    stopLoop?.();
+    stopLoop = null;
   }
 
-  // Capping playhead DOM writes to ~30 fps keeps scrubbers and clocks smooth
-  // across 60–120 Hz displays while cutting per-frame DOM work 2–4x.
-  const PROGRESS_FRAME_MS = 33;
-
   function startProgressLoop() {
-    if (frame || visibilityCleanup) return;
-    let lastEmit = -Infinity;
-    const tick = (now: number) => {
-      frame = 0;
-      if (document.hidden) return;
-      if (now - lastEmit >= PROGRESS_FRAME_MS) {
-        lastEmit = now;
+    if (stopLoop) return;
+    stopLoop = startFrameLoop(
+      () => {
         emitProgress(engine.time);
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    const schedule = () => {
-      if (!document.hidden && !frame) {
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (frame) {
-          cancelAnimationFrame(frame);
-          frame = 0;
-        }
-      } else {
-        schedule();
-      }
-    };
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", onVisibility);
-      visibilityCleanup = () =>
-        document.removeEventListener("visibilitychange", onVisibility);
-    }
-    schedule();
+      },
+      { minFrameMs: DEFAULT_FRAME_MS }
+    );
   }
 
   const engine: AudioEngine =

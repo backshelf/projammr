@@ -225,6 +225,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # The root script carries an --ignore flag for each advisory with no
-      # fixed release: braces (GHSA-vfj7-8cjw-p6xm), reached only through dev
-      # tooling. Drop each flag once a fix ships.
+      # compatible fixed release: braces (GHSA-vfj7-8cjw-p6xm), reached only
+      # through dev tooling; and domutils (GHSA-42h4-gpjh-8xhf,
+      # GHSA-67qx-9g9r-35qr), reached only at build time through
+      # astro -> svgo -> css-select@6 (fix is in domutils 4.1.0+ / css-select 7).
+      # Drop each flag once a fix ships.
       - run: bun run audit
