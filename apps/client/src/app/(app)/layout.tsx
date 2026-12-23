@@ -16,6 +16,7 @@ import {
 } from "@/components/layout/rail-cookie";
 import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { MusicPlayerProvider } from "@/components/music-player/MusicPlayerProvider";
+import { NowPlayingHost } from "@/components/music-player/NowPlayingHost";
 import { playerInitial } from "@/components/music-player/player-initial";
 import { AppPullToRefresh } from "@/components/pwa/AppPullToRefresh";
 import { ClearImageCache } from "@/components/pwa/ClearImageCache";
@@ -68,7 +69,10 @@ export default async function AppLayout({
     <CopyTextProvider>
       <DeepLinkProvider>
         <PoliciesProvider policies={policies}>
-          <MusicPlayerProvider initial={playerInitial(policies)}>
+          <MusicPlayerProvider
+            initial={playerInitial(policies)}
+            mountNowPlaying={false}
+          >
             <JobsProvider>
               <CommandPaletteProvider>
                 <AppSidebarProvider
@@ -97,6 +101,7 @@ export default async function AppLayout({
                         <ShortcutsOverlay />
                         <AppSidebar />
                         <MusicPlayer />
+                        <NowPlayingHost />
                         <FloatingSidebarReveal />
                         <Dock
                           currentProjectId={parseId(

@@ -32,6 +32,7 @@ import { objects, repoObjects } from "../schema/objects.js";
 import {
   acceptObjects,
   acceptStatements,
+  linkLineageObjects,
   lockObjects,
   missingObjects,
   removeUnnamedObjectFiles,
@@ -121,6 +122,12 @@ const sqlTextOf = ([first]: unknown[]): string =>
   typeof first === "string"
     ? first
     : String((first as { text?: unknown } | undefined)?.text ?? "");
+
+/** The bound values of one spied `Client.prototype.query` call. */
+const sqlValuesOf = ([first, second]: unknown[]): unknown[] =>
+  Array.isArray(second)
+    ? second
+    : ((first as { values?: unknown[] } | undefined)?.values ?? []);
 
 /** Room for a held transaction and the waits queued behind it, under load. */
 const RACE_TIMEOUT = 20_000;
@@ -489,7 +496,11 @@ describe("acceptObjects over many records", () => {
       const inserts = querySpy.mock.calls.filter((call) =>
         /^\s*insert into "objects"/i.test(sqlTextOf(call))
       );
-      expect(inserts).toHaveLength(2);
+      expect(inserts).toHaveLength(1);
+      const insertedHashes = sqlValuesOf(inserts[0] ?? []).filter(
+        (value) => value === first!.hash || value === second!.hash
+      );
+      expect(insertedHashes).toEqual([first!.hash, second!.hash]);
     } finally {
       querySpy.mockRestore();
     }
@@ -592,6 +603,58 @@ describe("acceptObjects over many records", () => {
     } finally {
       await rm(resolve(blockedPath), { recursive: true, force: true });
     }
+  });
+
+  it("issues a constant number of SQL statements per group across 10 vs 80 objects for acceptObjects, missingObjects, and linkLineageObjects", async () => {
+    const countQueries = async (run: () => Promise<unknown>) => {
+      const querySpy = spyOn(pg.Client.prototype, "query");
+      querySpy.mockClear();
+      try {
+        await run();
+        return querySpy.mock.calls.length;
+      } finally {
+        querySpy.mockRestore();
+      }
+    };
+
+    const measure = async (size: number) => {
+      const [sourceRepo, claimRepo, lineageRepo] = [
+        await newRepo(),
+        await newRepo(),
+        await newRepo(),
+      ];
+      const records = newObjects(`const-sql-${size}`, size);
+      const hashes = records.map((record) => record.hash);
+
+      // Enable a high cap so limitFor and usageFor are both exercised.
+      stubInstancePolicy({ limits: { projectCapGb: 100, userCapGb: 100 } });
+
+      const acceptQueries = await countQueries(() =>
+        acceptObjects(sourceRepo, owner.userId, records)
+      );
+      const missingQueries = await countQueries(() =>
+        missingObjects(claimRepo, hashes, owner.userId)
+      );
+      const lineageQueries = await countQueries(() =>
+        db.transaction(async (tx) => {
+          await lockObjects(tx, hashes);
+          await linkLineageObjects(
+            tx,
+            { repoId: lineageRepo, pushedBy: owner.userId },
+            hashes
+          );
+        })
+      );
+      return { acceptQueries, missingQueries, lineageQueries };
+    };
+
+    const small = await measure(10);
+    const large = await measure(80);
+
+    expect(large.acceptQueries).toBe(small.acceptQueries);
+    expect(large.missingQueries).toBe(small.missingQueries);
+    expect(large.lineageQueries).toBe(small.lineageQueries);
+    expect(large.acceptQueries).toBeLessThanOrEqual(15);
   });
 });
 

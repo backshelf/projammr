@@ -126,6 +126,7 @@ export const TABS: Tab[] = [
       head(ctx.route) === "session" ||
       ctx.route?.kind === "plugins" ||
       ctx.route?.kind === "samples" ||
+      ctx.route?.kind === "repos" ||
       ctx.route?.kind === "repo",
   },
 ];
