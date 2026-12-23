@@ -36,15 +36,17 @@ import type {
 export type PatchFieldValue = string | number | boolean | null | string[];
 
 /**
- * A `statusId` edit refreshes the route on a kind that has a status, because
- * status feeds server-rendered rollups an optimistic row can't reach. Any
- * other field edit is optimistic in the table, so it refreshes nothing.
+ * A `statusId` edit invalidates `status-rollup` on a kind that has a status,
+ * notifying scoped listeners immediately and coalescing a debounced background
+ * refresh for server-rendered rollups instead of reloading the full route on
+ * every edit or board drag. Any other field edit is optimistic in the table, so
+ * it refreshes nothing.
  */
 const onCellEdit = (
   kind: EntityKind,
   field: string
 ): readonly InvalidationKey[] =>
-  ENTITIES[kind].hasStatus && field === "statusId" ? ["route"] : [];
+  ENTITIES[kind].hasStatus && field === "statusId" ? ["status-rollup"] : [];
 
 /** One table cell. Optimistic in the table, so it refreshes only when the field feeds a server-rendered rollup. */
 export const patchEntityField = (

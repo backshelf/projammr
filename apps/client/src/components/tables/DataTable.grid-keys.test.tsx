@@ -177,6 +177,19 @@ describe("the grid's keys against the table's and the player's", () => {
     expect(cell("10::status").hasAttribute("data-selected")).toBe(true);
   });
 
+  it("stops ArrowRight/ArrowLeft on a column resize separator from reaching cell selection or the player", () => {
+    const { cell, getByRole } = renderKeys();
+    press(cell("10::title"));
+    seek.mockClear();
+
+    const separator = getByRole("separator", { name: "Resize Title column" });
+    separator.focus();
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+
+    expect(seek).not.toHaveBeenCalled();
+    expect(cell("10::status").hasAttribute("data-selected")).toBe(false);
+  });
+
   it("selects rows on mod+a with no focused cell, and cells when a cell holds focus", () => {
     const noCell = renderKeys();
     pressHotkey("mod+a");

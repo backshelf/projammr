@@ -9,17 +9,23 @@ import {
   screen,
 } from "@testing-library/react";
 import type { NoteDetail } from "@workspace/api/api";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import type { BlockEditorProps } from "@workspace/ui/components/block-editor";
+import { afterEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
+import { advanceTimersByTimeAsync } from "@workspace/test/timers";
 
 const copyNoteText = mock(async () => {});
 const linkDialogOpen = mock();
+let latestEditorProps: BlockEditorProps | null = null;
 
 mock.module("next/navigation", () => ({
   usePathname: () => "/notes/7",
   useRouter: () => ({ push: mock(), refresh: mock() }),
 }));
 mock.module("next/dynamic", () => ({
-  default: () => () => null,
+  default: () => (props: BlockEditorProps) => {
+    latestEditorProps = props;
+    return null;
+  },
 }));
 const deleteNote = mock(async () => ({ ok: true }));
 const unlinkNote = mock(async () => ({ ok: true }));
@@ -97,7 +103,9 @@ function renderEditor(surface: "notebook" | "track", note = detail()) {
 
 afterEach(() => {
   cleanup();
+  jest.useRealTimers();
   mobile = false;
+  latestEditorProps = null;
   copyNoteText.mockClear();
   linkDialogOpen.mockClear();
   deleteNote.mockClear();
@@ -240,5 +248,124 @@ describe("NoteEditor keys", () => {
 
     view.unmount();
     expect(saveNoteClient).toHaveBeenCalledTimes(3);
+  });
+
+  it("avoids JSON.stringify and JSON.parse on keystrokes and flushes blocks on debounce, setMode, and unmount", async () => {
+    jest.useFakeTimers();
+    saveNoteClient.mockImplementation(async (_id, version, patch) => ({
+      data: { ...detail(), version: version + 1, ...patch },
+      response: new Response(null, { status: 200 }),
+    }));
+
+    mobile = true;
+    const view = render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="notebook"
+          note={detail()}
+          layout={({ menu, editor }) => (
+            <div>
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    expect(latestEditorProps?.onDocumentDirty).toBeDefined();
+    expect(latestEditorProps?.onChange).toBeUndefined();
+
+    const stringifySpy = spyOn(JSON, "stringify");
+    const parseSpy = spyOn(JSON, "parse");
+
+    try {
+      type Blocks = ReturnType<
+        Parameters<NonNullable<BlockEditorProps["onDocumentDirty"]>>[0]
+      >;
+      let currentBlocks: Blocks = [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "first", styles: {} }],
+        },
+      ];
+      const readBlocks = mock<() => Blocks>(() => currentBlocks);
+
+      // Simulate rapid typing: zero JSON.stringify, zero JSON.parse, zero eager block reads.
+      act(() => {
+        latestEditorProps!.onDocumentDirty!(readBlocks);
+        currentBlocks = [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "second", styles: {} }],
+          },
+        ];
+        latestEditorProps!.onDocumentDirty!(readBlocks);
+      });
+
+      expect(stringifySpy).not.toHaveBeenCalled();
+      expect(parseSpy).not.toHaveBeenCalled();
+      expect(readBlocks).not.toHaveBeenCalled();
+
+      // Debounce fires at 1,500 ms and flushes the latest blocks once.
+      await act(async () => {
+        await advanceTimersByTimeAsync(1500);
+      });
+      expect(readBlocks).toHaveBeenCalledTimes(1);
+      expect(saveNoteClient).toHaveBeenCalledTimes(1);
+      expect(saveNoteClient).toHaveBeenLastCalledWith(7, 1, {
+        body: currentBlocks,
+      });
+
+      // Typing again and toggling Lyrics mode flushes and serializes once for remount.
+      currentBlocks = [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "verse line", styles: {} }],
+        },
+      ];
+      act(() => {
+        latestEditorProps!.onDocumentDirty!(readBlocks);
+      });
+      expect(stringifySpy).not.toHaveBeenCalled();
+      expect(parseSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("menuitemcheckbox", { name: "Lyrics mode" })
+        );
+      });
+      expect(saveNoteClient).toHaveBeenCalledTimes(2);
+      expect(saveNoteClient).toHaveBeenLastCalledWith(7, 2, {
+        body: currentBlocks,
+        lyricsMode: true,
+      });
+      expect(parseSpy).not.toHaveBeenCalled();
+      expect(latestEditorProps?.variant).toBe("lyrics");
+      expect(latestEditorProps?.value).toBe(JSON.stringify(currentBlocks));
+
+      // Pending edit flushes on unmount without losing the latest typed characters.
+      const finalBlocks: Blocks = [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "final edit", styles: {} }],
+        },
+      ];
+      act(() => {
+        latestEditorProps!.onDocumentDirty!(() => finalBlocks);
+      });
+      view.unmount();
+      expect(saveNoteClient).toHaveBeenCalledTimes(3);
+      expect(saveNoteClient).toHaveBeenLastCalledWith(7, 3, {
+        body: finalBlocks,
+      });
+    } finally {
+      stringifySpy.mockRestore();
+      parseSpy.mockRestore();
+    }
   });
 });

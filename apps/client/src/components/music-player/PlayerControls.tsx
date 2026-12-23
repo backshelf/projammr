@@ -16,6 +16,7 @@ import { useLabPolicy } from "@/lib/policies/provider";
 import type { PlayerSize } from "@/components/music-player/types";
 import { GlyphSwap, PlayGlyph } from "@/components/music-player/PlayGlyph";
 import {
+  Check,
   Shuffle as ShuffleIcon,
   DotsHorizontal,
   SkipBackFilled,
@@ -27,15 +28,6 @@ import {
   VolumeOff,
 } from "@backshelf/icons";
 import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu";
-import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -44,6 +36,7 @@ import { IconButton } from "@workspace/ui/components/icon-button";
 import { Slider } from "@workspace/ui/components/slider";
 import { MENU_LABEL } from "@workspace/ui/lib/overlay";
 import { cn } from "@workspace/ui/lib/utils";
+import { useState } from "react";
 
 const repeatLabel = { off: "Off", all: "All", one: "One" } as const;
 
@@ -60,8 +53,8 @@ const repeatIcon = {
 /**
  * Move between tracks and start or stop them. A screen with room for them puts
  * shuffle and repeat either side of the three, where the card leaves them in
- * its overflow menu; both answer on colour alone, with no background, so the
- * row reads as a set of marks.
+ * its overflow popover; shuffle pairs its accent colour with a dot and subtle
+ * pill ring so active state is legible without relying on colour alone.
  */
 export function Transport({ size }: { size: PlayerSize }) {
   const isPlaying = useIsPlaying();
@@ -79,10 +72,21 @@ export function Transport({ size }: { size: PlayerSize }) {
           aria-label={"Shuffle"}
           aria-pressed={shuffle}
           data-active={shuffle || undefined}
-          className={"data-active:text-art"}
+          className={
+            "data-active:bg-art/12 data-active:text-art data-active:ring-1 data-active:ring-art/35"
+          }
           onClick={toggleShuffle}
         >
-          <ShuffleIcon />
+          <ShuffleIcon aria-hidden />
+          {shuffle && (
+            <span
+              aria-hidden
+              data-slot={"active-indicator"}
+              className={
+                "pointer-events-none absolute bottom-1.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-current"
+              }
+            />
+          )}
         </IconButton>
       )}
 
@@ -204,18 +208,14 @@ function VolumeControl({ size }: { size: PlayerSize }) {
   );
 }
 
-/**
- * The playback speed, wherever it is housed. The keypress stops here because
- * the menu the card keeps this in would otherwise take the arrow keys the
- * slider needs.
- */
+/** The playback speed slider inside the overflow popover. */
 function SpeedSlider({ className }: { className?: string }) {
   const { speed } = useLabSettings();
   const { setSpeed } = usePlayerActions();
   const { speedRange } = useLabPolicy();
 
   return (
-    <div className={className} onKeyDown={(event) => event.stopPropagation()}>
+    <div className={className}>
       <Slider
         aria-label={"Playback speed"}
         value={[speed]}
@@ -228,11 +228,18 @@ function SpeedSlider({ className }: { className?: string }) {
   );
 }
 
+const POPOVER_ROW = cn(
+  "relative flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-small text-ink outline-hidden motion-ink select-none",
+  "hover:bg-ink/6 focus-visible:bg-ink/6 focus-visible:ring-2 focus-visible:ring-art/40",
+  "disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+);
+
 /**
- * Studio overflow menu: shuffle and repeat on compact surfaces, playback speed
- * with one-click reset, and quick Lab auditions.
+ * Studio overflow popover: shuffle and repeat on compact surfaces, playback
+ * speed with one-click reset, and quick Lab auditions.
  */
 function OverflowMenu({ size }: { size: PlayerSize }) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
   const { shuffle, repeat } = usePlayerPrefs();
   const { speed, auditions } = useLabSettings();
   const current = useCurrentTrack();
@@ -249,35 +256,37 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
   const speedChanged = Math.abs(speed - 1) >= 0.005;
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+      <PopoverTrigger asChild>
         <IconButton size={buttonSize(size)} aria-label={"More controls"}>
           <DotsHorizontal />
         </IconButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={"end"} side={"top"} className={"w-52"}>
+      </PopoverTrigger>
+      <PopoverContent align={"end"} side={"top"} className={"w-52 gap-0 p-1"}>
         {size === "card" && (
           <>
-            <DropdownMenuCheckboxItem
-              checked={shuffle}
-              onCheckedChange={toggleShuffle}
+            <button
+              type={"button"}
+              aria-pressed={shuffle}
+              onClick={toggleShuffle}
+              className={POPOVER_ROW}
             >
-              <ShuffleIcon className={"mr-2 size-3.5"} />
-              Shuffle
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuItem
-              onSelect={(e) => {
-                e.preventDefault();
-                cycleRepeat();
-              }}
+              <ShuffleIcon className={"size-3.5"} aria-hidden />
+              <span className={"flex-1"}>Shuffle</span>
+              {shuffle && <Check className={"size-3.5 text-art"} aria-hidden />}
+            </button>
+            <button
+              type={"button"}
+              onClick={cycleRepeat}
+              className={POPOVER_ROW}
             >
-              <RepeatIcon className={"mr-2 size-3.5"} />
+              <RepeatIcon className={"size-3.5"} aria-hidden />
               <span className={"flex-1"}>Repeat</span>
               <span className={"font-mono text-micro text-ink-soft"}>
                 {repeatLabel[repeat]}
               </span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            </button>
+            <div role={"separator"} className={"-mx-1 my-1 h-px bg-rule"} />
           </>
         )}
         <div className={"flex items-center justify-between px-2 pt-1.5 pb-0.5"}>
@@ -302,39 +311,61 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
         <SpeedSlider className={"px-2.5 pt-1.5 pb-2"} />
         {size === "card" && (
           <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className={MENU_LABEL}>Lab</DropdownMenuLabel>
-            <DropdownMenuCheckboxItem
-              checked={mono.isOn(auditions)}
-              onCheckedChange={(next) => setAudition(mono.set(next))}
+            <div role={"separator"} className={"-mx-1 my-1 h-px bg-rule"} />
+            <div className={cn(MENU_LABEL, "px-2 py-1.5")}>Lab</div>
+            <button
+              type={"button"}
+              aria-pressed={mono.isOn(auditions)}
+              onClick={() => setAudition(mono.set(!mono.isOn(auditions)))}
+              className={POPOVER_ROW}
             >
-              Mono
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={dim.isOn(auditions)}
-              onCheckedChange={(next) => setAudition(dim.set(next))}
+              <span className={"flex-1"}>Mono</span>
+              {mono.isOn(auditions) && (
+                <Check className={"size-3.5 text-art"} aria-hidden />
+              )}
+            </button>
+            <button
+              type={"button"}
+              aria-pressed={dim.isOn(auditions)}
+              onClick={() => setAudition(dim.set(!dim.isOn(auditions)))}
+              className={POPOVER_ROW}
             >
-              Dim
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={normalise.isOn(auditions)}
+              <span className={"flex-1"}>Dim</span>
+              {dim.isOn(auditions) && (
+                <Check className={"size-3.5 text-art"} aria-hidden />
+              )}
+            </button>
+            <button
+              type={"button"}
+              aria-pressed={normalise.isOn(auditions)}
               disabled={lufs == null}
-              onCheckedChange={(next) => setAudition(normalise.set(next))}
+              onClick={() =>
+                setAudition(normalise.set(!normalise.isOn(auditions)))
+              }
+              className={POPOVER_ROW}
             >
-              {normalise.labelFor({ normaliseTargetLufs })}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuItem
-              onSelect={() => {
+              <span className={"flex-1"}>
+                {normalise.labelFor({ normaliseTargetLufs })}
+              </span>
+              {normalise.isOn(auditions) && (
+                <Check className={"size-3.5 text-art"} aria-hidden />
+              )}
+            </button>
+            <button
+              type={"button"}
+              onClick={() => {
+                setPopoverOpen(false);
                 setView("lab");
                 setOpen(true);
               }}
+              className={POPOVER_ROW}
             >
               Open Lab…
-            </DropdownMenuItem>
+            </button>
           </>
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverContent>
+    </Popover>
   );
 }
 

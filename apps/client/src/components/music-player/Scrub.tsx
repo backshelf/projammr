@@ -221,6 +221,9 @@ export function Scrub({
   const isCard = size === "card";
   const inlineRow = isCard && showTimes;
   const dragging = dragPos !== null;
+  const initialSeconds =
+    active && duration > 0 ? (dragPos ?? getProgress()) : 0;
+  const initialReadout = progressReadout(initialSeconds, duration, playerTime);
 
   const slider = (
     <div
@@ -238,7 +241,9 @@ export function Scrub({
       tabIndex={0}
       aria-label={"Seek"}
       aria-valuemin={0}
-      aria-valuemax={Math.round(duration)}
+      aria-valuemax={Math.max(0, Math.round(duration))}
+      aria-valuenow={Math.round(initialReadout.position)}
+      aria-valuetext={initialReadout.valueText}
       {...handlers}
     >
       <span
