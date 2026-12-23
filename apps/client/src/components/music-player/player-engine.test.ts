@@ -29,6 +29,8 @@ function audioStub({ pinVolume }: { pinVolume: boolean }) {
     muted = false;
     playbackRate = 1;
     preservesPitch = false;
+    preload = "";
+    loadCount = 0;
     currentTime = 0;
     duration = 0;
     paused = true;
@@ -55,7 +57,9 @@ function audioStub({ pinVolume }: { pinVolume: boolean }) {
     removeAttribute() {
       this.src = "";
     }
-    load() {}
+    load() {
+      this.loadCount += 1;
+    }
     pause() {
       this.paused = true;
     }
@@ -160,11 +164,58 @@ describe("createAudioEngine basics", () => {
     });
 
     expect(stub.created).toHaveLength(2);
+    expect(stub.playback().preload).toBe("metadata");
     expect(stub.playback().src).toBe("https://example.test/a.mp3");
     expect(stub.playback().currentTime).toBe(42);
     expect(stub.playback().muted).toBe(true);
     expect(stub.playback().volume).toBe(0.4);
     expect(stub.probe().src).toBe("");
+  });
+
+  it("sets preload='metadata' on created voices and compare elements", () => {
+    const stub = stubTwoAudios({ pinVolume: false });
+    const engine = engineWith(events);
+
+    expect(stub.playback().preload).toBe("metadata");
+
+    engine.load(track);
+    engine.compare.start({ src: "https://example.test/b.mp3", assetId: 2 });
+
+    expect(stub.created).toHaveLength(3);
+    expect(stub.created[2]!.preload).toBe("metadata");
+  });
+
+  it("defers audio buffering on deferred load until play() or seek() runs", () => {
+    const stub = stubTwoAudios({ pinVolume: false });
+    const engine = engineWith(events);
+
+    engine.load(track, { defer: true });
+    expect(stub.playback().preload).toBe("none");
+    expect(stub.playback().src).toBe("https://example.test/a.mp3");
+    expect(stub.playback().loadCount).toBe(0);
+
+    engine.play();
+    expect(stub.playback().preload).toBe("metadata");
+    expect(stub.playback().loadCount).toBe(1);
+    expect(stub.playback().paused).toBe(false);
+
+    // Seeking before play also flushes the deferred load and re-applies on loadedmetadata.
+    engine.load(
+      { src: "https://example.test/b.mp3", assetId: 2 },
+      { defer: true }
+    );
+    expect(stub.playback().preload).toBe("none");
+    expect(stub.playback().loadCount).toBe(1);
+
+    engine.seek(37);
+    expect(stub.playback().preload).toBe("metadata");
+    expect(stub.playback().loadCount).toBe(2);
+    expect(stub.playback().currentTime).toBe(37);
+
+    // Simulate browser resetting currentTime during async load before loadedmetadata.
+    stub.playback().currentTime = 0;
+    stub.playback().emit("loadedmetadata");
+    expect(stub.playback().currentTime).toBe(37);
   });
 });
 

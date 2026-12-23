@@ -94,6 +94,23 @@ describe("RowCard long-press", () => {
     });
   });
 
+  it("renders a 64px lazy-loaded thumbnail img with async decoding", () => {
+    const { container } = render(
+      <div role="list">
+        <RowCard
+          row={{ ...ROW, image: "./images/cover.jpg" }}
+          entityLabel="track"
+        />
+      </div>
+    );
+
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe("/media/images/cover.jpg?w=64");
+    expect(img?.getAttribute("loading")).toBe("lazy");
+    expect(img?.getAttribute("decoding")).toBe("async");
+  });
+
   it("renders touch-sized ReorderControls alongside the drag handle in reorder mode", () => {
     const onMoveUp = mock();
     const onMoveDown = mock();
