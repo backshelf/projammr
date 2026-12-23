@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,18 +157,31 @@ describe("decodeInto", () => {
   });
 
   it("reports progress that rises and stays below 1", async () => {
-    // Deterministic stub: writes 1 s of stereo f32 PCM immediately (report #1),
-    // pauses just past PROGRESS_INTERVAL_MS (750 ms), writes another 1 s of PCM
-    // (report #2), then exits 0. Exercises the probe + progress path without
-    // synthesising a 200 s WAV fixture.
+    // Deterministic stub: streams 0.25 s stereo f32 PCM chunks every 200 ms
+    // (capped at 12 chunks = 3 s of the declared 4 s duration) until the test
+    // receives at least two progress reports and writes the sentinel file.
+    // Avoids racing a fixed 800 ms window against PROGRESS_INTERVAL_MS (750 ms)
+    // when parallel test load delays the first report.
+    const doneFlag = join(dir, "decode-progress-done");
     const stubCmd = await writeStubScript(
       "decode-progress-stub",
       [
+        "import { existsSync } from 'node:fs';",
         "process.stderr.write('Duration: 00:00:04.00, start: 0.000000\\n');",
         "if (process.argv.includes('-f')) {",
-        "  const oneSec = Buffer.alloc(48000 * 8);",
-        "  setTimeout(() => { process.stdout.write(oneSec); }, 25);",
-        "  setTimeout(() => { process.stdout.write(oneSec, () => process.exit(0)); }, 825);",
+        `  const doneFlag = ${JSON.stringify(doneFlag)};`,
+        "  const quarterSec = Buffer.alloc(12000 * 8);",
+        "  let sent = 0;",
+        "  const tick = () => {",
+        "    if (existsSync(doneFlag) || sent >= 12) {",
+        "      process.exit(0);",
+        "      return;",
+        "    }",
+        "    sent += 1;",
+        "    process.stdout.write(quarterSec);",
+        "    setTimeout(tick, 200);",
+        "  };",
+        "  setTimeout(tick, 25);",
         "} else {",
         "  process.exit(1);",
         "}",
@@ -182,6 +195,9 @@ describe("decodeInto", () => {
         decodeInto(wav, session, {
           onProgress: (fraction) => {
             fractions.push(fraction);
+            if (fractions.length >= 2) {
+              writeFileSync(doneFlag, "1");
+            }
           },
         })
       );

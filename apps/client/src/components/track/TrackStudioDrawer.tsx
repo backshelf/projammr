@@ -21,6 +21,10 @@ import {
 import { SessionSamples } from "@/components/session/SessionSamples";
 import { resolveBranchSessionView } from "@/components/session/branch-state";
 import {
+  buildSessionHistoryLog,
+  resolveSessionCompareSelection,
+} from "@/components/session/history-state";
+import {
   holderOfSession,
   openInDawTarget,
   restoreHolderOfSession,
@@ -80,7 +84,6 @@ import type {
   MachinePresence,
   Repo,
   SampleUsage,
-  SaveMeta,
   Session,
   SessionCommit,
   SessionSave,
@@ -161,17 +164,12 @@ import {
 } from "@workspace/ui/components/tabs";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import {
-  buildCommits,
-  commitLabelsBySaveId,
   FIRST_COMMITS,
   foldLog,
-  knownSaves,
   type LogEntry,
   MOST_COMMITS,
   resolveBranchName,
-  savesForBranch,
   type SessionBranch,
-  uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -804,62 +802,19 @@ export function TrackStudioDrawer({
   //    checkpoint toggle and active compare selection).
   const historyLog = useMemo(() => {
     if (!session) return null;
-    const known = knownSaves(historySessionSaves, [
-      ...historySessionCommits,
-      ...sessionAllCommits,
-    ]);
-    const branchSaves = savesForBranch(historySessionSaves, activeBranch);
-    const byId = new Map(known.map((s, idx) => [s.id, idx]));
-    const logCommits = buildCommits({
+    return buildSessionHistoryLog({
+      saves: historySessionSaves,
       commits: historySessionCommits,
-      saves: branchSaves,
+      allCommits: sessionAllCommits,
+      activeBranch,
+      branches: sessionBranches,
       capabilities: session.dawCapabilities,
       format,
     });
-    const uncommitted = uncommittedSaves({
-      commits: historySessionCommits,
-      saves: branchSaves,
-      branchId: activeBranch?.id,
-      capabilities: session.dawCapabilities,
-      format,
-    });
-    const hasCheckpoints = logCommits.some((c) => c.kind === "checkpoint");
-    const showBranchGraph =
-      sessionAllCommits.length > 0 &&
-      (sessionBranches.length > 1 ||
-        new Set(sessionAllCommits.map((c) => c.branch)).size > 1);
-    const commitOfSave = commitLabelsBySaveId([
-      ...sessionAllCommits,
-      ...historySessionCommits,
-    ]);
-    const compareOptions = known.map((s) => {
-      const when = format.dateTime(s.fileUpdatedAt);
-      const named = commitOfSave.get(s.id);
-      const branchTag =
-        showBranchGraph && (named?.branch ?? s.branch)
-          ? ` (${named?.branch ?? s.branch})`
-          : "";
-      return {
-        id: s.id,
-        label: named
-          ? `${when} · ${named.message}${branchTag}`
-          : `${when}${branchTag}`,
-      };
-    });
-    return {
-      known,
-      byId,
-      branchSaves,
-      logCommits,
-      uncommitted,
-      hasCheckpoints,
-      showBranchGraph,
-      compareOptions,
-    };
   }, [
     session,
     activeBranch,
-    sessionBranches.length,
+    sessionBranches,
     historySessionSaves,
     historySessionCommits,
     sessionAllCommits,
@@ -878,34 +833,12 @@ export function TrackStudioDrawer({
   // 3. Active comparison endpoints (recomputes only when `fromId` / `toIdParam` change).
   const compareSelection = useMemo(() => {
     if (!historyLog) return null;
-    const { known, byId } = historyLog;
-    const toId =
-      toIdParam != null && byId.has(toIdParam) ? toIdParam : undefined;
-    let resolvedFromId =
-      fromId != null && byId.has(fromId) ? fromId : undefined;
-    if (toId != null) {
-      const toIndex = byId.get(toId)!;
-      if (resolvedFromId != null && byId.get(resolvedFromId)! <= toIndex) {
-        resolvedFromId = undefined;
-      }
-      if (resolvedFromId == null) resolvedFromId = known[toIndex + 1]?.id;
-    }
-    const toSave = toId != null ? known[byId.get(toId)!] : undefined;
-    const fromSave =
-      resolvedFromId != null ? known[byId.get(resolvedFromId)!] : undefined;
-    const toHasMeta = toSave != null && (toSave.hasMeta ?? toSave.meta != null);
-    const comparable =
-      fromSave != null && (fromSave.hasMeta ?? fromSave.meta != null);
-    return {
-      toId,
-      fromId: resolvedFromId,
-      toSave,
-      fromSave,
-      comparable,
-      toHasMeta,
-      fromRef: comparable && fromSave ? `save:${fromSave.id}` : undefined,
-      toRef: toSave ? `save:${toSave.id}` : undefined,
-    };
+    return resolveSessionCompareSelection({
+      known: historyLog.known,
+      byId: historyLog.byId,
+      toId: toIdParam,
+      fromId,
+    });
   }, [historyLog, toIdParam, fromId]);
 
   const compareDiffState = useSessionCompareDiff({
@@ -913,10 +846,8 @@ export function TrackStudioDrawer({
     fromRef: compareSelection?.fromRef,
     toRef: compareSelection?.toRef,
     comparable: compareSelection?.comparable ?? false,
-    fromMeta:
-      (compareSelection?.fromSave?.meta as SaveMeta | null | undefined) ?? null,
-    toMeta:
-      (compareSelection?.toSave?.meta as SaveMeta | null | undefined) ?? null,
+    fromMeta: compareSelection?.beforeMeta ?? null,
+    toMeta: compareSelection?.toMeta ?? null,
     toHasMeta: compareSelection?.toHasMeta ?? false,
     capabilities: session?.dawCapabilities ?? [],
     format,
@@ -925,16 +856,7 @@ export function TrackStudioDrawer({
   const activeDeepDiffRefs = useMemo(() => {
     if (!open || !session) return null;
     if (activeTab === "overview") return branchView?.deepDiffRefs ?? null;
-    if (activeTab === "history") {
-      return compareSelection?.comparable &&
-        compareSelection.fromSave &&
-        compareSelection.toSave
-        ? {
-            from: `save:${compareSelection.fromSave.id}`,
-            to: `save:${compareSelection.toSave.id}`,
-          }
-        : null;
-    }
+    if (activeTab === "history") return compareSelection?.deepDiffRefs ?? null;
     return null;
   }, [open, session, activeTab, branchView, compareSelection]);
 
@@ -1490,34 +1412,8 @@ export function TrackStudioDrawer({
                           </div>
 
                           <HistoryRuler
-                            commits={historyLog.logCommits.map(
-                              ({
-                                id,
-                                kind,
-                                message,
-                                authorName,
-                                machineName,
-                                committedAt,
-                                saveId,
-                                baselineSaveId,
-                              }) => ({
-                                id,
-                                kind,
-                                message,
-                                authorName,
-                                machineName,
-                                committedAt,
-                                saveId,
-                                baselineSaveId,
-                              })
-                            )}
-                            saves={historyLog.branchSaves.map(
-                              ({ id, fileUpdatedAt, machineName }) => ({
-                                id,
-                                fileUpdatedAt,
-                                machineName,
-                              })
-                            )}
+                            commits={historyLog.rulerCommits}
+                            saves={historyLog.rulerSaves}
                             marked={{
                               from: compareSelection?.fromId,
                               to: compareSelection?.toId,

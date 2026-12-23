@@ -50,12 +50,57 @@ describe("applyMutation", () => {
   it("an empty invalidates list refreshes nothing", async () => {
     const router = fakeRouter();
     let notified = 0;
-    onInvalidated("collection-tracks", () => notified++);
+    const unsubscribe = onInvalidated("collection-tracks", () => notified++);
 
     const mutation = defineMutation(async () => ({ ok: true }) as const, []);
 
     await applyMutation(mutation, router);
     expect(router.calls).toBe(0);
     expect(notified).toBe(0);
+    unsubscribe();
+  });
+
+  it("notifies status-rollup listeners immediately and coalesces rapid edits into one debounced refresh", async () => {
+    const router = fakeRouter();
+    let notified = 0;
+    const unsubscribe = onInvalidated("status-rollup", () => notified++);
+
+    const mutation = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["status-rollup"]
+    );
+
+    await applyMutation(mutation, router, { rollupDebounceMs: 25 });
+    await applyMutation(mutation, router, { rollupDebounceMs: 25 });
+    await applyMutation(mutation, router, { rollupDebounceMs: 25 });
+
+    // Scoped listeners fire immediately, while router.refresh is deferred.
+    expect(notified).toBe(3);
+    expect(router.calls).toBe(0);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(router.calls).toBe(1);
+    unsubscribe();
+  });
+
+  it("cancels a pending status-rollup refresh when an immediate route invalidation runs", async () => {
+    const router = fakeRouter();
+    const rollup = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["status-rollup"]
+    );
+    const route = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["route"]
+    );
+
+    await applyMutation(rollup, router, { rollupDebounceMs: 25 });
+    expect(router.calls).toBe(0);
+
+    await applyMutation(route, router);
+    expect(router.calls).toBe(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(router.calls).toBe(1);
   });
 });

@@ -568,6 +568,59 @@ describe("Cards virtualised", () => {
     expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
   });
 
+  it("reorders cards with single-pointer Move up/down buttons, retains focus, and rolls back on failure", async () => {
+    let resolveMove!: (ok: boolean) => void;
+    const onMove = mock(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveMove = resolve;
+        })
+    );
+    await renderCards({
+      reorder: { onMove },
+      rowActions: { label: (row) => row.title },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Reorder" }));
+
+    const moveOneUp = screen.getByRole("button", { name: "Move One up" });
+    const moveOneDown = screen.getByRole("button", { name: "Move One down" });
+    const moveTwoUp = screen.getByRole("button", { name: "Move Two up" });
+    const moveTwoDown = screen.getByRole("button", { name: "Move Two down" });
+
+    expect(moveOneUp.hasAttribute("disabled")).toBe(true);
+    expect(moveOneDown.hasAttribute("disabled")).toBe(false);
+    expect(moveTwoUp.hasAttribute("disabled")).toBe(false);
+    expect(moveTwoDown.hasAttribute("disabled")).toBe(true);
+    expect(moveOneDown.className).toContain("size-11");
+
+    // Move "One" down to the last slot -> optimistic reorder, aria-disabled lock,
+    // and focus transfers to "Move One up" since "Move One down" is now disabled.
+    moveOneDown.focus();
+    fireEvent.click(moveOneDown);
+
+    expect(onMove).toHaveBeenCalledWith(10, 2);
+    expect(rowItems().map((item) => item.textContent)).toEqual([
+      "#1Two",
+      "#2One",
+    ]);
+    const nextMoveOneUp = screen.getByRole("button", { name: "Move One up" });
+    expect(nextMoveOneUp.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(nextMoveOneUp);
+
+    // Resolving false rolls back the optimistic order and clears the pending lock.
+    await act(async () => {
+      resolveMove(false);
+    });
+
+    expect(rowItems().map((item) => item.textContent)).toEqual(["One", "Two"]);
+    expect(
+      screen
+        .getByRole("button", { name: "Move One down" })
+        .getAttribute("aria-disabled")
+    ).toBeNull();
+  });
+
   it("offers Move down, Set track #, Priority, Labels, and Artists in RowActionSheet", async () => {
     const onMove = mock(async () => true);
     const onBulkSetLabels = mock(async () => ({ ok: true as const }));

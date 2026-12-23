@@ -212,3 +212,46 @@ describe("ProfilePage AvatarUploader", () => {
     expect((removeBtn as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe("ProfilePage form accessibility", () => {
+  it("renders unique ids and expected autoComplete tokens when ChangeEmailSection and ChangePasswordSection render together", () => {
+    getApi.mockImplementation(async (path: string) =>
+      path === "/api/me/deletion-plan"
+        ? { data: { deleted: [], blocking: [] } }
+        : { data: [] }
+    );
+
+    const { container } = render(
+      <ProfilePage
+        user={USER}
+        hasSaves={false}
+        emailEnabled={false}
+        passwordRule={WIDEST_PASSWORD_RULE}
+        selfDeletion={true}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const ids = Array.from(container.querySelectorAll("[id]")).map(
+      (el) => el.id
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+
+    expect(screen.getByLabelText("Name").getAttribute("autocomplete")).toBe(
+      "name"
+    );
+    expect(
+      screen.getByLabelText("New email").getAttribute("autocomplete")
+    ).toBe("email");
+    expect(
+      screen.getByLabelText("New password").getAttribute("autocomplete")
+    ).toBe("new-password");
+
+    const currentPasswordInputs = screen.getAllByLabelText("Current password");
+    expect(currentPasswordInputs).toHaveLength(3);
+    for (const input of currentPasswordInputs) {
+      expect(input.getAttribute("autocomplete")).toBe("current-password");
+    }
+    expect(new Set(currentPasswordInputs.map((el) => el.id)).size).toBe(3);
+  });
+});

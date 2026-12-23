@@ -191,10 +191,10 @@ export default async function RootLayout({
           userId={isAuthed ? (sessionUser(session)?.id ?? null) : null}
         >
           <BrandProvider brand={brand}>
-            {/* The signed-in shell mounts a hotkey registry, which owns `d`
-              along with every other binding; the signed-out one has none, so
-              the provider keeps its own listener there. */}
-            <AppThemeProvider bindThemeHotkey={!isAuthed}>
+            {/* Signed-in routes bind `toggle-theme` through CommandRegistry so
+              users can disable or remap `d`; signed-out and public share routes
+              keep the unremappable window hotkey off (WCAG 2.2 SC 2.1.4). */}
+            <AppThemeProvider bindThemeHotkey={false}>
               <MotionProvider>
                 <TooltipProvider>
                   <SettingsHapticsProvider>

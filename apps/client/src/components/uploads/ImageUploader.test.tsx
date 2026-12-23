@@ -4,15 +4,17 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 
 const removeImageFromParent = mock(async () => ({ ok: true }));
+const setImageOnParent = mock(async () => ({ ok: true }));
 mock.module("@/actions/images", () => ({
   removeImageFromParent,
-  setImageOnParent: mock(),
+  setImageOnParent,
 }));
 
 mock.module("next/image", () => ({
@@ -22,8 +24,9 @@ mock.module("next/image", () => ({
   ),
 }));
 
+const uploadImage = mock();
 mock.module("@/components/uploads/upload-client", () => ({
-  uploadImage: mock(),
+  uploadImage,
   uploadLimit: mock(async () => null),
 }));
 mock.module("sonner", () => ({
@@ -40,6 +43,9 @@ const { ImageUploader } = await import("./ImageUploader");
 beforeEach(() => {
   coarsePointer = true;
   removeImageFromParent.mockClear();
+  setImageOnParent.mockClear();
+  setImageOnParent.mockResolvedValue({ ok: true });
+  uploadImage.mockReset();
 });
 
 afterEach(cleanup);
@@ -171,5 +177,67 @@ describe("ImageUploader touch cover delete confirmation", () => {
       await screen.findByRole("button", { name: "Replace cover" })
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove cover" })).toBeTruthy();
+  });
+
+  it("keeps a persistent polite live region and announces upload start, completion, and errors without percentage ticks", async () => {
+    coarsePointer = false;
+    let reportProgress!: (fraction: number) => void;
+    let resolveUpload!: (value: unknown) => void;
+    uploadImage.mockImplementation(
+      (
+        _file: File,
+        _projectId: number,
+        onProgress?: (fraction: number) => void
+      ) => {
+        reportProgress = onProgress!;
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+    );
+
+    const view = render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader kind="track" parentId={9} />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("");
+
+    const input =
+      view.container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const file = new File(["x"], "cover.png", { type: "image/png" });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(status.textContent).toBe("Uploading track image…")
+    );
+
+    act(() => {
+      reportProgress(0.4);
+      reportProgress(0.8);
+    });
+    expect(status.textContent).toBe("Uploading track image…");
+
+    await act(async () => {
+      resolveUpload({ id: 42 });
+    });
+
+    await waitFor(() =>
+      expect(status.textContent).toBe("Uploaded track image")
+    );
+    expect(screen.getByRole("status")).toBe(status);
+
+    uploadImage.mockResolvedValueOnce({ error: "unsupported format" });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        "Failed to upload image: unsupported format"
+      )
+    );
   });
 });

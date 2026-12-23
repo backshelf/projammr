@@ -34,7 +34,10 @@ const labSizeCap = (coarse: boolean) => (coarse ? 80 : 300) * MIB;
 
 /** Why the Lab cannot play a source; `reason` is written for the listener. */
 export class LabUnavailable extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly retryable = false
+  ) {
     super(reason);
     this.name = "LabUnavailable";
   }
@@ -185,10 +188,10 @@ async function fetchSource(
     response = await deps.fetch(url, { credentials: "include", signal });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new LabUnavailable("The file could not be downloaded");
+    throw new LabUnavailable("The file could not be downloaded", true);
   }
   if (!response.ok) {
-    throw new LabUnavailable("The file could not be downloaded");
+    throw new LabUnavailable("The file could not be downloaded", true);
   }
   return readCapped(response, labSizeCap(deps.coarse()), onFraction);
 }

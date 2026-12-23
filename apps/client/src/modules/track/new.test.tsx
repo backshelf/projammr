@@ -59,6 +59,7 @@ mock.module("@/modules/session/history", () => ({ default: () => null }));
 mock.module("@/modules/project/page", () => ({ default: () => null }));
 mock.module("@/modules/project/plugins", () => ({ default: () => null }));
 mock.module("@/modules/project/repo", () => ({ default: () => null }));
+mock.module("@/modules/project/repos", () => ({ default: () => null }));
 mock.module("@/modules/project/samples", () => ({ default: () => null }));
 mock.module("@/actions/collections", () => ({ getCollection }));
 mock.module("@/actions/tracks", () => ({ getTrack }));
