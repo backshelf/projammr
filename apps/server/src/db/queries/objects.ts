@@ -569,15 +569,25 @@ export async function linkLineageObjects(
   const asked = [...new Set(hashes)];
   if (asked.length === 0) return;
 
-  const rows = await groupRows(tx, link.repoId, asked);
+  const lookupBatch = Math.max(1, bindParamLimit() - 1);
+  // Lock in ascending hash order across every chunk to match the reap's lock
+  // order and prevent deadlocks.
+  const sorted = [...asked].sort();
+  const rows: { hash: string; size: number; inRepo: boolean }[] = [];
+  for (const batch of chunk(sorted, lookupBatch)) {
+    rows.push(...(await groupRows(tx, link.repoId, batch)));
+  }
+
   const inRepo = new Set(
     rows.filter((row) => row.inRepo).map((row) => row.hash)
   );
   const candidates = rows.filter((row) => !row.inRepo).map((row) => row.hash);
-  const claimable =
-    candidates.length === 0
-      ? new Set<string>()
-      : await heldByMembersOf(tx, link.pushedBy, candidates);
+  const claimable = new Set<string>();
+  for (const batch of chunk(candidates, lookupBatch)) {
+    for (const hash of await heldByMembersOf(tx, link.pushedBy, batch)) {
+      claimable.add(hash);
+    }
+  }
   const refused = asked.filter(
     (hash) => !inRepo.has(hash) && !claimable.has(hash)
   );

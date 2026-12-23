@@ -2,23 +2,28 @@ import { type Dit, ObjectKind, loadDit } from "@backshelf/dit-wasm/wasm";
 import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { objects } from "../db/schema/objects.js";
-import { chunk } from "./chunk.js";
+import { bindParamLimit, chunk } from "./chunk.js";
 import { OBJECT_READ_CONCURRENCY, prefetchStream } from "./concurrency.js";
 import { storedBody } from "./object-body.js";
 import { objectKey, storedFileExists } from "./storage.js";
 import { runWithConcurrency } from "./storage/types.js";
 
 /**
- * The ids a push names as a commit's sample objects, with the chunks of every
- * Chunked one among them: a chunk is a Blob the repo holds on its own, and the
- * retention sweep keeps only what a link names. An object the hub lacks, or a
- * Chunked file that cannot be read, adds nothing; the caller keeps the ids it
- * was given.
+ * Maps each id in `hashes` to itself plus the chunks of a Chunked object: a
+ * chunk is a Blob the repo holds on its own, and the retention sweep keeps
+ * only what a link names. An object the hub lacks, or a Chunked file that
+ * cannot be read, maps only to itself.
  */
-export async function withChunks(hashes: string[]): Promise<string[]> {
-  const all = new Set(hashes);
+export async function withChunks(
+  hashes: string[]
+): Promise<Map<string, string[]>> {
+  const unique = [...new Set(hashes)];
+  const expanded = new Map<string, string[]>(
+    unique.map((hash) => [hash, [hash]])
+  );
   let dit: Dit | undefined;
-  for (const batch of chunk(hashes, 5_000)) {
+  const batchSize = Math.max(1, Math.min(5_000, bindParamLimit()));
+  for (const batch of chunk(unique, batchSize)) {
     const rows = await db
       .select({ hash: objects.hash, kind: objects.kind })
       .from(objects)
@@ -31,16 +36,15 @@ export async function withChunks(hashes: string[]): Promise<string[]> {
         try {
           const body = await storedBody(row.hash, row.kind);
           dit ??= loadDit();
-          for (const id of dit.decodeChunked(body)) {
-            all.add(id);
-          }
+          const chunks = dit.decodeChunked(body);
+          expanded.set(row.hash, [...new Set([row.hash, ...chunks])]);
         } catch {
           // The unreadable file is reported when a download reads it.
         }
       }
     );
   }
-  return [...all];
+  return expanded;
 }
 
 /**
