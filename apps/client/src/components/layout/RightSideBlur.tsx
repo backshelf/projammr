@@ -9,15 +9,19 @@ import { PanelRightClose } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { RailMore } from "@workspace/ui/components/layout/rail-more";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
-import { m } from "@workspace/ui/lib/motion";
+import { m, useReducedMotion } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  useEffect,
+  useState,
   useSyncExternalStore,
   type PropsWithChildren,
   type ReactNode,
 } from "react";
 
 const STACK_QUERY = "(width <= 1180px)";
+/** Fallback settle timeout slightly past `--dur-settle` (420ms) if `transitionend` does not fire. */
+const RAIL_TRANSITION_SETTLE_MS = 450;
 
 const subscribeStacked = (onChange: () => void) => {
   if (typeof window === "undefined" || !window.matchMedia) return () => {};
@@ -97,17 +101,58 @@ function Rail({
   children,
   more,
   collapsed,
-}: RailProps & { collapsed: boolean }) {
+  stacked,
+}: RailProps & { collapsed: boolean; stacked: boolean }) {
+  const reducedMotion = useReducedMotion() ?? false;
+  const [prevCollapsed, setPrevCollapsed] = useState(collapsed);
+  const [transitioning, setTransitioning] = useState(false);
+
+  if (prevCollapsed !== collapsed) {
+    setPrevCollapsed(collapsed);
+    setTransitioning(!stacked && !reducedMotion);
+  }
+
+  const isTransitioning = transitioning && !stacked && !reducedMotion;
+
+  useEffect(() => {
+    if (!isTransitioning) return;
+    const timer = window.setTimeout(() => {
+      setTransitioning(false);
+    }, RAIL_TRANSITION_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isTransitioning, collapsed]);
+
   return (
     <RailMorph>
       <m.div
         {...useArrival("rail")}
+        data-transitioning={isTransitioning ? "true" : undefined}
+        onTransitionEnd={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            (event.propertyName === "translate" ||
+              event.propertyName === "transform" ||
+              event.propertyName === "opacity")
+          ) {
+            setTransitioning(false);
+          }
+        }}
+        onTransitionCancel={(event) => {
+          if (event.target === event.currentTarget) {
+            setTransitioning(false);
+          }
+        }}
         className={cn(
           // `rail` is the hook globals.css keys the status pie fill on, which
           // runs only inside it. The blocks space themselves with the hairline
           // rule that divides them, so the column itself adds no gap.
           "rail sticky top-0 flex h-[calc(100dvh-var(--menubar,0px))] w-(--rail) flex-col gap-0 overflow-y-auto",
-          "border-l border-glass-edge bg-glass px-4 py-3 pb-10 backdrop-blur-[20px] backdrop-saturate-[1.2]",
+          "border-l border-glass-edge px-4 py-3 pb-10",
+          // Suspend backdrop recompositing while the panel slides so the GPU
+          // composites a single opaque surface instead of blurring per frame.
+          isTransitioning
+            ? "bg-paper backdrop-filter-none"
+            : "bg-glass backdrop-blur-[20px] backdrop-saturate-[1.2]",
           "motion-move duration-(--dur-settle)",
           collapsed
             ? "translate-x-full opacity-0"
@@ -145,7 +190,7 @@ export default function RightSideBlur({ children, more }: RailProps) {
 
   return (
     <RailColumn collapsed={collapsed} desktopHidden={desktopHidden}>
-      <Rail more={more} collapsed={collapsed}>
+      <Rail more={more} collapsed={collapsed} stacked={stacked}>
         {children}
       </Rail>
     </RailColumn>

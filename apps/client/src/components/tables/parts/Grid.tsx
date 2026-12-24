@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@workspace/ui/components/table";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { dataTableDefaultColumn } from "@workspace/ui/lib/table-config";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -262,12 +263,17 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
   useEffect(() => {
     const el = gridRef.current;
     if (!el) return;
-    const measure = () => setContainerWidth(Math.floor(el.clientWidth));
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
+    return observeDebouncedResize(
+      el,
+      ({ width }) => setContainerWidth(Math.floor(width)),
+      {
+        measure: (target) => ({
+          width: target.clientWidth,
+          height: target.clientHeight,
+        }),
+        emitZeroInitial: true,
+      }
+    );
   }, [gridRef]);
 
   const columnSizing = useTableAtom(table.atoms.columnSizing);

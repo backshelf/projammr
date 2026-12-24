@@ -14,6 +14,7 @@ import { StripRow } from "@/components/track-audio/StripRow";
 import { mediaProxyUrl } from "@/lib/utils";
 import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { SPECTROGRAM_FLOOR_DB } from "@workspace/dsp/offline";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { useEffect, useRef, useState } from "react";
 
 type DecodedSpectrogram = {
@@ -238,17 +239,13 @@ export function SpectrogramStrip({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
+    return observeDebouncedResize(canvas, ({ width, height }) => {
       setBoxSize((prev) =>
         prev.width === width && prev.height === height
           ? prev
           : { width, height }
       );
     });
-    observer.observe(canvas);
-    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {

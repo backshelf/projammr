@@ -6,6 +6,7 @@ import {
   readRailCookieFromDocument,
 } from "@/components/layout/rail-cookie";
 import { resetRailState } from "@/components/layout/rail-state";
+import { CANVAS } from "@/components/layout/shell";
 import { Masthead } from "@/components/masthead/Masthead";
 import {
   act,
@@ -192,5 +193,48 @@ describe("rail-state SSR and hydration", () => {
     expect(container.querySelector('[data-rail-collapsed="true"]')).toBeNull();
     expect(readRailCookieFromDocument(document.cookie)).toBe(false);
     expect(window.localStorage.getItem("projammr.rail.collapsed")).toBe("0");
+  });
+
+  it("snaps CANVAS grid-template-columns and suspends backdrop blur on Rail until transition settles", () => {
+    expect(CANVAS).not.toContain("motion-move");
+    expect(CANVAS).not.toContain("duration-(--dur-settle)");
+    expect(CANVAS).toContain(
+      "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)_0px]"
+    );
+    expect(CANVAS).toContain("stack:grid-cols-[minmax(0,1fr)]");
+
+    document.cookie = `${RAIL_COOKIE}=1; path=/; samesite=lax`;
+    resetRailState();
+
+    const { container } = render(<EntityShell initialCollapsed={true} />);
+    const rail = container.querySelector("#rightside .rail") as HTMLElement;
+    expect(rail).not.toBeNull();
+
+    // Settled initial render keeps glass blur and no transitioning flag.
+    expect(rail.hasAttribute("data-transitioning")).toBe(false);
+    expect(rail.className).toContain("backdrop-blur-[20px]");
+    expect(rail.className).toContain("backdrop-saturate-[1.2]");
+    expect(rail.className).toContain("bg-glass");
+
+    // Toggling the rail swaps to an opaque surface while sliding on the compositor.
+    fireEvent.click(screen.getByRole("button", { name: "Open details rail" }));
+    expect(rail.getAttribute("data-transitioning")).toBe("true");
+    expect(rail.className).not.toContain("backdrop-blur-[20px]");
+    expect(rail.className).not.toContain("backdrop-saturate-[1.2]");
+    expect(rail.className).toContain("bg-paper");
+    expect(rail.className).toContain("backdrop-filter-none");
+    expect(rail.className).toContain("translate-x-0");
+    expect(rail.className).toContain("motion-move");
+
+    // Restores glass blur once the compositor transition settles.
+    const transitionEnd = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(transitionEnd, "propertyName", {
+      value: "translate",
+    });
+    fireEvent(rail, transitionEnd);
+    expect(rail.hasAttribute("data-transitioning")).toBe(false);
+    expect(rail.className).toContain("backdrop-blur-[20px]");
+    expect(rail.className).toContain("backdrop-saturate-[1.2]");
+    expect(rail.className).toContain("bg-glass");
   });
 });
