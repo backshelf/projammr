@@ -23,7 +23,11 @@ import { useEffect, useState } from "react";
  * comments). Occupies zero layout height when hidden so it never shifts the
  * masthead or track list.
  */
-export function ShareStickyTransport() {
+export function ShareStickyTransport({
+  hasTopBar = false,
+}: {
+  hasTopBar?: boolean;
+}) {
   const { entries, index, entry, loaded, artwork, select, start } =
     useShareRoom();
   const { togglePlay, prev, next } = usePlayerActions();
@@ -69,7 +73,8 @@ export function ShareStickyTransport() {
             animate={"shown"}
             exit={"leaving"}
             className={cn(
-              "border-b border-glass-edge bg-glass pt-[env(safe-area-inset-top)] backdrop-blur-[20px] backdrop-saturate-[1.2] phone:backdrop-blur-md",
+              "border-b border-glass-edge bg-glass backdrop-blur-[20px] backdrop-saturate-[1.2] phone:backdrop-blur-md",
+              !hasTopBar && "pt-[env(safe-area-inset-top)]",
               onArt && "on-art"
             )}
           >
