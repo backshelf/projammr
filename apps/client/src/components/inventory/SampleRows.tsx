@@ -1,8 +1,8 @@
 "use client";
 
-import { useInventorySearch } from "@/components/inventory/inventory-search-context";
+import { useInventoryQuery } from "@/components/inventory/inventory-search-context";
+import { VirtualizedInventoryRows } from "@/components/inventory/VirtualizedInventoryRows";
 import { AppLink } from "@/components/navigation/AppLink";
-import { useRevealOpenRow } from "@/hooks/use-reveal-open-row";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { samplesPageHref, type SamplesPageParams } from "@/lib/samples-graph";
 import { hrefFromParsedRoute } from "@/lib/utils";
@@ -21,18 +21,18 @@ import { useMemo } from "react";
 
 type RowsView = Pick<SamplesPageParams, "show" | "library" | "stock">;
 
-function matchesSearch(sample: SampleUsage, query: string): boolean {
-  return (
-    sampleFileName(sample.path).toLowerCase().includes(query) ||
-    sampleFolder(sample.path).toLowerCase().includes(query)
-  );
-}
+type IndexedSample = {
+  sample: SampleUsage;
+  name: string;
+  folder: string;
+  searchText: string;
+};
 
 /**
  * The samples the tab and the Library toggle left standing, most-shared first,
  * as rows that open on `?sample=` to list the sets using them. The search box
- * lives in the page head; this list only reads it, from
- * {@link useInventorySearch}. `emptyLine` is what to say when the server left
+ * lives in the page head; this list only reads its deferred query from
+ * {@link useInventoryQuery}. `emptyLine` is what to say when the server left
  * no sample to list.
  */
 export function SampleRows({
@@ -51,15 +51,37 @@ export function SampleRows({
   /** The open row's path and the sets that use it, already read by the server. */
   expanded?: { path: string; sessions: SampleSession[] };
 }) {
-  const { query } = useInventorySearch();
-  const listRef = useRevealOpenRow<HTMLDivElement>(expanded?.path);
+  const query = useInventoryQuery();
+
+  const indexed = useMemo<IndexedSample[]>(
+    () =>
+      samples.map((sample) => {
+        const name = sampleFileName(sample.path);
+        const folder = sampleFolder(sample.path);
+        return {
+          sample,
+          name,
+          folder,
+          searchText: `${name.toLowerCase()}\0${folder.toLowerCase()}`,
+        };
+      }),
+    [samples]
+  );
 
   const visible = useMemo(
     () =>
       query
-        ? samples.filter((sample) => matchesSearch(sample, query))
-        : samples,
-    [samples, query]
+        ? indexed.filter((item) => item.searchText.includes(query))
+        : indexed,
+    [indexed, query]
+  );
+
+  const expandedIndex = useMemo(
+    () =>
+      expanded
+        ? visible.findIndex((item) => item.sample.path === expanded.path)
+        : -1,
+    [visible, expanded]
   );
 
   if (samples.length === 0) {
@@ -71,38 +93,43 @@ export function SampleRows({
   }
 
   return (
-    <div ref={listRef}>
-      <Rows>
-        {visible.map((sample) => (
-          <SampleRow
-            key={sample.path}
-            projectId={projectId}
-            sample={sample}
-            view={view}
-            sessions={
-              expanded?.path === sample.path ? expanded.sessions : undefined
-            }
-          />
-        ))}
-      </Rows>
-    </div>
+    <VirtualizedInventoryRows
+      items={visible}
+      getKey={(item) => item.sample.path}
+      expandedKey={expanded?.path}
+      expandedIndex={expandedIndex}
+      renderItem={({ sample, name, folder }) => (
+        <SampleRow
+          projectId={projectId}
+          sample={sample}
+          name={name}
+          folder={folder}
+          view={view}
+          sessions={
+            expanded?.path === sample.path ? expanded.sessions : undefined
+          }
+        />
+      )}
+    />
   );
 }
 
 function SampleRow({
   projectId,
   sample,
+  name,
+  folder,
   view,
   sessions,
 }: {
   projectId: number;
   sample: SampleUsage;
+  name: string;
+  folder: string;
   view: RowsView;
   sessions?: SampleSession[];
 }) {
   const open = sessions !== undefined;
-  const name = sampleFileName(sample.path);
-  const folder = sampleFolder(sample.path);
   const defaults = useShellPolicy().inventoryDefaults.samples;
 
   return (

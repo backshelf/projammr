@@ -1,6 +1,6 @@
 "use client";
 
-import { useInventorySearch } from "@/components/inventory/inventory-search-context";
+import { useInventorySearchInput } from "@/components/inventory/inventory-search-context";
 import { Input } from "@workspace/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -39,7 +39,7 @@ export type InventoryFiltersProps = {
  * An inventory page's tabs, optional Library toggle and search, together in
  * the page head's action slot. The tabs and the toggle are real filters: they
  * write the URL and the server re-renders with a shorter list. The search box
- * never leaves the browser, so it lives in {@link useInventorySearch} rather
+ * never leaves the browser, so it lives in {@link useInventorySearchInput} rather
  * than the URL.
  */
 export function InventoryFilters({
@@ -51,7 +51,7 @@ export function InventoryFilters({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { search, setSearch } = useInventorySearch();
+  const { search, setSearch } = useInventorySearchInput();
   const [isPending, startTransition] = useTransition();
   const [optimisticTab, setOptimisticTab] = useOptimistic(tabs.active);
   const [optimisticLibrary, setOptimisticLibrary] = useOptimistic(
