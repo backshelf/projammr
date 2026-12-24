@@ -158,4 +158,167 @@ describe("RowCard long-press", () => {
     expect(onMoveUp).toHaveBeenCalledTimes(1);
     expect(onMoveDown).toHaveBeenCalledTimes(1);
   });
+
+  it("places ReorderControls on a second row below sm and inline at sm+ while keeping non-reorder cards single-row", () => {
+    const dragHandle = {
+      attributes: {
+        role: "button",
+        tabIndex: 0,
+        "aria-disabled": false,
+        "aria-pressed": undefined,
+        "aria-roledescription": "sortable",
+        "aria-describedby": "",
+      },
+      listeners: undefined,
+    };
+
+    const { container, rerender } = render(
+      <div role="list">
+        <RowCard
+          row={ROW}
+          entityLabel="track"
+          dragHandle={dragHandle}
+          reorder={{
+            index: 1,
+            count: 3,
+            onMoveUp: () => {},
+            onMoveDown: () => {},
+          }}
+        />
+      </div>
+    );
+
+    const rowInner = container.querySelector(
+      '[role="listitem"] > div'
+    ) as HTMLElement;
+    const controls = container.querySelector(
+      '[data-slot="reorder-controls"]'
+    ) as HTMLElement;
+    const drag = screen.getByRole("button", {
+      name: "Drag to reorder Midnight Echo",
+    });
+    const link = screen.getByRole("link", { name: /Midnight Echo/ });
+
+    expect(rowInner.className).toContain("grid");
+    expect(rowInner.className).toContain("grid-cols-[auto_minmax(0,1fr)_auto]");
+    expect(rowInner.className).toContain("sm:flex");
+    expect(link.className).toContain("col-start-2");
+    expect(link.className).toContain("row-start-1");
+    expect(drag.className).toContain("col-start-3");
+    expect(drag.className).toContain("row-start-1");
+    expect(drag.className).toContain("size-11");
+    expect(controls.className).toContain("row-start-2");
+    expect(controls.className).toContain("col-start-2");
+    expect(controls.className).toContain("coarse:gap-1");
+    expect(controls.parentElement?.className).toContain("contents");
+    expect(controls.parentElement?.className).toContain("sm:flex");
+
+    // Without a thumbnail, Identity starts in column 1 and drag handle in column 2.
+    rerender(
+      <div role="list">
+        <RowCard
+          row={{ ...ROW, play: undefined, image: undefined }}
+          entityLabel="track"
+          dragHandle={dragHandle}
+          reorder={{
+            index: 0,
+            count: 2,
+            onMoveUp: () => {},
+            onMoveDown: () => {},
+          }}
+        />
+      </div>
+    );
+
+    const noThumbInner = container.querySelector(
+      '[role="listitem"] > div'
+    ) as HTMLElement;
+    const noThumbControls = container.querySelector(
+      '[data-slot="reorder-controls"]'
+    ) as HTMLElement;
+    const noThumbDrag = screen.getByRole("button", {
+      name: "Drag to reorder Midnight Echo",
+    });
+    const noThumbLink = screen.getByRole("link", { name: /Midnight Echo/ });
+
+    expect(noThumbInner.className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    expect(noThumbLink.className).toContain("col-start-1");
+    expect(noThumbDrag.className).toContain("col-start-2");
+    expect(noThumbControls.className).toContain("col-start-1");
+    expect(noThumbControls.className).toContain("row-start-2");
+
+    // Non-reorder cards keep their single-row flex layout unchanged.
+    rerender(
+      <div role="list">
+        <RowCard row={ROW} entityLabel="track" onOpenActions={() => {}} />
+      </div>
+    );
+
+    const normalInner = container.querySelector(
+      '[role="listitem"] > div'
+    ) as HTMLElement;
+    expect(normalInner.className).toContain("flex");
+    expect(normalInner.className).not.toContain("grid-cols-");
+  });
+
+  it("keeps keyboard focus on the active reorder button and shifts to its sibling at boundaries", () => {
+    const dragHandle = {
+      attributes: {
+        role: "button",
+        tabIndex: 0,
+        "aria-disabled": false,
+        "aria-pressed": undefined,
+        "aria-roledescription": "sortable",
+        "aria-describedby": "",
+      },
+      listeners: undefined,
+    };
+
+    const { rerender } = render(
+      <div role="list">
+        <RowCard
+          row={ROW}
+          entityLabel="track"
+          dragHandle={dragHandle}
+          reorder={{
+            index: 1,
+            count: 3,
+            onMoveUp: () => {},
+            onMoveDown: () => {},
+          }}
+        />
+      </div>
+    );
+
+    const moveUp = screen.getByRole("button", {
+      name: "Move Midnight Echo up",
+    });
+    moveUp.focus();
+    fireEvent.click(moveUp);
+
+    rerender(
+      <div role="list">
+        <RowCard
+          row={ROW}
+          entityLabel="track"
+          dragHandle={dragHandle}
+          reorder={{
+            index: 0,
+            count: 3,
+            onMoveUp: () => {},
+            onMoveDown: () => {},
+          }}
+        />
+      </div>
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: "Move Midnight Echo up" })
+        .hasAttribute("disabled")
+    ).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Move Midnight Echo down" })
+    );
+  });
 });
