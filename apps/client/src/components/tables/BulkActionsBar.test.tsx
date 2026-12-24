@@ -154,13 +154,15 @@ describe("BulkActionsBar", () => {
   });
 
   it("syncs wrapped desktop bar height into --bulk-bar-height on body and clears it on unmount", () => {
-    let resizeCallback: ResizeObserverCallback | null = null;
+    const observer: { callback: ResizeObserverCallback | null } = {
+      callback: null,
+    };
     const disconnect = mock();
     stubGlobal(
       "ResizeObserver",
       class {
         constructor(cb: ResizeObserverCallback) {
-          resizeCallback = cb;
+          observer.callback = cb;
         }
         observe() {}
         disconnect() {
@@ -179,7 +181,8 @@ describe("BulkActionsBar", () => {
       ({
         height: 92.4,
       }) as DOMRect;
-    resizeCallback?.([], {} as ResizeObserver);
+    expect(observer.callback).not.toBeNull();
+    observer.callback?.([], {} as ResizeObserver);
 
     expect(document.body.style.getPropertyValue("--bulk-bar-height")).toBe(
       "calc(93px + 2rem)"
