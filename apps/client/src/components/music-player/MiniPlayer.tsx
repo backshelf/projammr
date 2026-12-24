@@ -107,7 +107,6 @@ export function MiniPlayer() {
 
       <button
         type={"button"}
-        aria-label={"Now playing"}
         onClick={openFromCover}
         onPointerDownCapture={startPull}
         onClickCapture={swallowPullClick}
@@ -145,6 +144,7 @@ export function MiniPlayer() {
             </span>
           </span>
         </TrackCell>
+        <span className={"sr-only"}> — Now playing</span>
       </button>
 
       {labAltering && (

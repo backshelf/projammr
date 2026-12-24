@@ -1,6 +1,10 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import {
+  expectLabelInName,
+  getAccessibleName,
+} from "@workspace/test/label-in-name";
 import { CLOSED, coverArrived, OPENED_FROM_COVER } from "./now-playing-state";
 import { NowPlayingProvider, useNowPlaying } from "./now-playing-context";
 
@@ -87,6 +91,9 @@ describe("MiniPlayer flick velocity and NowPlaying coverArrived guard", () => {
         <Probe />
       </NowPlayingProvider>
     );
+    const trackButton = screen.getByRole("button", { name: /Midnight/ });
+    expectLabelInName(trackButton);
+    expect(getAccessibleName(trackButton)).toContain("Now playing");
     expect(capturedOnDragEnd).toBeTruthy();
 
     // 42px travel (> 40 FLICK_DISTANCE, < 48 PULL_REACH) with slow 100 px/s (0.1 px/ms < 0.6)

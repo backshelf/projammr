@@ -122,7 +122,6 @@ export function RackEq() {
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              aria-label={`Decrease band ${selectedBandIndex + 1} Q`}
               className={BAND_ACTION_BUTTON}
               onClick={() =>
                 setEqBand(selectedBandIndex, {
@@ -131,10 +130,13 @@ export function RackEq() {
               }
             >
               Q −
+              <span className="sr-only">
+                {" — decrease band "}
+                {selectedBandIndex + 1} Q
+              </span>
             </button>
             <button
               type="button"
-              aria-label={`Increase band ${selectedBandIndex + 1} Q`}
               className={BAND_ACTION_BUTTON}
               onClick={() =>
                 setEqBand(selectedBandIndex, {
@@ -143,6 +145,10 @@ export function RackEq() {
               }
             >
               Q +
+              <span className="sr-only">
+                {" — increase band "}
+                {selectedBandIndex + 1} Q
+              </span>
             </button>
             <button
               type="button"
@@ -159,7 +165,6 @@ export function RackEq() {
             </button>
             <button
               type="button"
-              aria-label={`Disable band ${selectedBandIndex + 1}`}
               className={BAND_ACTION_BUTTON}
               onClick={() => {
                 setEqBand(selectedBandIndex, { kind: "off" });
@@ -167,6 +172,10 @@ export function RackEq() {
               }}
             >
               Off
+              <span className="sr-only">
+                {" — disable band "}
+                {selectedBandIndex + 1}
+              </span>
             </button>
           </div>
         </div>

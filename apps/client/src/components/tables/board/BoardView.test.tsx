@@ -158,11 +158,11 @@ describe("BoardView", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: "Change status" }).textContent
+      screen.getByRole("button", { name: /change status/i }).textContent
     ).toMatch(/idea/i);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+      fireEvent.click(screen.getByRole("button", { name: /change status/i }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: "Mixing" }));
@@ -170,19 +170,19 @@ describe("BoardView", () => {
 
     expect(onMoveCard).toHaveBeenCalledWith(20, 2);
     expect(
-      screen.getByRole("button", { name: "Change status" }).textContent
+      screen.getByRole("button", { name: /change status/i }).textContent
     ).toMatch(/mixing/i);
 
     shouldSucceed = false;
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+      fireEvent.click(screen.getByRole("button", { name: /change status/i }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: "Idea" }));
     });
 
     expect(
-      screen.getByRole("button", { name: "Change status" }).textContent
+      screen.getByRole("button", { name: /change status/i }).textContent
     ).toMatch(/mixing/i);
   });
 

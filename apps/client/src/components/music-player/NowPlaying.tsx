@@ -505,15 +505,12 @@ function SecondaryRow({
             selectedAudioId={current.trackAudio.id}
             onSelect={onSelectVersion}
           >
-            <button
-              type={"button"}
-              aria-label={"Versions"}
-              className={STUDIO_PILL}
-            >
+            <button type={"button"} className={STUDIO_PILL}>
               <VersionsIcon aria-hidden />
               <span className={"tabular-nums"}>
                 v{current.trackAudio.version}
               </span>
+              <span className={"sr-only"}> Versions</span>
               <ChevronDown className={"size-3 text-ink-faint"} aria-hidden />
             </button>
           </TrackAudioDropdown>

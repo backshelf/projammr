@@ -10,6 +10,10 @@ import {
 import { CanvasRootProvider } from "@workspace/ui/components/layout/scroll-root";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
+  expectLabelInName,
+  getVisibleText,
+} from "@workspace/test/label-in-name";
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -114,11 +118,11 @@ describe("GridSections", () => {
     it("withholds add-in-group without newRow or for viewers", () => {
       happyDOM.setURL(GROUPED_URL);
       const noNewRow = renderGrid(undefined, undefined, grouped);
-      expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^\+ Add to/ })).toBeNull();
       noNewRow.unmount();
 
       renderGrid("viewer", undefined, { ...grouped, newRow });
-      expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^\+ Add to/ })).toBeNull();
     });
 
     it("opens a locked group-seeded draft, creates the row, and closes the draft", async () => {
@@ -128,13 +132,17 @@ describe("GridSections", () => {
         newRow,
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Add to Pop" }));
+      const addButton = screen.getByRole("button", { name: "+ Add to Pop" });
+      expectLabelInName(addButton);
+      fireEvent.click(addButton);
       const seeded = draftInputs(container).find((input) => input.value);
       expect(seeded?.value).toBe("Pop");
       expect(seeded?.closest("[inert]")).not.toBeNull();
-      expect(
-        screen.getByRole("button", { name: "Add to Pop" }).textContent
-      ).toBe("Cancel");
+      const cancelButton = screen.getByRole("button", {
+        name: "Cancel adding to Pop",
+      });
+      expectLabelInName(cancelButton);
+      expect(getVisibleText(cancelButton)).toBe("Cancel");
 
       const title = draftInputs(container).find((input) => !input.value);
       fireEvent.change(title!, { target: { value: "Fresh" } });
@@ -143,9 +151,9 @@ describe("GridSections", () => {
       });
 
       expect(onCreate).toHaveBeenCalledWith({ title: "Fresh", genre: "Pop" });
-      expect(
-        screen.getByRole("button", { name: "Add to Pop" }).textContent
-      ).toBe("+ Add");
+      const restoredAdd = screen.getByRole("button", { name: "+ Add to Pop" });
+      expectLabelInName(restoredAdd);
+      expect(getVisibleText(restoredAdd)).toBe("+ Add");
     });
 
     it("cancels an open draft from the same button", () => {
@@ -154,12 +162,14 @@ describe("GridSections", () => {
         ...grouped,
         newRow,
       });
-      const add = screen.getByRole("button", { name: "Add to Pop" });
+      const add = screen.getByRole("button", { name: "+ Add to Pop" });
 
       fireEvent.click(add);
+      expectLabelInName(add);
       fireEvent.click(add);
 
-      expect(add.textContent).toBe("+ Add");
+      expectLabelInName(add);
+      expect(getVisibleText(add)).toBe("+ Add");
       expect(onCreate).not.toHaveBeenCalled();
     });
 

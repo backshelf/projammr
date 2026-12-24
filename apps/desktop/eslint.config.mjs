@@ -4,6 +4,7 @@ import globals from "globals";
 import eslintConfigPrettier from "eslint-config-prettier";
 import { reactRefresh } from "eslint-plugin-react-refresh";
 import { designTokens } from "@workspace/eslint-config/design-tokens";
+import { labelInName } from "@workspace/eslint-config/label-in-name";
 import { reactConfig } from "@workspace/eslint-config/react";
 import { reactHooksConfig } from "@workspace/eslint-config/react-hooks";
 import tseslint from "@workspace/eslint-config/typescript";
@@ -76,6 +77,10 @@ export default defineConfig(
   {
     files: ["src/**/*.{ts,tsx}"],
     ...designTokens,
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ...labelInName,
   },
   eslintConfigPrettier
 );

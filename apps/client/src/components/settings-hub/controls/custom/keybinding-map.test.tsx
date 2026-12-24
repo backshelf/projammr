@@ -44,7 +44,7 @@ function capture(id: string, key: string, init: object = {}) {
   );
   fireEvent.keyDown(
     screen.getByRole("button", {
-      name: `Press the new keys for ${labelOf(id)}`,
+      name: `Press keys… for ${labelOf(id)}`,
     }),
     { key, ...init }
   );
@@ -90,7 +90,7 @@ describe("KeybindingMapControl (app shortcuts)", () => {
 
     fireEvent.keyDown(
       screen.getByRole("button", {
-        name: `Press the new keys for ${labelOf("toggle-lab")}`,
+        name: `Press keys… for ${labelOf("toggle-lab")}`,
       }),
       { key: "F9" }
     );

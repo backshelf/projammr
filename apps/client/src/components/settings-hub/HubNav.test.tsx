@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 import type { ComponentProps } from "react";
 import type { HubNavSection } from "@/components/settings-hub/HubNav";
 
@@ -100,7 +101,10 @@ describe("HubNav", () => {
       />
     );
 
-    const trigger = screen.getByRole("button", { name: "Jump to section" });
+    const trigger = screen.getByRole("button", {
+      name: "Jump to section · Appearance",
+    });
+    expectLabelInName(trigger);
     expect(trigger.textContent).toContain("Appearance");
 
     fireEvent.click(trigger);
@@ -114,8 +118,9 @@ describe("HubNav", () => {
       />
     );
     const projectTrigger = screen.getByRole("button", {
-      name: "Jump to section",
+      name: "Jump to section · Members",
     });
+    expectLabelInName(projectTrigger);
     expect(projectTrigger.textContent).toContain("Members");
   });
 });

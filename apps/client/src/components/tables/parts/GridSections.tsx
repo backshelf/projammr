@@ -388,7 +388,6 @@ export function GridSections<
             {seed && (
               <button
                 type="button"
-                aria-label={`Add to ${section.label}`}
                 className="ml-3 font-normal text-art hover:underline"
                 onPointerDown={() => armSection(section.key)}
                 onFocus={() => armSection(section.key)}
@@ -398,6 +397,11 @@ export function GridSections<
                 onClick={() => setAddingInGroup(isAdding ? null : section.key)}
               >
                 {isAdding ? "Cancel" : "+ Add"}
+                <span className="sr-only">
+                  {isAdding
+                    ? ` adding to ${section.label}`
+                    : ` to ${section.label}`}
+                </span>
               </button>
             )}
             {drillIn && (

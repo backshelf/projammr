@@ -169,7 +169,6 @@ export function HubNav({
               <Button
                 type="button"
                 variant="outline"
-                aria-label="Jump to section"
                 className="mb-6 flex min-h-11 w-full items-center justify-between gap-2 px-3 font-normal text-ink-soft"
               >
                 <span className="min-w-0 truncate">
