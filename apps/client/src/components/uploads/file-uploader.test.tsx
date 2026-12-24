@@ -244,12 +244,143 @@ describe("FileUploader attach", () => {
     expect(view.getByRole("status")).toBe(status);
   });
 
-  it("announces upload failures in the persistent live region", async () => {
+  it("announces specific upload failures in the persistent live region", async () => {
     uploadAsset.mockResolvedValue({ error: "too big" });
     const view = await drop({ attachTo: "project", parentId: 3 });
     const status = view.getByRole("status");
+    await waitFor(() => expect(status.textContent).toBe("take.wav: too big"));
+  });
+
+  it("displays the failure reason with Retry and Dismiss buttons and retries with the same File", async () => {
+    uploadAsset
+      .mockResolvedValueOnce({ error: "Network connection lost" })
+      .mockResolvedValueOnce({ id: 5, name: "take.wav" });
+
+    const view = render(
+      <MotionProvider>
+        <FileUploader />
+      </MotionProvider>
+    );
+    const input =
+      view.container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const inputClick = mock();
+    input.click = inputClick;
+
+    const file = new File(["x"], "take.wav", { type: "audio/wav" });
+    fireEvent.change(input, { target: { files: [file] } });
+
     await waitFor(() =>
-      expect(status.textContent).toBe("take.wav: Upload failed")
+      expect(view.getByText("Network connection lost")).not.toBeNull()
+    );
+    const retryBtn = view.getByRole("button", { name: "Retry" });
+    const dismissBtn = view.getByRole("button", { name: "Dismiss" });
+    expect(retryBtn.className).toContain("coarse:min-h-11");
+    expect(dismissBtn.className).toContain("coarse:min-h-11");
+
+    fireEvent.click(retryBtn);
+    expect(inputClick).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(uploadAsset).toHaveBeenCalledTimes(2));
+    expect(uploadAsset.mock.calls[1]?.[0]).toBe(file);
+    await waitFor(() =>
+      expect(view.container.querySelector("[data-state=done]")).not.toBeNull()
+    );
+  });
+
+  it("removes the failed row on Dismiss without opening the file picker", async () => {
+    uploadAsset.mockResolvedValue({ error: "Network connection lost" });
+    const view = await drop({});
+    const input =
+      view.container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const inputClick = mock();
+    input.click = inputClick;
+
+    const dismissBtn = await waitFor(() =>
+      view.getByRole("button", { name: "Dismiss" })
+    );
+    fireEvent.click(dismissBtn);
+
+    expect(inputClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(view.queryByText("take.wav")).toBeNull());
+  });
+
+  it("holds the row in attaching until onUploaded settles and retries only onUploaded on failure", async () => {
+    let resolveFirstAttach!: (value: { error: string }) => void;
+    let resolveSecondAttach!: (value: undefined) => void;
+    const onUploaded = mock()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ error: string }>((resolve) => {
+            resolveFirstAttach = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            resolveSecondAttach = resolve;
+          })
+      );
+
+    const view = await drop({ attachTo: "track", parentId: 3, onUploaded });
+    const status = view.getByRole("status");
+
+    await waitFor(() =>
+      expect(view.getByText("ATTACHING TO TRACK")).not.toBeNull()
+    );
+    expect(
+      view.container.querySelector("[data-state=processing]")
+    ).not.toBeNull();
+    expect(view.container.querySelector("[data-state=done]")).toBeNull();
+    expect(status.textContent).toBe("Attaching take.wav");
+
+    await act(async () => {
+      resolveFirstAttach({ error: "Uploaded, but could not link to track" });
+    });
+
+    await waitFor(() =>
+      expect(
+        view.getByText("Uploaded, but could not link to track")
+      ).not.toBeNull()
+    );
+    expect(view.container.querySelector("[data-state=error]")).not.toBeNull();
+    expect(view.container.querySelector("[data-state=done]")).toBeNull();
+    expect(status.textContent).toBe(
+      "take.wav: Uploaded, but could not link to track"
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(2));
+    expect(uploadAsset).toHaveBeenCalledTimes(1);
+    expect(onUploaded.mock.calls[1]?.[0]).toEqual({ id: 5, name: "take.wav" });
+    expect(status.textContent).toBe("Retrying attach for take.wav");
+
+    await act(async () => {
+      resolveSecondAttach(undefined);
+    });
+    await waitFor(() =>
+      expect(view.container.querySelector("[data-state=done]")).not.toBeNull()
+    );
+    expect(status.textContent).toBe("Uploaded take.wav");
+  });
+
+  it("retries attachAssetTo without re-uploading bytes when attachAssetTo fails", async () => {
+    attachAssetTo
+      .mockResolvedValueOnce({ error: "nope" })
+      .mockResolvedValueOnce({ id: 5 });
+
+    const view = await drop({ attachTo: "project", parentId: 3 });
+
+    await waitFor(() => expect(view.getByText("nope")).not.toBeNull());
+    expect(uploadAsset).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(attachAssetTo).toHaveBeenCalledTimes(2));
+    expect(uploadAsset).toHaveBeenCalledTimes(1);
+    expect(attachAssetTo.mock.calls[1]).toEqual([5, "project", 3]);
+    await waitFor(() =>
+      expect(view.container.querySelector("[data-state=done]")).not.toBeNull()
     );
   });
 });
