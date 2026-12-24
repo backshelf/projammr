@@ -97,6 +97,7 @@ function PlayerDeck({
     <div
       data-slot={"music-player"}
       data-bare={bare ? "" : undefined}
+      data-floating={detached ? "" : undefined}
       className={cn(DECK_BASE, className)}
       style={art}
     >

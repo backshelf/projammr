@@ -168,6 +168,10 @@ describe("MusicPlayer", () => {
     expect(container.querySelector("[data-slot='music-player']")).toBeNull();
 
     rerender(wrap(makeStore(track), <MusicPlayer />, false));
+    const floatingDeck = container.querySelector(
+      "[data-slot='music-player'][data-floating]"
+    );
+    expect(floatingDeck).toBeTruthy();
     expect(container.querySelector("[data-bare]")).toBeTruthy();
     expect(screen.getByText("Night Mix")).toBeTruthy();
     expect(screen.getByText("v4")).toBeTruthy();
@@ -180,7 +184,9 @@ describe("MusicPlayer", () => {
     expect(container.querySelector("[data-slot='music-player']")).toBeNull();
 
     rerender(wrap(makeStore(track), <MusicPlayer placement="sidebar" />, true));
-    expect(container.querySelector("[data-slot='music-player']")).toBeTruthy();
+    const sidebarDeck = container.querySelector("[data-slot='music-player']");
+    expect(sidebarDeck).toBeTruthy();
+    expect(sidebarDeck?.hasAttribute("data-floating")).toBe(false);
     expect(screen.getByText("Covers & Remixes · Alex")).toBeTruthy();
   });
 

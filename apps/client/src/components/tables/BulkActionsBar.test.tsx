@@ -147,6 +147,47 @@ describe("BulkActionsBar", () => {
     expect(wrapper.className).toContain("z-30");
     expect(wrapper.className).not.toContain("z-50");
     expect(wrapper.className).toContain("md:pl-76");
+    expect(
+      container.querySelector('[data-slot="bulk-bar-desktop"]')
+    ).not.toBeNull();
+    expect(container.querySelector('[data-slot="bulk-bar-mobile"]')).toBeNull();
+  });
+
+  it("syncs wrapped desktop bar height into --bulk-bar-height on body and clears it on unmount", () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const disconnect = mock();
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          resizeCallback = cb;
+        }
+        observe() {}
+        disconnect() {
+          disconnect();
+        }
+      }
+    );
+
+    const { container, unmount } = renderBar();
+    const bar = container.querySelector(
+      '[data-slot="bulk-bar-desktop"]'
+    ) as HTMLElement;
+    expect(bar).not.toBeNull();
+
+    bar.getBoundingClientRect = () =>
+      ({
+        height: 92.4,
+      }) as DOMRect;
+    resizeCallback?.([], {} as ResizeObserver);
+
+    expect(document.body.style.getPropertyValue("--bulk-bar-height")).toBe(
+      "calc(93px + 2rem)"
+    );
+
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(document.body.style.getPropertyValue("--bulk-bar-height")).toBe("");
   });
 });
 

@@ -35,7 +35,7 @@ import { Label as FieldLabel } from "@workspace/ui/components/label";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { FADE, LEAVE, m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { sheetPrimitives } from "./cards/RowActionSheet";
 import { PriorityBadge } from "./Priority";
@@ -317,8 +317,9 @@ function LabelSubmenus({
  *
  * The bar wraps within the viewport rather than growing past it: centred, an
  * over-wide child overflows both edges at once and the left half of it is
- * unreachable. On a phone it also sits above whatever is docked to the bottom
- * edge (`--dock`), which is zero at every width that has no dock. The Labels
+ * unreachable. On a phone it sits above the phone dock (`--dock`), and on
+ * desktop `data-slot="bulk-bar-desktop"` contributes its height to `--dock`
+ * so scroll containers keep focused controls clear of it. The Labels
  * menu nests a sub-menu per side (add / remove); on a phone that nesting is a
  * disclosure inline in the bar rather than a floating flyout, reusing the
  * same primitives the row action sheet turns its own sub-menus into.
@@ -377,6 +378,38 @@ export function BulkActionsBar({
   const [busy, setBusy] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const isMobile = useIsMobile();
+  const desktopBarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = desktopBarRef.current;
+    if (isMobile || !el) return;
+
+    const syncHeight = () => {
+      const height = el.getBoundingClientRect().height;
+      if (height > 0) {
+        // Reserve the bar's measured height plus its bottom-6 (1.5rem) offset
+        // and 0.5rem focus-ring clearance.
+        document.body.style.setProperty(
+          "--bulk-bar-height",
+          `calc(${Math.ceil(height)}px + 2rem)`
+        );
+      }
+    };
+
+    syncHeight();
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        document.body.style.removeProperty("--bulk-bar-height");
+      };
+    }
+
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      document.body.style.removeProperty("--bulk-bar-height");
+    };
+  }, [isMobile]);
   const run = async (fn: () => void | Promise<void>) => {
     setBusy(true);
     try {
@@ -612,7 +645,11 @@ export function BulkActionsBar({
           </Button>
         </div>
       ) : (
-        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 py-2 shadow-float backdrop-blur-[20px] phone:backdrop-blur-md">
+        <div
+          ref={desktopBarRef}
+          data-slot="bulk-bar-desktop"
+          className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 py-2 shadow-float backdrop-blur-[20px] phone:backdrop-blur-md"
+        >
           <span className="text-small font-medium">{countLabel}</span>
 
           {canSelectAllMatching && !allMatching && (
