@@ -152,7 +152,7 @@ describe("ShareMasthead", () => {
     ).toBeTruthy();
     expect(screen.queryByTestId("wave")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
