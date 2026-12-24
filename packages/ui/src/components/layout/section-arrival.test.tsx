@@ -3,6 +3,7 @@ import { SectionArrival } from "@workspace/ui/components/layout/section-arrival"
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { useRef, type ReactNode } from "react";
 
 /**
@@ -104,5 +105,57 @@ describe("SectionArrival", () => {
 
     await reachTheSection();
     expect(section.hasAttribute("data-arrival")).toBe(false);
+  });
+
+  it("keeps a waiting section hidden and offset after LazyMotion features resolve asynchronously", async () => {
+    type MotionFeatures =
+      typeof import("@workspace/ui/components/motion-features").default;
+    let resolveFeatures!: (features: MotionFeatures) => void;
+    const deferred = new Promise<MotionFeatures>((resolve) => {
+      resolveFeatures = resolve;
+    });
+
+    function DeferredCanvas({ children }: { children: ReactNode }) {
+      const ref = useRef<HTMLDivElement>(null);
+      return (
+        <LazyMotion features={() => deferred} strict>
+          <MotionConfig reducedMotion="user">
+            <div ref={ref}>
+              <CanvasRootProvider containerRef={ref}>
+                {children}
+              </CanvasRootProvider>
+            </div>
+          </MotionConfig>
+        </LazyMotion>
+      );
+    }
+
+    placeSectionAt(CANVAS_BOTTOM + 400);
+    const { container } = render(
+      <DeferredCanvas>
+        <SectionArrival>
+          <p>{"four sessions"}</p>
+        </SectionArrival>
+      </DeferredCanvas>
+    );
+    const section = container.querySelector("section") as HTMLElement;
+
+    expect(section.getAttribute("data-arrival")).toBe("waiting");
+    expect(section.style.opacity).toBe("0");
+    expect(section.style.transform).toBe("translateY(12px)");
+
+    const features = (await import("@workspace/ui/components/motion-features"))
+      .default;
+    await act(async () => {
+      resolveFeatures(features);
+      await deferred;
+    });
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+
+    expect(section.getAttribute("data-arrival")).toBe("waiting");
+    expect(section.style.opacity).toBe("0");
+    expect(section.style.transform).toBe("translateY(12px)");
   });
 });
