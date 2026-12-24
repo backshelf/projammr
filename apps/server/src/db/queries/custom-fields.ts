@@ -25,7 +25,14 @@ import {
   type FieldValue,
   type ValueRows,
 } from "./custom-field-types.js";
-import type { Facets, GroupKey, TableJoin } from "./pagination.js";
+import {
+  type ConcurrencyLimiter,
+  createConcurrencyLimiter,
+  type Facets,
+  type GroupKey,
+  settleAll,
+  type TableJoin,
+} from "./pagination.js";
 
 /*
  * Custom fields: a project's own typed fields on its tracks and collections.
@@ -616,9 +623,11 @@ export type FieldListing = {
   /**
    * Row counts per option of every select field, keyed by `cf_<id>`. Each is
    * counted against `where` (the listing's built-in filters) and every other
-   * field filter, excluding its own, the way the built-in facets are.
+   * field filter, excluding its own, the way the built-in facets are. Runs each
+   * field query through `limit` (or a default bounded limiter) so projects with
+   * many faceted fields do not saturate the connection pool.
    */
-  facets(where: SQL | undefined): Promise<Facets>;
+  facets(where: SQL | undefined, limit?: ConcurrencyLimiter): Promise<Facets>;
 };
 
 /** A query value as a filter reads it; MCP may pass a number or a boolean. */
@@ -715,25 +724,27 @@ export async function fieldListing(
       };
     },
 
-    async facets(builtIn) {
+    async facets(builtIn, limit = createConcurrencyLimiter()) {
       const faceted = fields.filter((field) => fieldType(field).facets);
-      const counted = await Promise.all(
-        faceted.map(async (field) => {
-          const key = fieldKey(field.id);
-          const facet = alias(customFieldValues, "cf_facet");
-          const value = facet[fieldType(field).column];
-          const rows = await db
-            .select({ key: value, value: count() })
-            .from(facet)
-            .innerJoin(owner.table, eq(facet[owner.valueKey], owner.id))
-            .where(and(eq(facet.fieldId, field.id), builtIn, where(key)))
-            .groupBy(value);
-          const counts: Record<string, number> = {};
-          for (const row of rows) {
-            if (row.key != null) counts[String(row.key)] = row.value;
-          }
-          return [key, counts] as const;
-        })
+      const counted = await settleAll(
+        faceted.map((field) =>
+          limit(async () => {
+            const key = fieldKey(field.id);
+            const facet = alias(customFieldValues, "cf_facet");
+            const value = facet[fieldType(field).column];
+            const rows = await db
+              .select({ key: value, value: count() })
+              .from(facet)
+              .innerJoin(owner.table, eq(facet[owner.valueKey], owner.id))
+              .where(and(eq(facet.fieldId, field.id), builtIn, where(key)))
+              .groupBy(value);
+            const counts: Record<string, number> = {};
+            for (const row of rows) {
+              if (row.key != null) counts[String(row.key)] = row.value;
+            }
+            return [key, counts] as const;
+          })
+        )
       );
       return Object.fromEntries(counted);
     },
