@@ -1,6 +1,5 @@
 import { ClientCommandBar } from "@/components/command-bar/ClientCommandBar";
 import { CommandPaletteMount } from "@/components/command-palette/CommandPaletteMount";
-import { CommandPaletteRecents } from "@/components/command-palette/CommandPaletteRecents";
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-context";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { DeepLinkProvider } from "@/components/deep-link/DeepLinkProvider";
@@ -28,7 +27,6 @@ import { parseId } from "@/lib/route-pattern";
 import { cachedPolicies } from "@/lib/policies/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import { cookies } from "next/headers";
-import { Suspense } from "react";
 
 /**
  * The signed-in shell: sidebar, player, dock and the command registry and
@@ -107,14 +105,15 @@ export default async function AppLayout({
                         <ShortcutsOverlay />
                         <AppSidebar
                           hasCurrentProject={currentProjectId != null}
+                          currentProjectId={currentProjectId}
                         />
                         <MusicPlayer />
                         <NowPlayingHost />
                         <FloatingSidebarReveal />
                         <Dock currentProjectId={currentProjectId} />
-                        <Suspense fallback={<CommandPaletteMount />}>
-                          <CommandPaletteRecents />
-                        </Suspense>
+                        <CommandPaletteMount
+                          currentProjectId={currentProjectId}
+                        />
                         <main
                           id={"main-content"}
                           tabIndex={-1}

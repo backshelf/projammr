@@ -4,13 +4,15 @@ import { useCommandPalette } from "@/components/command-palette/command-palette-
 import { DIALOG_SCOPE, type CommandScope } from "@/components/commands/define";
 import { COMMANDS } from "@/components/commands/index";
 import { clientKeyOverrides } from "@/components/commands/key-overrides";
-import { routeTrackFrom } from "@/components/commands/tracks";
 import type {
   ActionContext,
   Command,
   CommandContext,
   ListedCommand,
+  RouteTrack,
 } from "@/components/commands/types";
+import { roleSatisfies } from "@/lib/roles";
+import type { MemberRole } from "@workspace/api/api";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
 import {
   useCurrentTrack,
@@ -281,17 +283,24 @@ export function CommandRegistry({
   return <RegistryContext value={core}>{children}</RegistryContext>;
 }
 
-/** The fields of the context only the palette's server-rendered recents know. */
-export type PublishedCommandContext = {
-  /** The project the fields describe: the `currentProject` cookie's. */
+type Owned<T> = { owner: symbol; value: T };
+
+type PublishedProjectRole = {
   projectId: number;
   canEdit: boolean;
-  allTracks: readonly { id: number; title: string; archived: boolean }[];
 };
 
-const PublishContext = createContext<Dispatch<
-  SetStateAction<PublishedCommandContext | null>
-> | null>(null);
+type PublishedRouteTrack = {
+  projectId: number;
+  track: RouteTrack;
+};
+
+type CommandContextBridge = {
+  setProjectRole: (owner: symbol, entry: PublishedProjectRole | null) => void;
+  setRouteTrack: (owner: symbol, entry: PublishedRouteTrack | null) => void;
+};
+
+const CommandBridgeContext = createContext<CommandContextBridge | null>(null);
 
 type ShortcutsOverlayState = {
   open: boolean;
@@ -317,8 +326,38 @@ const OUTSIDE_A_PROJECT: ParsedRoute = { kind: "not-found" };
  */
 export function CommandProvider({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [published, setPublished] = useState<PublishedCommandContext | null>(
-    null
+  const [projectRoleOwned, setProjectRoleOwned] =
+    useState<Owned<PublishedProjectRole> | null>(null);
+  const [routeTrackOwned, setRouteTrackOwned] =
+    useState<Owned<PublishedRouteTrack> | null>(null);
+
+  const setProjectRole = useCallback(
+    (owner: symbol, entry: PublishedProjectRole | null) => {
+      setProjectRoleOwned((current) => {
+        if (entry === null) {
+          return current?.owner === owner ? null : current;
+        }
+        return { owner, value: entry };
+      });
+    },
+    []
+  );
+
+  const setRouteTrack = useCallback(
+    (owner: symbol, entry: PublishedRouteTrack | null) => {
+      setRouteTrackOwned((current) => {
+        if (entry === null) {
+          return current?.owner === owner ? null : current;
+        }
+        return { owner, value: entry };
+      });
+    },
+    []
+  );
+
+  const bridge = useMemo<CommandContextBridge>(
+    () => ({ setProjectRole, setRouteTrack }),
+    [setProjectRole, setRouteTrack]
   );
 
   const router = useRouter();
@@ -341,17 +380,21 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   const formatters = useFormat();
   const { toggleSidebar } = useSidebar();
 
-  // The recents come from the `currentProject` cookie, which can name a
-  // different project from the URL's: they describe this one only when the
-  // two agree.
-  const projectFields =
-    published !== null && published.projectId === projectId ? published : null;
-  const canEdit = projectFields?.canEdit ?? false;
-  const allTracks = projectFields?.allTracks;
-  const routeTrack = useMemo(
-    () => (allTracks ? routeTrackFrom(route, allTracks) : null),
-    [route, allTracks]
-  );
+  const publishedProjectRole = projectRoleOwned?.value ?? null;
+  const canEdit =
+    publishedProjectRole !== null &&
+    publishedProjectRole.projectId === projectId
+      ? publishedProjectRole.canEdit
+      : false;
+
+  const publishedRouteTrack = routeTrackOwned?.value ?? null;
+  const routeTrack =
+    route.kind === "track" &&
+    publishedRouteTrack !== null &&
+    publishedRouteTrack.projectId === projectId &&
+    publishedRouteTrack.track.id === route.trackId
+      ? publishedRouteTrack.track
+      : null;
 
   const context = useMemo<ActionContext>(
     () => ({
@@ -413,7 +456,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <PublishContext value={setPublished}>
+    <CommandBridgeContext value={bridge}>
       <ShortcutsOverlayContext value={overlay}>
         <CommandRegistry
           commands={COMMANDS}
@@ -423,7 +466,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
           <ModalScopeBridge>{children}</ModalScopeBridge>
         </CommandRegistry>
       </ShortcutsOverlayContext>
-    </PublishContext>
+    </CommandBridgeContext>
   );
 }
 
@@ -490,17 +533,54 @@ export function useCommandScope<Surface>(
   }, [core, scope.name, active, modal, onTop]);
 }
 
-/** Publishes the palette recents' fields into the context; `null` withdraws them. */
-export function usePublishCommandContext(
-  fields: PublishedCommandContext | null
-) {
-  const publish = use(PublishContext);
+/**
+ * Hands the active project's role up to `CommandProvider` so project-scoped
+ * commands know `canEdit` without waiting on command palette data.
+ */
+export function CommandProjectRole({
+  projectId,
+  role,
+}: {
+  projectId: number;
+  role: MemberRole;
+}) {
+  const setProjectRole = use(CommandBridgeContext)?.setProjectRole;
+  const ownerRef = useRef<symbol | null>(null);
+  const canEdit = roleSatisfies(role, "editor");
 
   useEffect(() => {
-    if (!publish) return;
-    publish(fields);
-    return () => publish(null);
-  }, [publish, fields]);
+    if (!setProjectRole) return;
+    const owner = (ownerRef.current ??= Symbol("command-project-role"));
+    setProjectRole(owner, { projectId, canEdit });
+    return () => setProjectRole(owner, null);
+  }, [setProjectRole, projectId, canEdit]);
+
+  return null;
+}
+
+/**
+ * Hands the active track route's metadata up to `CommandProvider` so track
+ * archive and unarchive commands work before the command palette opens.
+ */
+export function CommandRouteTrack({
+  projectId,
+  track,
+}: {
+  projectId: number;
+  track: RouteTrack;
+}) {
+  const setRouteTrack = use(CommandBridgeContext)?.setRouteTrack;
+  const ownerRef = useRef<symbol | null>(null);
+  const { id, title, archived } = track;
+
+  useEffect(() => {
+    if (!setRouteTrack) return;
+    const owner = (ownerRef.current ??= Symbol("command-route-track"));
+    setRouteTrack(owner, { projectId, track: { id, title, archived } });
+    return () => setRouteTrack(owner, null);
+  }, [setRouteTrack, projectId, id, title, archived]);
+
+  return null;
 }
 
 /** Every command with its live keys and whether it can run now. */

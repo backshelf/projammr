@@ -61,13 +61,14 @@ const { DIALOG_SCOPE, defineCommands, defineScope, GLOBAL, NOW_PLAYING_SCOPE } =
   await import("@/components/commands/define");
 const NO_SURFACE = {};
 const {
+  CommandProjectRole,
   CommandProvider,
   CommandRegistry,
+  CommandRouteTrack,
   ModalScopeBridge,
   useActionContext,
   useCommandScope,
   useCommands,
-  usePublishCommandContext,
   useRunCommand,
 } = await import("@/components/commands/provider");
 const { SettingsProvider } = await import("@/lib/settings/provider");
@@ -427,34 +428,86 @@ describe("CommandProvider", () => {
     current.value = null;
   });
 
-  /** Reads the live `ActionContext` and publishes recents fields, so a test
-   *  can assert what the provider resolved without reaching into its internals. */
-  function Probe({
-    published,
-  }: {
-    published: { projectId: number; canEdit: boolean; allTracks: [] } | null;
-  }) {
-    usePublishCommandContext(published);
+  /** Reads the live `ActionContext` so tests can assert what the provider resolved. */
+  function Probe() {
     const ctx = useActionContext();
-    return <span data-testid="can-edit">{ctx.canEdit ? "true" : "false"}</span>;
+    const commands = useCommands();
+    const archiveAvailable =
+      commands.find((c) => c.id === "archive-track")?.available ?? false;
+    const unarchiveAvailable =
+      commands.find((c) => c.id === "unarchive-track")?.available ?? false;
+    return (
+      <div>
+        <span data-testid="can-edit">{ctx.canEdit ? "true" : "false"}</span>
+        <span data-testid="route-track">
+          {ctx.routeTrack
+            ? `${ctx.routeTrack.id}:${ctx.routeTrack.title ?? ""}:${ctx.routeTrack.archived}`
+            : "none"}
+        </span>
+        <span data-testid="archive-available">
+          {archiveAvailable ? "true" : "false"}
+        </span>
+        <span data-testid="unarchive-available">
+          {unarchiveAvailable ? "true" : "false"}
+        </span>
+      </div>
+    );
   }
 
-  it("ignores a published context for a different project and adopts it once the project matches", () => {
+  it("ignores a published project role for a different project and adopts it once the project matches", () => {
     current.value = { projectId: 7, route: { kind: "project" } };
+    const editorRole = "editor" as const;
 
     const { getByTestId, rerender } = render(
       <CommandProvider>
-        <Probe published={{ projectId: 9, canEdit: true, allTracks: [] }} />
+        <CommandProjectRole projectId={9} role={editorRole} />
+        <Probe />
       </CommandProvider>
     );
     expect(getByTestId("can-edit").textContent).toBe("false");
 
     rerender(
       <CommandProvider>
-        <Probe published={{ projectId: 7, canEdit: true, allTracks: [] }} />
+        <CommandProjectRole projectId={7} role={editorRole} />
+        <Probe />
       </CommandProvider>
     );
     expect(getByTestId("can-edit").textContent).toBe("true");
+  });
+
+  it("publishes routeTrack from the active track route so archive and unarchive commands work without palette preloading", () => {
+    current.value = { projectId: 7, route: { kind: "track", trackId: 42 } };
+    const editorRole = "editor" as const;
+
+    const { getByTestId, rerender } = render(
+      <CommandProvider>
+        <CommandProjectRole projectId={7} role={editorRole} />
+        <CommandRouteTrack
+          projectId={7}
+          track={{ id: 42, title: "Low Tide", archived: false }}
+        />
+        <Probe />
+      </CommandProvider>
+    );
+
+    expect(getByTestId("route-track").textContent).toBe("42:Low Tide:false");
+    expect(getByTestId("archive-available").textContent).toBe("true");
+    expect(getByTestId("unarchive-available").textContent).toBe("false");
+
+    rerender(
+      <CommandProvider>
+        <CommandProjectRole projectId={7} role={editorRole} />
+        <CommandRouteTrack
+          projectId={7}
+          track={{ id: 42, title: "Low Tide", archived: true }}
+        />
+        <Probe />
+      </CommandProvider>
+    );
+
+    expect(getByTestId("route-track").textContent).toBe("42:Low Tide:true");
+    expect(getByTestId("archive-available").textContent).toBe("false");
+    expect(getByTestId("unarchive-available").textContent).toBe("true");
   });
 });
 

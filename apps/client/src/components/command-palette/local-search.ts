@@ -75,12 +75,10 @@ export type PaletteProjectItem = {
  * samples, and typos.
  */
 export type PaletteRecents = {
-  /** The project these summaries belong to (from the `currentProject` cookie). */
+  /** The project these summaries belong to. */
   projectId: number;
   /** Whether the viewer is an editor or above in `projectId`. */
   canEdit: boolean;
-  /** Every track in the project, used by track-page archive commands and 0ms search. */
-  allTracks: { id: number; title: string; archived: boolean }[];
   /** Sliced recents for the empty query state. */
   tracks: PaletteTrackItem[];
   sessions: PaletteSessionItem[];

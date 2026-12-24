@@ -1,3 +1,5 @@
+"use client";
+
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import {
   SidebarCollections,
@@ -8,14 +10,11 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
+import { useCurrentRoute } from "@/hooks/use-current-route";
 import { distinctArtwork } from "@/lib/art";
+import { browserApi } from "@/lib/browser-api";
 import { roleSatisfies } from "@/lib/roles";
-import {
-  cachedCollectionSummaries,
-  cachedMyNotes,
-  cachedProjectToday,
-  cachedTrackSummaries,
-} from "@/lib/server-data";
+import { settingsProjectId } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -23,38 +22,242 @@ import {
   NOTES_HREF,
   noteTitle,
 } from "@/lib/utils";
-import type { MyProject, NoteSummary } from "@workspace/api/api";
-import { isActionError } from "@workspace/api/lib/action-result";
-import { SidebarMenu, SidebarMenuItem } from "@workspace/ui/components/sidebar";
+import type {
+  CollectionSummary,
+  NoteSummary,
+  Project,
+  ProjectToday,
+  TrackSummary,
+} from "@workspace/api/api";
+import {
+  isActionError,
+  toActionResult,
+  type ActionError,
+} from "@workspace/api/lib/action-result";
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuSkeleton,
+} from "@workspace/ui/components/sidebar";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+type LoadedSidebarData =
+  | {
+      kind: "workspace";
+      projectId: null;
+      notes: NoteSummary[];
+    }
+  | {
+      kind: "project-error";
+      projectId: number;
+    }
+  | {
+      kind: "project";
+      projectId: number;
+      projectImage: string | null;
+      canEdit: boolean;
+      collections: CollectionSummary[];
+      tracks: TrackSummary[];
+      notes: NoteSummary[];
+      unassignedCount: number;
+      missingSampleCount: number;
+    };
+
+const subscribeNoop = () => () => {};
+
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false
+  );
+}
+
+async function safeGet<T>(
+  request: Promise<{ data?: T; error?: unknown; response: Response }>,
+  fallbackError: string
+): Promise<T | ActionError> {
+  try {
+    return await toActionResult<T>(await request, fallbackError);
+  } catch {
+    return { error: fallbackError };
+  }
+}
+
+function SidebarGroupsSkeleton({ hasProject }: { hasProject: boolean }) {
+  return (
+    <div
+      data-slot="sidebar-groups-skeleton"
+      aria-hidden
+      className="flex flex-col gap-3.5 pt-2.5 pb-4"
+    >
+      <SidebarGroup>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuSkeleton showIcon />
+            <SidebarMenuSkeleton showIcon />
+            <SidebarMenuSkeleton showIcon />
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      {hasProject && (
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuSkeleton showIcon />
+              <SidebarMenuSkeleton showIcon />
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+    </div>
+  );
+}
 
 /**
- * The sidebar's sections for the current project. Every list goes down whole:
- * how many recents show, whether archived ones count and how the collections
- * are ordered follow the shell policy on the client.
+ * The desktop sidebar's sections for the active project (or personal notebook
+ * when no project is selected). Fetching is gated behind the desktop viewport
+ * check (`width >= 768px`) so phones never stream or request sidebar lists.
  */
-export async function AppSidebarGroup({ project }: { project?: MyProject }) {
-  if (!project) {
-    const allNotes = await cachedMyNotes();
+export function AppSidebarGroup({
+  currentProjectId = null,
+}: {
+  currentProjectId?: number | null;
+}) {
+  const hydrated = useHydrated();
+  const isMobile = useIsMobile();
+  const isDesktop = hydrated && !isMobile;
+
+  const current = useCurrentRoute();
+  const pathname = usePathname();
+
+  const activeProjectId =
+    current?.projectId ??
+    settingsProjectId(pathname) ??
+    currentProjectId ??
+    null;
+
+  const [state, setState] = useState<LoadedSidebarData | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function load() {
+      if (activeProjectId === null) {
+        const allNotes = await safeGet<NoteSummary[]>(
+          browserApi.GET("/api/notes", { signal }),
+          "Failed to load notes"
+        );
+        if (signal.aborted) return;
+        setState({
+          kind: "workspace",
+          projectId: null,
+          notes: isActionError(allNotes) ? [] : allNotes,
+        });
+        return;
+      }
+
+      const path = { id: String(activeProjectId) };
+      const projectPromise = safeGet<Project>(
+        browserApi.GET("/api/projects/{id}", { params: { path }, signal }),
+        "Failed to load project"
+      );
+      const collectionsPromise = safeGet<CollectionSummary[]>(
+        browserApi.GET("/api/projects/{id}/collections/summary", {
+          params: { path },
+          signal,
+        }),
+        "Failed to load collections"
+      );
+      const tracksPromise = safeGet<TrackSummary[]>(
+        browserApi.GET("/api/projects/{id}/tracks/summary", {
+          params: { path },
+          signal,
+        }),
+        "Failed to load tracks"
+      );
+      const notesPromise = safeGet<NoteSummary[]>(
+        browserApi.GET("/api/notes", { signal }),
+        "Failed to load notes"
+      );
+      const todayPromise = projectPromise.then((proj) =>
+        !isActionError(proj) && roleSatisfies(proj.role, "editor")
+          ? safeGet<ProjectToday>(
+              browserApi.GET("/api/projects/{id}/today", {
+                params: { path },
+                signal,
+              }),
+              "Failed to load today"
+            )
+          : null
+      );
+
+      const [project, collections, allTracks, allNotes, today] =
+        await Promise.all([
+          projectPromise,
+          collectionsPromise,
+          tracksPromise,
+          notesPromise,
+          todayPromise,
+        ]);
+
+      if (signal.aborted) return;
+
+      if (isActionError(collections)) {
+        setState({ kind: "project-error", projectId: activeProjectId });
+        return;
+      }
+
+      const canEdit =
+        !isActionError(project) && roleSatisfies(project.role, "editor");
+      const projectImage = isActionError(project) ? null : project.image;
+
+      setState({
+        kind: "project",
+        projectId: activeProjectId,
+        projectImage,
+        canEdit,
+        collections,
+        tracks: isActionError(allTracks) ? [] : allTracks,
+        notes: isActionError(allNotes) ? [] : allNotes,
+        unassignedCount:
+          today && !isActionError(today) ? today.unassignedSets.total : 0,
+        missingSampleCount:
+          today && !isActionError(today) ? today.missingSamples : 0,
+      });
+    }
+
+    void load();
+
+    return () => {
+      controller.abort();
+    };
+  }, [isDesktop, activeProjectId, pathname]);
+
+  if (!isDesktop || !state || state.projectId !== activeProjectId) {
+    return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;
+  }
+
+  if (state.kind === "workspace") {
     return (
       <nav aria-label="Workspace" className="flex flex-col gap-3.5 pt-2.5 pb-4">
         <SidebarSections
           sections={{
-            notebook: notebookSection(isActionError(allNotes) ? [] : allNotes),
+            notebook: notebookSection(state.notes),
           }}
         />
       </nav>
     );
   }
 
-  const canEdit = roleSatisfies(project.role, "editor");
-  const [collections, allTracks, allNotes, today] = await Promise.all([
-    cachedCollectionSummaries(project.id),
-    cachedTrackSummaries(project.id),
-    cachedMyNotes(),
-    canEdit ? cachedProjectToday(project.id) : Promise.resolve(null),
-  ]);
-
-  if (isActionError(collections)) {
+  if (state.kind === "project-error") {
     return (
       <p className="px-4 py-3 text-small text-ink-soft">
         Could not retrieve collections
@@ -62,18 +265,24 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
     );
   }
 
-  const tracks = (isActionError(allTracks) ? [] : allTracks).map((track) => ({
+  const {
+    projectId,
+    projectImage,
+    canEdit,
+    collections,
+    tracks: allTracks,
+    notes: allNotes,
+    unassignedCount,
+    missingSampleCount,
+  } = state;
+
+  const tracks = allTracks.map((track) => ({
     id: track.id,
     label: track.title,
-    href: hrefFromParsedRoute({ kind: "track", trackId: track.id }, project.id),
-    swatch: distinctArtwork(track.artwork, project.image),
+    href: hrefFromParsedRoute({ kind: "track", trackId: track.id }, projectId),
+    swatch: distinctArtwork(track.artwork, projectImage),
     archivedAt: track.archivedAt,
   }));
-
-  const unassignedCount =
-    today && !isActionError(today) ? today.unassignedSets.total : 0;
-  const missingSampleCount =
-    today && !isActionError(today) ? today.missingSamples : 0;
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-3.5 pt-2.5 pb-4">
@@ -85,20 +294,17 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
               ? {
                   hrefNew: hrefFromParsedRoute(
                     { kind: "collection-new" },
-                    project.id
+                    projectId
                   ),
                   newLabel: "New collection",
                 }
               : {}),
-            hrefAll: hrefFromParsedRoute(
-              { kind: "collection-all" },
-              project.id
-            ),
+            hrefAll: hrefFromParsedRoute({ kind: "collection-all" }, projectId),
             children: (
               <SidebarCollections
                 collections={collections}
-                projectId={project.id}
-                projectImage={project.image}
+                projectId={projectId}
+                projectImage={projectImage}
               />
             ),
           },
@@ -108,16 +314,16 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
               ? {
                   hrefNew: hrefFromParsedRoute(
                     { kind: "track-new" },
-                    project.id
+                    projectId
                   ),
                   newLabel: "New track",
                 }
               : {}),
-            hrefAll: hrefFromParsedRoute({ kind: "track-all" }, project.id),
+            hrefAll: hrefFromParsedRoute({ kind: "track-all" }, projectId),
             children: (
               <SidebarRecentTracks
                 tracks={tracks}
-                hrefAll={hrefFromParsedRoute({ kind: "track-all" }, project.id)}
+                hrefAll={hrefFromParsedRoute({ kind: "track-all" }, projectId)}
                 allLabel="Show all tracks"
               />
             ),
@@ -133,7 +339,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                         <SidebarNavLink
                           href={hrefFromParsedRoute(
                             { kind: "session-all" },
-                            project.id
+                            projectId
                           )}
                           className="flex items-center gap-2"
                         >
@@ -149,7 +355,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                         <SidebarNavLink
                           href={hrefFromParsedRoute(
                             { kind: "plugins" },
-                            project.id
+                            projectId
                           )}
                         >
                           Plugins
@@ -159,7 +365,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                         <SidebarNavLink
                           href={hrefFromParsedRoute(
                             { kind: "samples" },
-                            project.id
+                            projectId
                           )}
                           className="flex items-center gap-2"
                         >
@@ -177,7 +383,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                         <SidebarNavLink
                           href={hrefFromParsedRoute(
                             { kind: "repos" },
-                            project.id
+                            projectId
                           )}
                         >
                           Repositories
@@ -188,7 +394,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                 },
               }
             : {}),
-          notebook: notebookSection(isActionError(allNotes) ? [] : allNotes),
+          notebook: notebookSection(allNotes),
         }}
       />
     </nav>

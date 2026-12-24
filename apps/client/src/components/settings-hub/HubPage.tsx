@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
+import { CommandProjectRole } from "@/components/commands/provider";
 import { JobsRole } from "@/components/jobs/JobsProvider";
 import { ProjectProvider } from "@/hooks/use-project-role";
 import { loaded } from "@/lib/loaded";
@@ -212,6 +213,7 @@ export async function HubPage({
         <ProjectProvider project={project}>
           <SettingsProvider initial={projectSettings} projectId={project.id}>
             <JobsRole projectId={project.id} role={project.role} />
+            <CommandProjectRole projectId={project.id} role={project.role} />
             {hubPage}
           </SettingsProvider>
         </ProjectProvider>
