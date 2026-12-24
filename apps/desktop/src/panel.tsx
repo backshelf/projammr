@@ -246,6 +246,7 @@ function ScreenView({
           repos={snapshot.repos}
           renders={snapshot.renders}
           renameProposals={snapshot.renameProposals}
+          connection={snapshot.connection}
           flushTop={flushTop}
         />
       );
