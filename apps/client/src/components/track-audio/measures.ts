@@ -40,7 +40,6 @@ export type MeasurementStore<T> = {
 };
 
 type LazyMeasurement<T> = {
-  load: MeasurementStore<T>["load"];
   /** The stored value, null until it arrives or when `trackAudioId` is null. */
   use: (trackAudioId: number | null) => T | null;
   /** Every value that has landed among `trackAudioIds`, on one subscription. */
@@ -227,7 +226,7 @@ function createTrackAudioMeasurement<T>(
     return trackAudioId === null ? null : (values.get(trackAudioId) ?? null);
   }
 
-  return { load: store.load, use: useOne, useMany };
+  return { use: useOne, useMany };
 }
 
 /**
@@ -249,18 +248,6 @@ function measurementFor<T>(measure: MeasureName): LazyMeasurement<T> {
     measurementsByName.set(measure, instance);
   }
   return instance as LazyMeasurement<T>;
-}
-
-/**
- * Fetches one version's value for a measure once for the page's life; a
- * failure evicts the entry, so the next caller tries again instead of
- * replaying the failure.
- */
-export function loadTrackAudioMeasure<T>(
-  trackAudioId: number,
-  measure: MeasureName
-): Promise<T> {
-  return measurementFor<T>(measure).load(trackAudioId);
 }
 
 /**

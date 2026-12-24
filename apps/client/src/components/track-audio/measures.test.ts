@@ -22,18 +22,13 @@ mock.module("@/components/jobs/JobsProvider", () => ({
   useJobsLoaded: () => true,
 }));
 
-const getMeasure = mock();
 mock.module("@/lib/client-api", () => ({
-  clientGetTrackAudioMeasure: getMeasure,
+  clientGetTrackAudioMeasure: mock(),
   clientGetTrackAudioDiff: mock(),
 }));
 
-const {
-  createMeasurementStore,
-  loadTrackAudioMeasure,
-  measurementKey,
-  MEASUREMENT_RETRY_DELAYS_MS,
-} = await import("./measures");
+const { createMeasurementStore, measurementKey, MEASUREMENT_RETRY_DELAYS_MS } =
+  await import("./measures");
 
 const fetchOne = mock();
 const job = (id: number, kind: JobKind, status: JobStatus) =>
@@ -224,29 +219,5 @@ describe("createMeasurementStore", () => {
 
     await store.load(2);
     expect(fetchOne).toHaveBeenCalledTimes(4);
-  });
-});
-
-describe("loadTrackAudioMeasure", () => {
-  beforeEach(() => {
-    getMeasure.mockReset();
-  });
-
-  it("fetches measures by name and keeps each measure's cache separate for the same version", async () => {
-    const curve = { hz: [20, 200, 2000], db: [-40, -40, -40] };
-    getMeasure.mockImplementation((_id: number, measure: string) =>
-      Promise.resolve(measure === "peaks" ? [0.3] : curve)
-    );
-
-    const [peaks, spectrum] = await Promise.all([
-      loadTrackAudioMeasure(21, "peaks"),
-      loadTrackAudioMeasure(21, "spectrum"),
-    ]);
-
-    expect(peaks).toEqual([0.3]);
-    expect(spectrum).toEqual(curve);
-    expect(getMeasure).toHaveBeenCalledWith(21, "peaks");
-    expect(getMeasure).toHaveBeenCalledWith(21, "spectrum");
-    expect(getMeasure).toHaveBeenCalledTimes(2);
   });
 });
