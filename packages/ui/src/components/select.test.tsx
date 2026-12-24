@@ -60,4 +60,15 @@ describe("Select", () => {
     rerender(<ItemsSelect value="b" />);
     expect(triggerText()).toBe("Beta");
   });
+
+  it("applies responsive width and value truncation bounds on SelectTrigger", () => {
+    render(<ItemsSelect value="a" />, { wrapper: MotionProvider });
+    const trigger = document.querySelector<HTMLElement>(
+      '[data-slot="select-trigger"]'
+    )!;
+    expect(trigger.className).toContain("max-w-full");
+    expect(trigger.className).toContain("min-w-0");
+    expect(trigger.className).toContain("*:data-[slot=select-value]:min-w-0");
+    expect(trigger.className).toContain("*:data-[slot=select-value]:truncate");
+  });
 });
