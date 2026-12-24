@@ -107,17 +107,23 @@ export const projectCountsSchema = z.object({
   activeTracks: z.number().int().nonnegative(),
   archivedTracks: z.number().int().nonnegative(),
   activeSessions: z.number().int().nonnegative(),
+  unassignedSets: z.number().int().nonnegative(),
+  missingSamples: z.number().int().nonnegative(),
 });
 
+const unassignedSetPredicate = () =>
+  and(isNull(sessions.trackId), isNull(sessions.inboxDismissedAt));
+
 /**
- * Summary totals for a project: active tracks, archived tracks, and active
- * sessions. Uses the same archived-scope predicates as the paginated listings
- * in two lightweight `COUNT(*)` queries.
+ * Summary totals for a project: active tracks, archived tracks, active
+ * sessions, unassigned undismissed DAW sets, and distinct missing sample paths.
+ * Uses the same predicates as the paginated listings and triage views in three
+ * lightweight count queries.
  */
 export async function getProjectCounts(
   projectId: number
 ): Promise<z.infer<typeof projectCountsSchema>> {
-  const [[trackCounts], [sessionCounts]] = await Promise.all([
+  const [[trackCounts], [sessionCounts], missingSamples] = await Promise.all([
     db
       .select({
         activeTracks:
@@ -132,20 +138,27 @@ export async function getProjectCounts(
       .from(tracks)
       .where(eq(tracks.projectId, projectId)),
     db
-      .select({ activeSessions: count() })
+      .select({
+        activeSessions:
+          sql<number>`count(*) filter (where ${sessionArchivedScope(sessionArchivedOf(undefined, undefined))})`.mapWith(
+            Number
+          ),
+        unassignedSets:
+          sql<number>`count(*) filter (where ${unassignedSetPredicate()})`.mapWith(
+            Number
+          ),
+      })
       .from(sessions)
-      .where(
-        and(
-          eq(sessions.projectId, projectId),
-          sessionArchivedScope(sessionArchivedOf(undefined, undefined))
-        )
-      ),
+      .where(eq(sessions.projectId, projectId)),
+    countMissingProjectSamples(projectId),
   ]);
 
   return {
     activeTracks: trackCounts?.activeTracks ?? 0,
     archivedTracks: trackCounts?.archivedTracks ?? 0,
     activeSessions: sessionCounts?.activeSessions ?? 0,
+    unassignedSets: sessionCounts?.unassignedSets ?? 0,
+    missingSamples,
   };
 }
 
@@ -164,8 +177,7 @@ export const projectTodaySchema = z.object({
 async function getUnassignedSets(projectId: number) {
   const where = and(
     eq(sessions.projectId, projectId),
-    isNull(sessions.trackId),
-    isNull(sessions.inboxDismissedAt)
+    unassignedSetPredicate()
   );
   const newestSavedAt = sql`coalesce(
     (select max(${saves.fileUpdatedAt}) from ${saves} where ${saves.sessionId} = ${sessions.id}),
@@ -229,6 +241,7 @@ export async function getProjectToday(
         liveTracksOnly: true,
         tz: "UTC",
         limit: TODAY_SAVE_LIMIT,
+        includeMeta: false,
       }),
       conventions.quietAfterDays > 0
         ? getQuietTracks(projectId, {

@@ -7,6 +7,7 @@ import {
   activityQuerySchema,
   getProjectActivity,
 } from "../../db/queries/activity-feed.js";
+import { booleanQueryParam } from "../../db/queries/pagination.js";
 import {
   getProjectSaves,
   getSaveHeatmap,
@@ -179,17 +180,20 @@ const projectSavesQuerySchema = saveFiltersQuerySchema.extend({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "day must be YYYY-MM-DD")
     .optional(),
   tz: z.string().default("UTC"),
+  /** Include full `meta` and `previousMeta` JSONB blobs; defaults to `true`. */
+  includeMeta: booleanQueryParam,
 });
 
 app.get(
   "/:id/saves",
   describe(
-    "A project's saves, newest first. Each carries the previous save's " +
-      "metadata so a client can word the change without a second round " +
-      "trip. `day` (`YYYY-MM-DD`, read in `tz`) narrows to one local " +
-      "calendar day; without it, the answer is simply the most recent " +
-      "saves. `trackId`, `collectionId`, `labelId` and `daw` narrow which " +
-      "sessions are counted, matching the heatmap.",
+    "A project's saves, newest first. Each carries server-computed summary " +
+      "diff `chips`, and by default includes `meta` and `previousMeta` (pass " +
+      "`includeMeta=false` to omit both JSONB blobs). `day` (`YYYY-MM-DD`, " +
+      "read in `tz`) narrows to one local calendar day; without it, the " +
+      "answer is simply the most recent saves. `trackId`, `collectionId`, " +
+      "`labelId` and `daw` narrow which sessions are counted, matching the " +
+      "heatmap.",
     {
       schema: projectSavesSchema,
       description: "Saves fetched successfully",
@@ -199,7 +203,7 @@ app.get(
   idParam(),
   validator("query", projectSavesQuerySchema),
   async (c) => {
-    const { limit, day, tz, ...filters } = c.req.valid("query");
+    const { limit, day, tz, includeMeta, ...filters } = c.req.valid("query");
     if (!isSupportedTimeZone(tz)) {
       throw new HTTPException(400, { message: `Unknown time zone: ${tz}` });
     }
@@ -208,6 +212,7 @@ app.get(
       limit,
       day,
       tz,
+      includeMeta: includeMeta ?? true,
       ...filters,
     });
 
@@ -281,8 +286,9 @@ app.get(
 app.get(
   "/:id/counts",
   describe(
-    "Summary totals for a project: active tracks, archived tracks, and " +
-      "active sessions. Feeds the project home page and track list.",
+    "Summary totals for a project: active tracks, archived tracks, active " +
+      "sessions, unassigned DAW sets, and missing samples. Feeds the project " +
+      "home page, track list, and sidebar.",
     {
       schema: projectCountsSchema,
       description: "Counts fetched successfully",

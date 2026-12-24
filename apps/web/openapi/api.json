@@ -1160,7 +1160,7 @@
           "Projects"
         ],
         "summary": "A project's saves, newest first",
-        "description": "A project's saves, newest first. Each carries the previous save's metadata so a client can word the change without a second round trip. `day` (`YYYY-MM-DD`, read in `tz`) narrows to one local calendar day; without it, the answer is simply the most recent saves. `trackId`, `collectionId`, `labelId` and `daw` narrow which sessions are counted, matching the heatmap.",
+        "description": "A project's saves, newest first. Each carries server-computed summary diff `chips`, and by default includes `meta` and `previousMeta` (pass `includeMeta=false` to omit both JSONB blobs). `day` (`YYYY-MM-DD`, read in `tz`) narrows to one local calendar day; without it, the answer is simply the most recent saves. `trackId`, `collectionId`, `labelId` and `daw` narrow which sessions are counted, matching the heatmap.",
         "responses": {
           "200": {
             "description": "Saves fetched successfully",
@@ -1854,6 +1854,51 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "chips": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "tempo",
+                                "timeSignature",
+                                "key",
+                                "tracks",
+                                "rename",
+                                "devices",
+                                "clips",
+                                "scenes",
+                                "samples",
+                                "dawVersion"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "sign": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "remove"
+                              ]
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -1867,7 +1912,6 @@
                       "machineName",
                       "machineId",
                       "source",
-                      "meta",
                       "hash",
                       "xmlHash",
                       "tree",
@@ -1877,8 +1921,7 @@
                       "unreadable",
                       "contentState",
                       "branchId",
-                      "session",
-                      "previousMeta"
+                      "session"
                     ],
                     "additionalProperties": false
                   }
@@ -1988,6 +2031,19 @@
             "schema": {
               "default": "UTC",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeMeta",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
             }
           }
         ]
@@ -2297,7 +2353,7 @@
           "Projects"
         ],
         "summary": "Summary totals for a project",
-        "description": "Summary totals for a project: active tracks, archived tracks, and active sessions. Feeds the project home page and track list.",
+        "description": "Summary totals for a project: active tracks, archived tracks, active sessions, unassigned DAW sets, and missing samples. Feeds the project home page, track list, and sidebar.",
         "responses": {
           "200": {
             "description": "Counts fetched successfully",
@@ -2320,12 +2376,24 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "unassignedSets": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "missingSamples": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "activeTracks",
                     "archivedTracks",
-                    "activeSessions"
+                    "activeSessions",
+                    "unassignedSets",
+                    "missingSamples"
                   ],
                   "additionalProperties": false
                 }
@@ -3583,6 +3651,51 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "chips": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "first",
+                                    "tempo",
+                                    "timeSignature",
+                                    "key",
+                                    "tracks",
+                                    "rename",
+                                    "devices",
+                                    "clips",
+                                    "scenes",
+                                    "samples",
+                                    "dawVersion"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "sign": {
+                                  "type": "string",
+                                  "enum": [
+                                    "add",
+                                    "remove"
+                                  ]
+                                },
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -3596,7 +3709,6 @@
                           "machineName",
                           "machineId",
                           "source",
-                          "meta",
                           "hash",
                           "xmlHash",
                           "tree",
@@ -3606,8 +3718,7 @@
                           "unreadable",
                           "contentState",
                           "branchId",
-                          "session",
-                          "previousMeta"
+                          "session"
                         ],
                         "additionalProperties": false
                       }

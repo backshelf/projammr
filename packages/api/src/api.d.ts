@@ -446,13 +446,13 @@ export type SessionSamplesEntry =
   operations["putApiProjectsByIdSessionsSamples"]["requestBody"]["content"]["application/json"][number];
 
 /**
- * A save as a project's feed reports it: the save, the session it
- * belongs to, and the previous save's metadata, flattened onto one object.
+ * A save as a project's feed reports it: the save, the session it belongs to,
+ * server-computed diff chips, and optionally `meta` and `previousMeta`.
  */
 export type ProjectSave =
   operations["getApiProjectsByIdSaves"]["responses"][200]["content"]["application/json"][number];
 
-/** Summary totals for a project: active tracks, archived tracks, and active sessions. */
+/** Summary totals for a project: active tracks, archived tracks, active sessions, unassigned sets, and missing samples. */
 export type ProjectCounts =
   operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
 

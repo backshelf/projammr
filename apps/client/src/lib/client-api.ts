@@ -303,13 +303,20 @@ export const clientGetProjectHeatmap = async (
  */
 export const clientGetProjectSaves = async (
   projectId: number,
-  range: { limit: number; tz: string; day?: string },
+  range: { limit: number; tz: string; day?: string; includeMeta?: boolean },
   filters: HeatmapFilters = {}
 ): Promise<ProjectSave[] | ActionError> => {
+  const { includeMeta, ...restRange } = range;
   const res = await browserApi.GET("/api/projects/{id}/saves", {
     params: {
       path: { id: String(projectId) },
-      query: { ...range, ...filters },
+      query: {
+        ...restRange,
+        ...filters,
+        ...(includeMeta === undefined
+          ? {}
+          : { includeMeta: includeMeta ? "true" : "false" }),
+      },
     },
   });
 

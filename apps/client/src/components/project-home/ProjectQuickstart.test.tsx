@@ -102,6 +102,8 @@ describe("isProjectEmpty", () => {
       activeTracks: 0,
       archivedTracks: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
     },
   };
 

@@ -9,6 +9,7 @@ import { getPriorityLevels } from "@/actions/priorities";
 import {
   getCollectionSummaries,
   getProject,
+  getProjectCounts,
   getProjectSamples,
   getProjectToday,
 } from "@/actions/projects";
@@ -95,6 +96,8 @@ export const cachedPriorityLevels = cache(getPriorityLevels);
 export const cachedRelationTypes = cache(getRelationTypes);
 
 export const cachedSavedViews = cache(getSavedViews);
+
+export const cachedProjectCounts = cache(getProjectCounts);
 
 export const cachedProjectToday = cache(getProjectToday);
 

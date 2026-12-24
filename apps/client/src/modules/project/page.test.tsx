@@ -185,6 +185,8 @@ describe("ProjectPage summary counts", () => {
       activeTracks: 11,
       archivedTracks: 3,
       activeSessions: 5,
+      unassignedSets: 0,
+      missingSamples: 0,
     });
 
     const tree = await ProjectPage({ projectId: 7 });

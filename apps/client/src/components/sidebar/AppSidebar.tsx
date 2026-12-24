@@ -5,7 +5,7 @@ import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
 import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
 import { roleSatisfies } from "@/lib/roles";
-import { cachedProjectToday, cachedShellData } from "@/lib/server-data";
+import { cachedProjectCounts, cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { imageUrl, initials } from "@/lib/utils";
@@ -107,9 +107,9 @@ async function SidebarProjects() {
 
   const canEdit =
     currentProject != null && roleSatisfies(currentProject.role, "editor");
-  const today = canEdit ? await cachedProjectToday(currentProject.id) : null;
+  const counts = canEdit ? await cachedProjectCounts(currentProject.id) : null;
   const unassignedCount =
-    today && !isActionError(today) ? today.unassignedSets.total : 0;
+    counts && !isActionError(counts) ? counts.unassignedSets : 0;
 
   return (
     <AppSidebarHeader

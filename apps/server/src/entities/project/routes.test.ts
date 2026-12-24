@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { and, eq, inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "bun:test";
+import { diffSaves, type DiffChip } from "@workspace/session-diff";
 import { waitFor } from "@workspace/test/wait-for";
 import { app } from "../../app.js";
 import { db } from "../../db/index.js";
@@ -3313,6 +3314,174 @@ describe("project saves feed", () => {
       (await request("viewer", `/projects/${suite.projectId}/saves?limit=100`))
         .status
     ).toBe(200);
+    expect(
+      (
+        await request(
+          "viewer",
+          `/projects/${suite.projectId}/saves?includeMeta=maybe`
+        )
+      ).status
+    ).toBe(400);
+  });
+
+  it("computes server diff chips and omits meta/previousMeta when includeMeta=false", async () => {
+    requireProject();
+
+    const localFilepath = `/mix/feed-slim-${Date.now()}.als`;
+    const session = await mkSession({
+      name: `Feed Slim Session ${Date.now()}`,
+      localFilepath,
+    });
+
+    const first = Date.UTC(2026, 4, 3, 10, 0, 0);
+    const second = Date.UTC(2026, 4, 4, 10, 0, 0);
+    await observe(localFilepath, first, "120");
+    await observe(localFilepath, second, "128");
+
+    const fullRes = await request(
+      "viewer",
+      `/projects/${suite.projectId}/saves?limit=50`
+    );
+    expect(fullRes.status).toBe(200);
+    const fullRows = (await fullRes.json()) as Array<{
+      id: number;
+      sessionId: number;
+      meta?: unknown;
+      previousMeta?: unknown;
+      chips?: DiffChip[];
+    }>;
+    const fullOurs = fullRows.filter((r) => r.sessionId === session.id);
+    expect(fullOurs).toHaveLength(2);
+    expect("meta" in fullOurs[0]!).toBe(true);
+    expect("previousMeta" in fullOurs[0]!).toBe(true);
+    expect(fullOurs[0]!.chips).toEqual(
+      diffSaves(fullMeta("120"), fullMeta("128"))
+    );
+    expect(fullOurs[1]!.chips).toEqual(diffSaves(null, fullMeta("120")));
+
+    const slimRes = await request(
+      "viewer",
+      `/projects/${suite.projectId}/saves?limit=50&includeMeta=false`
+    );
+    expect(slimRes.status).toBe(200);
+    const slimRows = (await slimRes.json()) as Array<{
+      id: number;
+      sessionId: number;
+      meta?: unknown;
+      previousMeta?: unknown;
+      chips?: DiffChip[];
+    }>;
+    const slimOurs = slimRows.filter((r) => r.sessionId === session.id);
+    expect(slimOurs).toHaveLength(2);
+    for (const row of slimOurs) {
+      expect("meta" in row).toBe(false);
+      expect("previousMeta" in row).toBe(false);
+    }
+    expect(slimOurs[0]!.chips).toEqual(fullOurs[0]!.chips);
+    expect(slimOurs[1]!.chips).toEqual(fullOurs[1]!.chips);
+  });
+
+  it("cuts serialized bytes on /saves?includeMeta=false and /today without shipping SaveMeta blobs", async () => {
+    requireProject();
+
+    const isolated = await throwawayProject("Slim Saves Benchmark");
+    const sessionRes = await requestAs(isolated.owner, "/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        daw: "ableton",
+        projectId: isolated.id,
+        name: "Heavy DAW Set",
+        localFilepath: "/mix/heavy.als",
+      }),
+    });
+    expect(sessionRes.status).toBe(201);
+    const session = (await sessionRes.json()) as { id: number };
+
+    const heavyMeta = (index: number) => ({
+      tempo: String(118 + index),
+      timeSignature: "4/4",
+      rootNote: "C",
+      scale: "minor",
+      tracksCount: 24,
+      scenesCount: 8,
+      dawVersion: "12.1",
+      samplePaths: Array.from(
+        { length: 40 },
+        (_, s) => `/Studio/Samples/Pack_${index}/Sample_${s}_24bit_48khz.wav`
+      ),
+      structure: {
+        tracks: Array.from({ length: 24 }, (_, t) => ({
+          id: t + 1,
+          name: `Audio Track ${t} - Synth Stem`,
+          kind: "audio" as const,
+          color: `#${String(t % 10).repeat(6)}`,
+          devices: [
+            "EQ Eight",
+            "FabFilter Pro-Q 3",
+            "ValhallaRoom",
+            "Compressor",
+          ],
+        })),
+      },
+    });
+
+    const now = Date.now();
+    await recordRevisions(
+      Array.from({ length: TODAY_SAVE_LIMIT }, (_, i) => ({
+        sessionId: session.id,
+        projectId: isolated.id,
+        fileUpdatedAt: new Date(now - (TODAY_SAVE_LIMIT - i) * 60_000),
+        source: "scan" as const,
+        meta: heavyMeta(i),
+      }))
+    );
+
+    const [fullRes, slimRes, todayRes] = await Promise.all([
+      requestAs(
+        isolated.owner,
+        `/projects/${isolated.id}/saves?limit=${TODAY_SAVE_LIMIT}`
+      ),
+      requestAs(
+        isolated.owner,
+        `/projects/${isolated.id}/saves?limit=${TODAY_SAVE_LIMIT}&includeMeta=false`
+      ),
+      requestAs(isolated.owner, `/projects/${isolated.id}/today`),
+    ]);
+
+    expect(fullRes.status).toBe(200);
+    expect(slimRes.status).toBe(200);
+    expect(todayRes.status).toBe(200);
+
+    const [fullText, slimText, todayText] = await Promise.all([
+      fullRes.text(),
+      slimRes.text(),
+      todayRes.text(),
+    ]);
+
+    const fullBytes = Buffer.byteLength(fullText, "utf8");
+    const slimBytes = Buffer.byteLength(slimText, "utf8");
+    const todayBytes = Buffer.byteLength(todayText, "utf8");
+
+    expect(slimBytes).toBeLessThan(fullBytes * 0.1);
+    expect(todayBytes).toBeLessThan(fullBytes * 0.15);
+
+    const slimRows = JSON.parse(slimText) as Array<Record<string, unknown>>;
+    expect(slimRows).toHaveLength(TODAY_SAVE_LIMIT);
+    for (const row of slimRows) {
+      expect("meta" in row).toBe(false);
+      expect("previousMeta" in row).toBe(false);
+      expect(Array.isArray(row.chips)).toBe(true);
+    }
+
+    const todayBody = JSON.parse(todayText) as {
+      saves: Array<Record<string, unknown>>;
+    };
+    expect(todayBody.saves).toHaveLength(TODAY_SAVE_LIMIT);
+    for (const row of todayBody.saves) {
+      expect("meta" in row).toBe(false);
+      expect("previousMeta" in row).toBe(false);
+      expect(Array.isArray(row.chips)).toBe(true);
+    }
   });
 
   it("buckets a 23:30 UTC save into the next day under Australia/Sydney", async () => {

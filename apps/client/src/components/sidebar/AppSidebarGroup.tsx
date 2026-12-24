@@ -13,7 +13,7 @@ import { roleSatisfies } from "@/lib/roles";
 import {
   cachedCollectionSummaries,
   cachedMyNotes,
-  cachedProjectToday,
+  cachedProjectCounts,
   cachedTrackSummaries,
 } from "@/lib/server-data";
 import {
@@ -47,11 +47,11 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
   }
 
   const canEdit = roleSatisfies(project.role, "editor");
-  const [collections, allTracks, allNotes, today] = await Promise.all([
+  const [collections, allTracks, allNotes, counts] = await Promise.all([
     cachedCollectionSummaries(project.id),
     cachedTrackSummaries(project.id),
     cachedMyNotes(),
-    canEdit ? cachedProjectToday(project.id) : Promise.resolve(null),
+    canEdit ? cachedProjectCounts(project.id) : Promise.resolve(null),
   ]);
 
   if (isActionError(collections)) {
@@ -71,9 +71,9 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
   }));
 
   const unassignedCount =
-    today && !isActionError(today) ? today.unassignedSets.total : 0;
+    counts && !isActionError(counts) ? counts.unassignedSets : 0;
   const missingSampleCount =
-    today && !isActionError(today) ? today.missingSamples : 0;
+    counts && !isActionError(counts) ? counts.missingSamples : 0;
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-3.5 pt-2.5 pb-4">

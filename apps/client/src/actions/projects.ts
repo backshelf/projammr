@@ -219,7 +219,7 @@ export const getProjectArtists = async (
   return toActionResult(res, "Failed to fetch artists");
 };
 
-/** Summary totals for a project: active tracks, archived tracks, and active sessions. */
+/** Summary totals for a project: active tracks, archived tracks, active sessions, unassigned sets, and missing samples. */
 export const getProjectCounts = async (
   projectId: number
 ): Promise<ProjectCounts | ActionError> => {

@@ -25,6 +25,8 @@ const getProjectCounts = mock<
   activeTracks: 0,
   archivedTracks: 0,
   activeSessions: 0,
+  unassignedSets: 0,
+  missingSamples: 0,
 }));
 const getTracksPageForProject = mock(async () => ({
   rows: [],
@@ -68,6 +70,8 @@ beforeEach(() => {
     activeTracks: 0,
     archivedTracks: 0,
     activeSessions: 0,
+    unassignedSets: 0,
+    missingSamples: 0,
   });
   getTracksPageForProject.mockClear();
 });
@@ -187,6 +191,8 @@ describe("trackList.archived.count", () => {
       activeTracks: 10,
       archivedTracks: 4,
       activeSessions: 6,
+      unassignedSets: 0,
+      missingSamples: 0,
     });
 
     const count = await ENTITY_LISTS.track.archived!.count(7);
