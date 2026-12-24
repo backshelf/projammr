@@ -5,7 +5,6 @@ import { z } from "zod";
 import { COMMENT_TARGETS, ENTITIES } from "../../entities/index.js";
 import { DAY_MS } from "../../lib/duration.js";
 import { ApiError } from "../../lib/http.js";
-import { nullsToUndefined } from "../../lib/utils.js";
 import { db, type Tx } from "../index.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import { isForeignKeyViolation } from "../unique-violation.js";
@@ -20,8 +19,8 @@ import {
   sharelinkSnapshotTrackAudios,
 } from "../schema/sharelinks.js";
 import {
+  type LazyTrackAudioColumn,
   type TrackAudio,
-  spectrumSchema,
   trackAudios,
   sharedTrackAudioColumns,
   trackAudioSchema,
@@ -44,33 +43,80 @@ import {
 } from "./comments.js";
 import { isOutstandingAnalysis } from "./track-audio-queue.js";
 
-// `nullsToUndefined` (applied below) recurses into arrays, so a stored `null`
-// inside `loudnessCurve` (a gated second) comes out `undefined` too, not just
-// a missing column — the one `TrackAudio` field whose element type needs the
-// same substitution as its own nullability.
-type SharelinkTrackAudio = Omit<TrackAudio, "loudnessCurve"> &
+type SharelinkTrackAudio = Omit<
+  TrackAudio,
+  | "primaryPinned"
+  | "bouncedFromSaveId"
+  | Exclude<LazyTrackAudioColumn, "audioPeaks">
+> &
   Pick<Asset, "name" | "type" | "size" | "assetPath"> & {
-    loudnessCurve: (number | undefined)[] | undefined;
     analysisOutstanding: boolean;
   };
 
+type SharelinkTrackQueryOptions = {
+  includeAudioPeaks?: boolean;
+};
+
+/**
+ * Converts top-level nullable DB fields to `undefined` without recursing into
+ * nested arrays such as `audioPeaks`.
+ */
+function shallowNullsToUndefined<T extends Record<string, unknown>>(obj: T) {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    out[key] = value === null ? undefined : value;
+  }
+  return out;
+}
+
+function mapSharelinkTrackRow(row: {
+  id: number;
+  title: string | null;
+  position?: number | null;
+  trackAudio: Record<string, unknown> | null;
+}): SharelinkTrack {
+  return {
+    id: row.id,
+    title: row.title ?? undefined,
+    ...(row.position !== undefined && {
+      position: row.position ?? undefined,
+    }),
+    trackAudio: row.trackAudio
+      ? (shallowNullsToUndefined(
+          row.trackAudio
+        ) as Partial<SharelinkTrackAudio>)
+      : {},
+  };
+}
+
+function sharelinkTrackAudioSelection(options?: SharelinkTrackQueryOptions) {
+  const assetColumns = {
+    name: assets.name,
+    type: assets.type,
+    size: assets.size,
+    assetPath: assets.assetPath,
+  };
+  return options?.includeAudioPeaks
+    ? {
+        ...sharedTrackAudioColumns({ includeAudioPeaks: true }),
+        ...assetColumns,
+      }
+    : {
+        ...sharedTrackAudioColumns(),
+        ...assetColumns,
+      };
+}
+
 async function getSharelinkTracksInCollection(
-  collectionId: number
+  collectionId: number,
+  options?: SharelinkTrackQueryOptions
 ): Promise<SharelinkTrack[]> {
   const preLinks = await db
     .select({
       id: tracks.id,
       title: tracks.title,
       position: collectionTracks.trackNumber,
-      trackAudio: {
-        ...sharedTrackAudioColumns(),
-        ...{
-          name: assets.name,
-          type: assets.type,
-          size: assets.size,
-          assetPath: assets.assetPath,
-        },
-      },
+      trackAudio: sharelinkTrackAudioSelection(options),
     })
     .from(tracks)
     .leftJoin(collectionTracks, eq(tracks.id, collectionTracks.trackId))
@@ -83,10 +129,13 @@ async function getSharelinkTracksInCollection(
     .where(eq(collections.id, collectionId))
     .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
 
-  return preLinks.map((pre) => nullsToUndefined(pre));
+  return preLinks.map(mapSharelinkTrackRow);
 }
 
-async function getSharelinkTrack(trackId: number): Promise<SharelinkTrack> {
+async function getSharelinkTrack(
+  trackId: number,
+  options?: SharelinkTrackQueryOptions
+): Promise<SharelinkTrack> {
   // A standalone track share has nothing to order against — `position` only
   // means something inside a collection, which `getSharelinkTracksInCollection`
   // handles separately.
@@ -94,15 +143,7 @@ async function getSharelinkTrack(trackId: number): Promise<SharelinkTrack> {
     .select({
       id: tracks.id,
       title: tracks.title,
-      trackAudio: {
-        ...sharedTrackAudioColumns(),
-        ...{
-          name: assets.name,
-          type: assets.type,
-          size: assets.size,
-          assetPath: assets.assetPath,
-        },
-      },
+      trackAudio: sharelinkTrackAudioSelection(options),
     })
     .from(tracks)
     .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
@@ -110,7 +151,7 @@ async function getSharelinkTrack(trackId: number): Promise<SharelinkTrack> {
     .where(and(eq(trackAudios.isPrimary, true), eq(tracks.id, trackId)));
   if (!result) throw new HTTPException(404);
 
-  return nullsToUndefined(result);
+  return mapSharelinkTrackRow(result);
 }
 
 type SharelinkTrack = {
@@ -135,11 +176,9 @@ const sharelinkTrackAudioSchema = trackAudioSchema
     type: z.string(),
     size: z.number(),
     assetPath: z.string(),
-    // Carried here although list responses omit them: a share is a handful of
-    // tracks, and its reader cannot reach the peaks or spectrum endpoints to
-    // draw a waveform with.
+    // Carried on guest share page loads (`GET /share/:token`) so waveforms
+    // render in one round trip without exposing the project measures route.
     audioPeaks: z.array(z.number()).nullable(),
-    ltas: spectrumSchema.nullable(),
   })
   .partial();
 
@@ -218,11 +257,12 @@ async function liveEntityTitle(
 
 async function liveEntityTracks(
   entityType: SharelinkEntity,
-  entityId: number
+  entityId: number,
+  options?: SharelinkTrackQueryOptions
 ): Promise<SharelinkTrack[]> {
   return entityType === "collection"
-    ? getSharelinkTracksInCollection(entityId)
-    : [await getSharelinkTrack(entityId)];
+    ? getSharelinkTracksInCollection(entityId, options)
+    : [await getSharelinkTrack(entityId, options)];
 }
 
 /** Whoever created the link must have been able to edit the entity it shares. */
@@ -253,8 +293,11 @@ function withoutRevokedAt(sharelink: Sharelink) {
   return sharelinkSchema.parse(sharelink);
 }
 
-async function buildSharelinkResponse(sharelink: Sharelink) {
-  const trackList = await getSharelinkTracks(sharelink);
+async function buildSharelinkResponse(
+  sharelink: Sharelink,
+  options?: SharelinkTrackQueryOptions
+) {
+  const trackList = await getSharelinkTracks(sharelink, options);
   const title =
     sharelink.snapshotTitle ??
     (sharelink.shareType === "connected"
@@ -272,7 +315,9 @@ async function buildSharelinkResponse(sharelink: Sharelink) {
  */
 export async function getSharelink(token: string) {
   const sharelink = await getSharelinkRow(token);
-  const response = await buildSharelinkResponse(sharelink);
+  const response = await buildSharelinkResponse(sharelink, {
+    includeAudioPeaks: true,
+  });
   if (sharelink.shareType !== "snapshot") return response;
 
   return {
@@ -387,12 +432,17 @@ function withSharelinkAnalysisOutstanding(
 }
 
 async function getSharelinkTracks(
-  sharelink: Sharelink
+  sharelink: Sharelink,
+  options?: SharelinkTrackQueryOptions
 ): Promise<SharelinkTrackWithArtwork[]> {
   if (sharelink.shareType === "connected") {
     return withSharelinkAnalysisOutstanding(
       await withArtwork(
-        await liveEntityTracks(sharelink.entityType, sharelink.entityId)
+        await liveEntityTracks(
+          sharelink.entityType,
+          sharelink.entityId,
+          options
+        )
       )
     );
   }
@@ -403,15 +453,7 @@ async function getSharelinkTracks(
       position: sharelinkSnapshotTrackAudios.position,
       title: sharelinkSnapshotTrackAudios.title,
       artwork: artworkJsonFromPath(sharelinkSnapshotTrackAudios.image),
-      trackAudio: {
-        ...sharedTrackAudioColumns(),
-        ...{
-          name: assets.name,
-          type: assets.type,
-          size: assets.size,
-          assetPath: assets.assetPath,
-        },
-      },
+      trackAudio: sharelinkTrackAudioSelection(options),
     })
     .from(sharelinkSnapshotTrackAudios)
     .leftJoin(
@@ -427,38 +469,231 @@ async function getSharelinkTracks(
   // snapshot was taken.
   return withSharelinkAnalysisOutstanding(
     snapshotTracks.map(({ artwork, ...track }) => ({
-      ...nullsToUndefined(track),
+      ...mapSharelinkTrackRow(track),
       artwork: artwork ?? null,
     }))
   );
 }
 
-async function findSharelinkTrackAudio(
-  sharelink: Sharelink,
-  trackAudioId: number
-) {
-  const trackList = await getSharelinkTracks(sharelink);
-  const track = trackList.find((t) => t.trackAudio.id === trackAudioId);
-  if (!track) {
-    throw new HTTPException(404, {
-      message: "That track is not part of this share",
-    });
-  }
-  return track;
-}
+const NOT_IN_SHARE_MESSAGE = "That track is not part of this share";
 
 /**
- * Confirms a track audio is one this link actually grants, so the stream and
- * comment routes cannot be pointed at an id from outside the shared entity by
- * a caller who only ever authenticated with the token.
+ * Resolves only the stream metadata (`title`, `assetPath`, `type`, `name`) for
+ * a single track audio granted by `token`, without scanning other tracks in the
+ * share or reading lazy analysis columns.
  */
-export async function resolveSharelinkTrackAudio(
+export async function resolveSharelinkStreamTrack(
   token: string,
   trackAudioId: number
 ) {
   const sharelink = await getSharelinkRow(token);
-  const track = await findSharelinkTrackAudio(sharelink, trackAudioId);
-  return { sharelink, track };
+
+  const [row] =
+    sharelink.shareType === "snapshot"
+      ? await db
+          .select({
+            title: sharelinkSnapshotTrackAudios.title,
+            assetPath: assets.assetPath,
+            type: assets.type,
+            name: assets.name,
+          })
+          .from(sharelinkSnapshotTrackAudios)
+          .leftJoin(
+            trackAudios,
+            eq(sharelinkSnapshotTrackAudios.trackAudioId, trackAudios.id)
+          )
+          .leftJoin(assets, eq(trackAudios.assetId, assets.id))
+          .where(
+            and(
+              eq(sharelinkSnapshotTrackAudios.sharelinkId, sharelink.id),
+              eq(sharelinkSnapshotTrackAudios.trackAudioId, trackAudioId)
+            )
+          )
+          .limit(1)
+      : sharelink.entityType === "track"
+        ? await db
+            .select({
+              title: tracks.title,
+              assetPath: assets.assetPath,
+              type: assets.type,
+              name: assets.name,
+            })
+            .from(tracks)
+            .innerJoin(
+              trackAudios,
+              and(
+                eq(trackAudios.trackId, tracks.id),
+                eq(trackAudios.isPrimary, true),
+                eq(trackAudios.id, trackAudioId)
+              )
+            )
+            .leftJoin(assets, eq(trackAudios.assetId, assets.id))
+            .where(eq(tracks.id, sharelink.entityId))
+            .limit(1)
+        : await db
+            .select({
+              title: tracks.title,
+              assetPath: assets.assetPath,
+              type: assets.type,
+              name: assets.name,
+            })
+            .from(collectionTracks)
+            .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
+            .innerJoin(
+              trackAudios,
+              and(
+                eq(trackAudios.trackId, tracks.id),
+                eq(trackAudios.isPrimary, true),
+                eq(trackAudios.id, trackAudioId)
+              )
+            )
+            .leftJoin(assets, eq(trackAudios.assetId, assets.id))
+            .where(eq(collectionTracks.collectionId, sharelink.entityId))
+            .limit(1);
+
+  if (!row) {
+    throw new HTTPException(404, { message: NOT_IN_SHARE_MESSAGE });
+  }
+
+  return {
+    sharelink,
+    track: {
+      title: row.title ?? undefined,
+      assetPath: row.assetPath ?? undefined,
+      type: row.type ?? undefined,
+      name: row.name ?? undefined,
+    },
+  };
+}
+
+/**
+ * Resolves only the cover artwork for a single track audio granted by `token`,
+ * without scanning other tracks in the share or reading lazy analysis columns.
+ */
+export async function resolveSharelinkCoverTrack(
+  token: string,
+  trackAudioId: number
+) {
+  const sharelink = await getSharelinkRow(token);
+
+  const [row] =
+    sharelink.shareType === "snapshot"
+      ? await db
+          .select({
+            artwork: artworkJsonFromPath(sharelinkSnapshotTrackAudios.image),
+          })
+          .from(sharelinkSnapshotTrackAudios)
+          .where(
+            and(
+              eq(sharelinkSnapshotTrackAudios.sharelinkId, sharelink.id),
+              eq(sharelinkSnapshotTrackAudios.trackAudioId, trackAudioId)
+            )
+          )
+          .limit(1)
+      : sharelink.entityType === "track"
+        ? await db
+            .select({
+              artwork: artworkJsonFromPath(
+                trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+              ),
+            })
+            .from(tracks)
+            .innerJoin(
+              trackAudios,
+              and(
+                eq(trackAudios.trackId, tracks.id),
+                eq(trackAudios.isPrimary, true),
+                eq(trackAudios.id, trackAudioId)
+              )
+            )
+            .where(eq(tracks.id, sharelink.entityId))
+            .limit(1)
+        : await db
+            .select({
+              artwork: artworkJsonFromPath(
+                trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+              ),
+            })
+            .from(collectionTracks)
+            .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
+            .innerJoin(
+              trackAudios,
+              and(
+                eq(trackAudios.trackId, tracks.id),
+                eq(trackAudios.isPrimary, true),
+                eq(trackAudios.id, trackAudioId)
+              )
+            )
+            .where(eq(collectionTracks.collectionId, sharelink.entityId))
+            .limit(1);
+
+  if (!row) {
+    throw new HTTPException(404, { message: NOT_IN_SHARE_MESSAGE });
+  }
+
+  return { sharelink, artwork: row.artwork ?? null };
+}
+
+/**
+ * Lightweight membership check confirming `trackAudioId` belongs to `sharelink`
+ * without reading asset paths, artwork, or analysis columns.
+ */
+async function assertSharelinkContainsTrackAudio(
+  sharelink: Sharelink,
+  trackAudioId: number
+) {
+  const [row] =
+    sharelink.shareType === "snapshot"
+      ? await db
+          .select({ id: sharelinkSnapshotTrackAudios.trackAudioId })
+          .from(sharelinkSnapshotTrackAudios)
+          .where(
+            and(
+              eq(sharelinkSnapshotTrackAudios.sharelinkId, sharelink.id),
+              eq(sharelinkSnapshotTrackAudios.trackAudioId, trackAudioId)
+            )
+          )
+          .limit(1)
+      : sharelink.entityType === "track"
+        ? await db
+            .select({ id: trackAudios.id })
+            .from(trackAudios)
+            .where(
+              and(
+                eq(trackAudios.id, trackAudioId),
+                eq(trackAudios.trackId, sharelink.entityId),
+                eq(trackAudios.isPrimary, true)
+              )
+            )
+            .limit(1)
+        : await db
+            .select({ id: trackAudios.id })
+            .from(trackAudios)
+            .innerJoin(
+              collectionTracks,
+              eq(collectionTracks.trackId, trackAudios.trackId)
+            )
+            .where(
+              and(
+                eq(collectionTracks.collectionId, sharelink.entityId),
+                eq(trackAudios.id, trackAudioId),
+                eq(trackAudios.isPrimary, true)
+              )
+            )
+            .limit(1);
+
+  if (!row) {
+    throw new HTTPException(404, { message: NOT_IN_SHARE_MESSAGE });
+  }
+}
+
+async function resolveSharelinkMembership(
+  token: string,
+  trackAudioId: number
+): Promise<Sharelink> {
+  const sharelink = await getSharelinkRow(token);
+  await assertSharelinkContainsTrackAudio(sharelink, trackAudioId);
+  return sharelink;
 }
 
 /**
@@ -637,6 +872,52 @@ async function inSnapshotTransaction<T>(
   }
 }
 
+async function liveSnapshotTracks(
+  entityType: SharelinkEntity,
+  entityId: number
+): Promise<
+  {
+    trackAudioId: number;
+    trackId: number;
+    title: string | null;
+    position: number | null;
+  }[]
+> {
+  if (entityType === "collection") {
+    return db
+      .select({
+        trackAudioId: trackAudios.id,
+        trackId: tracks.id,
+        title: tracks.title,
+        position: collectionTracks.trackNumber,
+      })
+      .from(collectionTracks)
+      .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
+      .innerJoin(
+        trackAudios,
+        and(eq(trackAudios.trackId, tracks.id), eq(trackAudios.isPrimary, true))
+      )
+      .where(eq(collectionTracks.collectionId, entityId))
+      .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
+  }
+
+  const [row] = await db
+    .select({
+      trackAudioId: trackAudios.id,
+      trackId: tracks.id,
+      title: tracks.title,
+    })
+    .from(tracks)
+    .innerJoin(
+      trackAudios,
+      and(eq(trackAudios.trackId, tracks.id), eq(trackAudios.isPrimary, true))
+    )
+    .where(eq(tracks.id, entityId));
+  if (!row) throw new HTTPException(404);
+
+  return [{ ...row, position: null }];
+}
+
 /**
  * Writes (or rewrites) the frozen track list a snapshot link serves. The
  * title, the running order and the cover are all copied in here rather than
@@ -679,14 +960,14 @@ async function writeSnapshot(
       };
     });
   } else {
-    const liveTracks = await liveEntityTracks(
+    const liveTracks = await liveSnapshotTracks(
       sharelink.entityType,
       sharelink.entityId
     );
     rows = liveTracks.map((t, position) => ({
-      trackAudioId: t.trackAudio.id!,
-      trackId: t.trackAudio.trackId!,
-      title: t.title ?? null,
+      trackAudioId: t.trackAudioId,
+      trackId: t.trackId,
+      title: t.title,
       position: t.position ?? position,
     }));
   }
@@ -976,10 +1257,7 @@ export async function createShareComment(
   userId: string,
   body: z.infer<typeof newShareCommentSchema>
 ) {
-  const { sharelink, track } = await resolveSharelinkTrackAudio(
-    token,
-    body.trackAudioId
-  );
+  const sharelink = await resolveSharelinkMembership(token, body.trackAudioId);
   const projectId = await COMMENT_TARGETS.track_audio.projectIdFor(
     body.trackAudioId
   );
@@ -1002,7 +1280,7 @@ export async function createShareComment(
   return createComment(
     {
       targetType: "track_audio",
-      targetId: track.trackAudio.id!,
+      targetId: body.trackAudioId,
       content: body.content,
       positionMs: body.positionMs ?? null,
       parentId: body.parentId ?? null,
@@ -1023,7 +1301,7 @@ async function assertShareComment(token: string, commentId: number) {
   const sharelink = await getSharelinkRow(token);
   const comment = await getCommentTarget(commentId);
   if (comment.targetType !== "track_audio") throw new HTTPException(404);
-  await findSharelinkTrackAudio(sharelink, comment.targetId);
+  await assertSharelinkContainsTrackAudio(sharelink, comment.targetId);
 }
 
 export async function updateShareComment(
@@ -1061,7 +1339,7 @@ export async function getShareComments(
   trackAudioId: number,
   requesterId: string | null
 ) {
-  const { sharelink } = await resolveSharelinkTrackAudio(token, trackAudioId);
+  const sharelink = await resolveSharelinkMembership(token, trackAudioId);
   const thread = await getCommentsForTarget("track_audio", trackAudioId, {
     userId: requesterId,
     role: null,
