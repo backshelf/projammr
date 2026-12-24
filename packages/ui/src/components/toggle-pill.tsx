@@ -17,7 +17,8 @@ const TOGGLE_PILL = cn(
   "hover:border-ink-faint hover:text-ink",
   "data-pressed:border-art data-pressed:bg-art data-pressed:text-paper",
   "disabled:pointer-events-none disabled:opacity-50",
-  "[&_svg]:size-[0.8125rem]"
+  "[&_svg]:size-[0.8125rem]",
+  "[&_[data-slot=kbd]]:text-ink-faint data-pressed:[&_[data-slot=kbd]]:text-paper"
 );
 
 export type TogglePillProps<Value extends string = string> =

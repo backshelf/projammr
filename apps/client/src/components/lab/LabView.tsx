@@ -70,9 +70,7 @@ function RegistryBypassToggle({
     >
       <span>Bypass</span>
       {primary !== undefined && (
-        <Kbd variant="bare" className="text-current opacity-65">
-          {formatCombo(primary, apple)}
-        </Kbd>
+        <Kbd variant="bare">{formatCombo(primary, apple)}</Kbd>
       )}
     </TogglePill>
   );
@@ -126,13 +124,27 @@ function LabHeader() {
   );
 }
 
-/** Dims the rack sections while bypassed without re-rendering its children. */
+/** Marks the rack sections while bypassed without re-rendering its children or dimming active text. */
 function LabBypassDimmer({ children }: { children: ReactNode }) {
   const bypass = useLabBypass();
   return (
     <div
-      className={cn("flex flex-col gap-5 motion-ink", bypass && "opacity-60")}
+      data-slot="lab-bypass-frame"
+      data-bypassed={bypass ? "" : undefined}
+      className={cn(
+        "flex flex-col gap-5 motion-ink",
+        bypass &&
+          "border-l-2 border-dashed border-rule-strong pl-3 [&_[data-slot=eq-curve-fill]]:fill-rule/40 [&_[data-slot=eq-curve-stroke]]:stroke-rule-strong"
+      )}
     >
+      {bypass && (
+        <p
+          data-slot="lab-bypass-banner"
+          className="rounded-xs border border-dashed border-rule-strong bg-paper-sunk px-2.5 py-1.5 font-mono text-micro text-ink-soft"
+        >
+          Bypassed — hearing dry audio; controls remain editable.
+        </p>
+      )}
       {children}
     </div>
   );

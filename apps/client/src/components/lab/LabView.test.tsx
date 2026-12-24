@@ -192,7 +192,9 @@ describe("LabView", () => {
 
     const bypass = screen.getByRole("button", { name: /Bypass/i });
     expect(bypass.getAttribute("aria-keyshortcuts")).toBe("b");
-    expect(bypass.querySelector("kbd")?.textContent).toBe("b");
+    const kbd = bypass.querySelector("kbd");
+    expect(kbd?.textContent).toBe("b");
+    expect(kbd?.className).not.toContain("opacity-");
 
     fireEvent.click(bypass);
     expect(setLabBypass).toHaveBeenCalledWith(true);
@@ -363,7 +365,7 @@ describe("LabView", () => {
       });
     };
 
-    render(
+    const { container } = render(
       <PlayerStoreContext value={store}>
         <LabView current={track} audios={null} />
       </PlayerStoreContext>
@@ -371,8 +373,15 @@ describe("LabView", () => {
 
     const reset = screen.getByRole("button", { name: "Reset all" });
     const bypass = screen.getByRole("button", { name: /Bypass/i });
+    const frame = container.querySelector(
+      '[data-slot="lab-bypass-frame"]'
+    ) as HTMLElement;
     expect(reset.hasAttribute("disabled")).toBe(true);
     expect(bypass.getAttribute("aria-pressed")).toBe("false");
+    expect(frame.hasAttribute("data-bypassed")).toBe(false);
+    expect(
+      container.querySelector('[data-slot="lab-bypass-banner"]')
+    ).toBeNull();
 
     const before = { ...sectionRenders };
 
@@ -383,10 +392,19 @@ describe("LabView", () => {
 
     emit({ bypass: true });
     expect(bypass.getAttribute("aria-pressed")).toBe("true");
+    expect(frame.hasAttribute("data-bypassed")).toBe(true);
+    expect(frame.className).not.toContain("opacity-");
+    expect(
+      container.querySelector('[data-slot="lab-bypass-banner"]')
+    ).not.toBeNull();
 
     emit({ settings: DEFAULT_LAB, bypass: false });
     expect(reset.hasAttribute("disabled")).toBe(true);
     expect(bypass.getAttribute("aria-pressed")).toBe("false");
+    expect(frame.hasAttribute("data-bypassed")).toBe(false);
+    expect(
+      container.querySelector('[data-slot="lab-bypass-banner"]')
+    ).toBeNull();
     expect(sectionRenders).toEqual(before);
   });
 });
