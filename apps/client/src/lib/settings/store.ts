@@ -1,3 +1,4 @@
+import { SIGNED_OUT_ATTRIBUTE } from "@/lib/theme/script";
 import type { WrittenSettings } from "@workspace/api/api";
 import {
   isActionError,
@@ -11,6 +12,7 @@ import {
   type SettingKey,
   type SettingsValues,
 } from "@workspace/settings";
+import { APPEARANCE } from "@workspace/settings/appearance";
 import type { EffectiveSettings } from "./effective";
 import {
   patchKeys,
@@ -45,6 +47,14 @@ function paintDocumentAttributes(element: HTMLElement, values: SettingsValues) {
     if (!document) continue;
     if ("attribute" in document) {
       const value = attributes[document.attribute];
+      if (
+        document.attribute === APPEARANCE.ambient.attribute &&
+        value === undefined &&
+        element.hasAttribute(SIGNED_OUT_ATTRIBUTE) &&
+        element.getAttribute(APPEARANCE.ambient.attribute) === "off"
+      ) {
+        continue;
+      }
       if (value === undefined) element.removeAttribute(document.attribute);
       else if (element.getAttribute(document.attribute) !== value) {
         element.setAttribute(document.attribute, value);

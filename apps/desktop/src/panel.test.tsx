@@ -558,4 +558,31 @@ describe("Panel", () => {
       ).toContain("-mt-4");
     });
   });
+
+  test("mirrors persisted ambient preference onto <html> on mount", async () => {
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (key === "projammr-ambient" ? "off" : null),
+        setItem: () => {},
+      },
+    });
+    try {
+      document.documentElement.removeAttribute("data-ambient");
+      mockApp(signedIn());
+      showPanel();
+      await waitFor(() =>
+        expect(document.documentElement.getAttribute("data-ambient")).toBe(
+          "off"
+        )
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-ambient");
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
+  });
 });

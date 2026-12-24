@@ -248,4 +248,44 @@ describe("ShareMasthead", () => {
     const downloadLink = screen.getByText("Download First").closest("a");
     expect(downloadLink?.className).toContain("coarse:min-h-11");
   });
+
+  it("renders AmbientMotionToggle, toggles data-ambient='off', and persists only for signed-out visitors", () => {
+    const originalStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+      },
+    });
+    try {
+      document.documentElement.removeAttribute("data-ambient");
+      renderMasthead({ viewerId: null });
+      const toggle = screen.getByRole("button", {
+        name: "Pause ambient motion",
+      });
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+      fireEvent.click(toggle);
+      expect(document.documentElement.getAttribute("data-ambient")).toBe("off");
+      expect(store.get("pj-ambient")).toBe("off");
+
+      cleanup();
+      store.clear();
+      document.documentElement.removeAttribute("data-ambient");
+      renderMasthead({ viewerId: "user-1" });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Pause ambient motion" })
+      );
+      expect(document.documentElement.getAttribute("data-ambient")).toBe("off");
+      expect(store.has("pj-ambient")).toBe(false);
+    } finally {
+      document.documentElement.removeAttribute("data-ambient");
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
+  });
 });

@@ -1,18 +1,23 @@
 ---
-/* The site's theme, and the only script a marketing page runs. It resolves the
-   theme before the first paint: the stored choice if the visitor made one,
-   otherwise the system's. The token layer switches on `.dark` (as the
-   client's does) and Starlight switches on `data-theme`, so both are set from
-   the one answer. A press on any `[data-theme-toggle]` flips the resolved
-   theme and stores it. Inline, so it runs before the stylesheet paints. */
-import { THEME_STORAGE_KEY } from "@/theme";
+/* The site's theme and ambient motion preference, and the only script a
+   marketing page runs. It resolves both before the first paint: the stored
+   choice if the visitor made one, otherwise the system's theme and running
+   ambient motion. The token layer switches on `.dark` (as the client's does),
+   Starlight switches on `data-theme`, and `motion.css` pauses ambient loops on
+   `data-ambient="off"`. A press on `[data-theme-toggle]` or
+   `[data-ambient-toggle]` flips the resolved state and stores it. Inline, so
+   it runs before the stylesheet paints. */
+import { AMBIENT_STORAGE_KEY, THEME_STORAGE_KEY } from "@/theme";
 ---
 
-<script is:inline define:vars={{ key: THEME_STORAGE_KEY }}>
+<script
+  is:inline
+  define:vars={{ key: THEME_STORAGE_KEY, ambientKey: AMBIENT_STORAGE_KEY }}
+>
   (() => {
     const root = document.documentElement;
     const system = matchMedia("(prefers-color-scheme: dark)");
-    const sync = (dark) => {
+    const syncTheme = (dark) => {
       if (typeof document.querySelectorAll !== "function") return;
       const pressed = dark ? "true" : "false";
       const label = dark ? "Switch to light theme" : "Switch to dark theme";
@@ -21,39 +26,60 @@ import { THEME_STORAGE_KEY } from "@/theme";
         button.setAttribute("aria-label", label);
       }
     };
-    const set = (dark) => {
+    const syncAmbient = (paused) => {
+      if (typeof document.querySelectorAll !== "function") return;
+      const pressed = paused ? "true" : "false";
+      const title = paused ? "Resume ambient motion" : "Pause ambient motion";
+      for (const button of document.querySelectorAll("[data-ambient-toggle]")) {
+        button.setAttribute("aria-pressed", pressed);
+        button.setAttribute("title", title);
+      }
+    };
+    const setTheme = (dark) => {
       root.classList.toggle("dark", dark);
       root.dataset.theme = dark ? "dark" : "light";
-      sync(dark);
+      syncTheme(dark);
     };
-    const read = () => {
+    const setAmbient = (paused) => {
+      if (paused) root.dataset.ambient = "off";
+      else delete root.dataset.ambient;
+      syncAmbient(paused);
+    };
+    const read = (storageKey) => {
       try {
-        return localStorage.getItem(key);
+        return localStorage.getItem(storageKey);
       } catch {
         return null;
       }
     };
-    const write = (value) => {
+    const write = (storageKey, value) => {
       try {
-        localStorage.setItem(key, value);
+        localStorage.setItem(storageKey, value);
       } catch {
         // Blocked storage degrades to in-memory toggling for the current page.
       }
     };
-    const resolve = () => {
-      const stored = read();
-      set(stored ? stored === "dark" : system.matches);
+    const resolveTheme = () => {
+      const stored = read(key);
+      setTheme(stored ? stored === "dark" : system.matches);
     };
-    resolve();
+    resolveTheme();
+    setAmbient(read(ambientKey) === "off");
     document.addEventListener("DOMContentLoaded", () => {
-      sync(root.classList.contains("dark"));
+      syncTheme(root.classList.contains("dark"));
+      syncAmbient(root.dataset.ambient === "off");
     });
-    system.addEventListener("change", resolve);
+    system.addEventListener("change", resolveTheme);
     document.addEventListener("click", (event) => {
-      if (!event.target.closest?.("[data-theme-toggle]")) return;
-      const dark = !root.classList.contains("dark");
-      write(dark ? "dark" : "light");
-      set(dark);
+      if (event.target.closest?.("[data-theme-toggle]")) {
+        const dark = !root.classList.contains("dark");
+        write(key, dark ? "dark" : "light");
+        setTheme(dark);
+      } else if (event.target.closest?.("[data-ambient-toggle]")) {
+        const paused = root.dataset.ambient !== "off";
+        write(ambientKey, paused ? "off" : "on");
+        setAmbient(paused);
+      }
     });
   })();
 </script>

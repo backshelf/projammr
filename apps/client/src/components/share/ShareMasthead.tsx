@@ -20,8 +20,10 @@ import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
+import { storeAmbient } from "@/lib/theme/script";
 import { IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import { Download as DownloadIcon } from "@backshelf/icons";
+import { AmbientMotionToggle } from "@workspace/ui/components/ambient-motion-toggle";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
@@ -99,6 +101,7 @@ const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
 export function ShareMasthead() {
   const {
     sharelink,
+    viewerId,
     entries,
     entry,
     loaded,
@@ -134,7 +137,15 @@ export function ShareMasthead() {
           "phone:pt-4"
         )}
       >
-        <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
+        <div className={cn("flex justify-end", COLUMN)}>
+          <AmbientMotionToggle
+            className={cn(onArt && "on-art-soft")}
+            onToggle={(next) => {
+              if (viewerId === null) storeAmbient(next);
+            }}
+          />
+        </div>
+        <div className={cn("mt-auto pt-7 phone:pt-4", COLUMN)}>
           <div className="flex items-end gap-5 phone:gap-3.5">
             {artwork && (
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">

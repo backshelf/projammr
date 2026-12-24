@@ -316,4 +316,100 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
       /@variant\s+fine\s*\{[\s\S]*?\.band__light--relight\s*\{[^}]*display:\s*block;/
     );
   });
+
+  it("AmbientMotionToggle renders on marketing pages and ThemeScript restores, toggles, and degrades when storage throws", async () => {
+    const html = await Bun.file(join(dist, "index.html")).text();
+    expect(html).toMatch(
+      /<button\b[^>]*data-ambient-toggle[^>]*aria-pressed="false"[^>]*aria-label="Pause ambient motion"/i
+    );
+
+    const scriptMatch = html.match(
+      /<script\b[^>]*>([\s\S]*?prefers-color-scheme: dark[\s\S]*?)<\/script>/
+    );
+    expect(scriptMatch?.[1]).toBeDefined();
+
+    const makeEnv = (storage: {
+      getItem: (key: string) => string | null;
+      setItem: (key: string, value: string) => void;
+    }) => {
+      const classes = new Set<string>();
+      const dataset: Record<string, string> = {};
+      const listeners = new Map<string, (event?: unknown) => void>();
+      const ambientAttrs = new Map<string, string>();
+      const ambientButton = {
+        setAttribute: (name: string, value: string) =>
+          ambientAttrs.set(name, value),
+      };
+      const documentStub = {
+        documentElement: {
+          classList: {
+            toggle: (name: string, force?: boolean) => {
+              if (force) classes.add(name);
+              else classes.delete(name);
+            },
+            contains: (name: string) => classes.has(name),
+          },
+          dataset,
+        },
+        querySelectorAll: (selector: string) =>
+          selector === "[data-ambient-toggle]" ? [ambientButton] : [],
+        addEventListener: (type: string, fn: (event?: unknown) => void) => {
+          listeners.set(type, fn);
+        },
+      };
+      const matchMediaStub = () => ({
+        matches: false,
+        addEventListener: () => {},
+      });
+      new Function("document", "localStorage", "matchMedia", scriptMatch![1]!)(
+        documentStub,
+        storage,
+        matchMediaStub
+      );
+      return { dataset, listeners, ambientAttrs, ambientButton };
+    };
+
+    // Stored "off" applies data-ambient="off" before first paint and syncs aria-pressed.
+    const store = new Map<string, string>([["projammr-ambient", "off"]]);
+    const persisted = makeEnv({
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    });
+    expect(persisted.dataset.ambient).toBe("off");
+    persisted.listeners.get("DOMContentLoaded")?.();
+    expect(persisted.ambientAttrs.get("aria-pressed")).toBe("true");
+    expect(persisted.ambientAttrs.get("title")).toBe("Resume ambient motion");
+
+    // Clicking [data-ambient-toggle] resumes motion and persists "on".
+    persisted.listeners.get("click")?.({
+      target: {
+        closest: (sel: string) =>
+          sel === "[data-ambient-toggle]" ? persisted.ambientButton : null,
+      },
+    });
+    expect(persisted.dataset.ambient).toBeUndefined();
+    expect(store.get("projammr-ambient")).toBe("on");
+    expect(persisted.ambientAttrs.get("aria-pressed")).toBe("false");
+
+    // Throwing localStorage still allows toggling ambient motion in-memory.
+    const blocked = makeEnv({
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("SecurityError");
+      },
+    });
+    expect(blocked.dataset.ambient).toBeUndefined();
+    expect(() =>
+      blocked.listeners.get("click")?.({
+        target: {
+          closest: (sel: string) =>
+            sel === "[data-ambient-toggle]" ? blocked.ambientButton : null,
+        },
+      })
+    ).not.toThrow();
+    expect(blocked.dataset.ambient).toBe("off");
+    expect(blocked.ambientAttrs.get("aria-pressed")).toBe("true");
+  });
 });

@@ -7,6 +7,7 @@ import {
   type JSX,
 } from "react";
 
+import { applyAmbient, readStoredAmbient } from "./ambient";
 import { call } from "./bridge";
 import {
   CommitShortcutContext,
@@ -57,6 +58,10 @@ export function Panel(): JSX.Element {
   const screen = snapshot ? screenOf(snapshot, nav) : null;
   const screenKind = screen?.kind ?? null;
   const prevScreenKindRef = useRef<Screen["kind"] | null>(null);
+
+  useEffect(() => {
+    applyAmbient(readStoredAmbient());
+  }, []);
 
   useEffect(() => {
     const prev = prevScreenKindRef.current;
