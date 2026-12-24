@@ -39,6 +39,7 @@ import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
+  DEFAULT_PAGE_SIZE,
   deleteSelected,
   facetCounts,
   type Facets,
@@ -46,6 +47,7 @@ import {
   groupedIdRows,
   groupSummaries,
   hydratePage,
+  MAX_PAGE_SIZE,
   membershipFilterSql,
   offsetOf,
   ownGroupKey,
@@ -722,10 +724,19 @@ export async function deleteSession(sessionId: number): Promise<Session> {
   });
 }
 
-/** Every session in a project, hydrated the way the unpaginated list shows it. */
+/**
+ * One page of sessions in a project, hydrated with full columns and relations
+ * for the deprecated unpaginated sessions route.
+ */
 export async function getSessionsInProject(
-  projectId: number
+  projectId: number,
+  options?: { page?: number; pageSize?: number }
 ): Promise<ProjectSession[]> {
+  const page = Math.max(1, Math.trunc(options?.page ?? 1));
+  const pageSize = Math.min(
+    Math.max(1, Math.trunc(options?.pageSize ?? DEFAULT_PAGE_SIZE)),
+    MAX_PAGE_SIZE
+  );
   return db.query.sessions.findMany({
     with: {
       track: true,
@@ -733,8 +744,14 @@ export async function getSessionsInProject(
       comments: true,
     },
     where: {
-      projectId: projectId,
+      projectId,
     },
+    orderBy: {
+      updatedAt: "desc",
+      id: "asc",
+    },
+    limit: pageSize,
+    offset: offsetOf(page, pageSize),
   });
 }
 
