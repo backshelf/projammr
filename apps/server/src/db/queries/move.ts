@@ -52,7 +52,7 @@ import {
   tracks,
 } from "../schema/tracks.js";
 import { ENTITIES } from "../../entities/index.js";
-import { recordActivity } from "./activity.js";
+import { recordActivityDiffs } from "./activity.js";
 import { isMemberAtLeast, notInProject } from "./authorization.js";
 import { fieldType } from "./custom-field-types.js";
 import { getCustomFields } from "./custom-fields.js";
@@ -1333,18 +1333,21 @@ export async function moveEntities(
     projectScope(targetProjectId),
   ]);
 
-  for (const id of ids) {
-    const change = {
-      entityType: kind,
-      entityId: id,
-      userId: actorId,
-      action: "updated" as const,
-      before: { projectId: sourceProjectId },
-      after: { projectId: targetProjectId },
-    };
-    await recordActivity({ ...change, projectId: sourceProjectId });
-    await recordActivity({ ...change, projectId: targetProjectId });
-  }
+  await recordActivityDiffs(
+    ids.flatMap((id) => {
+      const change = {
+        entityType: kind,
+        entityId: id,
+        userId: actorId,
+        before: { projectId: sourceProjectId },
+        after: { projectId: targetProjectId },
+      };
+      return [
+        { ...change, projectId: sourceProjectId },
+        { ...change, projectId: targetProjectId },
+      ];
+    })
+  );
 
   return { ids, droppedFields, priorityFallbacks };
 }
