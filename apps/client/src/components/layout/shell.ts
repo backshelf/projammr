@@ -23,7 +23,7 @@ import { CAPPED_CHILDREN } from "@workspace/ui/lib/shell";
  * dragging the whole app off its address bar.
  */
 export const CANVAS = [
-  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain pb-[calc(var(--dock,0px)+var(--keyboard,0px))] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
+  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]",
   // `max-content`, not `auto`: this element's own height is definite (one
   // viewport), so once the body outgrows it there is no free space left and an
   // `auto` row stops at the masthead's `min-height`, letting a tall masthead

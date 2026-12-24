@@ -198,10 +198,19 @@
      never zero-height on the frame before the effect has run. */
   --tabbar-height: 3.5rem;
   --miniplayer-height: 4rem;
+  --accessory-bar-height: 3.5rem;
   --tabbar: 0px;
   --miniplayer: 0px;
+  --accessory-bar: 0px;
   --dock: 0px;
   --keyboard: 0px;
+}
+
+/* The editor accessory bar portals into <body> while a phone or coarse-pointer
+   editor has focus, so :has() activates clearance across phones and touch
+   tablets while resolving to 0px everywhere else. */
+body:has([data-slot="editor-accessory-bar"]) {
+  --accessory-bar: var(--accessory-bar-height);
 }
 
 @media (width < 768px) {

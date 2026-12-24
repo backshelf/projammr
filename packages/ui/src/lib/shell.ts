@@ -49,27 +49,29 @@ export const CAPPED_CHILDREN =
 
 /** A plain page — settings, list pages, profile. No entity behind it, so no
  *  artwork and no rail; the column is the whole page. The bottom pad clears
- *  both the phone dock (`--dock`) and the iOS soft keyboard (`--keyboard`),
- *  and the horizontal gutters add landscape safe-area insets. */
+ *  the phone dock (`--dock`), the soft keyboard (`--keyboard`), and the active
+ *  editor accessory bar (`--accessory-bar`), and the horizontal gutters add
+ *  landscape safe-area insets. */
 export const PAGE = [
-  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
+  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]",
   CAPPED_CHILDREN,
 ].join(" ");
 
 /** Wide tools — the list pages' tables, the settings panes — need the room
  *  their columns ask for, so they opt out of the reading measure. */
 export const PAGE_WIDE = [
-  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
+  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]",
   "[&>*]:mx-auto [&>*]:w-full [&>*]:max-w-none",
 ].join(" ");
 
 /** The scroll contract for a page wrapper that owns its own scroll container
  *  (as opposed to scrolling the document): fills its flex parent, scrolls
  *  vertically, and contains overscroll so a rubber-banding page doesn't drag
- *  the surface behind it along too. `scroll-pb` clears both the dock and the
- *  soft keyboard so caret reveal and `#id` scrolling never land behind them. */
+ *  the surface behind it along too. `scroll-pb` clears the dock, the soft
+ *  keyboard, and the active editor accessory bar so caret reveal and `#id`
+ *  scrolling never land behind them. */
 export const SCROLL =
-  "h-full overflow-y-auto overscroll-y-contain scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]";
+  "h-full overflow-y-auto overscroll-y-contain scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]";
 
 /** A hover-revealed affordance, gated to pointers that can actually hover:
  *  on a touchscreen the control stays visible instead of hiding behind an

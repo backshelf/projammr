@@ -611,4 +611,20 @@ describe("appearance stylesheet invariants", () => {
     );
     expect(checkboxCoarseBefore?.declarations.inset).toBe("-0.9375rem");
   });
+
+  it("defines --accessory-bar clearance tokens and activates them across phones and tablets when the bar is mounted", () => {
+    expect(token("foundation.css", ":root", "--accessory-bar-height")).toBe(
+      "3.5rem"
+    );
+    expect(token("foundation.css", ":root", "--accessory-bar")).toBe("0px");
+
+    const active = files["foundation.css"]!.find(
+      (b) =>
+        b.prelude === 'body:has([data-slot="editor-accessory-bar"])' &&
+        b.context.length === 0
+    );
+    expect(active?.declarations["--accessory-bar"]).toBe(
+      "var(--accessory-bar-height)"
+    );
+  });
 });
