@@ -36,7 +36,13 @@ import {
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useOptimistic,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 import { cleanSetTitle, suggestTrackMatch } from "./unassigned-helpers";
 
@@ -60,6 +66,8 @@ function setMetaParts(
   return parts;
 }
 
+const EMPTY_IDS: ReadonlySet<number> = new Set();
+
 function LinkSetToTrackPicker({
   projectId,
   item,
@@ -67,7 +75,6 @@ function LinkSetToTrackPicker({
   loadingTracks,
   onOpen,
   onSelectTrack,
-  disabled,
 }: {
   projectId: number;
   item: UnassignedSetItem;
@@ -75,7 +82,6 @@ function LinkSetToTrackPicker({
   loadingTracks: boolean;
   onOpen: () => void;
   onSelectTrack: (track: TrackSummary) => void;
-  disabled: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -116,7 +122,6 @@ function LinkSetToTrackPicker({
           type="button"
           variant="ghost"
           size="xs"
-          disabled={disabled}
           className="text-ink-soft hover:text-ink"
         >
           <LinkIcon size={14} aria-hidden />
@@ -199,9 +204,16 @@ export function UnassignedSetsList({
   const format = useFormat();
   const feedback = useFeedbackPolicy();
 
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(
-    () => new Set()
-  );
+  const [, startTransition] = useTransition();
+  const [hiddenIds, updateHiddenIds] = useOptimistic<
+    ReadonlySet<number>,
+    { type: "hide" | "show"; id: number }
+  >(EMPTY_IDS, (state, action) => {
+    const next = new Set(state);
+    if (action.type === "hide") next.add(action.id);
+    else next.delete(action.id);
+    return next;
+  });
   const [tracks, setTracks] = useState<TrackSummary[] | null>(null);
   const [loadingTracks, setLoadingTracks] = useState(false);
 
@@ -216,22 +228,13 @@ export function UnassignedSetsList({
     }
   }, [projectId, tracks, loadingTracks]);
 
-  const setPending = useCallback((id: number, pending: boolean) => {
-    setPendingIds((prev) => {
-      if (pending === prev.has(id)) return prev;
-      const next = new Set(prev);
-      if (pending) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-
   const handleLinkToTrack = useCallback(
-    async (item: UnassignedSetItem, track: TrackSummary) => {
-      setPending(item.id, true);
-      try {
+    (item: UnassignedSetItem, track: TrackSummary) => {
+      startTransition(async () => {
+        updateHiddenIds({ type: "hide", id: item.id });
         const res = await mutate(assignSession(item.id, { trackId: track.id }));
         if (isActionError(res)) {
+          updateHiddenIds({ type: "show", id: item.id });
           toast.error(res.error);
           return;
         }
@@ -240,6 +243,9 @@ export function UnassignedSetsList({
             ok: true,
             message: `Linked "${item.name}" to "${res.track.title}"`,
             undo: async () => {
+              startTransition(() => {
+                updateHiddenIds({ type: "show", id: item.id });
+              });
               const undone = await mutate(unassignSession(item.id));
               if (isActionError(undone)) {
                 return { ok: false, message: undone.error };
@@ -252,22 +258,21 @@ export function UnassignedSetsList({
           },
           feedback.undoWindowMs
         );
-      } finally {
-        setPending(item.id, false);
-      }
+      });
     },
-    [feedback.undoWindowMs, mutate, setPending]
+    [feedback.undoWindowMs, mutate, updateHiddenIds]
   );
 
   const handleCreateTrack = useCallback(
-    async (item: UnassignedSetItem) => {
-      setPending(item.id, true);
-      try {
+    (item: UnassignedSetItem) => {
+      startTransition(async () => {
+        updateHiddenIds({ type: "hide", id: item.id });
         const title = cleanSetTitle(item.name);
         const res = await mutate(
           assignSession(item.id, { createTrack: { title } })
         );
         if (isActionError(res)) {
+          updateHiddenIds({ type: "show", id: item.id });
           toast.error(res.error);
           return;
         }
@@ -288,7 +293,8 @@ export function UnassignedSetsList({
           cancel: {
             label: "Undo",
             onClick: () => {
-              void (async () => {
+              startTransition(async () => {
+                updateHiddenIds({ type: "show", id: item.id });
                 const undone = await mutate(
                   unassignSession(item.id, created.id)
                 );
@@ -304,27 +310,26 @@ export function UnassignedSetsList({
                     `Unlinked "${item.name}" — kept "${created.title}" because it has changes`
                   );
                 }
-              })();
+              });
             },
           },
         });
-      } finally {
-        setPending(item.id, false);
-      }
+      });
     },
-    [feedback.undoWindowMs, mutate, projectId, router, setPending]
+    [feedback.undoWindowMs, mutate, projectId, router, updateHiddenIds]
   );
 
   const handleIgnore = useCallback(
-    async (item: UnassignedSetItem) => {
-      setPending(item.id, true);
-      try {
+    (item: UnassignedSetItem) => {
+      startTransition(async () => {
+        updateHiddenIds({ type: "hide", id: item.id });
         const res = await mutate(
           patchEntityFields("session", item.id, {
             inboxDismissedAt: new Date().toISOString(),
           })
         );
         if (isActionError(res)) {
+          updateHiddenIds({ type: "show", id: item.id });
           toast.error(res.error);
           return;
         }
@@ -333,6 +338,9 @@ export function UnassignedSetsList({
             ok: true,
             message: `Ignored "${item.name}"`,
             undo: async () => {
+              startTransition(() => {
+                updateHiddenIds({ type: "show", id: item.id });
+              });
               const undone = await mutate(
                 patchEntityFields("session", item.id, {
                   inboxDismissedAt: null,
@@ -349,22 +357,24 @@ export function UnassignedSetsList({
           },
           feedback.undoWindowMs
         );
-      } finally {
-        setPending(item.id, false);
-      }
+      });
     },
-    [feedback.undoWindowMs, mutate, setPending]
+    [feedback.undoWindowMs, mutate, updateHiddenIds]
   );
 
-  if (sessions.length === 0) return null;
+  const visibleSessions = sessions.filter((item) => !hiddenIds.has(item.id));
+  const hiddenCount = sessions.length - visibleSessions.length;
+  const visibleCount = Math.max(0, total - hiddenCount);
+
+  if (visibleSessions.length === 0 && visibleCount === 0) return null;
 
   return (
     <Arrive>
       <section id="unassigned-sets">
         <SectionHead
-          count={total}
+          count={visibleCount}
           action={
-            total > sessions.length ? (
+            visibleCount > visibleSessions.length ? (
               <AppLink
                 href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
                 className="text-micro text-ink-soft hover:text-ink"
@@ -377,8 +387,7 @@ export function UnassignedSetsList({
           UNASSIGNED DAW SETS
         </SectionHead>
         <Rows>
-          {sessions.map((item) => {
-            const busy = pendingIds.has(item.id);
+          {visibleSessions.map((item) => {
             const meta = setMetaParts(item, format).join(" · ");
             return (
               <Row key={item.id} className="flex-wrap justify-between gap-y-2">
@@ -404,17 +413,15 @@ export function UnassignedSetsList({
                       void loadTracks();
                     }}
                     onSelectTrack={(track) => {
-                      void handleLinkToTrack(item, track);
+                      handleLinkToTrack(item, track);
                     }}
-                    disabled={busy}
                   />
                   <Button
                     type="button"
                     variant="ghost"
                     size="xs"
-                    disabled={busy}
                     onClick={() => {
-                      void handleCreateTrack(item);
+                      handleCreateTrack(item);
                     }}
                     className="text-ink-soft hover:text-ink"
                   >
@@ -425,10 +432,9 @@ export function UnassignedSetsList({
                     type="button"
                     variant="ghost"
                     size="xs"
-                    disabled={busy}
                     aria-label={`Ignore ${item.name}`}
                     onClick={() => {
-                      void handleIgnore(item);
+                      handleIgnore(item);
                     }}
                     className="text-ink-soft hover:text-ink"
                   >

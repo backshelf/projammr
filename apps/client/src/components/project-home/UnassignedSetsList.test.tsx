@@ -46,6 +46,8 @@ type ApiCall = {
 let nextUnassignTrackRemoved = true;
 let holdAssign: (() => void) | null = null;
 let assignPending = false;
+let assignError: string | null = null;
+let patchError: string | null = null;
 
 const postCalls: ApiCall[] = [];
 const patchCalls: ApiCall[] = [];
@@ -63,6 +65,12 @@ const browserPostMock = mock(
         await new Promise<void>((resolve) => {
           holdAssign = resolve;
         });
+      }
+      if (assignError) {
+        return {
+          error: { error: assignError },
+          response: new Response(null, { status: 500 }),
+        };
       }
       const body = init?.body as
         { trackId: number } | { createTrack: { title: string } };
@@ -107,6 +115,12 @@ const browserPatchMock = mock(
     init?: { params?: { path?: Record<string, string> }; body?: unknown }
   ) => {
     patchCalls.push({ path, init });
+    if (patchError) {
+      return {
+        error: { error: patchError },
+        response: new Response(null, { status: 500 }),
+      };
+    }
     const id = Number(init?.params?.path?.id);
     return {
       data: { id, ...(init?.body as object) },
@@ -216,6 +230,8 @@ afterEach(() => {
   deleteCalls.length = 0;
   nextUnassignTrackRemoved = true;
   assignPending = false;
+  assignError = null;
+  patchError = null;
   holdAssign = null;
   browserPostMock.mockClear();
   browserPatchMock.mockClear();
@@ -379,37 +395,65 @@ describe("UnassignedSetsList", () => {
     expect(undoToast).not.toContain("Reverted");
   });
 
-  it("disables row actions while a mutation is in flight without keeping a local hiddenIds cache", async () => {
+  it("hides acted-on rows and decrements the section count immediately while in flight, and restores on server error", async () => {
     assignPending = true;
+    const secondItem: UnassignedSetItem = {
+      ...ITEM,
+      id: 51,
+      name: "midnight_drive_v1.als",
+    };
 
-    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
-      wrapper: Wrapper,
+    render(
+      <UnassignedSetsList
+        projectId={5}
+        sessions={[ITEM, secondItem]}
+        total={2}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    expect(screen.getByText("2")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "New track" })[0]!);
     });
 
-    const newTrackBtn = screen.getByRole("button", { name: "New track" });
-    const linkBtn = screen.getByRole("button", { name: "Link to track" });
-    const ignoreBtn = screen.getByRole("button", {
-      name: "Ignore want_you_gone_v3.als",
-    });
+    // Row disappears and SectionHead count decrements before assignSession settles.
+    expect(screen.queryByText("want_you_gone_v3.als")).toBeNull();
+    expect(screen.getByText("midnight_drive_v1.als")).toBeTruthy();
+    expect(screen.getByText("1")).toBeTruthy();
 
-    fireEvent.click(newTrackBtn);
-
-    await waitFor(() => {
-      expect((newTrackBtn as HTMLButtonElement).disabled).toBe(true);
-      expect((linkBtn as HTMLButtonElement).disabled).toBe(true);
-      expect((ignoreBtn as HTMLButtonElement).disabled).toBe(true);
-    });
-
+    assignError = "Server rejected assign";
     await act(async () => {
       holdAssign?.();
     });
 
     await waitFor(() => {
-      expect((newTrackBtn as HTMLButtonElement).disabled).toBe(false);
+      expect(toastErrorMock).toHaveBeenCalledWith("Server rejected assign");
     });
-    // The row stays driven by server props rather than a hand-synced hiddenIds set.
+    // Failed mutation restores the row and count.
     expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
-    expect(routerRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(routerRefresh).not.toHaveBeenCalled();
+  });
+
+  it("hides an ignored row immediately and restores it with an error toast when patch fails", async () => {
+    patchError = "Dismiss failed";
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Ignore want_you_gone_v3.als" })
+      );
+    });
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("Dismiss failed");
+    });
+    expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+    expect(routerRefresh).not.toHaveBeenCalled();
   });
 
   it("ignores a set via inboxDismissedAt and restores it on Undo", async () => {

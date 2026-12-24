@@ -40,8 +40,12 @@ mock.module("@/components/notebook/LinkNoteDialog", () => ({
     return null;
   },
 }));
+let notebookMock: {
+  upsert: ReturnType<typeof mock>;
+  remove: ReturnType<typeof mock>;
+} | null = null;
 mock.module("@/components/notebook/NotebookShell", () => ({
-  useNotebook: () => null,
+  useNotebook: () => notebookMock,
 }));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({ children, ...props }: React.ComponentProps<"a">) => (
@@ -64,7 +68,11 @@ mock.module("@workspace/ui/hooks/use-mobile", () => ({
 mock.module("@/components/theme/AppThemeProvider", () => ({
   useTheme: () => ({ resolvedTheme: "light" }),
 }));
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+const toastSuccess = mock();
+const toastError = mock();
+mock.module("sonner", () => ({
+  toast: { success: toastSuccess, error: toastError },
+}));
 
 const { NoteEditor } = await import("./NoteEditor");
 
@@ -105,10 +113,13 @@ afterEach(() => {
   cleanup();
   jest.useRealTimers();
   mobile = false;
+  notebookMock = null;
   latestEditorProps = null;
   copyNoteText.mockClear();
   linkDialogOpen.mockClear();
   deleteNote.mockClear();
+  toastSuccess.mockClear();
+  toastError.mockClear();
   createNoteClient.mockReset();
   saveNoteClient.mockReset();
 });
@@ -392,5 +403,86 @@ describe("NoteEditor keys", () => {
       stringifySpy.mockRestore();
       parseSpy.mockRestore();
     }
+  });
+
+  it("updates menu label and NotebookShell optimistically on pin and reverts on 500 error or 409 conflict", async () => {
+    let resolveSave!: (value: {
+      data?: NoteDetail;
+      error?: unknown;
+      response: Response;
+    }) => void;
+    saveNoteClient.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        })
+    );
+
+    const upsert = mock();
+    notebookMock = { upsert, remove: mock() };
+    mobile = true;
+
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="notebook"
+          note={detail()}
+          layout={({ status, menu, editor }) => (
+            <div>
+              {status}
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    });
+
+    // Before saveNoteClient settles, NotebookShell upsert and menu text already flip.
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0]![0]).toMatchObject({ id: 7, pinned: true });
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
+
+    // Server responds with HTTP 500 -> rolls back menu label, NotebookShell, and toasts.
+    await act(async () => {
+      resolveSave({
+        error: { error: "down" },
+        response: new Response(null, { status: 500 }),
+      });
+    });
+
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[1]![0]).toMatchObject({ id: 7, pinned: false });
+    expect(toastError).toHaveBeenCalledWith("Couldn’t pin note");
+    expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
+
+    // Try pinning again and hit HTTP 409 conflict -> rolls back again.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    });
+    expect(upsert).toHaveBeenCalledTimes(3);
+    expect(upsert.mock.calls[2]![0]).toMatchObject({ id: 7, pinned: true });
+
+    await act(async () => {
+      resolveSave({
+        error: { error: "conflict" },
+        response: new Response(null, { status: 409 }),
+      });
+    });
+
+    expect(upsert).toHaveBeenCalledTimes(4);
+    expect(upsert.mock.calls[3]![0]).toMatchObject({ id: 7, pinned: false });
+    expect(toastError).toHaveBeenCalledWith("This note changed elsewhere");
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
   });
 });

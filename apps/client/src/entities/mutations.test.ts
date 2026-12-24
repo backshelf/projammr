@@ -18,6 +18,7 @@ const {
   patchEntityField,
   removeTrackSession,
   renameSession,
+  setEntityLabels,
   trackSessionsChanged,
   unassignSession,
   unlinkSessionFromTrack,
@@ -79,5 +80,11 @@ describe("entity mutation invalidation contracts", () => {
       "track-sessions",
     ]);
     expect(trackSessionsChanged().invalidates).toEqual(["track-sessions"]);
+  });
+
+  it("declares route-coalesced invalidation on setEntityLabels", () => {
+    expect(
+      setEntityLabels("track", 1, { labelIds: [1, 2] }).invalidates
+    ).toEqual(["route-coalesced"]);
   });
 });

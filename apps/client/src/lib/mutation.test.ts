@@ -103,4 +103,49 @@ describe("applyMutation", () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(router.calls).toBe(1);
   });
+
+  it("coalesces rapid route-coalesced mutations into one debounced refresh and skips refresh on ActionError", async () => {
+    const router = fakeRouter();
+    const okMutation = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["route-coalesced"]
+    );
+    const errMutation = defineMutation(
+      async () => ({ error: "failed" }),
+      ["route-coalesced"]
+    );
+
+    await applyMutation(okMutation, router, { routeDebounceMs: 25 });
+    await applyMutation(okMutation, router, { routeDebounceMs: 25 });
+    await applyMutation(okMutation, router, { routeDebounceMs: 25 });
+    expect(router.calls).toBe(0);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(router.calls).toBe(1);
+
+    await applyMutation(errMutation, router, { routeDebounceMs: 25 });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(router.calls).toBe(1);
+  });
+
+  it("cancels a pending route-coalesced refresh when an immediate route invalidation runs", async () => {
+    const router = fakeRouter();
+    const coalesced = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["route-coalesced"]
+    );
+    const route = defineMutation(
+      async () => ({ ok: true }) as const,
+      ["route"]
+    );
+
+    await applyMutation(coalesced, router, { routeDebounceMs: 25 });
+    expect(router.calls).toBe(0);
+
+    await applyMutation(route, router);
+    expect(router.calls).toBe(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(router.calls).toBe(1);
+  });
 });

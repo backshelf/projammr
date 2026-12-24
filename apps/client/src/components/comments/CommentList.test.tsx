@@ -440,3 +440,188 @@ describe("CommentList loading and error states", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("CommentList optimistic transitions and rollback", () => {
+  const noConfirmPolicies = {
+    ...DEFAULT_POLICIES,
+    feedback: {
+      ...DEFAULT_POLICIES.feedback,
+      confirmDeletes: {
+        ...DEFAULT_POLICIES.feedback.confirmDeletes,
+        comment: false,
+      },
+    },
+  };
+
+  it("updates resolve and reopen immediately before the backend settles and reverts on ActionError", async () => {
+    let resolveToggle!: (value: unknown) => void;
+    const backend = stubBackend({
+      resolve: mock(
+        () =>
+          new Promise((resolve) => {
+            resolveToggle = resolve;
+          })
+      ) as never,
+      reopen: mock(
+        () =>
+          new Promise((resolve) => {
+            resolveToggle = resolve;
+          })
+      ) as never,
+    });
+    const onChange = mock();
+    const { unmount } = renderList([row({ id: 1 })], backend, onChange);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    });
+    expect(screen.getByText(/^Resolved · /)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+
+    await act(async () => {
+      resolveToggle({ error: "Resolve failed" });
+    });
+    expect(toastError).toHaveBeenCalledWith("Resolve failed");
+    expect(screen.queryByText(/^Resolved/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Resolve" })).toBeTruthy();
+    unmount();
+
+    renderList([settled()], backend, onChange);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    });
+    expect(screen.queryByText(/^Resolved/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Resolve" })).toBeTruthy();
+
+    await act(async () => {
+      resolveToggle({ error: "Reopen failed" });
+    });
+    expect(toastError).toHaveBeenCalledWith("Reopen failed");
+    expect(screen.getByText(/^Resolved · Grace Hopper · /)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+  });
+
+  it("renders edited text optimistically before update settles and reverts on ActionError", async () => {
+    let resolveUpdate!: (value: unknown) => void;
+    const backend = stubBackend({
+      update: mock(
+        () =>
+          new Promise((resolve) => {
+            resolveUpdate = resolve;
+          })
+      ) as never,
+    });
+    const onChange = mock();
+    renderList(
+      [
+        row({
+          id: 1,
+          content: "Original body",
+          viewerCan: { amend: true, resolve: false },
+        }),
+      ],
+      backend,
+      onChange
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit comment" }), {
+      target: { value: "Updated body" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+
+    // Edited content is visible before the server resolves.
+    expect(screen.getByText("Updated body")).toBeTruthy();
+    expect(screen.queryByText("Original body")).toBeNull();
+
+    await act(async () => {
+      resolveUpdate({ error: "Save rejected" });
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Save rejected");
+    expect(onChange).not.toHaveBeenCalled();
+    // Re-opens edit box with user's draft; cancelling shows original text.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Original body")).toBeTruthy();
+  });
+
+  it("removes a deleted comment optimistically before remove settles and restores on ActionError", async () => {
+    let resolveRemove!: (value: unknown) => void;
+    const backend = stubBackend({
+      remove: mock(
+        () =>
+          new Promise((resolve) => {
+            resolveRemove = resolve;
+          })
+      ) as never,
+    });
+    const onChange = mock();
+    render(
+      <PoliciesProvider policies={noConfirmPolicies}>
+        <CommentBackendProvider backend={backend}>
+          <CommentList
+            comments={[
+              row({
+                id: 1,
+                content: "Ephemeral comment",
+                viewerCan: { amend: true, resolve: false },
+              }),
+            ]}
+            onChange={onChange}
+          />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+    expect(screen.queryByText("Ephemeral comment")).toBeNull();
+
+    await act(async () => {
+      resolveRemove({ error: "Delete rejected" });
+    });
+    expect(toastError).toHaveBeenCalledWith("Delete rejected");
+    expect(screen.getByText("Ephemeral comment")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("appends a pending reply optimistically before create settles and removes it on ActionError", async () => {
+    let resolveCreate!: (value: unknown) => void;
+    const backend = stubBackend({
+      create: mock(
+        () =>
+          new Promise((resolve) => {
+            resolveCreate = resolve;
+          })
+      ) as never,
+    });
+    const onChange = mock();
+    renderList([row({ id: 1 })], backend, onChange);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByPlaceholderText(/Write a reply/), {
+      target: { value: "Optimistic reply" },
+    });
+    const submitButtons = screen.getAllByRole("button", { name: "Reply" });
+    await act(async () => {
+      fireEvent.click(submitButtons[submitButtons.length - 1]!);
+    });
+
+    expect(
+      screen.getByText("Optimistic reply", { selector: "p" })
+    ).toBeTruthy();
+
+    await act(async () => {
+      resolveCreate({ error: "Reply failed" });
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Reply failed");
+    expect(
+      screen.queryByText("Optimistic reply", { selector: "p" })
+    ).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

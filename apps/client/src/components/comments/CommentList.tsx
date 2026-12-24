@@ -34,7 +34,13 @@ import {
   CommentWithUser,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useRef, useState } from "react";
+import {
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+  type TransitionStartFunction,
+} from "react";
 import { toast } from "sonner";
 
 /** Hairline error recovery block rendered when a comment thread fails to load. */
@@ -112,6 +118,93 @@ function CommentListSkeleton() {
   );
 }
 
+type OptimisticCommentAction =
+  | {
+      type: "resolve";
+      id: number;
+      resolvedAt: string;
+      resolverName: string;
+    }
+  | { type: "reopen"; id: number }
+  | { type: "edit"; id: number; content: string }
+  | { type: "delete"; id: number }
+  | { type: "reply"; parentId: number; reply: CommentWithUser };
+
+function applyOptimisticCommentAction(
+  state: CommentWithReplies[],
+  action: OptimisticCommentAction
+): CommentWithReplies[] {
+  switch (action.type) {
+    case "resolve":
+      return state.map((comment) =>
+        comment.id === action.id
+          ? {
+              ...comment,
+              resolvedAt: action.resolvedAt,
+              resolver: comment.resolver ?? {
+                id: "",
+                name: action.resolverName,
+                emailVerified: false,
+                image: null,
+                isAnonymous: null,
+                createdAt: action.resolvedAt,
+                updatedAt: action.resolvedAt,
+              },
+            }
+          : comment
+      );
+    case "reopen":
+      return state.map((comment) =>
+        comment.id === action.id
+          ? {
+              ...comment,
+              resolvedAt: null,
+              resolvedBy: null,
+              resolver: null,
+            }
+          : comment
+      );
+    case "edit":
+      return state.map((comment) => {
+        if (comment.id === action.id) {
+          return { ...comment, content: action.content };
+        }
+        if (!comment.replies?.some((reply) => reply.id === action.id)) {
+          return comment;
+        }
+        return {
+          ...comment,
+          replies: comment.replies.map((reply) =>
+            reply.id === action.id
+              ? { ...reply, content: action.content }
+              : reply
+          ),
+        };
+      });
+    case "delete":
+      return state
+        .filter((comment) => comment.id !== action.id)
+        .map((comment) => {
+          if (!comment.replies?.some((reply) => reply.id === action.id)) {
+            return comment;
+          }
+          return {
+            ...comment,
+            replies: comment.replies.filter((reply) => reply.id !== action.id),
+          };
+        });
+    case "reply":
+      return state.map((comment) =>
+        comment.id === action.parentId
+          ? {
+              ...comment,
+              replies: [...(comment.replies ?? []), action.reply],
+            }
+          : comment
+      );
+  }
+}
+
 export default function CommentList({
   comments,
   loading = false,
@@ -143,7 +236,36 @@ export default function CommentList({
     );
   }
 
-  if (comments.length === 0) {
+  return (
+    <CommentThreadList
+      comments={comments}
+      onSeek={onSeek}
+      onChange={onChange}
+      registerItem={registerItem}
+    />
+  );
+}
+
+function CommentThreadList({
+  comments,
+  onSeek,
+  onChange,
+  registerItem,
+}: {
+  comments: CommentWithReplies[];
+  onSeek?: (positionMs: number) => void;
+  onChange?: () => void;
+  registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
+}) {
+  const [optimisticComments, dispatchOptimistic] = useOptimistic(
+    comments,
+    applyOptimisticCommentAction
+  );
+  const [, startTransition] = useTransition();
+  const tempIdRef = useRef(-1);
+  const nextTempId = () => tempIdRef.current--;
+
+  if (optimisticComments.length === 0) {
     return <p className="text-small text-ink-soft">No comments yet.</p>;
   }
 
@@ -152,13 +274,16 @@ export default function CommentList({
       {/* A comment posted after the list was drawn fades in at its place, and
           one that is deleted fades out of it. */}
       <AnimatePresence initial={false}>
-        {comments.map((comment) => (
+        {optimisticComments.map((comment) => (
           <CommentItem
             key={comment.id}
             comment={comment}
             onSeek={onSeek}
             onChange={onChange}
             registerItem={registerItem}
+            startTransition={startTransition}
+            dispatchOptimistic={dispatchOptimistic}
+            nextTempId={nextTempId}
           />
         ))}
       </AnimatePresence>
@@ -182,6 +307,9 @@ function CommentItem({
   onSeek,
   onChange,
   registerItem,
+  startTransition,
+  dispatchOptimistic,
+  nextTempId,
 }: {
   comment: CommentWithReplies | CommentWithUser;
   isReply?: boolean;
@@ -189,6 +317,9 @@ function CommentItem({
   onSeek?: (positionMs: number) => void;
   onChange?: () => void;
   registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
+  startTransition: TransitionStartFunction;
+  dispatchOptimistic: (action: OptimisticCommentAction) => void;
+  nextTempId: () => number;
 }) {
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -214,33 +345,56 @@ function CommentItem({
   // A reply is settled along with the thread it sits under.
   const settled = resolved || parentResolved;
 
-  const handleToggleResolved = async () => {
+  const handleToggleResolved = () => {
     const toggle = resolved ? backend.reopen : backend.resolve;
-    if (!toggle) return;
+    if (!toggle || toggling) return;
+    const optimisticAction: OptimisticCommentAction = resolved
+      ? { type: "reopen", id: comment.id }
+      : {
+          type: "resolve",
+          id: comment.id,
+          resolvedAt: new Date().toISOString(),
+          resolverName: "You",
+        };
     setToggling(true);
-    const result = await toggle(comment.id);
-    setToggling(false);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
-    }
-    refresh();
+    startTransition(async () => {
+      dispatchOptimistic(optimisticAction);
+      try {
+        const result = await toggle(comment.id);
+        if (isActionError(result)) {
+          toast.error(result.error);
+          return;
+        }
+        refresh();
+      } finally {
+        setToggling(false);
+      }
+    });
   };
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (content.trim() === "" || saving) return;
+    const nextContent = content;
     setSaving(true);
-    try {
-      const result = await backend.update(comment.id, content);
-      if (isActionError(result)) {
-        toast.error(result.error);
-        return;
+    setEditing(false);
+    startTransition(async () => {
+      dispatchOptimistic({
+        type: "edit",
+        id: comment.id,
+        content: nextContent,
+      });
+      try {
+        const result = await backend.update(comment.id, nextContent);
+        if (isActionError(result)) {
+          toast.error(result.error);
+          setEditing(true);
+          return;
+        }
+        refresh();
+      } finally {
+        setSaving(false);
       }
-      setEditing(false);
-      refresh();
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleCancel = () => {
@@ -248,39 +402,64 @@ function CommentItem({
     setEditing(false);
   };
 
-  const handleDelete = async () => {
-    const result = await backend.remove(comment.id);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
-    }
-    refresh();
+  const handleDelete = () => {
+    startTransition(async () => {
+      dispatchOptimistic({ type: "delete", id: comment.id });
+      const result = await backend.remove(comment.id);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      refresh();
+    });
   };
   const deletion = useDeleteGate("comment", handleDelete);
 
-  const handleReply = async () => {
-    if (replyContent.trim() === "" || replySubmittingRef.current) return;
+  const handleReply = () => {
+    const trimmed = replyContent.trim();
+    if (trimmed === "" || replySubmittingRef.current) return;
     replySubmittingRef.current = true;
     setReplySubmitting(true);
-    try {
-      const result = await backend.create({
-        targetType: comment.targetType,
-        targetId: comment.targetId,
-        content: replyContent.trim(),
+    const optimisticReply = {
+      id: nextTempId(),
+      content: trimmed,
+      targetType: comment.targetType,
+      targetId: comment.targetId,
+      parentId: comment.id,
+      positionMs: comment.positionMs,
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+      resolvedBy: null,
+      resolver: null,
+      user: { id: backend.viewerId ?? "", name: "You" },
+      viewerCan: { amend: false, resolve: false },
+    } as unknown as CommentWithUser;
+    startTransition(async () => {
+      dispatchOptimistic({
+        type: "reply",
         parentId: comment.id,
-        positionMs: comment.positionMs,
+        reply: optimisticReply,
       });
-      if (isActionError(result)) {
-        toast.error(result.error || "Failed to post reply");
-        return;
+      try {
+        const result = await backend.create({
+          targetType: comment.targetType,
+          targetId: comment.targetId,
+          content: trimmed,
+          parentId: comment.id,
+          positionMs: comment.positionMs,
+        });
+        if (isActionError(result)) {
+          toast.error(result.error || "Failed to post reply");
+          return;
+        }
+        setReplying(false);
+        setReplyContent("");
+        refresh();
+      } finally {
+        replySubmittingRef.current = false;
+        setReplySubmitting(false);
       }
-      setReplying(false);
-      setReplyContent("");
-      refresh();
-    } finally {
-      replySubmittingRef.current = false;
-      setReplySubmitting(false);
-    }
+    });
   };
 
   // Only live while `replying`, so the reply box's `mod+Enter` never shadows
@@ -449,6 +628,9 @@ function CommentItem({
           parentResolved={resolved}
           onChange={onChange}
           registerItem={registerItem}
+          startTransition={startTransition}
+          dispatchOptimistic={dispatchOptimistic}
+          nextTempId={nextTempId}
         />
       ))}
     </m.div>

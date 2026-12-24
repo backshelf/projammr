@@ -22,7 +22,7 @@ import {
   ResponsivePickerSearch,
   ResponsivePickerTrigger,
 } from "@workspace/ui/components/responsive-picker";
-import { useMemo, useState } from "react";
+import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -80,14 +80,31 @@ export function LabelsCell({
   const canEdit = can?.("editor") ?? true;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const desiredLabelsRef = useRef<Label[] | null>(null);
+  const pendingNextRef = useRef<Label[] | null>(null);
 
   const rowLabels = labels ?? NO_LABELS;
   const vocabulary = projectLabels ?? NO_LABELS;
 
+  // Holds the last server-confirmed label set so a debounced route refresh
+  // does not revert optimistic chips between mutation completion and refresh.
+  const [seenLabels, setSeenLabels] = useState(rowLabels);
+  const [committedLabels, setCommittedLabels] = useState(rowLabels);
+  if (seenLabels !== rowLabels) {
+    setSeenLabels(rowLabels);
+    setCommittedLabels(rowLabels);
+  }
+
+  const [optimisticLabels, setOptimisticLabels] =
+    useOptimistic(committedLabels);
+  const [, startTransition] = useTransition();
+
   const selectedIds = useMemo(
-    () => new Set(rowLabels.map((l) => l.id)),
-    [rowLabels]
+    () => new Set(optimisticLabels.map((l) => l.id)),
+    [optimisticLabels]
   );
 
   const filtered = useMemo(() => {
@@ -101,39 +118,89 @@ export function LabelsCell({
     (l) => l.name.toLowerCase() === draft.trim().toLowerCase()
   );
 
-  async function commit(input: { labelIds?: number[]; names?: string[] }) {
-    setSaving(true);
+  function flushToggles(initial: Label[]): Promise<void> {
+    const run = (async () => {
+      let target: Label[] | null = initial;
+      try {
+        while (target) {
+          const currentTarget = target;
+          const result = await mutate(
+            setEntityLabels(entityType, entityId, {
+              labelIds: currentTarget.map((l) => l.id),
+            })
+          );
+          if (isActionError(result)) {
+            pendingNextRef.current = null;
+            toast.error(`Failed to update labels: ${result.error}`);
+            return;
+          }
+          setCommittedLabels(Array.isArray(result) ? result : currentTarget);
+          target = pendingNextRef.current;
+          pendingNextRef.current = null;
+        }
+      } catch {
+        pendingNextRef.current = null;
+        toast.error("Failed to update labels");
+      } finally {
+        desiredLabelsRef.current = null;
+        inFlightRef.current = null;
+      }
+    })();
+    inFlightRef.current = run;
+    return run;
+  }
+
+  function toggle(id: number) {
+    const base = desiredLabelsRef.current ?? optimisticLabels;
+    let nextLabels: Label[];
+    if (base.some((l) => l.id === id)) {
+      nextLabels = base.filter((l) => l.id !== id);
+    } else {
+      const found = vocabulary.find((l) => l.id === id);
+      if (!found) return;
+      nextLabels = [...base, found];
+    }
+    desiredLabelsRef.current = nextLabels;
+    if (inFlightRef.current) {
+      pendingNextRef.current = nextLabels;
+    }
+    startTransition(async () => {
+      setOptimisticLabels(nextLabels);
+      await (inFlightRef.current ?? flushToggles(nextLabels));
+    });
+  }
+
+  async function addNew() {
+    if (creatingRef.current) return;
+    const name = draft.trim();
+    if (!name) return;
+    const base = desiredLabelsRef.current ?? optimisticLabels;
+    creatingRef.current = true;
+    setCreating(true);
+    setDraft("");
     try {
-      const result = await mutate(setEntityLabels(entityType, entityId, input));
+      const result = await mutate(
+        setEntityLabels(entityType, entityId, {
+          labelIds: base.map((l) => l.id),
+          names: [name],
+        })
+      );
       if (isActionError(result)) {
         toast.error(`Failed to update labels: ${result.error}`);
+      } else if (Array.isArray(result)) {
+        setCommittedLabels(result);
       }
     } catch {
       toast.error("Failed to update labels");
     } finally {
-      setSaving(false);
+      creatingRef.current = false;
+      setCreating(false);
     }
-  }
-
-  function toggle(id: number) {
-    if (saving) return;
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    void commit({ labelIds: [...next] });
-  }
-
-  function addNew() {
-    if (saving) return;
-    const name = draft.trim();
-    if (!name) return;
-    setDraft("");
-    void commit({ labelIds: [...selectedIds], names: [name] });
   }
 
   return (
     <OverflowChipList
-      items={rowLabels}
+      items={optimisticLabels}
       maxVisible={2}
       getKey={(label) => label.id}
       overflowLabel="labels"
@@ -157,7 +224,11 @@ export function LabelsCell({
                 aria-label="Edit labels"
                 className="size-6 shrink-0 in-[td]:coarse:min-h-0"
               >
-                {rowLabels.length ? <Plus size={14} /> : <Tag size={14} />}
+                {optimisticLabels.length ? (
+                  <Plus size={14} />
+                ) : (
+                  <Tag size={14} />
+                )}
               </Button>
             </ResponsivePickerTrigger>
             <ResponsivePickerContent
@@ -174,7 +245,7 @@ export function LabelsCell({
                 onKeyDown={(e) => {
                   if (
                     e.key === "Enter" &&
-                    !saving &&
+                    !creating &&
                     draft.trim() &&
                     !exactMatch
                   ) {
@@ -187,7 +258,6 @@ export function LabelsCell({
                   <ResponsivePickerItem
                     key={label.id}
                     selected={selectedIds.has(label.id)}
-                    disabled={saving}
                     onSelect={() => toggle(label.id)}
                     icon={
                       <span
@@ -206,7 +276,7 @@ export function LabelsCell({
                   </ResponsivePickerItem>
                 ))}
                 {draft.trim() && !exactMatch && (
-                  <ResponsivePickerCreate disabled={saving} onSelect={addNew}>
+                  <ResponsivePickerCreate disabled={creating} onSelect={addNew}>
                     Create “{draft.trim()}”
                   </ResponsivePickerCreate>
                 )}

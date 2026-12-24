@@ -180,7 +180,7 @@ export const setEntityLabels = (
 ) =>
   defineMutation(
     () => ENTITY_API[kind].setLabels(browserApi, id, input),
-    ["route"]
+    ["route-coalesced"]
   );
 
 /** Moves a row to another project. the `DataTable` root navigates to its new href afterwards, so nothing refreshes here. */

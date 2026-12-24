@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { Label, MemberRole } from "@workspace/api/api";
@@ -141,6 +142,157 @@ describe("LabelsCell", () => {
       expect(spy).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("updates three labels optimistically without disabling picker items and coalesces rapid toggles", async () => {
+    const mutations = await import("@/entities/mutations");
+    const { spyOn } = await import("bun:test");
+    const pendingResolvers: Array<(value: Label[]) => void> = [];
+    const requestedInputs: Array<{ labelIds?: number[]; names?: string[] }> =
+      [];
+
+    const spy = spyOn(mutations, "setEntityLabels").mockImplementation(
+      (_kind, _id, input) => {
+        requestedInputs.push(input);
+        return {
+          invalidates: ["route-coalesced"],
+          run: () =>
+            new Promise<Label[]>((resolve) => {
+              pendingResolvers.push(resolve);
+            }),
+        } as never;
+      }
+    );
+
+    try {
+      render(
+        <ProjectProvider project={{ id: 3, name: "Project", role: "editor" }}>
+          <LabelsCell
+            entityType={"track"}
+            entityId={9}
+            labels={[]}
+            projectLabels={MANY_LABELS}
+          />
+        </ProjectProvider>
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Edit labels" }));
+      });
+
+      const singleOpt = screen.getByRole("option", { name: "Single" });
+      const demoOpt = screen.getByRole("option", { name: "Demo" });
+      const masterOpt = screen.getByRole("option", { name: "Master" });
+
+      // Click three labels rapidly without awaiting between clicks.
+      await act(async () => {
+        fireEvent.click(singleOpt);
+        fireEvent.click(demoOpt);
+        fireEvent.click(masterOpt);
+      });
+
+      // All three options stay enabled and immediately show selected state.
+      expect((singleOpt as HTMLButtonElement).disabled).toBe(false);
+      expect((demoOpt as HTMLButtonElement).disabled).toBe(false);
+      expect((masterOpt as HTMLButtonElement).disabled).toBe(false);
+      expect(singleOpt.getAttribute("aria-selected")).toBe("true");
+      expect(demoOpt.getAttribute("aria-selected")).toBe("true");
+      expect(masterOpt.getAttribute("aria-selected")).toBe("true");
+
+      // Badges render immediately (first 2 visible + "+1" overflow pill).
+      expect(screen.getAllByText("Single").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("Demo").length).toBeGreaterThanOrEqual(2);
+      expect(
+        screen.getByRole("button", { name: "Show 1 more labels" })
+      ).toBeTruthy();
+
+      // Only the first request is in flight so far; the next two are coalesced.
+      expect(requestedInputs).toEqual([{ labelIds: [4] }]);
+
+      await act(async () => {
+        pendingResolvers[0]!([MANY_LABELS[0]!]);
+      });
+
+      // Second request carries all three selected label IDs in one write.
+      expect(requestedInputs).toEqual([
+        { labelIds: [4] },
+        { labelIds: [4, 7, 9] },
+      ]);
+
+      await act(async () => {
+        pendingResolvers[1]!([
+          MANY_LABELS[0]!,
+          MANY_LABELS[1]!,
+          MANY_LABELS[2]!,
+        ]);
+      });
+
+      // Selection persists after transition completes even before route refresh.
+      expect(singleOpt.getAttribute("aria-selected")).toBe("true");
+      expect(demoOpt.getAttribute("aria-selected")).toBe("true");
+      expect(masterOpt.getAttribute("aria-selected")).toBe("true");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("reverts optimistic label toggle and toasts on ActionError", async () => {
+    const mutations = await import("@/entities/mutations");
+    const sonner = await import("sonner");
+    const { spyOn } = await import("bun:test");
+    let resolveSave!: (value: { error: string }) => void;
+
+    const toastSpy = spyOn(sonner.toast, "error").mockImplementation(
+      () => "" as never
+    );
+    const spy = spyOn(mutations, "setEntityLabels").mockImplementation(
+      () =>
+        ({
+          invalidates: ["route-coalesced"],
+          run: () =>
+            new Promise((resolve) => {
+              resolveSave = resolve;
+            }),
+        }) as never
+    );
+
+    try {
+      render(
+        <ProjectProvider project={{ id: 3, name: "Project", role: "editor" }}>
+          <LabelsCell
+            entityType={"track"}
+            entityId={9}
+            labels={[]}
+            projectLabels={LABELS}
+          />
+        </ProjectProvider>
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Edit labels" }));
+      });
+
+      const singleOpt = screen.getByRole("option", { name: "Single" });
+      await act(async () => {
+        fireEvent.click(singleOpt);
+      });
+
+      expect(singleOpt.getAttribute("aria-selected")).toBe("true");
+
+      await act(async () => {
+        resolveSave({ error: "Permission denied" });
+      });
+
+      await waitFor(() => {
+        expect(singleOpt.getAttribute("aria-selected")).toBe("false");
+      });
+      expect(toastSpy).toHaveBeenCalledWith(
+        "Failed to update labels: Permission denied"
+      );
+    } finally {
+      spy.mockRestore();
+      toastSpy.mockRestore();
     }
   });
 });
