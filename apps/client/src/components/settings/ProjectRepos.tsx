@@ -1,6 +1,6 @@
-import { getProjectRepos } from "@/actions/repos";
 import { ProjectReposList } from "@/components/settings/ProjectReposList";
 import { projectRepoItems } from "@/lib/repo-copy";
+import type { ActionError, Repo } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -10,14 +10,15 @@ import type { Formatters } from "@workspace/ui/lib/formatters";
  * while the project has none, so Assets keeps its shape for a project that has
  * never been pushed to.
  */
-export async function ProjectRepos({
+export function ProjectRepos({
   projectId,
+  repos,
   format,
 }: {
   projectId: number;
+  repos: Repo[] | ActionError;
   format: Pick<Formatters, "relative" | "bytes">;
 }) {
-  const repos = await getProjectRepos(projectId);
   if (isActionError(repos) || repos.length === 0) return null;
 
   return (
