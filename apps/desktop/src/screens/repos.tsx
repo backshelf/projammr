@@ -109,8 +109,16 @@ export function Repos({
 function RepoItem({ repo }: { repo: RepoRow }): JSX.Element {
   const titleId = useId();
   const format = useFormat();
-  const { run, error } = useCommand();
+  const { go } = usePanelActions();
+  const { run, pending, error } = useCommand();
   const unreachable = repo.unreachable !== null;
+  const conflict = repo.pausedConflict;
+
+  async function openConflict(): Promise<void> {
+    if (await run(() => call("open_merge_conflict", { repo: repo.path }))) {
+      go("home");
+    }
+  }
 
   return (
     <Row as="li" className="flex-wrap items-start px-0">
@@ -120,10 +128,29 @@ function RepoItem({ repo }: { repo: RepoRow }): JSX.Element {
         </RowTitle>
         <RowMeta
           title={repo.path}
-          className={cn((unreachable || repo.busy) && "whitespace-normal")}
+          className={cn(
+            (unreachable || repo.busy || conflict !== null) &&
+              "whitespace-normal"
+          )}
         >
           {repoMeta(repo, format)}
         </RowMeta>
+        {conflict !== null && (
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-micro text-warn tabular-nums">
+              Versions to choose · {conflict.resolved}/{conflict.total} resolved
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              aria-describedby={titleId}
+              onClick={() => void openConflict()}
+            >
+              Choose versions
+            </Button>
+          </div>
+        )}
       </RowMain>
       {repo.webPath !== null && (
         <IconButton

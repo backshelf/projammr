@@ -23,8 +23,9 @@ use dit_projammr::daemon::renders::RenderEvent;
 
 use crate::snapshot::{
     Artwork, Auth, BackfillState, BranchRow, Connection, HeadCommit, LastCommit,
-    MergeConflictSnapshot, OpenSet, OpenTrack, PendingRestore, RestoreState, SavePush, SaveRow,
-    ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UntrackedSet, UpdateState,
+    MergeConflictSnapshot, OpenSet, OpenTrack, PausedConflict, PendingRestore, RestoreState,
+    SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UntrackedSet,
+    UpdateState,
 };
 
 /// How many notices the panel keeps: the newest.
@@ -218,8 +219,8 @@ pub struct Reducer {
     burst: BTreeSet<PathBuf>,
     /// Active merge or rebase conflict states discovered in tracked repos (keyed by repo path).
     merges: BTreeMap<PathBuf, MergeConflictSnapshot>,
-    /// Most recently discovered merge repo so it stays active after Live closes the set.
-    last_merge_repo: Option<PathBuf>,
+    /// Repo whose paused conflict was explicitly opened from Repos (or kept open when Live closed that set).
+    selected_merge_repo: Option<PathBuf>,
 }
 
 pub(super) fn name_of(path: &Path) -> String {
@@ -285,11 +286,9 @@ fn structure_track(track: &ScriptTrack, readout: &dyn Readout) -> StructureTrack
 impl Reducer {
     pub fn new(snapshot: Snapshot, readout: Arc<dyn Readout>) -> Reducer {
         let mut merges = BTreeMap::new();
-        let mut last_merge_repo = None;
         if let Some(merge) = snapshot.merge.clone() {
             let repo = PathBuf::from(&merge.repo);
-            merges.insert(repo.clone(), merge);
-            last_merge_repo = Some(repo);
+            merges.insert(repo, merge);
         }
         let mut reducer = Reducer {
             script: ScriptFacts {
@@ -319,7 +318,7 @@ impl Reducer {
             adopting: None,
             burst: BTreeSet::new(),
             merges,
-            last_merge_repo,
+            selected_merge_repo: None,
         };
         reducer.derive();
         reducer
@@ -440,6 +439,24 @@ impl Reducer {
     pub fn refresh_merge(&mut self, repo: &Path) {
         self.reread_merge(repo);
         self.derive();
+    }
+
+    /// Opens a repo's paused conflict in `snapshot.merge` on demand (e.g. from the Repos screen).
+    pub fn select_merge(&mut self, repo: &Path) -> Result<(), String> {
+        self.reread_merge(repo);
+        if !self.merges.contains_key(repo) {
+            return Err("No paused track choices found for that project.".to_string());
+        }
+        self.selected_merge_repo = Some(repo.to_path_buf());
+        self.derive();
+        Ok(())
+    }
+
+    /// Clears any explicitly selected paused conflict so `snapshot.merge` follows only the focused repo.
+    pub fn clear_selected_merge(&mut self) {
+        if self.selected_merge_repo.take().is_some() {
+            self.derive();
+        }
     }
 
     pub fn set_auth(&mut self, auth: Auth) {
@@ -621,6 +638,19 @@ impl Reducer {
     }
 
     fn open(&mut self, info: Option<&OpenSetInfo>) {
+        let prev_repo = self.focus.as_ref().map(|focus| focus.repo.clone());
+        let next_repo = info.and_then(|info| info.repo.clone());
+        if info.is_some() {
+            if next_repo != self.selected_merge_repo {
+                self.selected_merge_repo = None;
+            }
+        } else if let Some(prev) = prev_repo
+            && self.merges.contains_key(&prev)
+        {
+            // Keep the active conflict screen open when the producer closes the conflicting set in Live
+            // so they can apply their choices without getting bounced out.
+            self.selected_merge_repo = Some(prev);
+        }
         self.focus = info.and_then(|info| {
             Some(Focus {
                 repo: info.repo.clone()?,
@@ -739,28 +769,43 @@ impl Reducer {
 
         let host = self.snapshot.auth.host.as_deref();
         for row in &mut self.snapshot.repos {
+            let repo_path = Path::new(&row.path);
             row.web_path = self
                 .hub_repos
-                .get(Path::new(&row.path))
+                .get(repo_path)
                 .filter(|hub| Some(hub.instance.as_str()) == host)
                 .and_then(|hub| {
                     let project = self.repo_projects.get(&hub.repo_id)?;
                     Some(format!("/project/{project}/repo/{}", hub.repo_id))
                 });
+            row.paused_conflict = self.merges.get(repo_path).map(|merge| {
+                let resolved = merge
+                    .conflicts
+                    .iter()
+                    .filter(|conflict| merge.picks.contains_key(&conflict.key))
+                    .count();
+                PausedConflict {
+                    mode: merge.mode,
+                    set: merge.set.clone(),
+                    target_branch: merge.target_branch.clone(),
+                    source_branch: merge.source_branch.clone(),
+                    resolved,
+                    total: merge.conflicts.len(),
+                }
+            });
         }
 
         self.derive_push();
         self.derive_renders();
         self.snapshot.merge = self
-            .focus
+            .selected_merge_repo
             .as_ref()
-            .and_then(|focus| self.merges.get(&focus.repo))
+            .and_then(|repo| self.merges.get(repo))
             .or_else(|| {
-                self.last_merge_repo
+                self.focus
                     .as_ref()
-                    .and_then(|repo| self.merges.get(repo))
+                    .and_then(|focus| self.merges.get(&focus.repo))
             })
-            .or_else(|| self.merges.values().next())
             .cloned()
             .map(|mut merge| {
                 merge.target_open_in_live = crate::core::live_has_set_open(

@@ -31,6 +31,7 @@ impl Reducer {
                     last_commit: None,
                     last_active_at: None,
                     web_path: None,
+                    paused_conflict: None,
                 });
                 self.snapshot.repos.len() - 1
             }
@@ -57,12 +58,11 @@ impl Reducer {
         match self.readout.merge_state(repo) {
             Some(conflict) => {
                 self.merges.insert(repo.to_path_buf(), conflict);
-                self.last_merge_repo = Some(repo.to_path_buf());
             }
             None => {
                 self.merges.remove(repo);
-                if self.last_merge_repo.as_deref() == Some(repo) {
-                    self.last_merge_repo = self.merges.keys().next().cloned();
+                if self.selected_merge_repo.as_deref() == Some(repo) {
+                    self.selected_merge_repo = None;
                 }
             }
         }

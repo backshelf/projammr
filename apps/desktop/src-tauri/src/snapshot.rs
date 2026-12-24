@@ -282,6 +282,18 @@ pub struct ScriptState {
     pub path: Option<String>,
 }
 
+/// Summary of a paused merge or rebase conflict on a tracked repo, shown on [`RepoRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PausedConflict {
+    pub mode: MergeMode,
+    pub set: String,
+    pub target_branch: String,
+    pub source_branch: String,
+    pub resolved: usize,
+    pub total: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRow {
@@ -292,6 +304,7 @@ pub struct RepoRow {
     pub last_commit: Option<LastCommit>,
     pub last_active_at: Option<i64>,
     pub web_path: Option<String>,
+    pub paused_conflict: Option<PausedConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

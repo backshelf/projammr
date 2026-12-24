@@ -110,8 +110,7 @@ export function Panel(): JSX.Element {
       if (
         snapshot?.auth.state === "signed-in" &&
         screen?.kind !== "machine-name" &&
-        screen?.kind !== "restore" &&
-        screen?.kind !== "merge"
+        screen?.kind !== "restore"
       ) {
         go("settings");
       }
