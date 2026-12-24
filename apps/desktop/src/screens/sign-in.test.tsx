@@ -52,6 +52,11 @@ describe("SignIn", () => {
     expect(
       screen.getByText("dit can't read its sign-in from the Keychain.")
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Unlock the Keychain, then try again to resume syncing without signing in again."
+      )
+    ).toBeTruthy();
 
     await teardown();
     mockApp(base);
@@ -65,6 +70,11 @@ describe("SignIn", () => {
         "dit can't read its sign-in from Windows Credential Manager."
       )
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Unlock Windows Credential Manager, then try again to resume syncing without signing in again."
+      )
+    ).toBeTruthy();
 
     await teardown();
     mockApp(base);
@@ -76,6 +86,41 @@ describe("SignIn", () => {
     expect(
       screen.getByText("dit can't read its sign-in from the system keyring.")
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Unlock the system keyring, then try again to resume syncing without signing in again."
+      )
+    ).toBeTruthy();
+  });
+
+  test("renders KeychainLocked with Try again primary action, inline retry error, and Sign in again toggle", async () => {
+    const calls = mockApp(base, (command) => {
+      if (command === "retry_auth") {
+        throw "The Keychain is still locked. Unlock it and try again.";
+      }
+    });
+    renderScreen(<SignIn auth={auth({ state: "keychain-locked", host })} />);
+
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    expect(tryAgain).toBeTruthy();
+    expect(screen.queryByLabelText("Instance")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(argsOf(calls, "retry_auth")).toHaveLength(1));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The Keychain is still locked. Unlock it and try again."
+    );
+
+    const toggle = screen.getByRole("button", { name: "Sign in again" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect((screen.getByLabelText("Instance") as HTMLInputElement).value).toBe(
+      host
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(argsOf(calls, "sign_in")).toEqual([{ host }]));
   });
 
   test("handles device-code signing-in state (copy, reopen, cancel) and limits menu to Quit", async () => {

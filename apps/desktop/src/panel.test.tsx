@@ -215,12 +215,19 @@ describe("Panel", () => {
     await screen.findByRole("heading", { name: "science123" });
 
     await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Can't reach the Keychain."
     );
+    expect(argsOf(calls, "sign_out")).toHaveLength(1);
 
     await openMenuItem("Quit");
     await waitFor(() => expect(argsOf(calls, "quit")).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("heading", { name: "science123" });
 
     await act(() =>
       emit(
@@ -557,5 +564,77 @@ describe("Panel", () => {
         screen.getByRole("region", { name: "The open set" }).className
       ).toContain("-mt-4");
     });
+  });
+
+  test("returns to prior screen on Cancel or Esc from Sign out confirmation without signing out or hiding panel", async () => {
+    const calls = mockApp(
+      signedIn({
+        push: { state: "waiting", pending: 2, message: null, progress: null },
+      })
+    );
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    // Open Sign out from Settings and press Esc -> returns to Settings.
+    await openMenuItem("Settings");
+    await screen.findByRole("heading", { name: "Settings" });
+    await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    expect(
+      screen.getByText(
+        "2 repos have changes waiting to push. Signing out stops background sync until you sign in again."
+      )
+    ).toBeTruthy();
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await screen.findByRole("heading", { name: "Settings" });
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+    expect(argsOf(calls, "hide_panel")).toHaveLength(0);
+
+    // Confirming Sign out invokes sign_out and transitions to SignIn once snapshot updates.
+    await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(argsOf(calls, "sign_out")).toHaveLength(1));
+
+    await act(() =>
+      emit(
+        STATE_EVENT,
+        snapshotWith({
+          auth: {
+            state: "signed-out",
+            host: "https://projammr.example",
+            pending: null,
+          },
+        })
+      )
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" })
+    ).toBeTruthy();
+  });
+
+  test("recovers keychain-locked session via Try again -> retry_auth -> signed-in", async () => {
+    const calls = mockApp(
+      snapshotWith({
+        auth: {
+          state: "keychain-locked",
+          host: "https://projammr.example",
+          pending: null,
+        },
+      })
+    );
+    showPanel();
+
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByLabelText("Instance")).toBeNull();
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(argsOf(calls, "retry_auth")).toHaveLength(1));
+
+    await act(() => emit(STATE_EVENT, signedIn()));
+    expect(
+      await screen.findByRole("heading", { name: "science123" })
+    ).toBeTruthy();
   });
 });

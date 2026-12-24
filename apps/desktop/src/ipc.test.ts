@@ -192,7 +192,9 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(fixture.adoptOffer.projectsError).toBeNull();
     const _refreshOfferProjects: Commands["refresh_offer_projects"]["args"] =
       undefined;
+    const _retryAuth: Commands["retry_auth"]["args"] = undefined;
     void _refreshOfferProjects;
+    void _retryAuth;
     expect(fixture.merge.step.current).toBe(1);
     expect(fixture.merge.step.total).toBe(2);
   });
