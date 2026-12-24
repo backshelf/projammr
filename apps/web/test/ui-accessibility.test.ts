@@ -170,10 +170,10 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     expect(dataset.theme).toBe("light");
   });
 
-  it("ThemeToggle emits aria-pressed and ThemeScript syncs aria-pressed and aria-label across toggles", async () => {
+  it("ThemeToggle emits aria-label='Dark theme' with aria-pressed and ThemeScript syncs only aria-pressed", async () => {
     const html = await Bun.file(join(dist, "index.html")).text();
     expect(html).toMatch(
-      /<button\b[^>]*data-theme-toggle[^>]*aria-pressed="false"/i
+      /<button\b[^>]*data-theme-toggle[^>]*aria-pressed="false"[^>]*aria-label="Dark theme"/i
     );
 
     const scriptMatch = html.match(
@@ -235,14 +235,21 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     listeners.get("DOMContentLoaded")?.();
     for (const map of attrs) {
       expect(map.get("aria-pressed")).toBe("true");
-      expect(map.get("aria-label")).toBe("Switch to light theme");
+      expect(map.has("aria-label")).toBe(false);
     }
 
-    // Clicking a toggle flips to light and updates all toggle buttons.
+    // Clicking a toggle flips to light and updates only aria-pressed on all toggle buttons.
     listeners.get("click")?.({ target: { closest: () => buttons[0] } });
     for (const map of attrs) {
       expect(map.get("aria-pressed")).toBe("false");
-      expect(map.get("aria-label")).toBe("Switch to dark theme");
+      expect(map.has("aria-label")).toBe(false);
+    }
+
+    // Clicking again flips back to dark without mutating aria-label.
+    listeners.get("click")?.({ target: { closest: () => buttons[0] } });
+    for (const map of attrs) {
+      expect(map.get("aria-pressed")).toBe("true");
+      expect(map.has("aria-label")).toBe(false);
     }
   });
 
