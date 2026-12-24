@@ -5,15 +5,16 @@ import {
   animate,
   FADE,
   inView,
-  m,
   SPRING,
-  useMotionValue,
   useReducedMotion,
 } from "@workspace/ui/lib/motion";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /** How far a section that is waiting sits below where it comes to rest. */
 const RISE = 12;
+
+/** Stable initial resting style so React re-renders do not overwrite waiting styles. */
+const INITIAL_STYLE = { opacity: 1, transform: "none" } as const;
 
 /** How much of the section has to be in the canvas before it arrives, and how
  *  far short of the bottom edge that counts: it arrives as the reader reaches
@@ -39,8 +40,6 @@ export function SectionArrival({
 }) {
   const ref = useRef<HTMLElement>(null);
   const root = useCanvasRoot();
-  const opacity = useMotionValue(1);
-  const y = useMotionValue(0);
   /** Reduced motion arrives on light alone: the section holds its place. */
   const rise = useReducedMotion() ? 0 : RISE;
 
@@ -55,28 +54,34 @@ export function SectionArrival({
       return;
     }
 
-    opacity.set(0);
-    y.set(rise);
     section.style.opacity = "0";
     section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
+    let controls: ReturnType<typeof animate>[] = [];
     // The observer stops watching a section it has reported, so the arrival
     // runs once: a section the reader scrolls back past stays as it is.
-    return inView(
+    const stopObserving = inView(
       section,
       () => {
         delete section.dataset.arrival;
-        animate(opacity, 1, FADE.move);
-        animate(y, 0, SPRING.surface);
+        controls = [animate(section, { opacity: [0, 1] }, FADE.move)];
+        if (rise) {
+          controls.push(animate(section, { y: [rise, 0] }, SPRING.surface));
+        }
       },
       { root: canvas, ...REACHED }
     );
-  }, [root, opacity, y, rise]);
+
+    return () => {
+      stopObserving();
+      for (const control of controls) control.stop();
+    };
+  }, [root, rise]);
 
   return (
-    <m.section ref={ref} className={className} style={{ opacity, y }}>
+    <section ref={ref} className={className} style={INITIAL_STYLE}>
       {children}
-    </m.section>
+    </section>
   );
 }
