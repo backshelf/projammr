@@ -5,6 +5,7 @@ import { useCloseNowPlaying } from "@/components/music-player/now-playing-contex
 import { ownerRoute } from "@/components/music-player/owners";
 import {
   useBounce,
+  useLabBypass,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
@@ -39,9 +40,10 @@ const NO_PEAKS: number[] = [];
  */
 export function Bounce({ current }: { current: MusicPlayerTrack }) {
   const status = useBounce();
-  const { bounce, uploadBounce } = usePlayerActions();
+  const bypass = useLabBypass();
+  const { bounce, uploadBounce, setLabBypass } = usePlayerActions();
   const closeNowPlaying = useCloseNowPlaying();
-  const view = bounceView(status);
+  const view = bounceView(status, bypass);
 
   const peaks =
     useTrackAudioMeasure<number[]>(current.trackAudio?.id ?? null, "peaks") ??
@@ -66,12 +68,17 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
           <WaveBars bars={bars} />
         </div>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p
           role="status"
           className={cn(
-            "min-w-0 flex-1 truncate text-small tabular-nums",
-            view.failed ? "text-danger" : "text-ink-soft"
+            "min-w-0 flex-1 text-small tabular-nums",
+            view.warning ? "basis-full sm:basis-auto" : "truncate",
+            view.failed
+              ? "text-danger"
+              : view.warning
+                ? "text-warn"
+                : "text-ink-soft"
           )}
         >
           {view.caption}
@@ -98,7 +105,16 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
             </>
           )}
         </p>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {bypass && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setLabBypass(false)}
+            >
+              Turn off Bypass
+            </Button>
+          )}
           {view.canUpload && (
             <Button
               variant="ghost"
@@ -118,7 +134,7 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
             variant="outline"
             size="sm"
             onClick={bounce}
-            disabled={view.running !== null}
+            disabled={bypass || view.running !== null}
           >
             Bounce
           </Button>

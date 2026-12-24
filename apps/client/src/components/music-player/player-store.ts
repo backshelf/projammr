@@ -1458,6 +1458,7 @@ export function createPlayerStore({
       publish();
     },
     bounce() {
+      if (lab.bypass) return;
       const current = Q.current(queue);
       if (!current) return;
       bounceAbort?.abort();

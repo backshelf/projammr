@@ -2006,6 +2006,16 @@ describe("bounce action", () => {
     switched.store.actions.uploadBounce();
     expect(switched.runUploadBounce).not.toHaveBeenCalled();
   });
+
+  it("does not start a bounce while Lab bypass is active", () => {
+    const { store, runBounce } = setup();
+    store.actions.playNow([trackWithProject]);
+    store.actions.setLabBypass(true);
+
+    store.actions.bounce();
+    expect(runBounce).not.toHaveBeenCalled();
+    expect(store.getSnapshot().bounce).toBeNull();
+  });
 });
 
 describe("load failure", () => {
