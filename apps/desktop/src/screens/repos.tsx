@@ -89,11 +89,17 @@ export function Repos({
           </div>
           <RenameProposals proposals={renameProposals} />
           <RenderBand cards={renders} />
-          {shown.length === 0 ? (
-            <p className="text-small text-ink-soft">
-              No repo matches “{filter.trim()}”.
-            </p>
-          ) : (
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className={
+              shown.length === 0 ? "text-small text-ink-soft" : "sr-only"
+            }
+          >
+            {shown.length === 0 ? `No repo matches “${filter.trim()}”.` : ""}
+          </p>
+          {shown.length > 0 && (
             <Rows as="ul" className="border-b border-rule">
               {shown.map((repo) => (
                 <RepoItem key={repo.path} repo={repo} />
