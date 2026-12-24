@@ -285,4 +285,52 @@ describe("Check", () => {
       expect(totalSpan).toBe(4);
     }
   });
+
+  test("stacks frame panes, chosen header, footer, and Goes into picker for narrow viewports", () => {
+    const view = checkView();
+    mockBackfillApp(view);
+    renderWindow(view);
+
+    const mainClasses = screen.getByRole("main").className.split(/\s+/);
+    expect(mainClasses).toContain("grid-cols-1");
+    expect(mainClasses).toContain("overflow-y-auto");
+    expect(mainClasses).toContain(
+      "sm:grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)]"
+    );
+    expect(mainClasses).toContain("sm:overflow-y-hidden");
+
+    const foldersSection = screen
+      .getByRole("region", { name: "Folders" })
+      .className.split(/\s+/);
+    expect(foldersSection).toContain("border-b");
+    expect(foldersSection).toContain("sm:border-r");
+    expect(foldersSection).toContain("sm:border-b-0");
+    expect(foldersSection).toContain("sm:overflow-y-auto");
+    expect(foldersSection).not.toContain("overflow-y-auto");
+
+    const chosenSection = screen
+      .getByRole("region", { name: "Chosen folder" })
+      .className.split(/\s+/);
+    expect(chosenSection).toContain("sm:overflow-y-auto");
+    expect(chosenSection).not.toContain("overflow-y-auto");
+
+    const footerClasses = screen
+      .getByRole("contentinfo")
+      .className.split(/\s+/);
+    expect(footerClasses).toContain("flex-wrap");
+
+    const goesIntoWrapper = screen.getByText("Goes into").parentElement;
+    expect(goesIntoWrapper).not.toBeNull();
+    const goesIntoClasses = goesIntoWrapper!.className.split(/\s+/);
+    expect(goesIntoClasses).toContain("w-full");
+    expect(goesIntoClasses).toContain("sm:w-52");
+    expect(goesIntoClasses).toContain("sm:shrink-0");
+    expect(goesIntoClasses).not.toContain("w-52");
+
+    const chosenHead = goesIntoWrapper!.parentElement;
+    expect(chosenHead).not.toBeNull();
+    const chosenHeadClasses = chosenHead!.className.split(/\s+/);
+    expect(chosenHeadClasses).toContain("flex-col");
+    expect(chosenHeadClasses).toContain("sm:flex-row");
+  });
 });
