@@ -86,10 +86,10 @@ mock.module("@/lib/formatters", () => ({
   })),
 }));
 
-const cachedProject = mock(async () => ({
+const defaultProject = {
   id: 7,
   name: "Test Album",
-  role: "editor" as const,
+  role: "editor" as "editor" | "viewer",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
   description: null,
@@ -97,7 +97,9 @@ const cachedProject = mock(async () => ({
   artwork: null,
   links: [],
   attachments: [],
-}));
+};
+
+const cachedProject = mock(async () => ({ ...defaultProject }));
 
 const cachedCollectionSummaries = mock(async () => [
   { id: 1, title: "Side A", trackCount: 2 },
@@ -171,6 +173,7 @@ async function resolveAsyncElement(element: ReactElement): Promise<ReactNode> {
 }
 
 beforeEach(() => {
+  cachedProject.mockImplementation(async () => ({ ...defaultProject }));
   getProjectCounts.mockReset();
   getTracksPageForProject.mockClear();
   getSessionsPageForProject.mockClear();
@@ -288,5 +291,48 @@ describe("ProjectPage summary counts", () => {
       await resolveAsyncElement(studioRail!)
     );
     expect(studioHtml).toContain("0 DAW sets");
+  });
+
+  it("renders ProjectStudioRailBlock with the Repositories link for read-only members", async () => {
+    cachedProject.mockResolvedValue({ ...defaultProject, role: "viewer" });
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 4,
+      archivedTracks: 0,
+      activeSessions: 2,
+    });
+
+    const tree = await ProjectPage({ projectId: 7 });
+
+    const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
+    expect(studioRail).toBeDefined();
+
+    const studioHtml = renderToStaticMarkup(
+      await resolveAsyncElement(studioRail!)
+    );
+    expect(studioHtml).toContain("2 DAW sets");
+    expect(studioHtml).toContain('href="/project/7/session/all"');
+    expect(studioHtml).toContain('href="/project/7/plugins"');
+    expect(studioHtml).toContain('href="/project/7/samples"');
+    expect(studioHtml).toContain('href="/project/7/repos"');
+    expect(studioHtml).toContain("Repositories");
+  });
+
+  it("keeps ProjectStudioRailBlock links working for read-only members when counts fail", async () => {
+    cachedProject.mockResolvedValue({ ...defaultProject, role: "viewer" });
+    getProjectCounts.mockResolvedValue({
+      error: "Failed to fetch project counts",
+    });
+
+    const tree = await ProjectPage({ projectId: 7 });
+
+    const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
+    expect(studioRail).toBeDefined();
+
+    const studioHtml = renderToStaticMarkup(
+      await resolveAsyncElement(studioRail!)
+    );
+    expect(studioHtml).toContain("0 DAW sets");
+    expect(studioHtml).toContain('href="/project/7/repos"');
+    expect(studioHtml).toContain("Repositories");
   });
 });

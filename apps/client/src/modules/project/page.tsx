@@ -280,15 +280,13 @@ export default async function ProjectPage({
             countsPromise={countsPromise}
           />
         </Suspense>
-        {canEdit && (
-          <Suspense fallback={<ProjectStudioRailFallback />}>
-            <ProjectStudioRailBlock
-              projectId={projectId}
-              countsPromise={countsPromise}
-              todayPromise={todayPromise}
-            />
-          </Suspense>
-        )}
+        <Suspense fallback={<ProjectStudioRailFallback />}>
+          <ProjectStudioRailBlock
+            projectId={projectId}
+            countsPromise={countsPromise}
+            todayPromise={todayPromise}
+          />
+        </Suspense>
       </RightSideBlur>
     </ArtProvider>
   );
