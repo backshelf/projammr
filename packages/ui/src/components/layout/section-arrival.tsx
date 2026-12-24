@@ -5,7 +5,6 @@ import {
   animate,
   FADE,
   inView,
-  m,
   SPRING,
   useMotionValue,
   useReducedMotion,
@@ -19,6 +18,10 @@ const RISE = 12;
  *  far short of the bottom edge that counts: it arrives as the reader reaches
  *  it, not the moment its first pixel clears the fold. */
 const REACHED = { amount: 0.15, margin: "0px 0px -10% 0px" } as const;
+
+/** Stable resting style so re-renders never overwrite imperatively managed
+ *  arrival styles while a below-the-fold section is waiting or animating. */
+const REST_STYLE = { opacity: 1, transform: "none" } as const;
 
 /**
  * A section that arrives as the reader reaches it. A section inside the
@@ -61,22 +64,41 @@ export function SectionArrival({
     section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
+    const stopOpacity = opacity.on("change", (value) => {
+      section.style.opacity = String(value);
+    });
+    const stopY = y.on("change", (value) => {
+      section.style.transform = value ? `translateY(${value}px)` : "none";
+    });
+    const animations: ReturnType<typeof animate>[] = [];
+
     // The observer stops watching a section it has reported, so the arrival
     // runs once: a section the reader scrolls back past stays as it is.
-    return inView(
+    const stopInView = inView(
       section,
       () => {
         delete section.dataset.arrival;
-        animate(opacity, 1, FADE.move);
-        animate(y, 0, SPRING.surface);
+        animations.push(
+          animate(opacity, 1, FADE.move),
+          animate(y, 0, SPRING.surface)
+        );
       },
       { root: canvas, ...REACHED }
     );
+
+    return () => {
+      stopInView();
+      stopOpacity();
+      stopY();
+      for (const control of animations) {
+        control.stop();
+      }
+    };
   }, [root, opacity, y, rise]);
 
   return (
-    <m.section ref={ref} className={className} style={{ opacity, y }}>
+    <section ref={ref} className={className} style={REST_STYLE}>
       {children}
-    </m.section>
+    </section>
   );
 }
