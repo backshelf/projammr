@@ -10,7 +10,12 @@ import {
 
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
-import { MENU_POPUP_SURFACE } from "@workspace/ui/lib/overlay";
+import {
+  MENU_POPUP_SURFACE,
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_MAX_HEIGHT,
+  OVERLAY_MAX_WIDTH,
+} from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -120,7 +125,7 @@ function SelectContent({
   side,
   sideOffset,
   alignOffset,
-  collisionPadding,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
   children,
   ...props
 }: Omit<SelectPrimitive.Popup.Props, "className" | "render"> &
@@ -158,6 +163,7 @@ function SelectContent({
               }
               className={cn(
                 MENU_POPUP_SURFACE,
+                OVERLAY_MAX_WIDTH,
                 "min-w-32 bg-popover/70 ring-1 ring-foreground/10",
                 className
               )}
@@ -166,7 +172,10 @@ function SelectContent({
               <SelectScrollUpButton />
               <SelectPrimitive.List
                 data-slot="select-list"
-                className="max-h-(--available-height) overflow-x-hidden overflow-y-auto"
+                className={cn(
+                  OVERLAY_MAX_HEIGHT,
+                  "overflow-x-hidden overflow-y-auto overscroll-contain"
+                )}
               >
                 {children}
               </SelectPrimitive.List>

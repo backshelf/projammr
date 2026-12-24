@@ -2,7 +2,10 @@
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
-import { composeRender } from "@workspace/ui/lib/overlay";
+import {
+  composeRender,
+  OVERLAY_COLLISION_PADDING,
+} from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -72,7 +75,7 @@ function TooltipContent({
   align,
   sideOffset = 0,
   alignOffset,
-  collisionPadding,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
   children,
   ...props
 }: Omit<TooltipPrimitive.Popup.Props, "className" | "render"> &
@@ -96,7 +99,7 @@ function TooltipContent({
             <TooltipPrimitive.Popup
               data-slot="tooltip-content"
               className={cn(
-                "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm",
+                "z-50 inline-flex w-fit max-w-[min(20rem,calc(100vw-1rem))] items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm",
                 className
               )}
               render={(popupProps, state) => (
