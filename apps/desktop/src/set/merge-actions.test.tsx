@@ -67,7 +67,11 @@ describe("MergeActions", () => {
     const mergeBtn = screen.getByRole("button", { name: "Merge" });
     const rebaseBtn = screen.getByRole("button", { name: "Rebase" });
     expect(mergeBtn.className).toContain("min-h-6");
+    expect(mergeBtn.className).toContain("focus-visible:focus-ring");
+    expect(mergeBtn.className).not.toContain("focus-visible:outline-art");
     expect(rebaseBtn.className).toContain("min-h-6");
+    expect(rebaseBtn.className).toContain("focus-visible:focus-ring");
+    expect(rebaseBtn.className).not.toContain("focus-visible:outline-art");
     expect(mergeBtn.parentElement?.className).toContain("gap-1");
     fireEvent.keyDown(mergeBtn, { key: "ArrowDown" });
 
@@ -159,7 +163,10 @@ describe("MergeActions", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Branch main" }));
+    const branchBtn = screen.getByRole("button", { name: "Branch main" });
+    expect(branchBtn.className).toContain("focus-visible:focus-ring");
+    expect(branchBtn.className).not.toContain("focus-visible:outline-art");
+    fireEvent.click(branchBtn);
     const listbox = await screen.findByRole("listbox", { name: "Branches" });
     const options = within(listbox).getAllByRole("option");
     const dubOption = options.find((opt) =>
