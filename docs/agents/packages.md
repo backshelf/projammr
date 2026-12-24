@@ -702,14 +702,18 @@ inputProps}`; drives `DropZone`.
 ### `src/styles/` — Tailwind v4 CSS-first design-token layer
 
 Full reference in `DESIGN.md`; this is only what a package consumer needs to know.
-`globals.css` imports four parts, so a surface can take only the ones it renders (exported as
+`globals.css` imports three parts, so a surface can take only the ones it renders (exported as
 `@workspace/ui/styles/*`): `foundation.css` (variants, the token spine, the art accent, the theme mapping,
 motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` and the masthead frame,
-`.masthead__art`/`.masthead__scrim`, sized by `--masthead-h`), `doc.css` (the block editor's output) and
-`motion.css`. The static site (`apps/web`) imports foundation, atmosphere and motion only.
-`globals.css`: `@import "tailwindcss"; @import "shadcn/tailwind.css";`, a
-`@source` into `apps/client/node_modules/@blocknote/shadcn` and into `../**/*.{ts,tsx}` (no
-tailwind.config; PostCSS via `@tailwindcss/postcss`). Custom variants: `dark` (`.dark *`), `stack`
+`.masthead__art`/`.masthead__scrim`, sized by `--masthead-h`), and `motion.css`. Document prose
+(`doc-prose.css`), BlockNote editor overrides and `@blocknote/shadcn` utility compilation
+(`block-editor.css`), and lyrics gutter rules (`block-editor-lyrics.css`) are split out and imported by the
+components that mount them. The static site (`apps/web`) imports foundation, atmosphere and motion only.
+`globals.css`: `@import "tailwindcss"; @import "shadcn/tailwind.css";`, and a
+`@source` into `../**/*.{ts,tsx}` (no
+tailwind.config; PostCSS via `@tailwindcss/postcss`). `@source "../../node_modules/@blocknote/shadcn"` lives
+in `block-editor.css` with Tailwind v4 utility-only compilation (`@reference` + `tailwindcss/utilities.css`
+`source(none)`). Custom variants: `dark` (`.dark *`), `stack`
 (`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
 and JS tiers can't drift), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and
@@ -752,7 +756,7 @@ all in foundation.css. `data-grain` (`off`/`subtle`/`full`) sets `--grain-opacit
 `.masthead__art`, in atmosphere.css; `soft` calms the field's `--art-sat-*`/`--art-opacity` in motion.css,
 where `data-ambient="off"` stops the four ambient loops (the phone rule still holds under `on`) and
 `data-motion` (`system`/`reduce`/`full`) runs through the two variants above. `data-editor`
-(`compact`/`reading`) sets `.doc`'s leading and size in doc.css. The inline `--art-fallback` (any colour,
+(`compact`/`reading`) sets `.doc`'s leading in `doc-prose.css` and editor font size in `block-editor.css`. The inline `--art-fallback` (any colour,
 matched by `[style*="--art-fallback:"]`) derives the four `--art-fallback-*` tokens at `ACCENT_TONES` and
 replaces the grayscale `--art`/`--art-glow` where it is set; a cover's inline pair still wins, because its
 resolver rules come later at equal weight. `styles/appearance.test.ts` parses the four files and pins every
@@ -1602,7 +1606,7 @@ would hand the choice back to an instance default.
 `editor.newNoteMode` (`z.enum(["lyrics", "plain"])`, default `lyrics`, control select: what a new note starts as)
 and `editor.syllableCounts` / `editor.rhymeLetters` (booleans, default `true`, control toggle, each with a
 `document` entry — `data-lyrics-syllables` / `data-lyrics-rhymes`, `"off"` when hidden — that
-`packages/ui/src/styles/doc.css` reads to blank the lyrics gutter's columns).
+`packages/ui/src/styles/block-editor-lyrics.css` reads to blank the lyrics gutter's columns).
 `groups/layout.ts` declares the song-first navigation defaults: `SIDEBAR_SECTIONS` (`collections`, `tracks`, `studio`, `notebook`, with `studio` collapsed by default) and `DOCK_TABS` (`home`, `collections`, `tracks`, `notes`, `search`, `studio`, with `studio` `shown: false` by default). `groups/pages.ts` declares each entity page's section registry: `PROJECT_HOME_SECTIONS` (adds `"unassigned-sets"`, removes `"recent-activity"`), `PROJECT_HOME_HIDDEN_SECTIONS` (`plugins`, `samples`, `heatmap`, default `shown: false`), `COLLECTION_PAGE_SECTIONS` (`overview`, `tracks`, `attachments`, `comments`, `add`, `activity`), and `TRACK_PAGE_SECTIONS` (`overview`, `lyrics`, `relations`, `attachments`, `comments`, `add`, `activity`). `groups/visuals.ts` defaults `visuals.strips` to `[]` (no strips open until the viewer clicks `Analysis`).
 
 **`appearance.ts`** (package root, not a group file) holds `APPEARANCE`: plain data, no imports, mapping each

@@ -673,7 +673,7 @@
    never a component, and the value a preference defaults to has no rule at
    all: a page carrying it renders exactly as a page carrying nothing. The
    grain, the glow and ambient motion are in atmosphere.css and motion.css,
-   the editor's type in doc.css. */
+   the editor's type in doc-prose.css and block-editor.css. */
 
 /* Density: row padding, as a factor of the comfortable default. Halving and
    half again keep every padding on a whole pixel (a cell's 8px becomes 4 or

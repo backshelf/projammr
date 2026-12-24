@@ -1,5 +1,6 @@
 "use client";
 
+import "@workspace/ui/styles/doc-prose.css";
 import { saveRichText } from "@/actions/save-description";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { useProjectRole } from "@/hooks/use-project-role";

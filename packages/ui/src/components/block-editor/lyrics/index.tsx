@@ -1,5 +1,6 @@
 "use client";
 
+import "../../../styles/block-editor-lyrics.css";
 import { useCreateBlockNote, useEditorChange } from "@blocknote/react";
 import { use, useMemo } from "react";
 import { EditorFrame } from "../frame";

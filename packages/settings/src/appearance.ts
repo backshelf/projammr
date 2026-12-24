@@ -1,7 +1,7 @@
 /**
  * The appearance preferences the document carries as attributes on `<html>`,
  * one attribute per preference. The token layer (`foundation.css`,
- * `atmosphere.css`, `doc.css`, `motion.css`) turns each value into tokens, so
+ * `atmosphere.css`, `doc-prose.css`, `block-editor.css`, `motion.css`) turns each value into tokens, so
  * a value rendered on the first byte restyles the whole room with no script.
  *
  * `default` is the value that renders exactly as a document with no attribute

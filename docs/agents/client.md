@@ -883,7 +883,7 @@ projects })`, read by `(app)/page.tsx` from the `navigation.landing`/`navigation
   `store.ts`) repaints them on every change (a write, its rollback, a new read), a nested project store paints its
   own on mount and hands the outer store's back on unmount. `editor.syllableCounts` / `editor.rhymeLetters` paint
   `data-lyrics-syllables="off"` / `data-lyrics-rhymes="off"` (nothing when shown), which
-  `packages/ui/src/styles/doc.css` reads to blank the lyrics gutter's count and rhyme-letter columns
+  `packages/ui/src/styles/block-editor-lyrics.css` reads to blank the lyrics gutter's count and rhyme-letter columns
   without collapsing their width. `appearance.accentFallback` (hex, or `""` for none) is the one property-form
   entry: the inline `--art-fallback` custom property on `<html>`, left off at `""`, painted the same as every
   attribute.
