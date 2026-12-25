@@ -1,6 +1,7 @@
 import { clientSearchProject } from "@/components/command-palette/use-search";
 import type { ActionContext } from "@/components/commands/types";
 import { trackToPlayable } from "@/components/music-player/play-track";
+import { parseTimecode } from "@/lib/timecode";
 import {
   LAB_AUDITIONS,
   labAuditionOn,
@@ -129,15 +130,6 @@ function runLabAudition(row: PrefixRow, ctx: ActionContext) {
   ctx.playerActions.setAudition(
     toggleLabAudition(ctx.player.getSnapshot().lab.settings, key)
   );
-}
-
-/** `mm:ss` (or bare seconds) as whole seconds, or null if unparseable. */
-function parseTimecode(remainder: string): number | null {
-  const trimmed = remainder.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  const match = trimmed.match(/^(\d+):([0-5]?\d)$/);
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
 }
 
 function formatTimecode(totalSeconds: number): string {

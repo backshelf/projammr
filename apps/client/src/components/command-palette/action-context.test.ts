@@ -461,7 +461,19 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1#comments");
+    ).toBe("/project/1?comment=78");
+    // A comment on the song is not one on a version, whose panel it would open.
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 80,
+          parentType: "track",
+          parentId: 3,
+        }),
+        1
+      )
+    ).toBe("/project/1/track/3?songComment=80");
     expect(
       resultHref(
         searchResult({
@@ -472,7 +484,7 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1/session/12?setComment=79#comments");
+    ).toBe("/project/1/session/12?setComment=79");
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );
