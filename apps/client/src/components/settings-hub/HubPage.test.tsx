@@ -58,7 +58,7 @@ mock.module("@/lib/settings/server", () => ({
   cachedEffectiveSettings,
 }));
 
-const { HubPage } = await import("./HubPage");
+const { hubMetadata, HubPage } = await import("./HubPage");
 
 const memberSession = {
   kind: "member" as const,
@@ -177,5 +177,38 @@ describe("HubPage", () => {
     await expect(
       HubPage({ section: "personal", searchParams: {} })
     ).rejects.toEqual(new RedirectError("/"));
+  });
+});
+
+describe("hubMetadata", () => {
+  const titleOf = async (place: Parameters<typeof hubMetadata>[0]) =>
+    (await hubMetadata(place)).title;
+
+  beforeEach(() => {
+    currentProjectIdCookie.mockResolvedValue(undefined);
+    getCachedSession.mockResolvedValue(memberSession);
+    cachedIsInstanceAdmin.mockResolvedValue(false);
+    cachedProject.mockResolvedValue(sampleProject);
+    cachedSettingsHub.mockResolvedValue(sampleHub);
+    cachedEffectiveSettings.mockResolvedValue(sampleEffective);
+  });
+
+  it("names the page and whose settings they are", async () => {
+    expect(await titleOf({ section: "personal", entry: "appearance" })).toBe(
+      "Appearance · Personal"
+    );
+    expect(
+      await titleOf({ section: "project", projectId: 7, entry: "danger" })
+    ).toBe("Danger zone · Night Drive");
+  });
+
+  it("says the name once where a section is a single page", async () => {
+    expect(await titleOf({ section: "devices" })).toBe("Machines");
+  });
+
+  it("is a 404 for a page the section does not have", async () => {
+    await expect(
+      hubMetadata({ section: "personal", entry: "nowhere" })
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });

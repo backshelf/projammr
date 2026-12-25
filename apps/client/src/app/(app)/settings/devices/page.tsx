@@ -1,7 +1,8 @@
-import { HubPage } from "@/components/settings-hub/HubPage";
+import { hubMetadata, HubPage } from "@/components/settings-hub/HubPage";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Device settings" };
+export const generateMetadata = (): Promise<Metadata> =>
+  hubMetadata({ section: "devices" });
 
 export default async function Page({
   searchParams,

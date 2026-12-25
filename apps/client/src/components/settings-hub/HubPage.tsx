@@ -25,6 +25,7 @@ import {
   type SettingKey,
   type SettingSection,
 } from "@workspace/settings";
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ResetGroupButton } from "./export/ResetGroupButton";
@@ -107,28 +108,24 @@ const navOf = (sections: readonly HubSectionView[]): HubNavSection[] =>
     })),
   }));
 
-/**
- * One page of the settings hub: one of a section's groups or panes, the first
- * where the URL names none. Everything a row shows comes from one hub read, resolved with the page's
- * project (the URL's in the Project section, the current one elsewhere), so
- * the rows and the search agree. A group or pane the section does not have,
- * for this caller, is a 404.
- */
-export async function HubPage({
-  section,
-  projectId,
-  entry,
-  notice,
-  searchParams,
-}: {
+/** Which page of the hub a URL names. */
+type HubPlace = {
   section: SettingSection;
   /** The Project section's project, from its URL. */
   projectId?: number;
   /** The group or pane the URL names. */
   entry?: string;
-  notice?: HubNotice;
-  searchParams: SearchParams;
-}) {
+};
+
+/**
+ * What a hub page shows: one of a section's groups or panes, the first where
+ * the URL names none. Everything a row shows comes from one hub read, resolved
+ * with the page's project (the URL's in the Project section, the current one
+ * elsewhere), so the rows and the search agree. A group or pane the section
+ * does not have, for this caller, is a 404. The reads are cached for the
+ * request, so the page and its title share them.
+ */
+async function readHubPage({ section, projectId, entry }: HubPlace) {
   const targetProjectId =
     projectId ?? ((await currentProjectIdCookie()) || undefined);
   const wantProjectSettings =
@@ -151,7 +148,6 @@ export async function HubPage({
     targetProjectId !== undefined &&
     project === null;
   const hub = cookieProjectFailed ? await cachedSettingsHub(undefined) : rawHub;
-  const inProject = section === "project" && project !== null;
   const rows = loaded(hub);
 
   const { sections, index, pages } = hubLayout({
@@ -167,6 +163,51 @@ export async function HubPage({
       ? current.entries[0]
       : current.entries.find(({ id }) => id === entry);
   if (!shown) notFound();
+
+  return {
+    user,
+    project,
+    projectSettings,
+    rows,
+    sections,
+    index,
+    pages,
+    current,
+    shown,
+  };
+}
+
+/** The browser tab's title for a hub page: the page, then whose settings they are. */
+export async function hubMetadata(place: HubPlace): Promise<Metadata> {
+  const { current, shown } = await readHubPage(place);
+  const owner = current.detail ?? current.label;
+  return {
+    title: shown.label === owner ? owner : `${shown.label} · ${owner}`,
+  };
+}
+
+/** One page of the settings hub. */
+export async function HubPage({
+  notice,
+  searchParams,
+  ...place
+}: HubPlace & {
+  notice?: HubNotice;
+  searchParams: SearchParams;
+}) {
+  const { section } = place;
+  const {
+    user,
+    project,
+    projectSettings,
+    rows,
+    sections,
+    index,
+    pages,
+    current,
+    shown,
+  } = await readHubPage(place);
+  const inProject = section === "project" && project !== null;
 
   const hubPage = (
     <HubRowsProvider
