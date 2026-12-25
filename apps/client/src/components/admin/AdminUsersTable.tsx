@@ -7,11 +7,23 @@ import {
 } from "@/components/admin/admin-users-logic";
 import CopyButton from "@/components/CopyButton";
 import { SHEET_ROW, SheetCancelRow } from "@/components/dock/BottomSheet";
+import { toastActionResult } from "@/lib/action-toast";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
+import type { TableActionResult } from "@/components/tables/generic-table-types";
 import { PageLinks } from "@/components/tables/PageLinks";
 import { DotsVertical } from "@backshelf/icons";
-import type { InstanceUsersPage } from "@workspace/api/api";
+import type { InstanceUser, InstanceUsersPage } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { Button } from "@workspace/ui/components/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@workspace/ui/components/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +32,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Input } from "@workspace/ui/components/input";
@@ -43,11 +61,21 @@ import {
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useMemo, useReducer, useState } from "react";
+import { useMemo, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 
 const LAST_ADMIN_REASON =
   "The instance needs at least one admin who can sign in.";
+
+type UserPatch = Parameters<typeof updateInstanceUser>[1];
+
+/** What can be done to an account, in the order the row's menu and the phone's sheet both list it. */
+type UserAction = {
+  id: string;
+  label: string;
+  disabled: boolean;
+  run: () => void;
+};
 
 type UserSort = "default" | "name" | "lastSeen" | "storage" | "projects";
 
@@ -66,6 +94,14 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const showMobile = !hydrated || isMobile;
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<string | null>(null);
+  /** What the phone's sheet was asked to do, run once it has gone. */
+  const chosenRef = useRef<(() => void) | null>(null);
+  /** The account Make admin is asking about; kept while the dialog closes. */
+  const [promoting, setPromoting] = useState<{
+    user: InstanceUser;
+    open: boolean;
+  } | null>(null);
+  const undoWindowMs = useFeedbackPolicy().undoWindowMs;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<UserSort>("default");
   const [resetLink, dispatchResetLink] = useReducer(
@@ -105,33 +141,55 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
     return filtered;
   }, [rows, query, sort]);
 
-  const applyPatch = async (
+  const change = async (
     userId: string,
-    patch: Parameters<typeof updateInstanceUser>[1],
-    undo?: { label: string; patch: Parameters<typeof updateInstanceUser>[1] }
-  ) => {
+    patch: UserPatch,
+    done: string,
+    undo?: { patch: UserPatch; done: string }
+  ): Promise<TableActionResult> => {
     setBusyUserId(userId);
     try {
       const result = await updateInstanceUser(userId, patch);
-      if (isActionError(result)) {
-        toast.error(result.error);
-        return;
-      }
-      if (undo) {
-        toast.success(undo.label, {
-          action: {
-            label: "Undo",
-            onClick: () => {
-              void applyPatch(userId, undo.patch);
-            },
-          },
-        });
-      }
+      if (isActionError(result)) return { ok: false, message: result.error };
+      return {
+        ok: true,
+        message: done,
+        undo: undo && (() => change(userId, undo.patch, undo.done)),
+      };
     } catch {
-      toast.error("Couldn't update user");
+      return { ok: false, message: "Couldn't update user" };
     } finally {
       setBusyUserId(null);
     }
+  };
+
+  const setRole = async (user: InstanceUser, role: "admin" | "user") => {
+    const made = `${user.name} is an admin`;
+    const removed = `${user.name} is no longer an admin`;
+    toastActionResult(
+      role === "admin"
+        ? await change(user.id, { instanceRole: "admin" }, made, {
+            patch: { instanceRole: "user" },
+            done: removed,
+          })
+        : await change(user.id, { instanceRole: "user" }, removed, {
+            patch: { instanceRole: "admin" },
+            done: made,
+          }),
+      undoWindowMs
+    );
+  };
+
+  const setDisabled = async (user: InstanceUser, disabled: boolean) => {
+    const off = `Disabled ${user.name}`;
+    const on = `Enabled ${user.name}`;
+    toastActionResult(
+      await change(user.id, { disabled }, disabled ? off : on, {
+        patch: { disabled: !disabled },
+        done: disabled ? on : off,
+      }),
+      undoWindowMs
+    );
   };
 
   const handleCreateResetLink = async (userId: string) => {
@@ -150,14 +208,42 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
     }
   };
 
+  const actionsFor = (user: InstanceUser): UserAction[] => {
+    const busy = busyUserId === user.id;
+    const held = busy || isOnlyEnabledAdmin(user, rows);
+    return [
+      user.instanceRole === "admin"
+        ? {
+            id: "demote",
+            label: "Remove admin",
+            disabled: held,
+            run: () => void setRole(user, "user"),
+          }
+        : {
+            id: "promote",
+            label: "Make admin",
+            disabled: held,
+            run: () => setPromoting({ user, open: true }),
+          },
+      {
+        id: "disable",
+        label: user.disabled ? "Enable" : "Disable",
+        disabled: held,
+        run: () => void setDisabled(user, !user.disabled),
+      },
+      {
+        id: "reset-link",
+        label: "Create reset link",
+        disabled: busy,
+        run: () => void handleCreateResetLink(user.id),
+      },
+    ];
+  };
+
   const actionUser =
     actionUserId == null
       ? null
       : (rows.find((row) => row.id === actionUserId) ?? null);
-  const actionUserIsLastAdmin = actionUser
-    ? isOnlyEnabledAdmin(actionUser, rows)
-    : false;
-  const actionUserBusy = actionUser != null && busyUserId === actionUser.id;
 
   return (
     <>
@@ -279,9 +365,6 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                 </TableHeader>
                 <TableBody>
                   {visibleRows.map((user) => {
-                    const isLastAdmin = isOnlyEnabledAdmin(user, rows);
-                    const busy = busyUserId === user.id;
-
                     return (
                       <TableRow key={user.id}>
                         <TableCell>{user.name}</TableCell>
@@ -300,69 +383,36 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                         <TableCell className="num tabular-nums">
                           {user.projectCount}
                         </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col items-end gap-1">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy || isLastAdmin}
-                                onClick={() =>
-                                  applyPatch(
-                                    user.id,
-                                    {
-                                      instanceRole:
-                                        user.instanceRole === "admin"
-                                          ? "user"
-                                          : "admin",
-                                    },
-                                    user.instanceRole === "admin"
-                                      ? {
-                                          label: `Removed admin from ${user.name}`,
-                                          patch: { instanceRole: "admin" },
-                                        }
-                                      : undefined
-                                  )
-                                }
+                        <TableCell className="text-right">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <IconButton
+                                aria-label={`Actions for ${user.name}`}
+                                disabled={busyUserId === user.id}
                               >
-                                {user.instanceRole === "admin"
-                                  ? "Remove admin"
-                                  : "Make admin"}
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy || isLastAdmin}
-                                onClick={() =>
-                                  applyPatch(
-                                    user.id,
-                                    { disabled: !user.disabled },
-                                    !user.disabled
-                                      ? {
-                                          label: `Disabled ${user.name}`,
-                                          patch: { disabled: false },
-                                        }
-                                      : undefined
-                                  )
-                                }
-                              >
-                                {user.disabled ? "Enable" : "Disable"}
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => handleCreateResetLink(user.id)}
-                              >
-                                Create reset link
-                              </Button>
-                            </div>
-                            {isLastAdmin && (
-                              <p className="text-micro text-ink-soft">
-                                {LAST_ADMIN_REASON}
-                              </p>
-                            )}
-                          </div>
+                                <DotsVertical aria-hidden />
+                              </IconButton>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                              align="end"
+                              className="max-w-64"
+                            >
+                              {actionsFor(user).map((action) => (
+                                <DropdownMenuItem
+                                  key={action.id}
+                                  disabled={action.disabled}
+                                  onClick={action.run}
+                                >
+                                  {action.label}
+                                </DropdownMenuItem>
+                              ))}
+                              {isOnlyEnabledAdmin(user, rows) && (
+                                <p className="border-t border-rule px-2 pt-2 pb-1 text-micro text-ink-soft">
+                                  {LAST_ADMIN_REASON}
+                                </p>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </TableCell>
                       </TableRow>
                     );
@@ -384,6 +434,11 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
           side="bottom"
           showCloseButton={false}
           className="max-h-[80dvh] gap-0 rounded-t-lg p-0"
+          onClosed={() => {
+            const run = chosenRef.current;
+            chosenRef.current = null;
+            run?.();
+          }}
         >
           {actionUser && (
             <>
@@ -396,87 +451,61 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                 </SheetDescription>
               </SheetHeader>
               <div className="overflow-y-auto overscroll-contain py-1">
-                <button
-                  type="button"
-                  disabled={actionUserBusy || actionUserIsLastAdmin}
-                  className={cn(
-                    SHEET_ROW,
-                    (actionUserBusy || actionUserIsLastAdmin) &&
-                      "cursor-not-allowed opacity-50"
-                  )}
-                  onClick={() => {
-                    const target = actionUser;
-                    setActionUserId(null);
-                    void applyPatch(
-                      target.id,
-                      {
-                        instanceRole:
-                          target.instanceRole === "admin" ? "user" : "admin",
-                      },
-                      target.instanceRole === "admin"
-                        ? {
-                            label: `Removed admin from ${target.name}`,
-                            patch: { instanceRole: "admin" },
-                          }
-                        : undefined
-                    );
-                  }}
-                >
-                  {actionUser.instanceRole === "admin"
-                    ? "Remove admin"
-                    : "Make admin"}
-                </button>
-                <button
-                  type="button"
-                  disabled={actionUserBusy || actionUserIsLastAdmin}
-                  className={cn(
-                    SHEET_ROW,
-                    (actionUserBusy || actionUserIsLastAdmin) &&
-                      "cursor-not-allowed opacity-50"
-                  )}
-                  onClick={() => {
-                    const target = actionUser;
-                    setActionUserId(null);
-                    void applyPatch(
-                      target.id,
-                      { disabled: !target.disabled },
-                      !target.disabled
-                        ? {
-                            label: `Disabled ${target.name}`,
-                            patch: { disabled: false },
-                          }
-                        : undefined
-                    );
-                  }}
-                >
-                  {actionUser.disabled ? "Enable" : "Disable"}
-                </button>
-                {actionUserIsLastAdmin && (
-                  <p className="px-4 pb-2 text-micro text-ink-soft">
+                {actionsFor(actionUser).map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    disabled={action.disabled}
+                    className={cn(
+                      SHEET_ROW,
+                      action.disabled && "cursor-not-allowed opacity-50"
+                    )}
+                    onClick={() => {
+                      chosenRef.current = action.run;
+                      setActionUserId(null);
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+                {isOnlyEnabledAdmin(actionUser, rows) && (
+                  <p className="px-4 pt-1 pb-2 text-micro text-ink-soft">
                     {LAST_ADMIN_REASON}
                   </p>
                 )}
-                <button
-                  type="button"
-                  disabled={actionUserBusy}
-                  className={cn(
-                    SHEET_ROW,
-                    actionUserBusy && "cursor-not-allowed opacity-50"
-                  )}
-                  onClick={() => {
-                    const target = actionUser;
-                    setActionUserId(null);
-                    void handleCreateResetLink(target.id);
-                  }}
-                >
-                  Create reset link
-                </button>
               </div>
               <SheetCancelRow />
             </>
           )}
         </SheetContent>
       </Sheet>
+
+      <AlertDialog
+        open={promoting?.open ?? false}
+        onOpenChange={(open) =>
+          !open && setPromoting((asked) => asked && { ...asked, open })
+        }
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Make {promoting?.user.name} an admin?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              An admin can change every instance setting, and add, disable or
+              reset anyone’s account, yours included.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => promoting && void setRole(promoting.user, "admin")}
+            >
+              Make admin
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog
         open={resetLink !== null}
