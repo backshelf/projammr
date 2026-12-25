@@ -1,5 +1,6 @@
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { DeviceApproval } from "@/components/auth/DeviceApproval";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { signInUrlFor } from "@/lib/next-path";
 import {
   paramString,
@@ -9,6 +10,7 @@ import {
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 export const metadata: Metadata = { title: "Connect dit" };
 
@@ -31,7 +33,14 @@ export default async function DevicePage({
   }
 
   return (
-    <CenteredPageShell title="Connect dit">
+    <CenteredPageShell
+      title="Connect dit"
+      topStrip={
+        <Suspense fallback={<TopStripFallback />}>
+          <TopStrip back />
+        </Suspense>
+      }
+    >
       <DeviceApproval initialCode={paramString(sp.user_code)} />
     </CenteredPageShell>
   );

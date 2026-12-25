@@ -1,5 +1,6 @@
 "use client";
 
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import {
   SidebarCollections,
@@ -42,27 +43,23 @@ import {
   SidebarMenuSkeleton,
 } from "@workspace/ui/components/sidebar";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 type LoadedSidebarData =
   | {
       kind: "workspace";
       projectId: null;
-      notes: NoteSummary[];
-    }
-  | {
-      kind: "project-error";
-      projectId: number;
+      notes: NoteSummary[] | ActionError;
     }
   | {
       kind: "project";
       projectId: number;
       projectImage: string | null;
       canEdit: boolean;
-      collections: CollectionSummary[];
-      tracks: TrackSummary[];
-      notes: NoteSummary[];
+      collections: CollectionSummary[] | ActionError;
+      tracks: TrackSummary[] | ActionError;
+      notes: NoteSummary[] | ActionError;
       unassignedCount: number;
       missingSampleCount: number;
     };
@@ -75,6 +72,10 @@ function useHydrated(): boolean {
     () => true,
     () => false
   );
+}
+
+function isUnauthorized(value: unknown): boolean {
+  return isActionError(value) && value.status === 401;
 }
 
 async function safeGet<T>(
@@ -134,6 +135,7 @@ export function AppSidebarGroup({
 
   const current = useCurrentRoute();
   const pathname = usePathname();
+  const router = useRouter();
 
   const activeProjectId =
     current?.projectId ??
@@ -142,6 +144,11 @@ export function AppSidebarGroup({
     null;
 
   const [state, setState] = useState<LoadedSidebarData | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+
+  const handleRetry = useCallback(() => {
+    setReloadCount((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -156,10 +163,14 @@ export function AppSidebarGroup({
           "Failed to load notes"
         );
         if (signal.aborted) return;
+        if (isUnauthorized(allNotes)) {
+          router.replace("/auth/recover");
+          return;
+        }
         setState({
           kind: "workspace",
           projectId: null,
-          notes: isActionError(allNotes) ? [] : allNotes,
+          notes: allNotes,
         });
         return;
       }
@@ -210,8 +221,13 @@ export function AppSidebarGroup({
 
       if (signal.aborted) return;
 
-      if (isActionError(collections)) {
-        setState({ kind: "project-error", projectId: activeProjectId });
+      if (
+        isUnauthorized(project) ||
+        isUnauthorized(collections) ||
+        isUnauthorized(allTracks) ||
+        isUnauthorized(allNotes)
+      ) {
+        router.replace("/auth/recover");
         return;
       }
 
@@ -225,8 +241,8 @@ export function AppSidebarGroup({
         projectImage,
         canEdit,
         collections,
-        tracks: isActionError(allTracks) ? [] : allTracks,
-        notes: isActionError(allNotes) ? [] : allNotes,
+        tracks: allTracks,
+        notes: allNotes,
         unassignedCount:
           today && !isActionError(today) ? today.unassignedSets.total : 0,
         missingSampleCount:
@@ -239,7 +255,7 @@ export function AppSidebarGroup({
     return () => {
       controller.abort();
     };
-  }, [isDesktop, activeProjectId, pathname]);
+  }, [isDesktop, activeProjectId, pathname, reloadCount, router]);
 
   if (!isDesktop || !state || state.projectId !== activeProjectId) {
     return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;
@@ -250,18 +266,10 @@ export function AppSidebarGroup({
       <nav aria-label="Workspace" className="flex flex-col gap-3.5 pt-2.5 pb-4">
         <SidebarSections
           sections={{
-            notebook: notebookSection(state.notes),
+            notebook: notebookSection(state.notes, handleRetry),
           }}
         />
       </nav>
-    );
-  }
-
-  if (state.kind === "project-error") {
-    return (
-      <p className="px-4 py-3 text-small text-ink-soft">
-        Could not retrieve collections
-      </p>
     );
   }
 
@@ -275,14 +283,6 @@ export function AppSidebarGroup({
     unassignedCount,
     missingSampleCount,
   } = state;
-
-  const tracks = allTracks.map((track) => ({
-    id: track.id,
-    label: track.title,
-    href: hrefFromParsedRoute({ kind: "track", trackId: track.id }, projectId),
-    swatch: distinctArtwork(track.artwork, projectImage),
-    archivedAt: track.archivedAt,
-  }));
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-3.5 pt-2.5 pb-4">
@@ -300,7 +300,15 @@ export function AppSidebarGroup({
                 }
               : {}),
             hrefAll: hrefFromParsedRoute({ kind: "collection-all" }, projectId),
-            children: (
+            children: isActionError(collections) ? (
+              <ReadErrorState
+                variant="compact"
+                title="Couldn't load collections"
+                detail="Tracks and studio tools remain available."
+                onRetry={handleRetry}
+                className="flex-col items-start"
+              />
+            ) : (
               <SidebarCollections
                 collections={collections}
                 projectId={projectId}
@@ -320,9 +328,26 @@ export function AppSidebarGroup({
                 }
               : {}),
             hrefAll: hrefFromParsedRoute({ kind: "track-all" }, projectId),
-            children: (
+            children: isActionError(allTracks) ? (
+              <ReadErrorState
+                variant="compact"
+                title="Couldn't load tracks"
+                detail="Other sections remain available."
+                onRetry={handleRetry}
+                className="flex-col items-start"
+              />
+            ) : (
               <SidebarRecentTracks
-                tracks={tracks}
+                tracks={allTracks.map((track) => ({
+                  id: track.id,
+                  label: track.title,
+                  href: hrefFromParsedRoute(
+                    { kind: "track", trackId: track.id },
+                    projectId
+                  ),
+                  swatch: distinctArtwork(track.artwork, projectImage),
+                  archivedAt: track.archivedAt,
+                }))}
                 hrefAll={hrefFromParsedRoute({ kind: "track-all" }, projectId)}
                 allLabel="Show all tracks"
               />
@@ -394,22 +419,17 @@ export function AppSidebarGroup({
                 },
               }
             : {}),
-          notebook: notebookSection(allNotes),
+          notebook: notebookSection(allNotes, handleRetry),
         }}
       />
     </nav>
   );
 }
 
-function notebookSection(notes: NoteSummary[]): SidebarSectionContent {
-  const items = notes.map((note) => ({
-    id: note.id,
-    label: noteTitle(note.title),
-    href: noteHref(note.id),
-    updatedAt: note.updatedAt,
-    badge: note.track?.title ?? null,
-  }));
-
+function notebookSection(
+  notes: NoteSummary[] | ActionError,
+  onRetry: () => void
+): SidebarSectionContent {
   return {
     label: "Notebook",
     separator: true,
@@ -417,9 +437,23 @@ function notebookSection(notes: NoteSummary[]): SidebarSectionContent {
     hrefNew: NEW_NOTE_HREF,
     newLabel: "New note",
     hrefAll: NOTES_HREF,
-    children: (
+    children: isActionError(notes) ? (
+      <ReadErrorState
+        variant="compact"
+        title="Couldn't load notes"
+        detail="Your saved notes are safe."
+        onRetry={onRetry}
+        className="flex-col items-start"
+      />
+    ) : (
       <SidebarRecentNotes
-        notes={items}
+        notes={notes.map((note) => ({
+          id: note.id,
+          label: noteTitle(note.title),
+          href: noteHref(note.id),
+          updatedAt: note.updatedAt,
+          badge: note.track?.title ?? null,
+        }))}
         hrefAll={NOTES_HREF}
         allLabel="Show all notes"
       />

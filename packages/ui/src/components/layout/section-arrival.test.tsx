@@ -105,6 +105,27 @@ describe("SectionArrival", () => {
 
     await reachTheSection();
     expect(section.hasAttribute("data-arrival")).toBe(false);
+    expect(section.style.opacity).toBe("1");
+    expect(section.style.transform).toBe("none");
+  });
+
+  it("keeps waiting styles intact after LazyMotion finishes loading features", async () => {
+    // Preload motion-features so LazyMotion resolves immediately after mount.
+    await import("@workspace/ui/components/motion-features");
+    const section = renderSection(CANVAS_BOTTOM + 400);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(section.getAttribute("data-arrival")).toBe("waiting");
+    expect(section.style.opacity).toBe("0");
+    expect(section.style.transform).toBe("translateY(12px)");
+
+    await reachTheSection();
+    expect(section.hasAttribute("data-arrival")).toBe(false);
+    expect(section.style.opacity).toBe("1");
+    expect(section.style.transform).toBe("none");
   });
 
   it("keeps a waiting section hidden and offset after LazyMotion features resolve asynchronously", async () => {

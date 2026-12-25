@@ -92,6 +92,9 @@ describe("Adopt", () => {
     expect(screen.getByText("~/Music/new Project")).toBeTruthy();
     const loadingParagraph = screen.getByText("Loading projects…");
     expect(loadingParagraph).toBeTruthy();
+    expect(loadingParagraph.getAttribute("role")).toBe("status");
+    expect(loadingParagraph.getAttribute("aria-live")).toBe("polite");
+    expect(loadingParagraph.getAttribute("aria-atomic")).toBe("true");
     expect(screen.getByText("Project").getAttribute("for")).toBeNull();
     expect(loadingParagraph.getAttribute("id")).toBeNull();
     expect(track().disabled).toBe(true);

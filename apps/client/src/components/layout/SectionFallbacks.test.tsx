@@ -5,6 +5,7 @@ import {
   CommentSectionFallback,
   InventorySectionFallback,
   ProjectBodyFallback,
+  TodayReadoutFallback,
   TrackLyricsFallback,
   WorkHeatmapFallback,
 } from "./SectionFallbacks";
@@ -50,6 +51,11 @@ describe("SectionFallbacks", () => {
       name: "ProjectBodyFallback",
       slot: "project-body-fallback",
       element: <ProjectBodyFallback />,
+    },
+    {
+      name: "TodayReadoutFallback",
+      slot: "today-readout-fallback",
+      element: <TodayReadoutFallback />,
     },
   ];
 

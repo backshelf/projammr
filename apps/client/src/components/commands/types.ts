@@ -135,6 +135,8 @@ export type Command = {
   repeatable?: boolean;
   /** Fires even while a text field has focus. */
   allowInInput?: boolean;
+  /** Runs again while its key is held down (OS auto-repeat), distinct from `.` `repeatable`. */
+  allowRepeat?: boolean;
 };
 
 /** A command as a list reads it: its effective keys and whether it can run. */

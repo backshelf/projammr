@@ -17,4 +17,25 @@ describe("CenteredPageShell", () => {
     expect(shell.className).toContain("env(safe-area-inset-bottom)");
     expect(shell.className).toContain("var(--keyboard,0px)");
   });
+
+  it("renders topStrip above the shell without duplicating top safe-area padding", () => {
+    const { container, getByTestId } = render(
+      <CenteredPageShell
+        title="Connect dit"
+        topStrip={<div data-testid="top-strip">Back</div>}
+      >
+        <button type="button">Continue</button>
+      </CenteredPageShell>
+    );
+
+    const outer = container.firstElementChild as HTMLElement;
+    const strip = getByTestId("top-strip");
+    const body = outer.children[1] as HTMLElement;
+
+    expect(outer.className).toContain("flex-col");
+    expect(outer.firstElementChild).toBe(strip);
+    expect(body.className).toContain("pt-(--gutter)");
+    expect(body.className).not.toContain("env(safe-area-inset-top)");
+    expect(body.className).toContain("var(--dock,0px)");
+  });
 });

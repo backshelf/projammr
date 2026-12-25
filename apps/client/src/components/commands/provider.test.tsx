@@ -4,10 +4,34 @@ import type { FormEvent, ReactNode } from "react";
 import type { ActionContext } from "@/components/commands/types";
 import type { ParsedRoute } from "@/lib/route-parser";
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@workspace/ui/components/context-menu";
+import {
   Dialog,
   DialogContent,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@workspace/ui/components/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select";
 import {
   Sheet,
   SheetContent,
@@ -59,6 +83,7 @@ mock.module("@workspace/ui/components/sidebar", () => ({
 
 const { DIALOG_SCOPE, defineCommands, defineScope, GLOBAL, NOW_PLAYING_SCOPE } =
   await import("@/components/commands/define");
+const { QUEUE_SCOPE } = await import("@/components/commands/queue");
 const NO_SURFACE = {};
 const {
   CommandProjectRole,
@@ -718,5 +743,317 @@ describe("a ui sheet under CommandProvider", () => {
       expect(alsoInRun).toHaveBeenCalledTimes(2);
       expect(globalRun).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("popup primitives under CommandProvider", () => {
+  afterEach(() => {
+    setTheme.mockClear();
+    globalRun.mockClear();
+    scopedRun.mockClear();
+  });
+
+  function pressMod(key: string) {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
+  }
+
+  type PopupProps = { open: boolean; modalScope?: boolean };
+
+  const POPUPS: Array<{
+    name: string;
+    renderPopup: (props: PopupProps) => ReactNode;
+  }> = [
+    {
+      name: "DropdownMenuContent",
+      renderPopup: ({ open, modalScope }) => (
+        <DropdownMenu open={open}>
+          <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+          <DropdownMenuContent modalScope={modalScope}>
+            <DropdownMenuItem>Archive</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
+    },
+    {
+      name: "ContextMenuContent",
+      renderPopup: ({ open, modalScope }) => (
+        <ContextMenu open={open}>
+          <ContextMenuTrigger>Row</ContextMenuTrigger>
+          <ContextMenuContent modalScope={modalScope}>
+            <ContextMenuItem>Archive</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      ),
+    },
+    {
+      name: "SelectContent",
+      renderPopup: ({ open, modalScope }) => (
+        <Select open={open} items={[{ value: "a", label: "Alpha" }]}>
+          <SelectTrigger>
+            <SelectValue placeholder="Pick" />
+          </SelectTrigger>
+          <SelectContent modalScope={modalScope}>
+            <SelectItem value="a">Alpha</SelectItem>
+          </SelectContent>
+        </Select>
+      ),
+    },
+    {
+      name: "PopoverContent",
+      renderPopup: ({ open, modalScope }) => (
+        <Popover open={open}>
+          <PopoverTrigger>Open</PopoverTrigger>
+          <PopoverContent modalScope={modalScope}>
+            <p>Details</p>
+          </PopoverContent>
+        </Popover>
+      ),
+    },
+  ];
+
+  for (const { name, renderPopup } of POPUPS) {
+    describe(name, () => {
+      it("silences global commands while open and restores them on close and unmount", () => {
+        const { rerender } = render(
+          <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
+        );
+
+        press("d");
+        expect(setTheme).toHaveBeenCalledTimes(1);
+        setTheme.mockClear();
+
+        rerender(
+          <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
+        );
+        press("d");
+        expect(setTheme).not.toHaveBeenCalled();
+
+        rerender(
+          <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
+        );
+        press("d");
+        expect(setTheme).toHaveBeenCalledTimes(1);
+        setTheme.mockClear();
+
+        rerender(
+          <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
+        );
+        press("d");
+        expect(setTheme).not.toHaveBeenCalled();
+
+        rerender(<CommandProvider>{null}</CommandProvider>);
+        press("d");
+        expect(setTheme).toHaveBeenCalledTimes(1);
+      });
+
+      it("silences background scoped commands while open and restores them on close", () => {
+        const tree = (open: boolean) => (
+          <CommandRegistry commands={COMMANDS} context={STUB_CONTEXT}>
+            <ModalScopeBridge>
+              <Pusher value="table" />
+              {renderPopup({ open })}
+            </ModalScopeBridge>
+          </CommandRegistry>
+        );
+
+        const { rerender } = render(tree(false));
+        press("s");
+        expect(scopedRun).toHaveBeenCalledWith("table");
+        scopedRun.mockClear();
+
+        rerender(tree(true));
+        press("s");
+        press("g");
+        expect(scopedRun).not.toHaveBeenCalled();
+        expect(globalRun).not.toHaveBeenCalled();
+
+        rerender(tree(false));
+        press("s");
+        expect(scopedRun).toHaveBeenCalledWith("table");
+      });
+
+      it("leaves background shortcuts active when modalScope={false}", () => {
+        render(
+          <CommandProvider>
+            {renderPopup({ open: true, modalScope: false })}
+          </CommandProvider>
+        );
+
+        press("d");
+        expect(setTheme).toHaveBeenCalledTimes(1);
+      });
+    });
+  }
+
+  it("clears a pending chord when a popup opens", () => {
+    const chordRun = mock();
+    const CHORD_COMMANDS = defineCommands(GLOBAL, [
+      {
+        id: "chord-cmd",
+        label: "Chord",
+        group: "General",
+        keys: ["g t"],
+        run: chordRun,
+      },
+    ]);
+
+    const tree = (open: boolean) => (
+      <CommandRegistry commands={CHORD_COMMANDS} context={STUB_CONTEXT}>
+        <ModalScopeBridge>
+          <DropdownMenu open={open}>
+            <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>Action</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ModalScopeBridge>
+      </CommandRegistry>
+    );
+
+    const { rerender } = render(tree(false));
+    press("g");
+
+    rerender(tree(true));
+    rerender(tree(false));
+
+    press("t");
+    expect(chordRun).not.toHaveBeenCalled();
+
+    press("g");
+    press("t");
+    expect(chordRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks parent dialog mod+Enter confirmation while a nested Select or DropdownMenu is open and restores it on close", () => {
+    const onSubmit = mock((e: FormEvent) => e.preventDefault());
+
+    function DialogWithPopups({
+      selectOpen,
+      menuOpen,
+    }: {
+      selectOpen: boolean;
+      menuOpen: boolean;
+    }) {
+      return (
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Edit track</DialogTitle>
+            <form onSubmit={onSubmit}>
+              <Select
+                open={selectOpen}
+                items={[{ value: "a", label: "Alpha" }]}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Pick" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="a">Alpha</SelectItem>
+                </SelectContent>
+              </Select>
+              <DropdownMenu open={menuOpen}>
+                <DropdownMenuTrigger>More</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem>Reset</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <button type="submit">Save</button>
+            </form>
+          </DialogContent>
+        </Dialog>
+      );
+    }
+
+    const { rerender } = render(
+      <CommandProvider>
+        <DialogWithPopups selectOpen={false} menuOpen={false} />
+      </CommandProvider>
+    );
+
+    pressMod("Enter");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    onSubmit.mockClear();
+
+    rerender(
+      <CommandProvider>
+        <DialogWithPopups selectOpen menuOpen={false} />
+      </CommandProvider>
+    );
+    pressMod("Enter");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    rerender(
+      <CommandProvider>
+        <DialogWithPopups selectOpen={false} menuOpen={false} />
+      </CommandProvider>
+    );
+    pressMod("Enter");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    onSubmit.mockClear();
+
+    rerender(
+      <CommandProvider>
+        <DialogWithPopups selectOpen={false} menuOpen />
+      </CommandProvider>
+    );
+    pressMod("Enter");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    rerender(
+      <CommandProvider>
+        <DialogWithPopups selectOpen={false} menuOpen={false} />
+      </CommandProvider>
+    );
+    pressMod("Enter");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("silences global commands while PopoverContent is open while keeping nested QUEUE_SCOPE commands active", () => {
+    const next = mock();
+
+    function QueueScopeChild() {
+      useCommandScope(
+        QUEUE_SCOPE,
+        {
+          next,
+          previous: null,
+          remove: null,
+          jump: null,
+        },
+        true
+      );
+      return <p>Queue items</p>;
+    }
+
+    const { rerender } = render(
+      <CommandProvider>
+        <Popover open={false}>
+          <PopoverTrigger>Queue</PopoverTrigger>
+          <PopoverContent>
+            <QueueScopeChild />
+          </PopoverContent>
+        </Popover>
+      </CommandProvider>
+    );
+
+    press("d");
+    expect(setTheme).toHaveBeenCalledTimes(1);
+    setTheme.mockClear();
+
+    rerender(
+      <CommandProvider>
+        <Popover open>
+          <PopoverTrigger>Queue</PopoverTrigger>
+          <PopoverContent>
+            <QueueScopeChild />
+          </PopoverContent>
+        </Popover>
+      </CommandProvider>
+    );
+
+    press("d");
+    expect(setTheme).not.toHaveBeenCalled();
+
+    press("j");
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });

@@ -347,7 +347,11 @@ export function useScrollRestoration(
     };
     const gestures = ["touchstart", "wheel", "keydown", "pointerdown"] as const;
     for (const type of gestures) {
-      window.addEventListener(type, cancel, { passive: true, once: true });
+      window.addEventListener(type, cancel, {
+        capture: true,
+        passive: true,
+        once: true,
+      });
     }
 
     let frame = 0;
@@ -377,7 +381,9 @@ export function useScrollRestoration(
       el.removeEventListener("scroll", onScroll);
       window.removeEventListener("pagehide", flushCurrent);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      for (const type of gestures) window.removeEventListener(type, cancel);
+      for (const type of gestures) {
+        window.removeEventListener(type, cancel, { capture: true });
+      }
       window.clearTimeout(deadline);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();

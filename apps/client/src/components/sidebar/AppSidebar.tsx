@@ -78,6 +78,7 @@ export const AppSidebar = ({
               <TooltipTrigger asChild>
                 <AppLink
                   href={SETTINGS_HREF}
+                  prefetch="intent"
                   aria-label={"Settings"}
                   className={
                     "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring"
@@ -215,7 +216,7 @@ function SidebarAccountFallback() {
 function SignedOutAccount() {
   return (
     <SidebarMenuButton size={"default"} className={"min-w-0 flex-1"} asChild>
-      <AppLink href={"/"}>
+      <AppLink href={"/"} prefetch="intent">
         <Avatar className={"size-5 shrink-0"}>
           <AvatarFallback className={"text-micro"}>
             <UserCircle className={"size-3.5"} aria-hidden />
@@ -248,7 +249,9 @@ async function SidebarAccount() {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuItem asChild>
-          <AppLink href="/profile">Profile</AppLink>
+          <AppLink href="/profile" prefetch="intent">
+            Profile
+          </AppLink>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <SignOutDropdownMenuItem />

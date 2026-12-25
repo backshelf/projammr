@@ -209,6 +209,7 @@ export const RowCard = memo(function RowCard({
   // lead with an empty tile, so the identity takes the head of the card
   // instead. The checkbox needs the tile back while the list is selecting.
   const showThumb = onToggleSelect != null || !!thumb || row.play != null;
+  const isReorderRow = Boolean(dragHandle && reorder);
 
   return (
     <div
@@ -226,11 +227,28 @@ export const RowCard = memo(function RowCard({
         // The card settles under a finger that is holding it, so the wait for
         // the action sheet is visible rather than a silent 450 ms.
         data-pressing={pressing || undefined}
-        className="flex min-h-14 items-center gap-3 px-(--gutter) py-2.5 motion-settle data-pressing:scale-[0.985]"
+        className={cn(
+          "min-h-14 items-center px-(--gutter) py-2.5 motion-settle data-pressing:scale-[0.985]",
+          isReorderRow
+            ? cn(
+                "grid gap-x-3 gap-y-1.5 sm:flex sm:gap-3",
+                showThumb
+                  ? "grid-cols-[auto_minmax(0,1fr)_auto]"
+                  : "grid-cols-[minmax(0,1fr)_auto]"
+              )
+            : "flex gap-3"
+        )}
         {...cardLongPress}
       >
         {showThumb ? (
-          <TrackCell image={thumb} size="xl" className="relative size-11">
+          <TrackCell
+            image={thumb}
+            size="xl"
+            className={cn(
+              "relative size-11",
+              isReorderRow && "col-start-1 row-start-1"
+            )}
+          >
             {onToggleSelect ? (
               <label className="absolute inset-0 grid cursor-pointer place-items-center rounded-sm bg-ink/40">
                 <input
@@ -250,7 +268,13 @@ export const RowCard = memo(function RowCard({
         {onToggleSelect ? (
           <button
             type="button"
-            className="min-w-0 flex-1 text-left"
+            className={cn(
+              "min-w-0 flex-1 text-left",
+              isReorderRow &&
+                (showThumb
+                  ? "col-start-2 row-start-1"
+                  : "col-start-1 row-start-1")
+            )}
             onClick={() => onToggleSelect(row.id)}
           >
             <Identity row={row} />
@@ -258,7 +282,13 @@ export const RowCard = memo(function RowCard({
         ) : (
           <AppLink
             href={row.href}
-            className="min-w-0 flex-1 [-webkit-touch-callout:none]"
+            className={cn(
+              "min-w-0 flex-1 [-webkit-touch-callout:none]",
+              isReorderRow &&
+                (showThumb
+                  ? "col-start-2 row-start-1"
+                  : "col-start-1 row-start-1")
+            )}
           >
             <Identity row={row} />
           </AppLink>
@@ -276,7 +306,13 @@ export const RowCard = memo(function RowCard({
           </IconButton>
         ) : null}
         {dragHandle ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div
+            className={
+              isReorderRow
+                ? "contents sm:flex sm:shrink-0 sm:items-center sm:gap-0.5"
+                : "flex shrink-0 items-center gap-0.5"
+            }
+          >
             {reorder ? (
               <ReorderControls
                 label={row.title}
@@ -286,13 +322,24 @@ export const RowCard = memo(function RowCard({
                 onMoveUp={reorder.onMoveUp}
                 onMoveDown={reorder.onMoveDown}
                 size="touch"
+                className={
+                  showThumb
+                    ? "col-span-2 col-start-2 row-start-2 justify-self-start"
+                    : "col-span-2 col-start-1 row-start-2 justify-self-start"
+                }
               />
             ) : null}
             <button
               type="button"
               aria-label={`Drag to reorder ${row.title}`}
               style={{ touchAction: "none" }}
-              className="inline-flex size-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-soft active:cursor-grabbing"
+              className={cn(
+                "inline-flex size-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-soft active:cursor-grabbing",
+                isReorderRow &&
+                  (showThumb
+                    ? "col-start-3 row-start-1"
+                    : "col-start-2 row-start-1")
+              )}
               {...dragHandle.attributes}
               {...dragHandle.listeners}
             >

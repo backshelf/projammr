@@ -6,7 +6,6 @@ import {
   FADE,
   inView,
   SPRING,
-  useMotionValue,
   useReducedMotion,
 } from "@workspace/ui/lib/motion";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -42,8 +41,6 @@ export function SectionArrival({
 }) {
   const ref = useRef<HTMLElement>(null);
   const root = useCanvasRoot();
-  const opacity = useMotionValue(1);
-  const y = useMotionValue(0);
   /** Reduced motion arrives on light alone: the section holds its place. */
   const rise = useReducedMotion() ? 0 : RISE;
 
@@ -58,21 +55,12 @@ export function SectionArrival({
       return;
     }
 
-    opacity.set(0);
-    y.set(rise);
     section.style.opacity = "0";
     section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
-    const unsubOpacity = opacity.on("change", (value) => {
-      section.style.opacity = String(value);
-    });
-    const unsubY = y.on("change", (value) => {
-      section.style.transform = value === 0 ? "none" : `translateY(${value}px)`;
-    });
-
-    let opacityAnim: ReturnType<typeof animate> | undefined;
-    let yAnim: ReturnType<typeof animate> | undefined;
+    let stopOpacity: { stop: () => void } | undefined;
+    let stopY: { stop: () => void } | undefined;
 
     // The observer stops watching a section it has reported, so the arrival
     // runs once: a section the reader scrolls back past stays as it is.
@@ -80,20 +68,37 @@ export function SectionArrival({
       section,
       () => {
         delete section.dataset.arrival;
-        opacityAnim = animate(opacity, 1, FADE.move);
-        yAnim = animate(y, 0, SPRING.surface);
+        stopOpacity = animate(0, 1, {
+          ...FADE.move,
+          onUpdate: (value) => {
+            section.style.opacity = String(value);
+          },
+          onComplete: () => {
+            section.style.opacity = "1";
+          },
+        });
+        if (rise) {
+          stopY = animate(rise, 0, {
+            ...SPRING.surface,
+            onUpdate: (value) => {
+              section.style.transform =
+                value === 0 ? "none" : `translateY(${value}px)`;
+            },
+            onComplete: () => {
+              section.style.transform = "none";
+            },
+          });
+        }
       },
       { root: canvas, ...REACHED }
     );
 
     return () => {
       stopInView();
-      opacityAnim?.stop();
-      yAnim?.stop();
-      unsubOpacity();
-      unsubY();
+      stopOpacity?.stop();
+      stopY?.stop();
     };
-  }, [root, opacity, y, rise]);
+  }, [root, rise]);
 
   return (
     <section ref={ref} className={className} style={REST_STYLE}>

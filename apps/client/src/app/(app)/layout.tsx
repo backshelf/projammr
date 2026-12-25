@@ -26,7 +26,9 @@ import { PoliciesProvider } from "@/lib/policies/provider";
 import { parseId } from "@/lib/route-pattern";
 import { cachedPolicies } from "@/lib/policies/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
-import { cookies } from "next/headers";
+import { resolveViewportTier } from "@/lib/viewport";
+import { ViewportProvider } from "@workspace/ui/hooks/use-mobile";
+import { cookies, headers } from "next/headers";
 
 /**
  * The signed-in shell: sidebar, player, dock and the command registry and
@@ -42,24 +44,28 @@ export default async function AppLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [session, cookieStore] = await Promise.all([
+  const [session, cookieStore, headerStore] = await Promise.all([
     getCachedSession(),
     cookies(),
+    headers(),
   ]);
+  const initialTier = resolveViewportTier(headerStore);
   const isAuthed = !isSignedOut(session);
 
   if (!isAuthed) {
     return (
-      <main
-        id={"main-content"}
-        tabIndex={-1}
-        className={
-          "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
-        }
-      >
-        <ClearImageCache />
-        <div className={"min-h-0 flex-1 overflow-hidden"}>{children}</div>
-      </main>
+      <ViewportProvider initialTier={initialTier}>
+        <main
+          id={"main-content"}
+          tabIndex={-1}
+          className={
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
+          }
+        >
+          <ClearImageCache />
+          <div className={"min-h-0 flex-1 overflow-hidden"}>{children}</div>
+        </main>
+      </ViewportProvider>
     );
   }
 
@@ -70,70 +76,72 @@ export default async function AppLayout({
   );
 
   return (
-    <CopyTextProvider>
-      <DeepLinkProvider>
-        <PoliciesProvider policies={policies}>
-          <MusicPlayerProvider
-            initial={playerInitial(policies)}
-            mountNowPlaying={false}
-          >
-            <JobsProvider>
-              <CommandPaletteProvider>
-                <AppSidebarProvider
-                  defaultOpen={
-                    cookieStore.get("sidebar_state")?.value !== "false"
-                  }
-                  // The wrapper is the body's flex item; its own `min-h-svh`
-                  // would overrun the body when something sits above it.
-                  className={"min-h-0 flex-1"}
-                >
-                  <RailStateProvider
-                    initialCollapsed={railCollapsedFromCookie(
-                      cookieStore.get(RAIL_COOKIE)?.value
-                    )}
+    <ViewportProvider initialTier={initialTier}>
+      <CopyTextProvider>
+        <DeepLinkProvider>
+          <PoliciesProvider policies={policies}>
+            <MusicPlayerProvider
+              initial={playerInitial(policies)}
+              mountNowPlaying={false}
+            >
+              <JobsProvider>
+                <CommandPaletteProvider>
+                  <AppSidebarProvider
+                    defaultOpen={
+                      cookieStore.get("sidebar_state")?.value !== "false"
+                    }
+                    // The wrapper is the body's flex item; its own `min-h-svh`
+                    // would overrun the body when something sits above it.
+                    className={"min-h-0 flex-1"}
                   >
-                    <CommandProvider>
-                      <DockBridgeProvider>
-                        <a
-                          href={"#main-content"}
-                          className={
-                            "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
-                          }
-                        >
-                          Skip to content
-                        </a>
-                        <ShortcutsOverlay />
-                        <AppSidebar
-                          hasCurrentProject={currentProjectId != null}
-                          currentProjectId={currentProjectId}
-                        />
-                        <MusicPlayer />
-                        <NowPlayingHost />
-                        <FloatingSidebarReveal />
-                        <Dock currentProjectId={currentProjectId} />
-                        <CommandPaletteMount
-                          currentProjectId={currentProjectId}
-                        />
-                        <main
-                          id={"main-content"}
-                          tabIndex={-1}
-                          className={
-                            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
-                          }
-                        >
-                          <ClientCommandBar edge="top" />
-                          <AppPullToRefresh>{children}</AppPullToRefresh>
-                          <ClientCommandBar edge="bottom" />
-                        </main>
-                      </DockBridgeProvider>
-                    </CommandProvider>
-                  </RailStateProvider>
-                </AppSidebarProvider>
-              </CommandPaletteProvider>
-            </JobsProvider>
-          </MusicPlayerProvider>
-        </PoliciesProvider>
-      </DeepLinkProvider>
-    </CopyTextProvider>
+                    <RailStateProvider
+                      initialCollapsed={railCollapsedFromCookie(
+                        cookieStore.get(RAIL_COOKIE)?.value
+                      )}
+                    >
+                      <CommandProvider>
+                        <DockBridgeProvider>
+                          <a
+                            href={"#main-content"}
+                            className={
+                              "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
+                            }
+                          >
+                            Skip to content
+                          </a>
+                          <ShortcutsOverlay />
+                          <AppSidebar
+                            hasCurrentProject={currentProjectId != null}
+                            currentProjectId={currentProjectId}
+                          />
+                          <MusicPlayer />
+                          <NowPlayingHost />
+                          <FloatingSidebarReveal />
+                          <Dock currentProjectId={currentProjectId} />
+                          <CommandPaletteMount
+                            currentProjectId={currentProjectId}
+                          />
+                          <main
+                            id={"main-content"}
+                            tabIndex={-1}
+                            className={
+                              "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
+                            }
+                          >
+                            <ClientCommandBar edge="top" />
+                            <AppPullToRefresh>{children}</AppPullToRefresh>
+                            <ClientCommandBar edge="bottom" />
+                          </main>
+                        </DockBridgeProvider>
+                      </CommandProvider>
+                    </RailStateProvider>
+                  </AppSidebarProvider>
+                </CommandPaletteProvider>
+              </JobsProvider>
+            </MusicPlayerProvider>
+          </PoliciesProvider>
+        </DeepLinkProvider>
+      </CopyTextProvider>
+    </ViewportProvider>
   );
 }

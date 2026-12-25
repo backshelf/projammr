@@ -579,7 +579,10 @@ describe("SaveDiffCard deep-diff forwarding", () => {
     expect(
       screen.queryByText("Nothing recorded changed between these saves.")
     ).toBeNull();
-    const kickBtn = screen.getByRole("button", { name: /Kick/i });
+    const kickBtn = screen.getByRole("button", {
+      name: /Kick/i,
+      expanded: false,
+    });
     fireEvent.click(kickBtn);
     expect(screen.getByText("Mixer & Routing")).toBeTruthy();
     expect(screen.getByText("Set sections")).toBeTruthy();

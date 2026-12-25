@@ -1,12 +1,14 @@
 "use client";
 
 import { useEntityKey } from "@/components/commands/entity-surface";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
 import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
   useCompare,
   useCurrentAssetId,
   useIsPlaying,
+  useLoadError,
   useMusicPlayerStore,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
@@ -157,9 +159,10 @@ export function TrackAudioSection({
   useEntityKey("upload", () => setManageOpen(true), canEdit);
 
   const store = useMusicPlayerStore();
-  const { playAt, endCompare } = usePlayerActions();
+  const { playAt, endCompare, retry } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
   const isPlaying = useIsPlaying();
+  const loadError = useLoadError();
   const compare = useCompare();
 
   const {
@@ -204,6 +207,8 @@ export function TrackAudioSection({
   const durationSeconds = durationMs / 1000;
   const isActiveAsset =
     !!selected && currentAssetId === selected.assetId && !hearingB;
+  const failed =
+    !!selected && loadError !== null && loadError.assetId === selected.assetId;
 
   // Following a timecode seeks when this version is already loaded, or starts
   // playback at that moment when another (or no) track is loaded.
@@ -318,17 +323,25 @@ export function TrackAudioSection({
               hideMenu
             />
             <div className="min-w-0 [&>*]:w-full">
-              <TrackWaveform
-                assetId={selected.assetId}
-                playerTrack={selectedPlayable}
-                peaks={hearingB ? peaksB : peaksA}
-                comparePeaks={hearingB ? peaksA : peaksB}
-                scale={scale}
-                durationSeconds={durationSeconds}
-                size={waveformHeight}
-                commentMarks={commentMarks}
-                onMarkerClick={handleMarkerClick}
-              />
+              {failed ? (
+                <AudioLoadErrorNotice
+                  variant={"inline"}
+                  onRetry={retry}
+                  className={waveformHeight === "lg" ? "h-20" : "h-12"}
+                />
+              ) : (
+                <TrackWaveform
+                  assetId={selected.assetId}
+                  playerTrack={selectedPlayable}
+                  peaks={hearingB ? peaksB : peaksA}
+                  comparePeaks={hearingB ? peaksA : peaksB}
+                  scale={scale}
+                  durationSeconds={durationSeconds}
+                  size={waveformHeight}
+                  commentMarks={commentMarks}
+                  onMarkerClick={handleMarkerClick}
+                />
+              )}
             </div>
 
             {comparing && (
