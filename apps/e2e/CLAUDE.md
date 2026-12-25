@@ -77,6 +77,10 @@ the page's title and for the entrances motion draws with an inline `opacity`. Th
 tracks table is at `/project/<id>/track/all`; the first row's title cell is the grid's one tab stop, reached by Tab
 after the sidebar, player and toolbar controls.
 
+An assertion waits up to 20 seconds (`expect.timeout`): a CI runner's WebKit draws in software and is the slowest part
+of the suite. To run that WebKit on a machine that cannot install it, use the image `mcr.microsoft.com/playwright` with
+the tag of the pinned Playwright version and `--network host`; `--cpus 1` makes it as slow as CI.
+
 Iterating on one spec against a stack that already has the owner: `bunx playwright test <spec> --no-deps`, since the
 `setup` dependency would try the first sign-up again.
 

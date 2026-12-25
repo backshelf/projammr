@@ -141,7 +141,8 @@ calls `desktop-package.yml` with `release: true`. `smoke` pulls the pushed image
 tag's version; in parallel, `e2e` installs Playwright's Chromium and WebKit browsers, brings up a fresh stack from the
 same pushed images, and runs `bun run --cwd apps/e2e test:e2e` (the full Playwright + axe suite, uploading reports and
 traces on failure). `.github/workflows/e2e.yml` also exposes both `smoke` and Playwright + axe on `workflow_dispatch`
-(building from the checkout when `version` is empty, or pulling a GHCR tag). `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
+(building from the checkout when `version` is empty, or pulling a GHCR tag), and prints each failed test's page as text
+(`error-context.md`) into the log. `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
 `darwin-aarch64`, `windows-x86_64`, and `linux-x86_64` entry with each `.sig` text and asset URL) and `SHA256SUMS`,
 and creates the GitHub release as a draft (a rerun uploads over an existing release). `publish` runs last, after
 `smoke`, `e2e`, and `draft`: for a stable version it moves
