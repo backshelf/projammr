@@ -49,7 +49,7 @@ Locally: `E2E_HTTP_PORT=18080 E2E_HTTPS_PORT=18443 bun apps/e2e/src/stack.ts up 
 `bun apps/e2e/src/stack.ts down --images` (`apps/e2e/CLAUDE.md`).
 
 The same workspace holds the browser suite, Playwright with Chromium and WebKit against that stack, run by
-`bun run test:e2e` in `apps/e2e` (the script exists there and not as `test`, for the same reason). Nine specs across
+`bun run test:e2e` in `apps/e2e` (the script exists there and not as `test`, for the same reason). Ten specs across
 three projects (`setup`, `chromium`, and `webkit` for `overlay-back.spec.ts`): the
 first sign-up through the UI (Playwright's `setup` project: it asserts the account is the instance admin and saves
 its session, which every other project loads); creating a project, a collection and a track; the
