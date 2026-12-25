@@ -41,9 +41,11 @@ mock.module("next/dynamic", () => ({
 const deleteNote = mock(async () => ({ ok: true }));
 const unlinkNote = mock(async () => ({ ok: true }));
 const linkNote = mock(async () => ({ ok: true }));
+const restoreNote = mock(async () => ({ linkLost: false }));
 mock.module("@/actions/notes", () => ({
   deleteNote,
   linkNote,
+  restoreNote,
   unlinkNote,
 }));
 mock.module("@/components/copy-text/CopyTextProvider", () => ({
@@ -165,6 +167,7 @@ afterEach(async () => {
   pathname = "/notes/7";
   push.mockClear();
   linkNote.mockClear();
+  restoreNote.mockClear();
   unlinkNote.mockClear();
   toastDismiss.mockClear();
   getNoteClient.mockReset();
@@ -952,6 +955,31 @@ describe("NoteEditor with unsaved text", () => {
       expect.objectContaining({ lyricsMode: true })
     );
     expect(document.title).toStartWith("Halogen");
+  });
+
+  it("offers Undo on deleting a note, and says when its track no longer takes it", async () => {
+    mobile = true;
+    show({ note: detail() });
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+    expect(screen.getByText(/restore it for 30 days/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Delete" }).at(-1)!
+      );
+    });
+    expect(toastSuccess.mock.lastCall![0]).toBe("Deleted “Verse”");
+
+    restoreNote.mockResolvedValueOnce({ linkLost: true });
+    await act(async () => {
+      toastSuccess.mock.lastCall![1].action.onClick();
+    });
+    expect(restoreNote).toHaveBeenCalledWith(7);
+    expect(toastSuccess.mock.lastCall![0]).toBe(
+      "Restored “Verse” to your notebook. It could not go back to its track"
+    );
   });
 
   it("offers Undo on unlinking my own lyrics, and asks first about someone else's", async () => {
