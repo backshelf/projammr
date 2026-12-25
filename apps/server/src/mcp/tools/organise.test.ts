@@ -1,8 +1,21 @@
-import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+  spyOn,
+} from "bun:test";
+import { and, eq, inArray } from "drizzle-orm";
+import pg from "pg";
 import { app } from "../../app.js";
+import { db } from "../../db/index.js";
 import { getProjectActivity } from "../../db/queries/activity-feed.js";
+import { levelByName } from "../../db/queries/priority-levels.js";
 import { withProjectPolicyForTest } from "../../db/queries/project-policy.js";
 import { relationTypeByName } from "../../db/queries/track-relation-types.js";
+import { activity } from "../../db/schema/activity.js";
+import { tracks } from "../../db/schema/tracks.js";
 import { baseUrl, cookieHeaders, setupSuite } from "../../test/fixtures.js";
 import {
   callTool,
@@ -1049,6 +1062,98 @@ describe("inline labels on create, update and bulk_update", () => {
     ]);
     expect(await labelNamesOf("track", second)).toEqual(["Bulk Tag"]);
   });
+
+  it("replaces labels in bulk with constant activity and entity_labels queries for 50 tracks", async () => {
+    suite.requireProject();
+    const token = await mintMcpToken(owner, ["read", "write"]);
+    const priority = await levelByName(suite.projectId, "Medium");
+
+    // Pre-create labels so the measured call only exercises replacement writes.
+    await callTool(token, "create_label", {
+      projectId: suite.projectId,
+      name: "BulkRep A",
+    });
+    await callTool(token, "create_label", {
+      projectId: suite.projectId,
+      name: "BulkRep B",
+    });
+
+    const seeded = await db
+      .insert(tracks)
+      .values(
+        Array.from({ length: 50 }, (_, i) => ({
+          projectId: suite.projectId,
+          priorityId: priority!.id,
+          title: `MCP Bulk Replace 50 #${i}`,
+          artists: [],
+        }))
+      )
+      .returning({ id: tracks.id });
+    const trackIds = seeded.map((t) => t.id);
+
+    const sqlTextOf = ([first]: unknown[]): string =>
+      typeof first === "string"
+        ? first
+        : String((first as { text?: unknown } | undefined)?.text ?? "");
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    try {
+      const res = await callTool(token, "bulk_update", {
+        kind: "track",
+        projectId: suite.projectId,
+        selection: { ids: trackIds },
+        labels: ["BulkRep A", "BulkRep B"],
+      });
+      expect(rowFrom(res).updated).toBe(50);
+
+      const sqls = querySpy.mock.calls.map(sqlTextOf);
+      const activityInserts = sqls.filter((s) =>
+        /insert\s+into\s+"activity"/i.test(s)
+      ).length;
+      const entityLabelQueries = sqls.filter((s) =>
+        /"entity_labels"/i.test(s)
+      ).length;
+      expect(activityInserts).toBe(1);
+      expect(entityLabelQueries).toBeLessThanOrEqual(4);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const rows = await db
+      .select()
+      .from(activity)
+      .where(
+        and(
+          eq(activity.projectId, suite.projectId),
+          eq(activity.entityType, "track"),
+          inArray(activity.entityId, trackIds)
+        )
+      );
+    expect(rows).toHaveLength(50);
+    for (const row of rows) {
+      expect(row.changes).toEqual({
+        labels: { from: [], to: ["BulkRep A", "BulkRep B"] },
+      });
+    }
+
+    // Re-applying the exact same label set is a no-op with zero activity inserts.
+    const noopSpy = spyOn(pg.Client.prototype, "query");
+    try {
+      const noop = await callTool(token, "bulk_update", {
+        kind: "track",
+        projectId: suite.projectId,
+        selection: { ids: trackIds },
+        labels: ["BulkRep A", "BulkRep B"],
+      });
+      expect(rowFrom(noop).updated).toBe(0);
+      const noopInserts = noopSpy.mock.calls
+        .map(sqlTextOf)
+        .filter((s) => /insert\s+into\s+"activity"/i.test(s)).length;
+      expect(noopInserts).toBe(0);
+    } finally {
+      noopSpy.mockRestore();
+    }
+  });
 });
 
 describe("batch_update_tracks", () => {
@@ -1197,6 +1302,85 @@ describe("batch_update_tracks", () => {
     expect(projectLabels.some((l) => l.name === "Rolled Back Label")).toBe(
       false
     );
+  });
+
+  it("flushes activity in one insert and avoids per-track label queries for 50 tracks", async () => {
+    suite.requireProject();
+    const token = await mintMcpToken(owner, ["read", "write"]);
+    const priority = await levelByName(suite.projectId, "Medium");
+
+    for (const name of ["Batch50 RepA", "Batch50 RepB", "Batch50 Add"]) {
+      await callTool(token, "create_label", {
+        projectId: suite.projectId,
+        name,
+      });
+    }
+
+    const seeded = await db
+      .insert(tracks)
+      .values(
+        Array.from({ length: 50 }, (_, i) => ({
+          projectId: suite.projectId,
+          priorityId: priority!.id,
+          title: `Batch 50 #${i}`,
+          artists: [],
+        }))
+      )
+      .returning({ id: tracks.id });
+    const trackIds = seeded.map((t) => t.id);
+
+    const sqlTextOf = ([first]: unknown[]): string =>
+      typeof first === "string"
+        ? first
+        : String((first as { text?: unknown } | undefined)?.text ?? "");
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    try {
+      const res = await callTool(token, "batch_update_tracks", {
+        projectId: suite.projectId,
+        updates: trackIds.map((id, i) => ({
+          id,
+          title: `Batch 50 Updated #${i}`,
+          ...(i % 2 === 0
+            ? { labels: [i % 4 === 0 ? "Batch50 RepA" : "Batch50 RepB"] }
+            : { addLabels: ["Batch50 Add"] }),
+        })),
+      });
+      expect(rowFrom(res)).toEqual({ updated: 50, trackIds });
+
+      const sqls = querySpy.mock.calls.map(sqlTextOf);
+      const activityInserts = sqls.filter((s) =>
+        /insert\s+into\s+"activity"/i.test(s)
+      ).length;
+      const entityLabelQueries = sqls.filter((s) =>
+        /"entity_labels"/i.test(s)
+      ).length;
+      const labelLookups = sqls.filter((s) =>
+        /from\s+"labels"/i.test(s)
+      ).length;
+
+      expect(activityInserts).toBe(1);
+      expect(labelLookups).toBeLessThanOrEqual(2);
+      expect(entityLabelQueries).toBeLessThanOrEqual(6);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const rows = await db
+      .select()
+      .from(activity)
+      .where(
+        and(
+          eq(activity.projectId, suite.projectId),
+          eq(activity.entityType, "track"),
+          inArray(activity.entityId, trackIds)
+        )
+      );
+    // 50 scalar title diffs + 50 label diffs = 100 activity rows.
+    expect(rows).toHaveLength(100);
+    expect(await labelNamesOf("track", trackIds[0]!)).toEqual(["Batch50 RepA"]);
+    expect(await labelNamesOf("track", trackIds[2]!)).toEqual(["Batch50 RepB"]);
+    expect(await labelNamesOf("track", trackIds[1]!)).toEqual(["Batch50 Add"]);
   });
 });
 

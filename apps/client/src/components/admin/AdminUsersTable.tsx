@@ -23,6 +23,7 @@ import {
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Input } from "@workspace/ui/components/input";
+import { NativeSelect } from "@workspace/ui/components/native-select";
 import {
   Sheet,
   SheetContent,
@@ -170,18 +171,17 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
             aria-label="Search users"
             className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
-          <select
+          <NativeSelect
             value={sort}
             onChange={(event) => setSort(event.target.value as UserSort)}
             aria-label="Sort users"
-            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="default">Default</option>
             <option value="name">Name</option>
             <option value="lastSeen">Last seen</option>
             <option value="storage">Storage</option>
             <option value="projects">Projects</option>
-          </select>
+          </NativeSelect>
         </div>
       )}
       {visibleRows.length === 0 ? (

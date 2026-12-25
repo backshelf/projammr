@@ -1,7 +1,6 @@
 "use client";
 
 import type { RowData } from "@tanstack/react-table";
-import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { type ReactNode, useCallback, useMemo } from "react";
 
 import { cardFieldsFrom } from "../cards/card-fields";
@@ -22,9 +21,7 @@ import { useRowActions } from "../use-row-actions";
  */
 export function Cards<TData extends RowData, TChild = never>(): ReactNode {
   const { hasCardTier, showCards, hasRows } = useDataTable<TData, TChild>();
-  const hydrated = useHydrated();
-  if (!hasCardTier || !hasRows) return null;
-  if (hydrated && !showCards) return null;
+  if (!hasCardTier || !hasRows || !showCards) return null;
   return (
     <div className="md:hidden">
       <CardList<TData, TChild> />

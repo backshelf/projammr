@@ -130,6 +130,75 @@ impl Core {
         }
     }
 
+    /// Lists the signed-in account's hub projects from `/me/projects`.
+    pub fn list_hub_projects(&self) -> Result<Vec<HubProject>, String> {
+        self.hub_projects()
+    }
+
+    /// Pushes and binds an existing reachable repo to the named hub project.
+    pub fn bind_repo(self: &Arc<Self>, path: PathBuf, project: String) -> Result<(), String> {
+        let project = project.trim().to_string();
+        if project.is_empty() {
+            return Err("Choose a project first.".to_string());
+        }
+        let root = validate_dit_repo(&self.registry, &path)?;
+        match commit::push_to_project(&self.remote, &root, &project) {
+            Ok(()) => {
+                self.with_reducer(|reducer| reducer.repo_bound(&root));
+                self.learn_repo_projects();
+                self.refresh();
+                Ok(())
+            }
+            Err(error) => {
+                self.with_reducer(|reducer| {
+                    reducer.record_failed_bind(&root, project, error.clone());
+                });
+                Err(error)
+            }
+        }
+    }
+
+    /// Stops tracking `path` in `repos.toml` and stops watching it without touching any files on disk.
+    pub fn untrack_repo(self: &Arc<Self>, path: PathBuf) -> Result<(), String> {
+        untrack_in_repo_list(&self.paths.repos, &path)?;
+        let canonical = path.canonicalize().ok();
+        {
+            let mut binds = lock(&self.binds);
+            binds.remove(&path);
+            if let Some(canon) = &canonical {
+                binds.remove(canon);
+            }
+        }
+        self.with_reducer(|reducer| reducer.remove_repo(&path));
+        self.restart_daemon();
+        Ok(())
+    }
+
+    /// Validates that `new_path` is a readable `.dit` repo, replaces `old_path` in `repos.toml`, and updates watching.
+    pub fn relocate_repo(
+        self: &Arc<Self>,
+        old_path: PathBuf,
+        new_path: PathBuf,
+    ) -> Result<(), String> {
+        let new_canonical =
+            relocate_in_repo_list(&self.paths.repos, &self.registry, &old_path, &new_path)?;
+        if old_path != new_canonical {
+            let mut binds = lock(&self.binds);
+            if let Some(project) = binds.remove(&old_path) {
+                binds.insert(new_canonical.clone(), project);
+            }
+        }
+        let needs_projects = self.with_reducer(|reducer| {
+            reducer.relocate_repo(&old_path, &new_canonical);
+            reducer.needs_projects()
+        });
+        self.restart_daemon();
+        if needs_projects {
+            self.learn_repo_projects();
+        }
+        Ok(())
+    }
+
     /// A repo is tracked now. When it is a folder the panel just adopted into a project, its first push goes there.
     pub(super) fn bind_if_chosen(self: &Arc<Self>, repo: &Path) {
         let Some(project) = lock(&self.binds).remove(repo) else {
@@ -138,14 +207,100 @@ impl Core {
         let (core, root) = (self.clone(), repo.to_path_buf());
         thread::spawn(move || {
             match commit::push_to_project(&core.remote, &root, &project) {
-                Ok(()) => core.learn_repo_projects(),
+                Ok(()) => {
+                    core.with_reducer(|reducer| reducer.repo_bound(&root));
+                    core.learn_repo_projects();
+                }
                 Err(error) => core.with_reducer(|reducer| {
+                    reducer.record_failed_bind(&root, project.clone(), error.clone());
                     reducer.notice(format!("dit couldn't add the folder to {project}: {error}"));
                 }),
             }
             core.refresh();
         });
     }
+}
+
+/// Validates that `folder` is a readable directory that directly contains a valid `.dit` repo.
+fn validate_dit_repo(registry: &Registry, folder: &Path) -> Result<PathBuf, String> {
+    let canonical = folder
+        .canonicalize()
+        .map_err(|_| format!("{} isn't a folder dit can read.", folder.display()))?;
+    let name = canonical.file_name().map_or_else(
+        || canonical.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    if !canonical.is_dir() || !canonical.join(".dit").is_dir() {
+        return Err(format!("{name} doesn't contain a dit repo."));
+    }
+    let repo = dit_core::Repo::open(&canonical, registry)
+        .map_err(|error| format!("{name} isn't a readable dit repo: {error}"))?;
+    if repo.root() != canonical {
+        return Err(format!("{name} doesn't contain a dit repo."));
+    }
+    Ok(canonical)
+}
+
+/// Removes `target` (and any canonical alias) from `repos_file` without touching any project files on disk.
+fn untrack_in_repo_list(repos_file: &Path, target: &Path) -> Result<bool, String> {
+    let canonical = target.canonicalize().ok();
+    RepoList::update(repos_file, |list| {
+        let before = list.repos.len();
+        list.repos.retain(|held| {
+            if held == target {
+                return false;
+            }
+            if let Some(canon) = &canonical
+                && (held == canon || held.canonicalize().ok().as_ref() == Some(canon))
+            {
+                return false;
+            }
+            true
+        });
+        list.repos.len() != before
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// Validates `new_path` as a readable `.dit` repo and replaces `old_path` with it in `repos_file`.
+fn relocate_in_repo_list(
+    repos_file: &Path,
+    registry: &Registry,
+    old_path: &Path,
+    new_path: &Path,
+) -> Result<PathBuf, String> {
+    let new_canonical = validate_dit_repo(registry, new_path)?;
+    let name = new_canonical.file_name().map_or_else(
+        || new_canonical.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let old_canonical = old_path.canonicalize().ok();
+    let matches_old = |held: &Path| {
+        held == old_path
+            || old_canonical.as_deref().is_some_and(|canon| {
+                held == canon || held.canonicalize().ok().as_deref() == Some(canon)
+            })
+    };
+
+    RepoList::update(repos_file, |list| -> Result<(), String> {
+        let duplicate = list
+            .repos
+            .iter()
+            .any(|held| !matches_old(held) && held == &new_canonical);
+        if duplicate {
+            return Err(format!("dit already tracks {name}."));
+        }
+        list.declined.retain(|folder| folder != &new_canonical);
+        if let Some(pos) = list.repos.iter().position(|held| matches_old(held)) {
+            list.repos[pos] = new_canonical.clone();
+        } else {
+            list.add(&new_canonical);
+        }
+        Ok(())
+    })
+    .map_err(|error| error.to_string())??;
+
+    Ok(new_canonical)
 }
 
 /// Records the chosen project binding before dispatching `Input::Adopt` so an immediate `RepoTracked` event
@@ -348,5 +503,78 @@ mod tests {
         .unwrap_err();
         assert_eq!(error, "daemon unavailable");
         assert!(!lock(&binds).contains_key(&key));
+    }
+
+    fn init_repo(dir: &Path, name: &str) -> PathBuf {
+        let folder = project(dir, name, true);
+        let remote = crate::remote::AppRemote::for_app(dir.join("init-cfg/config.toml"), false);
+        let run = dit_ipc::Run {
+            cwd: folder.clone(),
+            env: dit_cli::Env::from_process(),
+            argv: vec!["init".to_string()],
+        };
+        let done = dit_cli::handle(run, &mut Vec::new(), &remote);
+        assert_eq!(done.code, 0, "{:?}", done.refusal);
+        folder
+    }
+
+    #[test]
+    fn untrack_removes_path_from_repos_toml_without_deleting_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos_file = dir.path().join("repos.toml");
+        let existing = init_repo(dir.path(), "Keep Files Project");
+        let missing = dir.path().join("Deleted Project");
+        RepoList::update(&repos_file, |list| {
+            list.add(&existing);
+            list.add(&missing);
+        })
+        .unwrap();
+
+        assert!(untrack_in_repo_list(&repos_file, &existing).unwrap());
+        assert!(existing.join(".dit").is_dir());
+        assert!(existing.join("Empty Set.als").is_file());
+
+        assert!(untrack_in_repo_list(&repos_file, &missing).unwrap());
+        assert!(RepoList::load(&repos_file).unwrap().repos.is_empty());
+    }
+
+    #[test]
+    fn relocate_validates_dit_repo_and_replaces_old_entry_in_repos_toml() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos_file = dir.path().join("repos.toml");
+        let registry = dit_daws::registry();
+
+        let moved = init_repo(dir.path(), "Moved Project");
+        let other = init_repo(dir.path(), "Other Project");
+        let plain = project(dir.path(), "Plain Project", true);
+        let missing = dir.path().join("Old Missing Project");
+
+        RepoList::update(&repos_file, |list| {
+            list.add(&missing);
+            list.add(&other);
+        })
+        .unwrap();
+
+        // Plain folder without `.dit` is rejected and leaves `repos.toml` untouched.
+        assert_eq!(
+            relocate_in_repo_list(&repos_file, &registry, &missing, &plain),
+            Err("Plain Project doesn't contain a dit repo.".to_string())
+        );
+        // Pointing at a different already-tracked repo is rejected.
+        assert_eq!(
+            relocate_in_repo_list(&repos_file, &registry, &missing, &other),
+            Err("dit already tracks Other Project.".to_string())
+        );
+        // Valid `.dit` repo replaces `missing` in place.
+        let relocated = relocate_in_repo_list(&repos_file, &registry, &missing, &moved).unwrap();
+        assert_eq!(relocated, moved);
+        assert_eq!(
+            RepoList::load(&repos_file).unwrap().repos,
+            vec![moved.clone(), other]
+        );
+        // Relocating a repo to its own path (remounted drive) succeeds without duplicating.
+        let remounted = relocate_in_repo_list(&repos_file, &registry, &moved, &moved).unwrap();
+        assert_eq!(remounted, moved);
+        assert_eq!(RepoList::load(&repos_file).unwrap().repos.len(), 2);
     }
 }

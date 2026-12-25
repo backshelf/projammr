@@ -139,6 +139,43 @@ workerSelf.addEventListener("message", (event: MessageEvent) => {
       );
       return;
     }
+
+    if (request.kind === "verifyPackBatch") {
+      const verified: ArrayBuffer[] = [];
+      for (let index = 0; index < request.items.length; index++) {
+        const item = request.items[index]!;
+        const failure = verifyPackRecord(
+          item.hash,
+          item.objectKind,
+          new Uint8Array(item.frame),
+          request.maxObjectBytes
+        );
+        if (failure !== null) {
+          workerSelf.postMessage(
+            {
+              id: request.id,
+              ok: true,
+              kind: "verifyPackBatch",
+              frames: verified,
+              failure: { index, code: failure },
+            } satisfies DitWorkerResponse,
+            verified
+          );
+          return;
+        }
+        verified.push(item.frame);
+      }
+      workerSelf.postMessage(
+        {
+          id: request.id,
+          ok: true,
+          kind: "verifyPackBatch",
+          frames: verified,
+        } satisfies DitWorkerResponse,
+        verified
+      );
+      return;
+    }
   } catch (error) {
     workerSelf.postMessage({
       id: request.id,

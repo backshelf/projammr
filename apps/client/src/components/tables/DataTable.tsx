@@ -4,16 +4,9 @@ import { useTableUrlState } from "@/components/tables/use-table-url-state";
 import { useProjectRole } from "@/hooks/use-project-role";
 import type { RowData } from "@tanstack/react-table";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { cellEntry } from "./cell-entry";
 import {
   type DataTableConfigValue,
   DataTableProvider,
@@ -39,10 +32,9 @@ import { Toolbar } from "./parts/Toolbar";
 import { RowDeleteContext } from "./row-delete";
 import { rowIdOf } from "./row-id";
 import type { RowMenuRequest } from "./RowActions";
-import { cellEntry, useCellGrid } from "./use-cell-grid";
 import { useLoadedWindow } from "./use-loaded-window";
 import { useRowActions } from "./use-row-actions";
-import { useRowCursor } from "./use-row-cursor";
+import { RowCursorScope, useRowCursor } from "./use-row-cursor";
 import { useTableDelete } from "./use-table-delete";
 import { useTableEditing } from "./use-table-editing";
 import { useTableSelection } from "./use-table-selection";
@@ -235,7 +227,6 @@ export function DataTable<TData extends RowData, TChild = never>(
 
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
-  const tableId = useId();
   const draft = useDraft();
 
   const buildRowActions = useRowActions<TData, TChild>({
@@ -282,7 +273,12 @@ export function DataTable<TData extends RowData, TChild = never>(
     [editing.editableCells, view.columnVisibility]
   );
 
-  const { cursorRowId, gridHandlers, focusInGrid } = useRowCursor({
+  const {
+    cursorRowId,
+    gridHandlers,
+    focusInGrid,
+    scope: rowCursorScope,
+  } = useRowCursor({
     table,
     rows: topLevelRows,
     gridRef,
@@ -301,26 +297,7 @@ export function DataTable<TData extends RowData, TChild = never>(
     searchInput,
     cellOpenable,
     openCell: openCellRef,
-  });
-
-  // Called after `useRowCursor` so the grid's scope push lands after the
-  // table's when both flip on in one commit (see `useCellGrid`).
-  const cellGrid = useCellGrid({
-    table,
-    data,
-    editableCells: editing.editableCells,
-    selectableColumnIds: view.selectableColumnIds,
-    gridRef,
-    tableId,
-    canSave: editing.canSave,
-    saveCell: editing.handleCellSave,
-    scrollToIndex: scrollToIndexRef,
-    ensureLoaded,
-    loaded,
-    focusInGrid,
-  });
-  useEffect(() => {
-    openCellRef.current = cellGrid.config.openCell;
+    manageScope: false,
   });
 
   const config = useMemo(
@@ -340,7 +317,8 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
-      cellGrid: cellGrid.config,
+      selectableColumnIds: view.selectableColumnIds,
+      openCellRef,
       gridRef,
       gridHandlers,
       hasRows,
@@ -352,6 +330,7 @@ export function DataTable<TData extends RowData, TChild = never>(
     }),
     [
       view.config,
+      view.selectableColumnIds,
       selection.config,
       editing.config,
       table,
@@ -366,7 +345,6 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
-      cellGrid.config,
       gridHandlers,
       hasRows,
       moveToProject,
@@ -377,8 +355,8 @@ export function DataTable<TData extends RowData, TChild = never>(
     (): DataTableStateValue<TData> => ({
       ...view.state,
       ...selection.state,
-      ...cellGrid.state,
       cellSelection,
+      focusInGrid,
       cursorRowId,
       draft,
       moveTarget,
@@ -391,8 +369,8 @@ export function DataTable<TData extends RowData, TChild = never>(
     [
       view.state,
       selection.state,
-      cellGrid.state,
       cellSelection,
+      focusInGrid,
       cursorRowId,
       draft,
       moveTarget,
@@ -410,6 +388,7 @@ export function DataTable<TData extends RowData, TChild = never>(
         <RowDeleteContext
           value={deletion.canDelete ? deletion.requestRowDelete : null}
         >
+          <RowCursorScope {...rowCursorScope} />
           <div>
             {children}
 

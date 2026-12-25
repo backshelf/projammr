@@ -76,6 +76,7 @@ export function Stamp({ className, ...props }: ComponentProps<"button">) {
       className={cn(
         STAMP_SHAPE,
         "relative cursor-pointer art-chip hover:art-chip-hover",
+        "focus-visible:focus-ring",
         "coarse:after:absolute coarse:after:-inset-x-1.5 coarse:after:-inset-y-3.5 coarse:after:content-['']",
         className
       )}

@@ -2,11 +2,15 @@ import { getInvitePreview } from "@/actions/members";
 import InviteFlow from "@/components/auth/InviteFlow";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
+import { AppLink } from "@/components/navigation/AppLink";
 import { cachedInstance } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
+import { PROJECTS_HREF } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { Button } from "@workspace/ui/components/button";
 import type { Metadata } from "next";
-import { cache } from "react";
+import { cache, Suspense } from "react";
 
 type Props = {
   params: Promise<{ token: string }>;
@@ -42,6 +46,16 @@ export default async function InvitePage({ params }: Props) {
   ]);
   const signedIn = session.kind === "member";
   const signedInEmail = signedIn ? sessionUser(session)?.email : undefined;
+  const topStrip = signedIn ? (
+    <Suspense fallback={<TopStripFallback />}>
+      <TopStrip back />
+    </Suspense>
+  ) : undefined;
+  const returnAction = signedIn ? (
+    <Button asChild className="phone:min-h-11">
+      <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+    </Button>
+  ) : undefined;
 
   if (isActionError(preview)) {
     // An instance that keeps invite links to accounts answers a signed-out
@@ -51,7 +65,10 @@ export default async function InvitePage({ params }: Props) {
       <CenteredPageShell
         title="This invite link isn't valid"
         body="It may have been revoked, or the link is incomplete. Ask whoever invited you to send a new one."
-      />
+        topStrip={topStrip}
+      >
+        {returnAction}
+      </CenteredPageShell>
     );
   }
 
@@ -60,7 +77,10 @@ export default async function InvitePage({ params }: Props) {
       <CenteredPageShell
         title="This invite has already been used"
         body={`The invite to ${preview.projectName} was already accepted. If that wasn't you, ask for a new one.`}
-      />
+        topStrip={topStrip}
+      >
+        {returnAction}
+      </CenteredPageShell>
     );
   }
 
@@ -69,7 +89,10 @@ export default async function InvitePage({ params }: Props) {
       <CenteredPageShell
         title="This invite has expired"
         body={`The invite to ${preview.projectName} is no longer valid. Ask ${preview.invitedByName ?? "whoever invited you"} to send a fresh one.`}
-      />
+        topStrip={topStrip}
+      >
+        {returnAction}
+      </CenteredPageShell>
     );
   }
 
@@ -84,6 +107,7 @@ export default async function InvitePage({ params }: Props) {
     <CenteredPageShell
       title={`Join ${preview.projectName}`}
       body={`${inviter} invited you to ${preview.projectName} as ${role}.${signedIn && !emailMismatch ? " Accept to join." : ""}`}
+      topStrip={topStrip}
     >
       <InviteFlow
         token={token}

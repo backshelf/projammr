@@ -35,6 +35,17 @@ export type DitWorkerError =
   | { kind: "pack"; code: PackVerifyErrorCode }
   | { kind: "generic"; message: string };
 
+export interface VerifyPackBatchItem {
+  hash: string;
+  objectKind: number;
+  frame: Uint8Array;
+}
+
+export interface VerifyPackBatchResult {
+  frames: Uint8Array[];
+  failure?: { index: number; code: PackVerifyErrorCode };
+}
+
 export type DitWorkerRequest =
   | {
       id: number;
@@ -61,12 +72,29 @@ export type DitWorkerRequest =
       objectKind: number;
       frame: ArrayBuffer;
       maxObjectBytes: number;
+    }
+  | {
+      id: number;
+      kind: "verifyPackBatch";
+      items: Array<{
+        hash: string;
+        objectKind: number;
+        frame: ArrayBuffer;
+      }>;
+      maxObjectBytes: number;
     };
 
 export type DitWorkerResponse =
   | { id: number; ok: true; kind: "deepDiff"; diff: DeepDiff }
   | { id: number; ok: true; kind: "materialise"; bytes: ArrayBuffer }
   | { id: number; ok: true; kind: "verifyPackRecord"; frame: ArrayBuffer }
+  | {
+      id: number;
+      ok: true;
+      kind: "verifyPackBatch";
+      frames: ArrayBuffer[];
+      failure?: { index: number; code: PackVerifyErrorCode };
+    }
   | { id: number; ok: false; error: DitWorkerError };
 
 export interface DitWorkerCallOptions {
@@ -188,6 +216,11 @@ export class DitWorkerPool {
     this.maxWorkers = Math.max(1, options.maxWorkers ?? defaultMaxWorkers());
     this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
     this.workerPathOverride = options.workerPath;
+  }
+
+  /** Maximum number of concurrent worker threads this pool will spawn. */
+  get concurrency(): number {
+    return this.maxWorkers;
   }
 
   private getWorkerUrl(): string {
@@ -554,6 +587,62 @@ export class DitWorkerPool {
     return new Uint8Array(response.frame);
   }
 
+  /**
+   * Verifies a batch of pack records in a single worker round-trip. Transfers
+   * all frame buffers zero-copy into the worker and stops at the first invalid
+   * record, returning all preceding verified frames alongside the failing
+   * index and error code so partial-accept semantics stay exact.
+   */
+  async verifyPackBatch(
+    items: readonly VerifyPackBatchItem[],
+    maxObjectBytes: number,
+    callOptions?: DitWorkerCallOptions
+  ): Promise<VerifyPackBatchResult> {
+    if (items.length === 0) return { frames: [] };
+    const response = await this.run((id) => {
+      const seenBuffers = new Set<ArrayBuffer>();
+      const wireItems: Array<{
+        hash: string;
+        objectKind: number;
+        frame: ArrayBuffer;
+      }> = [];
+      const transfers: Transferable[] = [];
+      for (const item of items) {
+        let frameBuffer = toTransferableBuffer(item.frame);
+        if (seenBuffers.has(frameBuffer)) {
+          const copy = new Uint8Array(item.frame.byteLength);
+          copy.set(item.frame);
+          frameBuffer = copy.buffer;
+        }
+        seenBuffers.add(frameBuffer);
+        wireItems.push({
+          hash: item.hash,
+          objectKind: item.objectKind,
+          frame: frameBuffer,
+        });
+        transfers.push(frameBuffer);
+      }
+      return {
+        request: {
+          id,
+          kind: "verifyPackBatch",
+          items: wireItems,
+          maxObjectBytes,
+        },
+        transfers,
+      };
+    }, callOptions);
+
+    if (!response.ok) throw reconstructError(response.error);
+    if (response.kind !== "verifyPackBatch") {
+      throw new Error(`unexpected dit worker response kind: ${response.kind}`);
+    }
+    return {
+      frames: response.frames.map((frame) => new Uint8Array(frame)),
+      failure: response.failure,
+    };
+  }
+
   /** Terminates all workers and rejects any pending or queued operations. */
   close(): void {
     this.closed = true;
@@ -643,4 +732,16 @@ export function verifyPackRecordInWorker(
     maxObjectBytes,
     callOptions
   );
+}
+
+export function verifyPackBatchInWorker(
+  items: readonly VerifyPackBatchItem[],
+  maxObjectBytes: number,
+  callOptions?: DitWorkerCallOptions
+): Promise<VerifyPackBatchResult> {
+  return getSharedPool().verifyPackBatch(items, maxObjectBytes, callOptions);
+}
+
+export function sharedPoolConcurrency(): number {
+  return sharedPool?.concurrency ?? defaultMaxWorkers();
 }

@@ -11,6 +11,7 @@ describe("Stamp", () => {
     expect(stamp.className).toContain("relative");
     expect(stamp.className).toContain("art-chip");
     expect(stamp.className).toContain("hover:art-chip-hover");
+    expect(stamp.className).toContain("focus-visible:focus-ring");
     expect(stamp.className).toContain("coarse:after:-inset-y-3.5");
   });
 });
