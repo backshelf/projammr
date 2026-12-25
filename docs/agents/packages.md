@@ -1397,10 +1397,10 @@ in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` versio
 formatting survives; `syncVersion(root, { check })` takes the root as a parameter and returns the files that
 differed. `src/release.ts` holds the pure decisions (`parseReleaseVersion`, `hasUnreleasedSection`,
 `rewriteChangelog`) and a thin git shell (`release(root, version, date)`): it refuses a dirty tree, an existing tag
-or a changelog without `## [Unreleased]`, then commits exactly the files it changed and makes an annotated tag.
+or a changelog whose `## [Unreleased]` section is missing or empty, then commits exactly the files it changed and makes an annotated tag.
 It never pushes. `src/verify-tag.ts` is what `release.yml` runs on the pushed tag: `verifyTag(root, tag)` requires `v<x.y.z>` or
 `v<x.y.z-rc.N>` equal to the root version and a non-empty `## [version] - date` section in `CHANGELOG.md`
-(`changelogSection`, sharing `releaseHeadingPrefix` with `rewriteChangelog`); the script writes the section to the file
+(`changelogSection` in `release.ts`, the check `release` makes before it writes anything); the script writes the section to the file
 it is given and prints `version=…` and `prerelease=…` for the workflow's output file. Tests run against temporary fixture trees and a throwaway `git init`.
 
 ## packages/security-headers (`@workspace/security-headers`)
