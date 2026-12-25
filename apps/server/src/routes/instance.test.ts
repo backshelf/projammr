@@ -315,6 +315,8 @@ describe("a disabled account", () => {
 describe("GET /admin/storage repositories and sharing", () => {
   it("gives each project a repositoryBytes and the instance a sharing line", async () => {
     suite.requireProject();
+    // A project is listed once it stores something.
+    await suite.uploadAsset("stored.jpeg");
     await setRole(owner, "admin");
 
     const res = await suite.request("owner", "/admin/storage");

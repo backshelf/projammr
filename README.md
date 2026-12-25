@@ -307,10 +307,10 @@ Every root script is a thin Turborepo wrapper that fans out to the workspaces.
 
 The server suite needs a live database and runs on its own: `cd apps/server && bun run test`.
 
-In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs `test-build` (the full workspace
-build, all workspace test suites and the server suite against a PostgreSQL 17 service). Release tags
-(`.github/workflows/release.yml`) run the remaining static gates (`lint`, `format`, `typecheck`/`knip`, `audit`), the
-multi-arch Docker images and smoke check, and the signed macOS dit package.
+In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs the build (`build`), every
+workspace's tests (`test`), the server suite against a PostgreSQL 17 service (`server`), the live dit checks (`dit`,
+`desktop-rust`) and the static gates (`lint`, `format`, `typecheck`/`knip`, `audit`). Release tags
+(`.github/workflows/release.yml`) add the multi-arch Docker images and smoke check, and the signed macOS dit package.
 
 ### Regenerating API types
 

@@ -140,11 +140,10 @@ any stale cached cookie on the next request. A demotion also revokes the target'
 (`changeInstanceUser`), the same as a disable, while a promotion keeps the user's session active and lets the
 version mismatch refresh `/me` with the new admin role on the next request.
 
-**Registration in the tests:** `signUpAndSignIn` reopens registration before it signs an actor up — the shared
-development instance was claimed long ago, and the migration seeded it `closed`. The files that exercise a
-closed instance (`routes/instance.test.ts`), a fresh one (`db/queries/settings.test.ts`,
-`db/queries/instance-users.test.ts`) or the instance's settings rows (`routes/settings.test.ts`,
-`routes/settings-instance.test.ts`) run in the serial phase for that reason.
+**Registration in the tests:** every file starts on an instance an administrator has claimed, with registration open
+(`test/claim-instance.ts`), and `signUpAndSignIn` reopens it before it signs an actor up, for a file that closed it or
+a bare `bun test` on a development database. A test that needs an unclaimed instance takes one from
+`withMigratedDatabase`.
 
 ### Sign-in lockout
 

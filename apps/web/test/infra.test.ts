@@ -90,12 +90,14 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
       "cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings"
     );
 
-    const testBuildRuns = (jobs["test-build"]?.steps ?? [])
-      .map((step) => step.run ?? "")
-      .join("\n");
-    expect(testBuildRuns).toContain("bun test extensions/ableton/src");
-    expect(testBuildRuns).toContain("apps/e2e/src/dit-integration.ts");
-    expect(testBuildRuns).toContain("apps/e2e/src/dit-conformance.ts");
+    const runsOf = (job: string) =>
+      (jobs[job]?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(runsOf("build")).toContain("bun run build");
+    expect(runsOf("test")).toContain("bun run test:ci");
+    expect(runsOf("test")).toContain("bun test extensions/ableton/src");
+    expect(runsOf("server")).toContain("bun run test");
+    expect(runsOf("dit")).toContain("apps/e2e/src/dit-integration.ts");
+    expect(runsOf("dit")).toContain("apps/e2e/src/dit-conformance.ts");
   });
 
   it("gates release publishing on Playwright + axe E2E and exposes manual e2e.yml (web-e2e-and-infra-12)", async () => {
