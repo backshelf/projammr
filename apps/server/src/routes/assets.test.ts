@@ -492,7 +492,7 @@ describe("media spawning", () => {
     // A UUID under /static/assets, never a name derived from the upload.
     const url = job.result!.url!;
     expect(url).toMatch(/^\/static\/assets\/[0-9a-f-]{36}\.mp3$/);
-    expect(existsSync(url.slice(1))).toBe(true);
+    expect(existsSync(onDiskPath(url.slice("/static/".length)))).toBe(true);
 
     // The output is an asset in its own right, so it is listed and named ...
     const list = await request("viewer", `/assets/project/${suite.projectId}`);

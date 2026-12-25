@@ -21,8 +21,13 @@ import {
 
 const logger = log("storage");
 
-/** Where stored files live by default, relative to the server's working directory. */
-export const STATIC_ROOT = "./static";
+/**
+ * Where stored files live, relative to the server's working directory. The
+ * test runner sets `STATIC_ROOT` so a run writes to a directory of its own:
+ * the storage audit deletes files no row names, and a run's database names
+ * none of the files under `./static`.
+ */
+export const STATIC_ROOT = process.env.STATIC_ROOT || "./static";
 
 /** Subdirectory under the static root reserved for in-flight streaming upload temp files. */
 export const LOCAL_TMP_DIR = ".tmp";
