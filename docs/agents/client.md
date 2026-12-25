@@ -3016,7 +3016,7 @@ nothing is read from a ref during render); a mark without an `excerpt` shows no 
 legend, each pill wrapped in a `Tooltip` naming what it draws (`STRIP_EXPLAINERS`), for the three strips there
 are — Loudness, Spectrogram, Change — (`strip-legend.ts` `STRIP_IDS`/`STRIP_LABELS`/`STRIP_EXPLAINERS`/
 `DEFAULT_STRIP_IDS`/`knownStrips`/`toggleStrip`, `DEFAULT_STRIP_IDS = []` so no strip opens until asked)
-read through `use-selected-strips.ts`'s `useSelectedStrips()` — the visuals policy's `strips` (unknown ids dropped by
+read through `use-selected-strips.ts`'s `useSelectedStrips()` (whose `look`, called as Analysis opens, draws loudness for a viewer who has chosen none, without saving it) — the visuals policy's `strips` (unknown ids dropped by
 `knownStrips`), until the legend is toggled this session, a module-level `useSyncExternalStore` choice shared by
 every track page and kept nowhere — then one `StripRow`
 (16px caption eyebrow above a `px-2`-aligned seek surface driven by `useTimelineScrub` (`touch-pan-y`), hover ghost + measurement readout, and keyboard seek via `music-player/scrub-math.ts`'s

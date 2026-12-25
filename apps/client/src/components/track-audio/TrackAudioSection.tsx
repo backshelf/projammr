@@ -305,7 +305,12 @@ export function TrackAudioSection({
   const previousAudioId = previousAudio?.id ?? null;
   const previousVersion = previousAudio?.version ?? null;
 
-  const [selectedStrips, toggleStrip, clearStrips] = useSelectedStrips();
+  const {
+    strips: selectedStrips,
+    toggle: toggleStrip,
+    clear: clearStrips,
+    look: lookAtStrips,
+  } = useSelectedStrips();
   const [analysisOpen, setAnalysisOpen] = useState(
     () => selectedStrips.length > 0
   );
@@ -498,7 +503,10 @@ export function TrackAudioSection({
                   <button
                     type="button"
                     aria-expanded={analysisOpen}
-                    onClick={() => setAnalysisOpen((prev) => !prev)}
+                    onClick={() => {
+                      if (!analysisOpen) lookAtStrips();
+                      setAnalysisOpen(!analysisOpen);
+                    }}
                     className={cn(
                       AUDIO_PILL,
                       analysisOpen && "border-ink-faint text-ink"

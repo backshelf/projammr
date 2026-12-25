@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import * as clientApi from "@/lib/client-api";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
@@ -300,7 +306,12 @@ describe("TrackAudioSection", () => {
 
     fireEvent.click(analysisButton);
     expect(analysisButton.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("group", { name: "Strips" })).toBeTruthy();
+    const strips = screen.getByRole("group", { name: "Strips" });
+    expect(
+      within(strips)
+        .getByRole("button", { name: "Loudness" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
   });
 
   it("renders version trigger, Studio commit link, overflow actions, and keeps trigger label aligned when version is missing", () => {
