@@ -20,7 +20,7 @@ import {
 } from "@workspace/ui/components/layout/rows";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { cn } from "@workspace/ui/lib/utils";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 type IndexedPlugin = {
   plugin: PluginUsage;
@@ -48,7 +48,7 @@ export function PluginRows({
   origin?: PluginOrigin;
   /** Kept on every row's link, so opening a row leaves the web as it is. */
   stock?: boolean;
-  emptyLine: string;
+  emptyLine: ReactNode;
   /** The open row's device and the sessions carrying it, already read by the server. */
   expanded?: { device: string; sessions: PluginSession[] };
 }) {

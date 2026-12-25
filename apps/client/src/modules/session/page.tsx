@@ -75,6 +75,7 @@ import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
 import { Link } from "@backshelf/icons";
+import { SET_COMMENT_PARAM } from "@/lib/set-comment";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -156,6 +157,8 @@ export default async function SessionPage({
       session: String(sessionId),
     });
     if (requestedBranch) qs.set("branch", requestedBranch);
+    const comment = searchParam(searchParams[SET_COMMENT_PARAM]);
+    if (comment) qs.set(SET_COMMENT_PARAM, comment);
     redirect(`${targetTrackHref}?${qs.toString()}`);
   }
 
@@ -459,6 +462,7 @@ export default async function SessionPage({
                       attachTo={"session"}
                       parentId={sessionId}
                       trackId={session.trackId}
+                      trackVersions={session.trackVersions}
                     />
                   </section>
                 </EmptySection>

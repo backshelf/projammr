@@ -30,6 +30,10 @@ function hasWordPrefix(haystackLower: string, token: string): boolean {
   return false;
 }
 
+/** Whether `query` starts `text` or one of its words, ignoring case. */
+export const startsWord = (text: string, query: string): boolean =>
+  hasWordPrefix(text.toLowerCase(), query.trim().toLowerCase());
+
 /**
  * Matches word initials in order (e.g. "lt" -> "Low Tide", "bs" -> "Bass Synth").
  * Only activates for single-token queries of 2+ chars to avoid false positives.

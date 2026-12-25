@@ -8,12 +8,31 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import type { ComponentProps } from "react";
+import {
+  Fragment,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { notifyInvalidated } from "@/lib/mutation";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
+const browserApiPut = mock();
+const browserApiDelete = mock();
 mock.module("@/lib/browser-api", () => ({
-  browserApi: { GET: browserApiGet },
+  browserApi: {
+    GET: browserApiGet,
+    PUT: browserApiPut,
+    DELETE: browserApiDelete,
+  },
+}));
+const toast = { success: mock(), error: mock() };
+mock.module("sonner", () => ({ toast }));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: ({ title }: { title?: string }) => (
+    <button type="button">{`Play ${title}`}</button>
+  ),
 }));
 
 const routeState: {
@@ -53,13 +72,15 @@ mock.module("@/components/sidebar/SidebarNavLink", () => ({
   SidebarNavLink: ({
     children,
     href,
+    title,
     className,
   }: {
     children: React.ReactNode;
     href: string;
+    title?: string;
     className?: string;
   }) => (
-    <a href={href} className={className}>
+    <a href={href} title={title} className={className}>
       {children}
     </a>
   ),
@@ -78,6 +99,12 @@ const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 const { SidebarProvider } = await import("@workspace/ui/components/sidebar");
 const { TooltipProvider } = await import("@workspace/ui/components/tooltip");
+const { CurrentProjectProvider } =
+  await import("@/components/layout/CurrentProjectProvider");
+const { PinsProvider } = await import("@/components/pins/PinsProvider");
+const { PinButton } = await import("@/components/pins/PinButton");
+const { SidebarDataProvider } =
+  await import("@/components/sidebar/SidebarDataProvider");
 const { AppSidebarGroup } =
   await import("@/components/sidebar/AppSidebarGroup");
 
@@ -124,16 +151,31 @@ const EXPANDED_POLICIES = {
   },
 };
 
-function sidebarGroup(currentProjectId: number | null, renderId = "first") {
+const SHELL_PROJECTS = new Map<number | null, { id: number | null }>();
+/** One object per project for the whole file, as one server render gives. */
+function shellProject(id: number | null) {
+  const held = SHELL_PROJECTS.get(id) ?? { id };
+  SHELL_PROJECTS.set(id, held);
+  return held;
+}
+
+function sidebarGroup(
+  currentProjectId: number | null,
+  renderId = "first",
+  Pins: ComponentType<{ children: ReactNode }> = Fragment
+) {
   return (
     <TooltipProvider>
       <PoliciesProvider policies={EXPANDED_POLICIES}>
         <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
           <SidebarProvider>
-            <AppSidebarGroup
-              currentProjectId={currentProjectId}
-              renderId={renderId}
-            />
+            <CurrentProjectProvider shell={shellProject(currentProjectId)}>
+              <SidebarDataProvider renderId={renderId}>
+                <Pins>
+                  <AppSidebarGroup />
+                </Pins>
+              </SidebarDataProvider>
+            </CurrentProjectProvider>
           </SidebarProvider>
         </SettingsProvider>
       </PoliciesProvider>
@@ -164,6 +206,7 @@ const SAMPLE_TRACK = {
   title: "Low Tide",
   archivedAt: null,
   artwork: null,
+  lastSaveAt: "2026-01-01T00:00:00Z",
 };
 
 const SAMPLE_NOTE = {
@@ -194,6 +237,10 @@ function defaultDesktopHandler(
         return okResponse([SAMPLE_NOTE]);
       case "/api/projects/{id}/today":
         return okResponse(SAMPLE_TODAY);
+      case "/api/projects/{id}/pins":
+        return okResponse([]);
+      case "/api/projects/{id}/statuses":
+        return okResponse([]);
       default:
         return errorResponse(404, "unexpected");
     }
@@ -229,6 +276,108 @@ describe("AppSidebarGroup", () => {
     ).not.toBeNull();
   });
 
+  /** The titles listed under a section heading, without its "Show all". */
+  const listed = (heading: string) => {
+    const group = screen
+      .getByText(heading)
+      .closest<HTMLElement>('[data-slot="sidebar-group"]')!;
+    return within(group)
+      .queryAllByRole("link")
+      .map((link) => link.textContent)
+      .filter(
+        (text) => text && text !== heading && !text.startsWith("Show all")
+      );
+  };
+
+  it("lists pins first, in pin order, and leaves pinned tracks out of the recent ones", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () =>
+          okResponse([
+            SAMPLE_TRACK,
+            { ...SAMPLE_TRACK, id: 22, title: "Reef" },
+          ]),
+        "/api/projects/{id}/pins": () =>
+          okResponse([
+            { kind: "track", id: 22 },
+            { kind: "collection", id: 11 },
+            { kind: "track", id: 999 },
+          ]),
+      })
+    );
+    render(sidebarGroup(7, "first", PinsProvider));
+
+    await waitFor(() =>
+      expect(listed("Pinned")).toEqual(["Reef", "Summer EP"])
+    );
+    expect(listed("Recent tracks")).toEqual(["Low Tide"]);
+    expect(
+      screen
+        .getByText("Pinned")
+        .compareDocumentPosition(screen.getByText("Collections"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("leaves pins on archived things out, and lists them again once unarchived", async () => {
+    setViewportWidth(1280);
+    const pinnedWhile = async (archivedAt: string | null) => {
+      browserApiGet.mockImplementation(
+        defaultDesktopHandler({
+          "/api/projects/{id}/collections/summary": () =>
+            okResponse([{ ...SAMPLE_COLLECTION, archivedAt }]),
+          "/api/projects/{id}/tracks/summary": () =>
+            okResponse([
+              { ...SAMPLE_TRACK, archivedAt },
+              { ...SAMPLE_TRACK, id: 22, title: "Reef" },
+            ]),
+          "/api/projects/{id}/pins": () =>
+            okResponse([
+              { kind: "track", id: 22 },
+              { kind: "track", id: 21 },
+              { kind: "collection", id: 11 },
+            ]),
+        })
+      );
+      render(sidebarGroup(7, "first", PinsProvider));
+      await waitFor(() => expect(listed("Pinned")).not.toEqual([]));
+      const titles = listed("Pinned");
+      cleanup();
+      return titles;
+    };
+
+    expect(await pinnedWhile("2026-09-01T00:00:00.000Z")).toEqual(["Reef"]);
+    expect(await pinnedWhile(null)).toEqual(["Reef", "Low Tide", "Summer EP"]);
+  });
+
+  it("shows a new pin at once and takes it back when the server refuses it", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(defaultDesktopHandler());
+    let answer: (value: unknown) => void = () => {};
+    browserApiPut.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    render(
+      sidebarGroup(7, "first", ({ children }) => (
+        <PinsProvider>
+          {children}
+          <PinButton kind="track" id={21} title="Low Tide" />
+        </PinsProvider>
+      ))
+    );
+    await waitFor(() => expect(listed("Recent tracks")).toEqual(["Low Tide"]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(listed("Pinned")).toEqual(["Low Tide"]);
+    expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
+
+    await act(async () => answer(errorResponse(500)));
+    await waitFor(() => expect(screen.queryByText("Pinned")).toBeNull());
+    expect(toast.error).toHaveBeenCalledWith("Could not pin “Low Tide”");
+  });
+
   it("renders skeleton first and loads collections, tracks, studio counters, and notes on desktop", async () => {
     setViewportWidth(1280);
     browserApiGet.mockImplementation(defaultDesktopHandler());
@@ -240,11 +389,33 @@ describe("AppSidebarGroup", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Summer EP")).toBeTruthy();
-      expect(screen.getByText("Low Tide")).toBeTruthy();
+      expect(screen.getByTitle(/^Low Tide · Last save /)).toBeTruthy();
       expect(screen.getByText("Verse 1")).toBeTruthy();
       expect(screen.getByText("4 unassigned")).toBeTruthy();
-      expect(screen.getByLabelText("2 missing samples")).toBeTruthy();
+      expect(
+        screen.getByText("2 missing").closest("a")?.getAttribute("href")
+      ).toBe("/project/7/samples?show=missing&library=1");
     });
+  });
+
+  it("reloads only the notes when a note is written, without a route refresh", async () => {
+    setViewportWidth(1280);
+    let note = SAMPLE_NOTE;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({ "/api/notes": () => okResponse([note]) })
+    );
+    renderSidebarGroup(7);
+    await screen.findByText("Verse 1");
+
+    note = { ...SAMPLE_NOTE, title: "Halogen" };
+    browserApiGet.mockClear();
+    await act(async () => notifyInvalidated("notes"));
+
+    expect(screen.getByText("Halogen")).toBeTruthy();
+    expect(browserApiGet.mock.calls.map(([path]) => path)).toEqual([
+      "/api/notes",
+    ]);
+    expect(routerRefresh).not.toHaveBeenCalled();
   });
 
   it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {
@@ -295,7 +466,7 @@ describe("AppSidebarGroup", () => {
       expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "New collection" })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByText("Studio")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
       expect(screen.getByText("Low Tide")).toBeTruthy();
@@ -337,7 +508,7 @@ describe("AppSidebarGroup", () => {
     renderSidebarGroup(7);
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "New track" })).toBeTruthy();
       expect(screen.getByText("Summer EP")).toBeTruthy();
       expect(screen.getByText("Verse 1")).toBeTruthy();
@@ -349,7 +520,7 @@ describe("AppSidebarGroup", () => {
     expect(alert.getAttribute("data-variant")).toBe("compact");
 
     const tracksGroup = screen
-      .getByRole("link", { name: "Tracks" })
+      .getByRole("link", { name: "Recent tracks" })
       .closest('[data-slot="sidebar-group"]');
     expect(tracksGroup?.contains(alert)).toBe(true);
 
@@ -485,7 +656,7 @@ describe("AppSidebarGroup", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByText("Studio")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
     });

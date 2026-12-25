@@ -5,6 +5,8 @@ import type {
   PaletteNoteItem,
   PaletteProjectItem,
 } from "@/components/command-palette/local-search";
+import type { PrefixCommand } from "@/components/command-palette/prefix/types";
+import { Highlight } from "@/components/search/Highlight";
 import type { SettingResult } from "@/components/command-palette/settings-results";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { entityModule } from "@/entities";
@@ -64,7 +66,7 @@ const NON_ENTITY_KIND_LABEL: Record<
   plugin: "Plugin",
   sample: "Sample",
   comment: "Comment",
-  asset: "Asset",
+  asset: "File",
 };
 
 export function searchKindLabel(result: Pick<SearchResult, "type">): string {
@@ -136,7 +138,9 @@ function MatchedSnippet({
           {tag}
         </span>
       )}
-      <span className="truncate">{snippet}</span>
+      <span className="truncate">
+        <Highlight>{snippet}</Highlight>
+      </span>
     </span>
   );
 }
@@ -162,11 +166,11 @@ export function CollectionSearchRow({
         <RecordSleeve artwork={result.image} kind="collection" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium text-ink">
-            {result.title}
+            <Highlight>{result.title}</Highlight>
           </span>
           {result.subtitle && (
             <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-              {result.subtitle}
+              <Highlight>{result.subtitle}</Highlight>
             </span>
           )}
           <MatchedSnippet
@@ -210,13 +214,13 @@ export function TrackSearchRow({
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium text-ink">
-              {result.title}
+              <Highlight>{result.title}</Highlight>
             </span>
             {result.archived && <ArchivedFlag />}
           </span>
           {result.subtitle && (
             <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-              {result.subtitle}
+              <Highlight>{result.subtitle}</Highlight>
             </span>
           )}
           <MatchedSnippet
@@ -257,7 +261,9 @@ export function StudioSearchRow({
       </SearchIconSlot>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-ink">{result.title}</span>
+          <span className="truncate text-ink">
+            <Highlight>{result.title}</Highlight>
+          </span>
           {result.archived && <ArchivedFlag />}
           {result.missing && (
             <span className="shrink-0 font-sub text-micro tracking-[0.08em] text-warn uppercase">
@@ -267,7 +273,7 @@ export function StudioSearchRow({
         </span>
         {result.subtitle && (
           <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-            {result.subtitle}
+            <Highlight>{result.subtitle}</Highlight>
           </span>
         )}
         <MatchedSnippet field={result.matchedField} snippet={result.snippet} />
@@ -296,7 +302,7 @@ export function CommentSearchRow({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-ink">
-            {result.snippet || result.title}
+            <Highlight>{result.snippet || result.title}</Highlight>
           </span>
           {result.archived && <ArchivedFlag />}
         </span>
@@ -319,10 +325,13 @@ export function CommentSearchRow({
 export function NoteSearchRow({
   value,
   note,
+  line,
   onSelect,
 }: {
   value: string;
   note: PaletteNoteItem;
+  /** The line that answers the search, in place of the note's preview. */
+  line?: string;
   onSelect: () => void;
 }) {
   return (
@@ -332,16 +341,18 @@ export function NoteSearchRow({
       </SearchIconSlot>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-ink">{noteTitle(note.title)}</span>
+          <span className="truncate text-ink">
+            <Highlight>{noteTitle(note.title)}</Highlight>
+          </span>
           {note.track && (
             <span className="truncate font-mono text-micro text-ink-soft">
               → {note.track.title}
             </span>
           )}
         </span>
-        {note.preview && (
+        {(line || note.preview) && (
           <CommandItemDetail className="block text-ink-faint">
-            {note.preview}
+            <Highlight>{line || note.preview}</Highlight>
           </CommandItemDetail>
         )}
       </span>
@@ -372,7 +383,7 @@ export function AssetSearchRow({
           </span>
         )}
       </span>
-      <CommandItemKind>Asset</CommandItemKind>
+      <CommandItemKind>File</CommandItemKind>
     </CommandItem>
   );
 }
@@ -393,9 +404,37 @@ export function SettingSearchRow({
       </SearchIconSlot>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ink">{setting.label}</span>
-        <CommandItemDetail className="block">{setting.group}</CommandItemDetail>
+        <CommandItemDetail className="block">
+          {setting.section} · {setting.group}
+        </CommandItemDetail>
       </span>
       <CommandItemKind>Setting</CommandItemKind>
+    </CommandItem>
+  );
+}
+
+/** A command run by typing its word and an argument; choosing it types the word. */
+export function TypedCommandRow({
+  command,
+  onSelect,
+}: {
+  command: PrefixCommand;
+  onSelect: () => void;
+}) {
+  return (
+    <CommandItem value={`command-${command.id}`} onSelect={onSelect}>
+      <SearchIconSlot>
+        <command.icon />
+      </SearchIconSlot>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-mono text-ink">
+          {command.prefix.trim()}…
+        </span>
+        <CommandItemDetail className="block">
+          {command.description}
+        </CommandItemDetail>
+      </span>
+      <CommandItemKind>Command</CommandItemKind>
     </CommandItem>
   );
 }

@@ -4,6 +4,7 @@ import {
   toggleRailCollapsed,
   useRailCollapsed,
 } from "@/components/layout/rail-state";
+import { useKeyedTitle } from "@/components/hotkeys/CommandKeys";
 import { RailMorph } from "@/components/motion/ArtMorph";
 import { PanelRightClose } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
@@ -44,6 +45,7 @@ function useIsStacked(): boolean {
 
 /** Desktop collapse trigger mounted inside the right rail's header. */
 export function RailCollapseButton({ className }: { className?: string }) {
+  const title = useKeyedTitle("Collapse details rail", "toggle-rail");
   return (
     <Button
       type="button"
@@ -51,7 +53,7 @@ export function RailCollapseButton({ className }: { className?: string }) {
       size="icon-sm"
       onClick={toggleRailCollapsed}
       aria-label="Collapse details rail"
-      title="Collapse details rail (⌘])"
+      title={title}
       className={cn("text-ink-soft hover:text-ink stack:hidden", className)}
     >
       <PanelRightClose className="size-4" aria-hidden />

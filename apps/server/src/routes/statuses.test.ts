@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { db } from "../db/index.js";
 import { statuses } from "../db/schema/statuses.js";
@@ -288,6 +288,54 @@ describe("statuses", () => {
       viewer: 403,
       editor: 204,
     });
+  });
+
+  it("answers softly for the shared status a link or an open tab still names", async () => {
+    requireProject();
+    const { projectId } = suite;
+    const [shared] = await db
+      .select({ id: statuses.id })
+      .from(statuses)
+      .where(isNull(statuses.projectId));
+    const statusId = shared!.id;
+    const track = await suite.mkTrack("Kept Its Status");
+    const collection = await suite.mkCollection("Kept Its Status");
+    const send = async (method: string, path: string, body: unknown) =>
+      (await request("owner", path, { method, body: JSON.stringify(body) }))
+        .status;
+
+    for (const list of ["tracks", "collections"]) {
+      const res = await request(
+        "owner",
+        `/projects/${projectId}/${list}/paginated?status=${statusId}`
+      );
+      expect(res.status).toBe(200);
+      expect((await res.json()).rows).toEqual([]);
+    }
+    expect(await send("PATCH", `/tracks/${track}`, { statusId })).toBe(404);
+    expect(
+      await send("PATCH", `/collections/${collection}`, { statusId })
+    ).toBe(404);
+    expect(
+      await send("PATCH", "/tracks/bulk", {
+        projectId,
+        selection: { ids: [track] },
+        patch: { statusId },
+      })
+    ).toBe(404);
+    expect(
+      await send("POST", "/tracks", {
+        projectId,
+        title: "From An Old Tab",
+        artists: [],
+        statusId,
+      })
+    ).toBe(404);
+    expect(await send("PATCH", `/statuses/${statusId}`, { name: "X" })).toBe(
+      403
+    );
+    const left = await (await request("owner", `/tracks/${track}`)).json();
+    expect(left.statusId).not.toBe(statusId);
   });
 
   it("finds a create's default status on the transaction the create is in", async () => {

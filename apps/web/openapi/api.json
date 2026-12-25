@@ -2869,6 +2869,18 @@
                             "minimum": -2147483648,
                             "maximum": 2147483647
                           },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "isPrimary": {
                             "type": "boolean"
                           },
@@ -3161,6 +3173,9 @@
                                   "sessionId": {
                                     "type": "number"
                                   },
+                                  "sessionName": {
+                                    "type": "string"
+                                  },
                                   "savedAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -3204,13 +3219,38 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "newer": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "commits": {
+                                            "type": "number"
+                                          },
+                                          "saveId": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "commits",
+                                          "saveId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "saveId",
                                   "sessionId",
+                                  "sessionName",
                                   "savedAt",
-                                  "commit"
+                                  "commit",
+                                  "newer"
                                 ],
                                 "additionalProperties": false
                               },
@@ -3312,6 +3352,8 @@
                           "trackId",
                           "assetId",
                           "version",
+                          "label",
+                          "note",
                           "isPrimary",
                           "durationMs",
                           "lufs",
@@ -5695,6 +5737,34 @@
                                   "null"
                                 ]
                               },
+                              "tempo": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "rootNote": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 4
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "scale": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 64
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "explicit": {
                                 "type": "boolean"
                               },
@@ -5746,6 +5816,9 @@
                               "isrc",
                               "iswc",
                               "releaseDate",
+                              "tempo",
+                              "rootNote",
+                              "scale",
                               "explicit",
                               "archivedAt",
                               "artists",
@@ -8975,6 +9048,92 @@
           {
             "in": "path",
             "name": "viewId",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/pins": {
+      "get": {
+        "operationId": "getApiProjectsByIdPins",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "The project's tracks and collections the caller has pinned, oldest pin first",
+        "responses": {
+          "200": {
+            "description": "Pins fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "track",
+                          "collection"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
             "schema": {
               "type": "string",
               "pattern": "^\\d+$"
@@ -17704,6 +17863,34 @@
                               "null"
                             ]
                           },
+                          "tempo": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rootNote": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 4
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scale": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 64
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "explicit": {
                             "type": "boolean"
                           },
@@ -17737,6 +17924,9 @@
                           "isrc",
                           "iswc",
                           "releaseDate",
+                          "tempo",
+                          "rootNote",
+                          "scale",
                           "explicit",
                           "archivedAt",
                           "artists"
@@ -19795,6 +19985,34 @@
                           }
                         ]
                       },
+                      "tempo": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^\\d{1,3}(\\.\\d{1,3})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rootNote": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "scale": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 64
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "explicit": {
                         "type": "boolean"
                       },
@@ -21601,6 +21819,18 @@
                         "minimum": -2147483648,
                         "maximum": 2147483647
                       },
+                      "label": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "isPrimary": {
                         "type": "boolean"
                       },
@@ -21893,6 +22123,9 @@
                               "sessionId": {
                                 "type": "number"
                               },
+                              "sessionName": {
+                                "type": "string"
+                              },
                               "savedAt": {
                                 "type": "string",
                                 "format": "date-time"
@@ -21936,13 +22169,38 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "newer": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "commits": {
+                                        "type": "number"
+                                      },
+                                      "saveId": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "commits",
+                                      "saveId"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "saveId",
                               "sessionId",
+                              "sessionName",
                               "savedAt",
-                              "commit"
+                              "commit",
+                              "newer"
                             ],
                             "additionalProperties": false
                           },
@@ -22044,6 +22302,8 @@
                       "trackId",
                       "assetId",
                       "version",
+                      "label",
+                      "note",
                       "isPrimary",
                       "durationMs",
                       "lufs",
@@ -22155,7 +22415,7 @@
           "Tracks"
         ],
         "summary": "Link assets to a track as audio versions",
-        "description": "Link assets to a track as audio versions. Idempotent; resequences versions and optionally sets the primary. Asset ids that are not audio files are ignored, so `audios` is what is actually linked. `primaryAssetId`, when given, must be one of `assetIds`. `analysisJobIds` carries the ids of the `audio_analysis` jobs queued for the newly linked rows, so a caller can follow them without a second read.",
+        "description": "Link assets to a track as audio versions. Idempotent; each new version takes the next number the track has not used, and optionally sets the primary. Asset ids that are not audio files are ignored, so `audios` is what is actually linked. `primaryAssetId`, when given, must be one of `assetIds`. `analysisJobIds` carries the ids of the `audio_analysis` jobs queued for the newly linked rows, so a caller can follow them without a second read.",
         "responses": {
           "201": {
             "description": "Audios linked successfully",
@@ -22196,6 +22456,18 @@
                             "type": "integer",
                             "minimum": -2147483648,
                             "maximum": 2147483647
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "isPrimary": {
                             "type": "boolean"
@@ -22489,6 +22761,9 @@
                                   "sessionId": {
                                     "type": "number"
                                   },
+                                  "sessionName": {
+                                    "type": "string"
+                                  },
                                   "savedAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -22532,13 +22807,38 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "newer": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "commits": {
+                                            "type": "number"
+                                          },
+                                          "saveId": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "commits",
+                                          "saveId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "saveId",
                                   "sessionId",
+                                  "sessionName",
                                   "savedAt",
-                                  "commit"
+                                  "commit",
+                                  "newer"
                                 ],
                                 "additionalProperties": false
                               },
@@ -22640,6 +22940,8 @@
                           "trackId",
                           "assetId",
                           "version",
+                          "label",
+                          "note",
                           "isPrimary",
                           "durationMs",
                           "lufs",
@@ -23270,7 +23572,7 @@
           "Tracks"
         ],
         "summary": "The audio that could become versions of a track",
-        "description": "The audio that could become versions of a track. Every audio asset that could be a version of this track — its attachments and its sessions' attachments — each carrying its existing track-audio link or null.",
+        "description": "The audio that could become versions of a track. Every audio asset that is or could be a version of this track — its versions, its attachments and its sessions' attachments — each carrying its existing track-audio link or null.",
         "responses": {
           "200": {
             "description": "Candidate audios fetched successfully",
@@ -23372,12 +23674,30 @@
                               },
                               "isPrimary": {
                                 "type": "boolean"
+                              },
+                              "label": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "commentCount": {
+                                "type": "number"
                               }
                             },
                             "required": [
                               "id",
                               "version",
-                              "isPrimary"
+                              "isPrimary",
+                              "label",
+                              "note",
+                              "commentCount"
                             ],
                             "additionalProperties": false
                           },
@@ -23877,6 +24197,34 @@
                         "null"
                       ]
                     },
+                    "tempo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rootNote": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scale": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "explicit": {
                       "type": "boolean"
                     },
@@ -23943,6 +24291,9 @@
                     "isrc",
                     "iswc",
                     "releaseDate",
+                    "tempo",
+                    "rootNote",
+                    "scale",
                     "explicit",
                     "archivedAt",
                     "artists",
@@ -24109,6 +24460,34 @@
                       }
                     ]
                   },
+                  "tempo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^\\d{1,3}(\\.\\d{1,3})?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rootNote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "scale": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "explicit": {
                     "type": "boolean"
                   },
@@ -24253,6 +24632,34 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "tempo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rootNote": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scale": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "explicit": {
@@ -25171,6 +25578,18 @@
                             "minimum": -2147483648,
                             "maximum": 2147483647
                           },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "isPrimary": {
                             "type": "boolean"
                           },
@@ -25463,6 +25882,9 @@
                                   "sessionId": {
                                     "type": "number"
                                   },
+                                  "sessionName": {
+                                    "type": "string"
+                                  },
                                   "savedAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -25506,13 +25928,38 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "newer": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "commits": {
+                                            "type": "number"
+                                          },
+                                          "saveId": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "commits",
+                                          "saveId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "saveId",
                                   "sessionId",
+                                  "sessionName",
                                   "savedAt",
-                                  "commit"
+                                  "commit",
+                                  "newer"
                                 ],
                                 "additionalProperties": false
                               },
@@ -25529,6 +25976,8 @@
                           "trackId",
                           "assetId",
                           "version",
+                          "label",
+                          "note",
                           "isPrimary",
                           "durationMs",
                           "lufs",
@@ -25585,6 +26034,18 @@
                               "type": "integer",
                               "minimum": -2147483648,
                               "maximum": 2147483647
+                            },
+                            "label": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "note": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "isPrimary": {
                               "type": "boolean"
@@ -25878,6 +26339,9 @@
                                     "sessionId": {
                                       "type": "number"
                                     },
+                                    "sessionName": {
+                                      "type": "string"
+                                    },
                                     "savedAt": {
                                       "type": "string",
                                       "format": "date-time"
@@ -25921,13 +26385,38 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "newer": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "commits": {
+                                              "type": "number"
+                                            },
+                                            "saveId": {
+                                              "type": "number"
+                                            }
+                                          },
+                                          "required": [
+                                            "commits",
+                                            "saveId"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
                                     "saveId",
                                     "sessionId",
+                                    "sessionName",
                                     "savedAt",
-                                    "commit"
+                                    "commit",
+                                    "newer"
                                   ],
                                   "additionalProperties": false
                                 },
@@ -25944,6 +26433,8 @@
                             "trackId",
                             "assetId",
                             "version",
+                            "label",
+                            "note",
                             "isPrimary",
                             "durationMs",
                             "lufs",
@@ -26192,6 +26683,9 @@
                     "isrc",
                     "iswc",
                     "releaseDate",
+                    "tempo",
+                    "rootNote",
+                    "scale",
                     "explicit",
                     "archivedAt",
                     "artists",
@@ -26420,6 +26914,34 @@
                         "null"
                       ]
                     },
+                    "tempo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rootNote": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scale": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "explicit": {
                       "type": "boolean"
                     },
@@ -26486,6 +27008,9 @@
                     "isrc",
                     "iswc",
                     "releaseDate",
+                    "tempo",
+                    "rootNote",
+                    "scale",
                     "explicit",
                     "archivedAt",
                     "artists",
@@ -26619,6 +27144,34 @@
                       {
                         "type": "string",
                         "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tempo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^\\d{1,3}(\\.\\d{1,3})?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rootNote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "scale": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 64
                       },
                       {
                         "type": "null"
@@ -26855,6 +27408,34 @@
                         "null"
                       ]
                     },
+                    "tempo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rootNote": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scale": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "explicit": {
                       "type": "boolean"
                     },
@@ -26921,6 +27502,9 @@
                     "isrc",
                     "iswc",
                     "releaseDate",
+                    "tempo",
+                    "rootNote",
+                    "scale",
                     "explicit",
                     "archivedAt",
                     "artists",
@@ -27282,6 +27866,34 @@
                         "null"
                       ]
                     },
+                    "tempo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rootNote": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scale": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "explicit": {
                       "type": "boolean"
                     },
@@ -27421,6 +28033,9 @@
                     "isrc",
                     "iswc",
                     "releaseDate",
+                    "tempo",
+                    "rootNote",
+                    "scale",
                     "explicit",
                     "archivedAt",
                     "artists",
@@ -30136,6 +30751,34 @@
                             "null"
                           ]
                         },
+                        "tempo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rootNote": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scale": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "explicit": {
                           "type": "boolean"
                         },
@@ -30187,6 +30830,9 @@
                         "isrc",
                         "iswc",
                         "releaseDate",
+                        "tempo",
+                        "rootNote",
+                        "scale",
                         "explicit",
                         "archivedAt",
                         "artists",
@@ -32224,6 +32870,34 @@
                                 "null"
                               ]
                             },
+                            "tempo": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rootNote": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 4
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "scale": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "explicit": {
                               "type": "boolean"
                             },
@@ -32394,6 +33068,9 @@
                             "isrc",
                             "iswc",
                             "releaseDate",
+                            "tempo",
+                            "rootNote",
+                            "scale",
                             "explicit",
                             "archivedAt",
                             "artists",
@@ -32876,6 +33553,25 @@
                     },
                     "archived": {
                       "type": "boolean"
+                    },
+                    "trackVersions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "assetId": {
+                            "type": "number"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "assetId",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -32922,7 +33618,8 @@
                     "samples",
                     "saveCount",
                     "history",
-                    "archived"
+                    "archived",
+                    "trackVersions"
                   ],
                   "additionalProperties": false
                 }
@@ -35795,6 +36492,34 @@
                               "null"
                             ]
                           },
+                          "tempo": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rootNote": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 4
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scale": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 64
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "explicit": {
                             "type": "boolean"
                           },
@@ -36108,6 +36833,18 @@
                               "null"
                             ]
                           },
+                          "detectedKey": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "detectedBpm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "trackNumber": {
                             "type": [
                               "number",
@@ -36177,6 +36914,9 @@
                           "isrc",
                           "iswc",
                           "releaseDate",
+                          "tempo",
+                          "rootNote",
+                          "scale",
                           "explicit",
                           "archivedAt",
                           "artists",
@@ -36190,6 +36930,8 @@
                           "keyTonic",
                           "keyScale",
                           "bpm",
+                          "detectedKey",
+                          "detectedBpm",
                           "lufs",
                           "duplicateOfVersion",
                           "lastSaveAt",
@@ -36398,6 +37140,20 @@
           {
             "in": "query",
             "name": "explicit",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bpm",
             "schema": {
               "type": "string"
             }
@@ -36620,6 +37376,24 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "lastTouchedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "lastSaveAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "hasLyrics": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -36634,7 +37408,10 @@
                       "key",
                       "keyTonic",
                       "keyScale",
-                      "artwork"
+                      "artwork",
+                      "lastTouchedAt",
+                      "lastSaveAt",
+                      "hasLyrics"
                     ],
                     "additionalProperties": false
                   }
@@ -42235,6 +43012,18 @@
                             "minimum": -2147483648,
                             "maximum": 2147483647
                           },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "isPrimary": {
                             "type": "boolean"
                           },
@@ -42527,6 +43316,9 @@
                                   "sessionId": {
                                     "type": "number"
                                   },
+                                  "sessionName": {
+                                    "type": "string"
+                                  },
                                   "savedAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -42570,13 +43362,38 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "newer": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "commits": {
+                                            "type": "number"
+                                          },
+                                          "saveId": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "commits",
+                                          "saveId"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "saveId",
                                   "sessionId",
+                                  "sessionName",
                                   "savedAt",
-                                  "commit"
+                                  "commit",
+                                  "newer"
                                 ],
                                 "additionalProperties": false
                               },
@@ -42678,6 +43495,8 @@
                           "trackId",
                           "assetId",
                           "version",
+                          "label",
+                          "note",
                           "isPrimary",
                           "durationMs",
                           "lufs",
@@ -43080,12 +43899,150 @@
       }
     },
     "/api/track-audios/{id}": {
+      "patch": {
+        "operationId": "patchApiTrackAudiosById",
+        "tags": [
+          "Audio versions"
+        ],
+        "summary": "Set a version's label and note",
+        "description": "Set a version's label and note. A field left out keeps its value; null or blank clears it.",
+        "responses": {
+          "200": {
+            "description": "Version updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteApiTrackAudiosById",
         "tags": [
           "Audio versions"
         ],
-        "summary": "Unlink a track audio and resequence the track's versions",
+        "summary": "Remove a version from its track",
+        "description": "Remove a version from its track. The file stays, attached to the track; the version's comments are deleted. The other versions keep their numbers, and the removed number is not given out again.",
         "responses": {
           "204": {
             "description": "Track audio unlinked"
@@ -45108,6 +46065,441 @@
         }
       }
     },
+    "/api/me/search": {
+      "get": {
+        "operationId": "getApiMeSearch",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Collections and tracks whose title holds `q`, across the signed-in user's projects, leaving out the one named by `except`",
+        "responses": {
+          "200": {
+            "description": "Matching titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "collection",
+                          "track",
+                          "session",
+                          "repo",
+                          "commit",
+                          "plugin",
+                          "sample",
+                          "comment",
+                          "asset"
+                        ]
+                      },
+                      "id": {
+                        "type": "number"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "subtitle": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "number"
+                      },
+                      "matchedField": {
+                        "type": "string"
+                      },
+                      "snippet": {
+                        "type": "string"
+                      },
+                      "isComment": {
+                        "type": "boolean"
+                      },
+                      "parentType": {
+                        "type": "string",
+                        "enum": [
+                          "project",
+                          "collection",
+                          "track",
+                          "session"
+                        ]
+                      },
+                      "parentId": {
+                        "type": "number"
+                      },
+                      "parentTitle": {
+                        "type": "string"
+                      },
+                      "trackId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "saveId": {
+                        "type": "number"
+                      },
+                      "branch": {
+                        "type": "string"
+                      },
+                      "commitKind": {
+                        "type": "string",
+                        "enum": [
+                          "user",
+                          "checkpoint"
+                        ]
+                      },
+                      "positionMs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "audioVersion": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "status": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "colourHex": {
+                                "type": "string"
+                              },
+                              "percentage": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "colourHex",
+                              "percentage"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artists": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "bpm": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "musicalKey": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "trackCount": {
+                        "type": "number"
+                      },
+                      "missing": {
+                        "type": "boolean"
+                      },
+                      "image": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "assetPath": {
+                                "type": "string"
+                              },
+                              "accentHue": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "accentChroma": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "assetPath",
+                              "accentHue",
+                              "accentChroma"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archived": {
+                        "type": "boolean"
+                      },
+                      "score": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id",
+                      "title",
+                      "subtitle",
+                      "projectId",
+                      "matchedField",
+                      "image",
+                      "archived",
+                      "score"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "except",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ]
+      }
+    },
+    "/api/me/pins/{kind}/{id}": {
+      "put": {
+        "operationId": "putApiMePinsByKindById",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Pin a track or collection for the signed-in user alone",
+        "description": "Pin a track or collection for the signed-in user alone. Any member of its project may.",
+        "responses": {
+          "204": {
+            "description": "Pinned"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track",
+                "collection"
+              ]
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "required": true
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteApiMePinsByKindById",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Take one of the signed-in user's pins off",
+        "responses": {
+          "204": {
+            "description": "Unpinned"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track",
+                "collection"
+              ]
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/me/email": {
       "patch": {
         "operationId": "patchApiMeEmail",
@@ -46612,6 +48004,86 @@
             }
           }
         }
+      }
+    },
+    "/api/notes/search": {
+      "get": {
+        "operationId": "getApiNotesSearch",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "The signed-in user's own notes whose full text answers `q`, each with the line that does",
+        "responses": {
+          "200": {
+            "description": "Matching notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "line": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "line"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
       }
     },
     "/api/notes/{id}": {
@@ -48787,6 +50259,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -49214,9 +50687,12 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
-                                  "actions",
+                                  "pinned",
                                   "recent-tracks",
-                                  "recent-sessions"
+                                  "recent-sessions",
+                                  "collections",
+                                  "typed",
+                                  "actions"
                                 ]
                               },
                               "shown": {
@@ -62513,6 +63989,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -62592,6 +64069,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -62621,6 +64099,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -62650,6 +64129,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -68005,9 +69485,12 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
-                                  "actions",
+                                  "pinned",
                                   "recent-tracks",
-                                  "recent-sessions"
+                                  "recent-sessions",
+                                  "collections",
+                                  "typed",
+                                  "actions"
                                 ]
                               },
                               "shown": {
@@ -68079,9 +69562,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -68103,9 +69589,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -68127,9 +69616,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -90207,6 +91699,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -90286,6 +91779,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -90315,6 +91809,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -90344,6 +91839,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -95699,9 +97195,12 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
-                                  "actions",
+                                  "pinned",
                                   "recent-tracks",
-                                  "recent-sessions"
+                                  "recent-sessions",
+                                  "collections",
+                                  "typed",
+                                  "actions"
                                 ]
                               },
                               "shown": {
@@ -95773,9 +97272,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -95797,9 +97299,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -95821,9 +97326,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -105527,6 +107035,7 @@
                         "id": {
                           "type": "string",
                           "enum": [
+                            "pinned",
                             "collections",
                             "tracks",
                             "studio",
@@ -105948,9 +107457,12 @@
                         "id": {
                           "type": "string",
                           "enum": [
-                            "actions",
+                            "pinned",
                             "recent-tracks",
-                            "recent-sessions"
+                            "recent-sessions",
+                            "collections",
+                            "typed",
+                            "actions"
                           ]
                         },
                         "shown": {
@@ -121982,6 +123494,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -122061,6 +123574,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -122090,6 +123604,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -122119,6 +123634,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -127474,9 +128990,12 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
-                                  "actions",
+                                  "pinned",
                                   "recent-tracks",
-                                  "recent-sessions"
+                                  "recent-sessions",
+                                  "collections",
+                                  "typed",
+                                  "actions"
                                 ]
                               },
                               "shown": {
@@ -127548,9 +129067,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -127572,9 +129094,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {
@@ -127596,9 +129121,12 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
-                                      "actions",
+                                      "pinned",
                                       "recent-tracks",
-                                      "recent-sessions"
+                                      "recent-sessions",
+                                      "collections",
+                                      "typed",
+                                      "actions"
                                     ]
                                   },
                                   "shown": {

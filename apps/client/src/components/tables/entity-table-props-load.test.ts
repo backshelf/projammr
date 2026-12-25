@@ -83,6 +83,7 @@ const partsOfTrack = () => ({ columns: trackHelper.columns([]) });
 const trackDefinition: EntityTableDefinition<"track"> = {
   kind: "track",
   identityField: "title",
+  searchedFields: () => [],
   href: (row, projectId) => `/project/${projectId}/track/${row.id}`,
   toPeekRow: (row) => ({ id: row.id, title: row.title }),
   pageQuery: (view, scope) => ({
@@ -97,6 +98,7 @@ const partsOfCollection = () => ({ columns: collectionHelper.columns([]) });
 const collectionDefinition: EntityTableDefinition<"collection"> = {
   kind: "collection",
   identityField: "title",
+  searchedFields: () => [],
   href: (row, projectId) => `/project/${projectId}/collection/${row.id}`,
   toPeekRow: (row) => ({ id: row.id, title: row.title }),
   pageQuery: (view) => ({ q: view.q }),

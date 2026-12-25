@@ -270,6 +270,62 @@ describe("tracks", () => {
     expect(summaries.find((row) => row.id === trackId)).toMatchObject(halves);
   });
 
+  it("says which tracks already have lyrics in the summary, without the note", async () => {
+    requireProject();
+    const withLyrics = await mkTrack("Has Lyrics");
+    const without = await mkTrack("No Lyrics");
+    const created = await request("owner", "/notes", {
+      method: "POST",
+      body: JSON.stringify({
+        trackId: withLyrics,
+        body: [{ type: "paragraph", content: [{ type: "text", text: "la" }] }],
+      }),
+    });
+    expect(created.status).toBe(201);
+
+    const summaries = (await (
+      await request("viewer", `/projects/${suite.projectId}/tracks/summary`)
+    ).json()) as { id: number; hasLyrics: boolean }[];
+    const lyricsOf = (id: number) =>
+      summaries.find((row) => row.id === id)?.hasLyrics;
+    expect(lyricsOf(withLyrics)).toBe(true);
+    expect(lyricsOf(without)).toBe(false);
+  });
+
+  it("takes a key and tempo typed on the track over its main session's", async () => {
+    requireProject();
+    const trackId = await mkTrack("Typed Key Track");
+    const patch = (body: object) =>
+      request("owner", `/tracks/${trackId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+
+    expect(
+      (await patch({ rootNote: "F#", scale: "Minor", tempo: "92.5" })).status
+    ).toBe(200);
+    await mkSession({
+      trackId,
+      main: true,
+      tempo: "185",
+      rootNote: "A",
+      scale: "Major",
+    });
+    const typed = await (await request("viewer", `/tracks/${trackId}`)).json();
+    expect(typed).toMatchObject({ key: "F# Minor", bpm: "92.5" });
+
+    // Cleared, the track goes by its main session again.
+    await patch({ rootNote: null, scale: null, tempo: null });
+    const cleared = await (
+      await request("viewer", `/tracks/${trackId}`)
+    ).json();
+    expect(cleared).toMatchObject({ key: "A Major", bpm: "185" });
+
+    for (const tempo of ["fast", "0", "-3", "1e2"]) {
+      expect((await patch({ tempo })).status).toBe(400);
+    }
+  });
+
   it("gates track endpoints by role", async () => {
     requireProject();
     const trackId = await mkTrack("Gated Track");
@@ -1196,6 +1252,9 @@ describe("duplicating tracks", () => {
           explicit: true,
           isrc: "GBAYE0601498",
           releaseDate: "2026-03-01",
+          tempo: "92",
+          rootNote: "F#",
+          scale: "Minor",
           fields: { [`cf_${field.id}`]: "Bea" },
         },
         "editor"
@@ -1210,6 +1269,12 @@ describe("duplicating tracks", () => {
       { projectId: suite.projectId, selection: { ids: [original.id] } },
       "editor"
     );
+    const lyrics = await post(
+      "/notes",
+      { trackId: original.id, body: [] },
+      "editor"
+    );
+    expect(lyrics.status).toBe(201);
 
     const res = await post(`/tracks/${original.id}/duplicate`, {}, "editor");
     expect(res.status).toBe(201);
@@ -1223,9 +1288,20 @@ describe("duplicating tracks", () => {
       releaseDate: null,
       archivedAt: null,
       statusId: original.statusId,
+      tempo: "92",
+      rootNote: "F#",
+      scale: "Minor",
       labels: [{ id: label.id }],
       fields: { [`cf_${field.id}`]: "Bea" },
     });
+    // The lyrics are the original's own note, so the copy starts without.
+    const summaries = (await (
+      await request("viewer", `/projects/${suite.projectId}/tracks/summary`)
+    ).json()) as { id: number; hasLyrics: boolean }[];
+    const hasLyrics = (trackId: number) =>
+      summaries.find((row) => row.id === trackId)?.hasLyrics;
+    expect(hasLyrics(original.id)).toBe(true);
+    expect(hasLyrics(id)).toBe(false);
 
     // A second copy, and a copy of the copy, both count on.
     const again = await post(`/tracks/${id}/duplicate`, {}, "editor");

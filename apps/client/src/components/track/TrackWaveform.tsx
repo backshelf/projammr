@@ -227,16 +227,36 @@ function ActiveWave({
           />
         </WaveStack>
       </div>
-      {showClock && duration > 0 && (
-        <div
-          className={
-            "mt-1 flex justify-between text-micro text-ink-soft tabular-nums"
-          }
-        >
-          <span ref={leadRef} />
-          <span ref={trailRef} />
-        </div>
+      {showClock && effectiveDuration > 0 && (
+        <WaveClock
+          readout={initialReadout}
+          leadRef={leadRef}
+          trailRef={trailRef}
+        />
       )}
+    </div>
+  );
+}
+
+/** The two times under a wave. An idle wave shows them too, at the start and
+ *  the full length, so pressing Play does not push the page down. */
+function WaveClock({
+  readout,
+  leadRef,
+  trailRef,
+}: {
+  readout: { lead: string; trail: string };
+  leadRef?: RefObject<HTMLSpanElement | null>;
+  trailRef?: RefObject<HTMLSpanElement | null>;
+}) {
+  return (
+    <div
+      className={
+        "mt-1 flex justify-between text-micro text-ink-soft tabular-nums"
+      }
+    >
+      <span ref={leadRef}>{readout.lead}</span>
+      <span ref={trailRef}>{readout.trail}</span>
     </div>
   );
 }
@@ -249,6 +269,7 @@ function IdleWave({
   onMarkerClick,
   playerTrack,
   onPlay,
+  showClock,
 }: {
   series: WaveSeries;
   size: WaveSize;
@@ -257,8 +278,10 @@ function IdleWave({
   onMarkerClick?: (ids: number[]) => void;
   playerTrack: MusicPlayerTrack;
   onPlay?: (seconds?: number) => void;
+  showClock: boolean;
 }) {
   const { playAt } = usePlayerActions();
+  const { playerTime } = useFormat();
   const {
     ref: waveRef,
     bars,
@@ -288,32 +311,39 @@ function IdleWave({
   });
 
   return (
-    <div className={"relative min-w-0 flex-1"}>
-      <WaveMarks
-        marks={commentMarks}
-        duration={effectiveDuration}
-        width={width}
-        onMarkerClick={onMarkerClick}
-      />
-      <WaveStack compareBars={compareBars} size={size}>
-        <button
-          ref={waveRef}
-          type={"button"}
-          className={cn(waveSurface(size), "touch-pan-y select-none")}
-          // A dedicated "Play {title}" control sits beside this wave wherever
-          // both are mounted (TrackAudioSection), so this one names itself as
-          // the wave while still saying what pressing it does.
-          aria-label={`Play ${playerTrack.title} from the waveform`}
-          {...surfaceProps}
-        >
-          <WaveBars bars={bars} />
-        </button>
-        <WaveHoverGhost
-          ghostRef={hoverGhostRef}
-          pillRef={hoverPillRef}
-          dragPos={dragPos}
+    <div>
+      <div className={"relative min-w-0 flex-1"}>
+        <WaveMarks
+          marks={commentMarks}
+          duration={effectiveDuration}
+          width={width}
+          onMarkerClick={onMarkerClick}
         />
-      </WaveStack>
+        <WaveStack compareBars={compareBars} size={size}>
+          <button
+            ref={waveRef}
+            type={"button"}
+            className={cn(waveSurface(size), "touch-pan-y select-none")}
+            // A dedicated "Play {title}" control sits beside this wave wherever
+            // both are mounted (TrackAudioSection), so this one names itself as
+            // the wave while still saying what pressing it does.
+            aria-label={`Play ${playerTrack.title} from the waveform`}
+            {...surfaceProps}
+          >
+            <WaveBars bars={bars} />
+          </button>
+          <WaveHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+          />
+        </WaveStack>
+      </div>
+      {showClock && effectiveDuration > 0 && (
+        <WaveClock
+          readout={progressReadout(0, effectiveDuration, playerTime)}
+        />
+      )}
     </div>
   );
 }
@@ -353,8 +383,8 @@ export function TrackWaveform({
    *  to a queue rather than standing alone. Receives the tapped timestamp. */
   onPlay?: (seconds?: number) => void;
   size?: WaveSize;
-  /** The elapsed and remaining times under a playing wave. Off where the
-   *  caller shows its own readout beside the wave. */
+  /** The elapsed and remaining times under the wave. Off where the caller
+   *  shows its own readout beside the wave. */
   showClock?: boolean;
 }) {
   const currentAssetId = useCurrentAssetId();
@@ -385,6 +415,7 @@ export function TrackWaveform({
       onMarkerClick={onMarkerClick}
       playerTrack={playerTrack}
       onPlay={onPlay}
+      showClock={showClock}
     />
   );
 }

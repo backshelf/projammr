@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 import type { RowCardChild, RowCardPlay } from "./cards/row-card-model";
 import type { NewRowConfig } from "./DraftRow";
 import type { PeekRow } from "./PeekPanel";
+import type { SearchedField } from "./search-match";
 
 /**
  * A value a cell edit saves: what an editor produces, or a checkbox's state.
@@ -400,6 +401,12 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
     projectId: number;
     hrefInProject: (row: TData, projectId: number) => string;
   };
+  /**
+   * The fields the table's search reads that a row carries, so a row can say
+   * where it matched when no column on show does. The notes, which the server
+   * searches too, are left out: a listing does not carry them.
+   */
+  searchedFields?: (row: TData) => readonly SearchedField[];
   rowActions?: {
     /** Copies this row's full-page URL. Omit to hide "Copy link". */
     copyHref?: (row: TData) => string;

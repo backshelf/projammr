@@ -4,6 +4,7 @@ import type { RowData } from "@tanstack/react-table";
 import { type ReactNode, useCallback, useMemo } from "react";
 
 import { cardFieldsFrom } from "../cards/card-fields";
+import { useCardHiddenMatch } from "../search-match";
 import { RowCardList, type RowCardSection } from "../cards/RowCardList";
 import type { RowCardModel } from "../cards/row-card-model";
 import { useDataTable } from "../data-table-context";
@@ -69,11 +70,13 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
     return map;
   }, [pageRows]);
 
+  const hiddenMatch = useCardHiddenMatch();
   const cardRows = useMemo((): RowCardModel[] => {
     if (!peek || !cards) return [];
     return topLevelRows.map((row) => {
       const original = row.original as TData;
       const peekRow = peek.toPeekRow(original);
+      const fields = cardFieldsFrom(peekRow, cards.keyFields);
       return {
         id: peekRow.id,
         trackNumber: peekRow.trackNumber,
@@ -84,7 +87,14 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
         flag: peekRow.flag,
         status: peekRow.status,
         priority: peekRow.priority,
-        fields: cardFieldsFrom(peekRow, cards.keyFields),
+        matchNote: hiddenMatch(original, [
+          peekRow.title,
+          peekRow.subtitle,
+          ...fields.map(({ value }) =>
+            typeof value === "string" ? value : null
+          ),
+        ]),
+        fields,
         play: cards.play?.(original),
         children:
           childCard && getChildRows
@@ -93,7 +103,15 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
         rowIndex: rowIndexById.get(row.id) ?? 0,
       };
     });
-  }, [topLevelRows, peek, cards, childCard, getChildRows, rowIndexById]);
+  }, [
+    topLevelRows,
+    peek,
+    cards,
+    childCard,
+    getChildRows,
+    rowIndexById,
+    hiddenMatch,
+  ]);
 
   const cardRowFor = useCallback(
     (id: number) =>

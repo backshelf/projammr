@@ -186,7 +186,7 @@ describe("get_track_audio_facts", () => {
 });
 
 describe("audio version tools and job tracking", () => {
-  it("lists candidates, links versions, follows analysis job, sets primary, and unlinks with resequencing", async () => {
+  it("lists candidates, links versions, follows analysis job, sets primary, and unlinks", async () => {
     requireProject();
     const trackId = await mkTrack("Audio Lifecycle Track");
     const [session] = await db
@@ -278,7 +278,7 @@ describe("audio version tools and job tracking", () => {
       await requestAs(owner, `/tracks/${trackId}/audios`)
     ).json()) as { id: number; version: number }[];
     expect(afterUnlink.map((a) => [a.id, a.version])).toEqual([
-      [secondAudio.id, 1],
+      [secondAudio.id, 2],
     ]);
   });
 });

@@ -37,7 +37,7 @@ export default async function Page() {
                 <Button variant="ghost" asChild>
                   <AppLink href={NEW_PROJECT_HREF}>
                     <Plus />
-                    Create a project
+                    New project
                   </AppLink>
                 </Button>
               }
@@ -86,7 +86,7 @@ export default async function Page() {
               <Button asChild>
                 <AppLink href={NEW_PROJECT_HREF}>
                   <Plus />
-                  Create a project
+                  New project
                 </AppLink>
               </Button>
               <Button variant="outline" asChild>
@@ -104,7 +104,7 @@ export default async function Page() {
                 <Button variant="ghost" asChild>
                   <AppLink href={NEW_PROJECT_HREF}>
                     <Plus />
-                    Create a project
+                    New project
                   </AppLink>
                 </Button>
               }

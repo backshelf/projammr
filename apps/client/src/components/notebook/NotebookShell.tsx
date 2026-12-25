@@ -17,6 +17,8 @@ import {
 type Notebook = {
   summaries: NoteSummary[];
   loadError: string | null;
+  /** The project last worked in, from the `currentProject` cookie. */
+  currentProjectId: number | null;
   upsert: (summary: NoteSummary) => void;
   remove: (id: number) => void;
 };
@@ -37,19 +39,21 @@ export const useNotebook = () => use(NotebookContext);
 export function NotebookShell({
   summaries,
   loadError = null,
+  currentProjectId = null,
   topStrip,
   list,
   children,
 }: {
   summaries: NoteSummary[];
   loadError?: string | null;
+  currentProjectId?: number | null;
   topStrip?: ReactNode;
   list: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const editorOpen = pathname !== NOTES_HREF;
-  const notebook = useNotebookState(summaries, loadError);
+  const notebook = useNotebookState(summaries, loadError, currentProjectId);
 
   return (
     <NotebookContext value={notebook}>
@@ -97,7 +101,8 @@ export function NotebookShell({
  */
 function useNotebookState(
   seed: NoteSummary[],
-  loadError: string | null
+  loadError: string | null,
+  currentProjectId: number | null
 ): Notebook {
   const [seen, setSeen] = useState(seed);
   const [summaries, setSummaries] = useState(seed);
@@ -120,8 +125,8 @@ function useNotebookState(
   }, []);
 
   return useMemo(
-    () => ({ summaries, loadError, upsert, remove }),
-    [summaries, loadError, upsert, remove]
+    () => ({ summaries, loadError, currentProjectId, upsert, remove }),
+    [summaries, loadError, currentProjectId, upsert, remove]
   );
 }
 

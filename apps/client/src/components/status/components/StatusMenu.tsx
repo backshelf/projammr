@@ -1,9 +1,13 @@
 "use client";
 
+import { AppLink } from "@/components/navigation/AppLink";
+import { useProjectRole } from "@/hooks/use-project-role";
+import { settingsHref } from "@/lib/settings/href";
 import { StatusDisplayType } from "@/components/status/StatusDisplay";
 import { inStatusOrder } from "@/components/status/status-order";
 import { FloatingNote } from "@workspace/ui/components/floating-note";
 import {
+  ResponsivePickerFooter,
   ResponsivePickerItem,
   ResponsivePickerList,
 } from "@workspace/ui/components/responsive-picker";
@@ -160,6 +164,9 @@ export const StatusMenuList = ({
   onPick?: (status: StatusDisplayType) => void;
 }) => {
   const isMobile = useIsMobile();
+  const project = useProjectRole();
+  // Creating, renaming and reordering statuses is an editor's.
+  const canManage = project?.can?.("editor") ?? false;
   const { hovered, anchor, menuProps, rowHandlers } = useHoveredStatus();
   const ordered = useMemo(() => inStatusOrder(statuses), [statuses]);
 
@@ -185,6 +192,20 @@ export const StatusMenuList = ({
           );
         })}
       </ResponsivePickerList>
+      {canManage && (
+        <ResponsivePickerFooter className="p-2">
+          <AppLink
+            href={settingsHref({
+              section: "project",
+              projectId: project?.id,
+              group: "statuses",
+            })}
+            className="flex min-h-11 items-center rounded px-1.5 py-1 hover:bg-ink/4 hover:text-ink md:min-h-0"
+          >
+            Manage statuses
+          </AppLink>
+        </ResponsivePickerFooter>
+      )}
       {!isMobile && <StatusNote status={hovered} anchor={anchor} />}
     </>
   );

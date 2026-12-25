@@ -90,7 +90,7 @@ describe("/projects page", () => {
     expect(redirected).toBe("/auth/recover");
   });
 
-  it("shows onboarding copy, Create a project, and Connect dit when user has zero projects", async () => {
+  it("shows onboarding copy, New project, and Connect dit when user has zero projects", async () => {
     projectsResult = [];
 
     render(await ProjectsPage());
@@ -104,7 +104,7 @@ describe("/projects page", () => {
       )
     ).toBeTruthy();
 
-    const createLink = screen.getByRole("link", { name: /Create a project/ });
+    const createLink = screen.getByRole("link", { name: /New project/ });
     expect(createLink.getAttribute("href")).toBe("/project/new");
 
     const connectLink = screen.getByRole("link", { name: "Connect dit" });

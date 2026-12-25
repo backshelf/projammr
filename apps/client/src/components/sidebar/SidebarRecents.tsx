@@ -1,19 +1,54 @@
 "use client";
 
+import type { MenuEntity } from "@/components/entity-menu/EntityContextMenu";
+import { usePins } from "@/components/pins/PinsProvider";
 import {
   RecentlyEdited,
+  ShowAllItem,
   type RecentItem,
 } from "@/components/sidebar/RecentlyEdited";
 import { SidebarCollectionItem } from "@/components/sidebar/SidebarCollectionItem";
+import { SidebarEntityItem } from "@/components/sidebar/SidebarEntityItem";
 import {
   orderCollections,
   recentNotes,
   recentTracks,
+  type PinnedItem,
 } from "@/components/sidebar/sidebar-lists";
 import { distinctArtwork } from "@/lib/art";
 import { useShellPolicy } from "@/lib/policies/provider";
-import type { CollectionSummary } from "@workspace/api/api";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import type { CollectionSummary, TrackSummary } from "@workspace/api/api";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { SidebarMenu } from "@workspace/ui/components/sidebar";
+
+type RecentTrack = Pick<
+  TrackSummary,
+  "id" | "title" | "artwork" | "archivedAt" | "lastSaveAt"
+>;
+
+const trackEntity = (
+  { id, title }: Pick<TrackSummary, "id" | "title">,
+  projectId: number
+): MenuEntity => ({
+  kind: "track",
+  id,
+  title,
+  href: hrefFromParsedRoute({ kind: "track", trackId: id }, projectId),
+});
+
+const collectionEntity = (
+  { id, title }: CollectionSummary,
+  projectId: number
+): MenuEntity => ({
+  kind: "collection",
+  id,
+  title,
+  href: hrefFromParsedRoute(
+    { kind: "collection", collectionId: id },
+    projectId
+  ),
+});
 
 type ListProps = { hrefAll: string; allLabel: string };
 
@@ -25,12 +60,72 @@ type ListProps = { hrefAll: string; allLabel: string };
  */
 export function SidebarRecentTracks({
   tracks,
-  ...list
+  projectId,
+  projectImage = null,
+  hrefAll,
+  allLabel,
 }: ListProps & {
-  tracks: (RecentItem & { archivedAt: string | null })[];
+  tracks: RecentTrack[];
+  projectId: number;
+  projectImage?: string | null;
 }) {
-  const items = recentTracks(tracks, useShellPolicy());
-  return <RecentlyEdited items={items} {...list} />;
+  const policy = useShellPolicy();
+  const format = useFormat();
+  const pins = usePins();
+  const recent = recentTracks(
+    tracks.filter(
+      ({ id, archivedAt }) =>
+        // An archived track is not under Pinned, so it keeps its place here.
+        archivedAt !== null || !pins?.isPinned({ kind: "track", id })
+    ),
+    policy
+  );
+  if (tracks.length === 0) return null;
+
+  return (
+    <SidebarMenu>
+      {recent.map((track) => (
+        <SidebarEntityItem
+          key={track.id}
+          entity={trackEntity(track, projectId)}
+          swatch={distinctArtwork(track.artwork, projectImage)}
+          hoverTitle={
+            track.lastSaveAt
+              ? `${track.title} · Last save ${format.relative(track.lastSaveAt)}`
+              : track.title
+          }
+        />
+      ))}
+      <ShowAllItem href={hrefAll} label={allLabel} />
+    </SidebarMenu>
+  );
+}
+
+/** What the viewer pinned in this project, in the order they pinned it. */
+export function SidebarPinned({
+  pinned,
+  projectId,
+  projectImage = null,
+}: {
+  pinned: PinnedItem[];
+  projectId: number;
+  projectImage?: string | null;
+}) {
+  return (
+    <SidebarMenu>
+      {pinned.map((item) => (
+        <SidebarEntityItem
+          key={`${item.kind}-${item.row.id}`}
+          entity={
+            item.kind === "track"
+              ? trackEntity(item.row, projectId)
+              : collectionEntity(item.row, projectId)
+          }
+          swatch={distinctArtwork(item.row.artwork, projectImage)}
+        />
+      ))}
+    </SidebarMenu>
+  );
 }
 
 export function SidebarRecentNotes({

@@ -5,6 +5,7 @@ import {
   inverseRelationLabel,
   relationLabel,
 } from "@/components/product-linking/RelationSelector";
+import { Highlight } from "@/components/search/Highlight";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   countColumn,
@@ -32,6 +33,8 @@ import { formatLufs } from "@workspace/ui/lib/loudness";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { Laptop } from "@backshelf/icons";
 import type { CustomField, Label, ListTrack } from "@workspace/api/api";
+import { keyParts } from "@workspace/session-diff/musical-key";
+import { Formatted } from "@workspace/ui/components/format-provider";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { createAppColumnHelper } from "@/components/tables/data-table-hook";
 
@@ -62,6 +65,51 @@ function relationText(rel: ListTrack["relations"][number]): string {
   return rel.direction === "from"
     ? relationLabel(rel.relationType.name, rel.otherTrack.title)
     : inverseRelationLabel(rel.relationType.name, rel.otherTrack.title);
+}
+
+type MusicRow = Pick<
+  ListTrack,
+  "key" | "keyTonic" | "keyScale" | "detectedKey" | "bpm" | "detectedBpm"
+>;
+
+/** A value heard in the audio rather than given by a person or a set: faint,
+ *  as the track page draws it, and said in words where faintness is not seen. */
+function Detected({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-ink-faint" title="Detected from the audio">
+      {children}
+      <span className="sr-only"> (detected)</span>
+    </span>
+  );
+}
+
+/** A listed track's key: its own, else the one detected in its audio. */
+export function TrackKey({ row }: { row: MusicRow }) {
+  return (
+    <Formatted>
+      {(format) => {
+        const own = format.key(row.keyTonic, row.keyScale);
+        if (own || !row.detectedKey) return own;
+        const { tonic, scale } = keyParts(row.detectedKey);
+        return <Detected>{format.key(tonic, scale)}</Detected>;
+      }}
+    </Formatted>
+  );
+}
+
+/** A listed track's tempo: its own, else the one detected in its audio. */
+export function TrackBpm({ row }: { row: MusicRow }) {
+  return (
+    <Formatted>
+      {(format) =>
+        row.bpm ? (
+          format.tempo(row.bpm)
+        ) : row.detectedBpm != null ? (
+          <Detected>{format.tempo(row.detectedBpm)}</Detected>
+        ) : null
+      }
+    </Formatted>
+  );
 }
 
 export function trackColumns(
@@ -121,7 +169,7 @@ export function trackColumns(
         id: "artists",
         header: "Artists",
         enableSorting: false,
-        cell: (info) => info.getValue().join(", "),
+        cell: (info) => <Highlight>{info.getValue().join(", ")}</Highlight>,
       }
     ),
     priorityColumn(columnHelper),
@@ -218,15 +266,15 @@ export function trackColumns(
       id: "key",
       header: "Key",
       size: 92,
-      value: (row) => row.key,
-      display: (row, format) => format.key(row.keyTonic, row.keyScale),
+      value: (row) => row.key ?? row.detectedKey,
+      display: (row) => <TrackKey row={row} />,
     }),
     textColumn(columnHelper, {
       id: "bpm",
       header: "BPM",
       size: 92,
-      value: (row) => row.bpm,
-      display: (row, format) => row.bpm && format.tempo(row.bpm),
+      value: (row) => row.bpm ?? row.detectedBpm,
+      display: (row) => <TrackBpm row={row} />,
     }),
     textColumn(columnHelper, {
       id: "lufs",

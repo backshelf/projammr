@@ -53,6 +53,7 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     pathname: "/project/1",
     projectId: null,
     route: { kind: "not-found" },
+    theme: "light",
     resolvedTheme: "light",
     setTheme: () => {},
     player: {
@@ -461,6 +462,17 @@ describe("resultHref", () => {
         1
       )
     ).toBe("/project/1#comments");
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 79,
+          parentType: "session",
+          parentId: 12,
+        }),
+        1
+      )
+    ).toBe("/project/1/session/12?setComment=79#comments");
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );

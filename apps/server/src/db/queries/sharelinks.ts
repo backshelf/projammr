@@ -47,6 +47,8 @@ type SharelinkTrackAudio = Omit<
   TrackAudio,
   | "primaryPinned"
   | "bouncedFromSaveId"
+  | "label"
+  | "note"
   | Exclude<LazyTrackAudioColumn, "audioPeaks">
 > &
   Pick<Asset, "name" | "type" | "size" | "assetPath"> & {
@@ -170,7 +172,12 @@ type SharelinkTrackWithArtwork = SharelinkTrack & {
 type SharelinkEntity = Sharelink["entityType"];
 
 const sharelinkTrackAudioSchema = trackAudioSchema
-  .omit({ primaryPinned: true, bouncedFromSaveId: true })
+  .omit({
+    primaryPinned: true,
+    bouncedFromSaveId: true,
+    label: true,
+    note: true,
+  })
   .extend({
     name: z.string(),
     type: z.string(),

@@ -36,6 +36,7 @@ import { rowIdOf } from "./row-id";
 import { useRowOrder } from "./row-order";
 import type { RowMenuRequest } from "./RowActions";
 import { useLoadedWindow } from "./use-loaded-window";
+import { TableSearchMatches } from "./search-match";
 import { useRowActions } from "./use-row-actions";
 import { RowCursorScope, useRowCursor } from "./use-row-cursor";
 import { useTableDelete } from "./use-table-delete";
@@ -406,7 +407,15 @@ export function DataTable<TData extends RowData, TChild = never>(
         >
           <RowCursorScope {...rowCursorScope} />
           <div>
-            {children}
+            <TableSearchMatches
+              query={view.urlState.state.globalFilter}
+              rows={data}
+              fieldsOf={props.searchedFields}
+              serverRead={view.serverDriven}
+              columnVisibility={view.columnVisibility}
+            >
+              {children}
+            </TableSearchMatches>
 
             <ConfirmDeleteDialog
               {...deletion.dialog}

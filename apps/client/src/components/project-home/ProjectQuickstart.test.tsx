@@ -15,6 +15,12 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+mock.module("@/components/audio-import/AudioImport", () => ({
+  ImportAudioButton: ({ children }: ComponentProps<"button">) => (
+    <button>{children}</button>
+  ),
+}));
+
 const { isProjectEmpty, ProjectQuickstart } =
   await import("./ProjectQuickstart");
 
@@ -46,8 +52,7 @@ describe("ProjectQuickstart", () => {
     const connectLink = screen.getByRole("link", { name: "Connect dit" });
     expect(connectLink.getAttribute("href")).toBe("/device");
 
-    const uploadLink = screen.getByRole("link", { name: "Upload audio" });
-    expect(uploadLink.getAttribute("href")).toBe("/project/5/track/new");
+    expect(screen.getByRole("button", { name: "Upload audio" })).toBeTruthy();
 
     const membersLink = screen.getByRole("link", { name: "Manage members" });
     expect(membersLink.getAttribute("href")).toBe(

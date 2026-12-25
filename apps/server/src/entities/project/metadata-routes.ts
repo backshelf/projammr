@@ -22,6 +22,7 @@ import {
   updatePriorityLevel,
   updatePriorityLevelSchema,
 } from "../../db/queries/priority-levels.js";
+import { getPins } from "../../db/queries/pins.js";
 import {
   createSavedView,
   deleteSavedView,
@@ -49,6 +50,7 @@ import {
   reorderRelationTypes,
 } from "../../db/queries/track-relation-types.js";
 import { labelSchema } from "../../db/schema/labels.js";
+import { pinSchema } from "../../db/schema/pins.js";
 import { scaleLevelSchema } from "../../db/schema/priority-levels.js";
 import { statusSchema } from "../../db/schema/statuses.js";
 import { rankedRelationTypeSchema } from "../../db/schema/track-relation-types.js";
@@ -72,6 +74,7 @@ const statusesSchema = z.array(statusSchema);
 const labelsSchema = z.array(labelSchema.extend({ counts: levelCountsSchema }));
 const scaleEntriesSchema = z.array(scaleEntrySchema);
 const relationTypeEntriesSchema = z.array(relationTypeEntrySchema);
+const pinsSchema = z.array(pinSchema);
 const savedViewsSchema = z.array(savedViewWithOwnerSchema);
 
 /** The caller a saved-view query acts for: whose views, at what rank. */
@@ -503,6 +506,22 @@ app.delete(
     await deleteSavedView(id, viewId, savedViewActor(c));
     return c.body(null, 204);
   }
+);
+
+app.get(
+  "/:id/pins",
+  describe(
+    "The project's tracks and collections the caller has pinned, oldest pin first",
+    { schema: pinsSchema, description: "Pins fetched" },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      pinsSchema,
+      await getPins(c.get("user").id, c.req.valid("param").id)
+    )
 );
 
 app.route("/", customFieldRoutes);

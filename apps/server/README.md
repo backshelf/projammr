@@ -14,23 +14,23 @@ bun run dev                 # bun --watch src/server.ts → http://localhost:808
 
 ### Environment
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | yes | — | PostgreSQL connection string |
-| `BETTER_AUTH_SECRET` | yes | — | Session cookie signing key; the server refuses to boot without one |
-| `NOTES_MASTER_KEY` | yes | — | Root of every note's key hierarchy, 32 bytes base64-encoded; the server refuses to boot without one, and losing it makes every note unreadable |
-| `BETTER_AUTH_URL` | no | `http://localhost:3000` | The browser-facing origin Better Auth is served from. In development that is the Next dev server, which proxies `/api` here. The OAuth issuer, its JWKS URL and the MCP resource derive from it |
-| `TRUSTED_ORIGINS` | no | `CLIENT_URL`, else `http://localhost:3000` | Comma-separated origins allowed to call the API with credentials; feeds both CORS and Better Auth |
-| `CLIENT_URL` | no | — | Fallback for `TRUSTED_ORIGINS` when it is unset |
-| `BASE_URL` | no | `http://localhost:8080` | Server URL advertised in the OpenAPI document |
-| `MAX_UPLOAD_MB` | no | `128` | Upload size cap for assets and images, in MiB, at most 2048 (the fixed transport ceiling the server reads bodies up to). The server holds a whole upload in memory, so a higher cap costs that much RAM per upload in flight |
-| `MEDIA_CONCURRENCY` | no | `2` | Background jobs running at once; each analysis spawns an ffmpeg child |
-| `JOB_RETRY_DELAY_MS` | no | `5000` | Delay before a failed job is retried, multiplied by the attempt number |
-| `DB_POOL_MAX` | no | `20` | Maximum PostgreSQL connections held by the pool |
-| `LOG_FORMAT` | no | readable lines | `json` writes one JSON object per line for a log aggregator |
-| `LOG_LEVEL` | no | `info` | Lowest level written: `debug`, `info`, `warn` or `error` |
-| `FFMPEG_PATH` | no | `./deps/ffmpeg/bin/ffmpeg` | The ffmpeg binary. Set it to `ffmpeg` when it is installed system-wide |
-| `MCP_DISABLED` | no | — | `1` turns the MCP endpoint and its OAuth provider off outright (typegen sets it, since it runs without a database) |
+| Variable             | Required | Default                                    | Purpose                                                                                                                                                                                                                      |
+| -------------------- | -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`       | yes      | —                                          | PostgreSQL connection string                                                                                                                                                                                                 |
+| `BETTER_AUTH_SECRET` | yes      | —                                          | Session cookie signing key; the server refuses to boot without one                                                                                                                                                           |
+| `NOTES_MASTER_KEY`   | yes      | —                                          | Root of every note's key hierarchy, 32 bytes base64-encoded; the server refuses to boot without one, and losing it makes every note unreadable                                                                               |
+| `BETTER_AUTH_URL`    | no       | `http://localhost:3000`                    | The browser-facing origin Better Auth is served from. In development that is the Next dev server, which proxies `/api` here. The OAuth issuer, its JWKS URL and the MCP resource derive from it                              |
+| `TRUSTED_ORIGINS`    | no       | `CLIENT_URL`, else `http://localhost:3000` | Comma-separated origins allowed to call the API with credentials; feeds both CORS and Better Auth                                                                                                                            |
+| `CLIENT_URL`         | no       | —                                          | Fallback for `TRUSTED_ORIGINS` when it is unset                                                                                                                                                                              |
+| `BASE_URL`           | no       | `http://localhost:8080`                    | Server URL advertised in the OpenAPI document                                                                                                                                                                                |
+| `MAX_UPLOAD_MB`      | no       | `128`                                      | Upload size cap for assets and images, in MiB, at most 2048 (the fixed transport ceiling the server reads bodies up to). The server holds a whole upload in memory, so a higher cap costs that much RAM per upload in flight |
+| `MEDIA_CONCURRENCY`  | no       | `2`                                        | Background jobs running at once; each analysis spawns an ffmpeg child                                                                                                                                                        |
+| `JOB_RETRY_DELAY_MS` | no       | `5000`                                     | Delay before a failed job is retried, multiplied by the attempt number                                                                                                                                                       |
+| `DB_POOL_MAX`        | no       | `20`                                       | Maximum PostgreSQL connections held by the pool                                                                                                                                                                              |
+| `LOG_FORMAT`         | no       | readable lines                             | `json` writes one JSON object per line for a log aggregator                                                                                                                                                                  |
+| `LOG_LEVEL`          | no       | `info`                                     | Lowest level written: `debug`, `info`, `warn` or `error`                                                                                                                                                                     |
+| `FFMPEG_PATH`        | no       | `./deps/ffmpeg/bin/ffmpeg`                 | The ffmpeg binary. Set it to `ffmpeg` when it is installed system-wide                                                                                                                                                       |
+| `MCP_DISABLED`       | no       | —                                          | `1` turns the MCP endpoint and its OAuth provider off outright (typegen sets it, since it runs without a database)                                                                                                           |
 
 ### Media binaries
 
@@ -46,15 +46,15 @@ deps/ffmpeg/bin/ffmpeg
 
 ## Scripts
 
-| Script | What it does |
-| --- | --- |
-| `bun run dev` | Hot-reloading dev server via `bun --watch` |
-| `bun run build` | `bun build` → `dist/server.js` and `dist/migrate.js` |
-| `bun run start` | Run the built server |
-| `bun run test` | `bun test` (one file per concern, needs a live database) |
-| `bun run typegen` | Write the OpenAPI document into `packages/api` (offline, no database) |
-| `bun run generate` | Drizzle Kit: generate a migration from schema changes |
-| `bun run migrate` | `src/db/migrate.ts`: apply pending migrations |
+| Script             | What it does                                                          |
+| ------------------ | --------------------------------------------------------------------- |
+| `bun run dev`      | Hot-reloading dev server via `bun --watch`                            |
+| `bun run build`    | `bun build` → `dist/server.js` and `dist/migrate.js`                  |
+| `bun run start`    | Run the built server                                                  |
+| `bun run test`     | `bun test` (one file per concern, needs a live database)              |
+| `bun run typegen`  | Write the OpenAPI document into `packages/api` (offline, no database) |
+| `bun run generate` | Drizzle Kit: generate a migration from schema changes                 |
+| `bun run migrate`  | `src/db/migrate.ts`: apply pending migrations                         |
 
 Run one test file or pattern directly:
 
@@ -188,8 +188,8 @@ bulk patch and delete, label and attachment routes from `src/routes/generic.ts` 
   `/summary` (light rows for sidebars and pickers); prefer `/summary` for lists, the heavy endpoints are far larger.
 - Uploads are multipart to `POST /api/assets/upload` and `POST /api/images/upload`; `GET /api/uploads/limits`
   reports the cap. Attachments are separate JSON calls that link an existing `assetId` to an entity.
-- A track's audio versions: `POST /tracks/:id/audios` links assets (idempotent, resequences versions, queues
-  analysis), `/track-audios/:id/measures/:measure` serves the lazy measurement columns, `/track-audios/:id/diff/:otherId`
+- A track's audio versions: `POST /tracks/:id/audios` links assets (idempotent, queues analysis; a version keeps its number
+  for good), `PATCH /track-audios/:id` sets its label and note, `/track-audios/:id/measures/:measure` serves the lazy measurement columns, `/track-audios/:id/diff/:otherId`
   the comparison between two versions.
 - Sessions: `/sessions/:id/saves` and `/projects/:id/saves` read a session's saves back; `/projects/:id/heatmap`
   and `/me/heatmap` count them by day; `/projects/:id/plugins` inventories the devices they name.

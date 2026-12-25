@@ -41,6 +41,7 @@ describe("notes routes", () => {
     const cases: [string, string, RequestInit?][] = [
       ["GET", "/notes"],
       ["POST", "/notes", { body: JSON.stringify({ body: doc("x") }) }],
+      ["GET", "/notes/search?q=x"],
       ["GET", "/notes/1"],
       ["GET", "/notes/1/text"],
       ["PATCH", "/notes/1", { body: JSON.stringify({ version: 1 }) }],
@@ -98,6 +99,47 @@ describe("notes routes", () => {
       (await request("owner", `/notes/${note.id}`, { method: "DELETE" })).status
     ).toBe(204);
     expect((await request("owner", `/notes/${note.id}`)).status).toBe(404);
+  });
+
+  it("searches the whole of the caller's own notes and answers the line that matches", async () => {
+    const trackId = await mkTrack("Lyrics Search");
+    const note = await createNote(
+      "owner",
+      doc("Verse", "first", "second", "under my Umbrella tonight"),
+      trackId
+    );
+    const find = async (caller: Writer, q: string) => {
+      const res = await request(
+        caller,
+        `/notes/search?q=${encodeURIComponent(q)}`
+      );
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    expect(await find("owner", "umbrella")).toEqual([
+      { id: note.id, line: "under my Umbrella tonight" },
+    ]);
+    // Words on different lines still name the note.
+    expect(await find("owner", "umbrella verse")).toEqual([
+      { id: note.id, line: "Verse" },
+    ]);
+    expect(await find("owner", "")).toEqual([]);
+    expect(await find("editor", "umbrella")).toEqual([]);
+
+    // A linked note is the track's lyrics, for everyone who can read the track.
+    const search = await request(
+      "viewer",
+      `/projects/${suite.projectId}/search?q=umbrella+tonight`
+    );
+    expect(await search.json()).toMatchObject([
+      {
+        type: "track",
+        id: trackId,
+        matchedField: "lyrics",
+        snippet: "under my Umbrella tonight",
+      },
+    ]);
   });
 
   it("answers 409 for a stale optimistic-lock version without overwriting", async () => {

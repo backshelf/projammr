@@ -38,7 +38,16 @@ mock.module("next/link", () => ({
 }));
 
 const clientGetCollectionTrackSummaries = mock();
-mock.module("@/lib/client-api", () => ({ clientGetCollectionTrackSummaries }));
+const clientApi = await import("@/lib/client-api");
+mock.module("@/lib/client-api", () => ({
+  ...clientApi,
+  clientGetCollectionTrackSummaries,
+}));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: ({ title }: { title?: string }) => (
+    <button type="button">{`Play ${title}`}</button>
+  ),
+}));
 
 const { SidebarCollectionItem } = await import("./SidebarCollectionItem");
 const { applyMutation, defineMutation } = await import("@/lib/mutation");

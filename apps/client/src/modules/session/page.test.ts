@@ -255,7 +255,7 @@ describe("SessionPage", () => {
         projectId: 7,
         collectionId: 3,
         sessionId: 10,
-        searchParams: { branch: "chorus" },
+        searchParams: { branch: "chorus", setComment: "77" },
       });
 
       sessionDeferred.resolve(
@@ -266,7 +266,7 @@ describe("SessionPage", () => {
       );
 
       await expect(pagePromise).rejects.toMatchObject({
-        url: "/project/7/collection/3/track/99?studio=overview&session=10&branch=chorus",
+        url: "/project/7/collection/3/track/99?studio=overview&session=10&branch=chorus&setComment=77",
       });
       expect(getProjectSamples).not.toHaveBeenCalled();
 

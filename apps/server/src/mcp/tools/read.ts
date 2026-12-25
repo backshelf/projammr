@@ -481,10 +481,11 @@ const searchTool = defineTool({
   name: "search",
   title: "Search a project",
   description:
-    "Hybrid trigram and substring search over a project's collections, tracks " +
-    "(including artists, labels, notes, and linked lyrics), sessions, repos, " +
-    "commits, plugins, samples, comments, and assets. Ranked live-first by " +
-    "group priority and match relevance.",
+    "Searches a project's collections, tracks (including artists, labels, " +
+    "status, tempo, key, notes, and linked lyrics), sessions, repos, commits, " +
+    "plugins, samples, comments, and assets for the query's words, and by " +
+    "similar spelling when nothing holds them. Ranked live-first by group " +
+    "priority and match relevance.",
   scope: "read",
   auth: {
     kind: "project",

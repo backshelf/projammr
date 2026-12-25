@@ -1,5 +1,6 @@
 "use client";
 
+import { useAudioImport } from "@/components/audio-import/audio-import-context";
 import { TrackForm } from "@/components/forms/TrackForm";
 import { TrackPicker } from "@/components/product-linking/pickers";
 import { Plus } from "@backshelf/icons";
@@ -46,6 +47,7 @@ export function AddTrackMenu({
   trigger?: "icon" | "add-line";
 }) {
   const [open, setOpen] = useState<"new" | "existing" | null>(null);
+  const audioImport = useAudioImport();
 
   return (
     <>
@@ -78,6 +80,11 @@ export function AddTrackMenu({
           <DropdownMenuItem onSelect={() => setOpen("existing")}>
             Existing track
           </DropdownMenuItem>
+          {audioImport && (
+            <DropdownMenuItem onSelect={audioImport.openPicker}>
+              Import audio…
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

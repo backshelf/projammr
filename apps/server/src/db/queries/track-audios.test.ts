@@ -29,7 +29,8 @@ import { assets } from "../schema/assets.js";
 import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
 import { projects } from "../schema/projects.js";
-import { ROOT_NOTES, sessions } from "../schema/sessions.js";
+import { ROOT_NOTES } from "../schema/musical-key.js";
+import { sessions } from "../schema/sessions.js";
 import { trackAudioFeatures } from "../schema/track-audio-analysis.js";
 import {
   trackAudioLazyColumns,
@@ -501,7 +502,7 @@ describe("asset deletes repair the versions they cascade away", () => {
       .where(eq(trackAudios.trackId, trackId))
       .orderBy(trackAudios.version);
 
-  it("renumbers the track and diffs the new neighbours when a middle version is removed as a duplicate", async () => {
+  it("diffs the new neighbours when a middle version is removed as a duplicate, and keeps their numbers", async () => {
     const trackId = await makeTrack("Duplicate Gap");
     const folder = `/Users/producer/Bounces/dup-gap-${crypto.randomUUID()}/`;
     const bounceAt = Date.UTC(2026, 0, 1, 12);
@@ -532,7 +533,7 @@ describe("asset deletes repair the versions they cascade away", () => {
 
     expect(await versionsOf(trackId)).toEqual([
       { id: v1!, version: 1 },
-      { id: v3!, version: 2 },
+      { id: v3!, version: 3 },
     ]);
     expect(await diffStored(v1!, v3!)).toBe(true);
   });
@@ -550,7 +551,7 @@ describe("asset deletes repair the versions they cascade away", () => {
 
     expect(await versionsOf(trackId)).toEqual([
       { id: v1!, version: 1 },
-      { id: v3!, version: 2 },
+      { id: v3!, version: 3 },
     ]);
     expect(await diffStored(v1!, v3!)).toBe(true);
   });
@@ -588,7 +589,7 @@ describe("asset deletes repair the versions they cascade away", () => {
     ] as const) {
       expect(await versionsOf(trackId)).toEqual([
         { id: first, version: 1 },
-        { id: last, version: 2 },
+        { id: last, version: 4 },
       ]);
       expect(await diffStored(first, last)).toBe(true);
     }
@@ -1273,54 +1274,46 @@ describe("analyseTrackAudio lock-time re-read invariants", () => {
     }
   });
 
-  it("writes consecutive diffs against freshly locked versions after concurrent resequencing", async () => {
-    const trackId = await makeTrack("Resequence During Decode");
-    const assetNewer = await makeAudioAsset("reseq-newer.wav", 2, 554);
-    const assetOlder = await makeAudioAsset("reseq-older.wav", 2, 440);
-    await db
-      .update(assets)
-      .set({ localFileCreatedAt: new Date("2026-06-02T00:00:00Z") })
-      .where(eq(assets.id, assetNewer));
-    await db
-      .update(assets)
-      .set({ localFileCreatedAt: new Date("2026-06-01T00:00:00Z") })
-      .where(eq(assets.id, assetOlder));
+  it("diffs against a version linked while an earlier one was still decoding", async () => {
+    const trackId = await makeTrack("Link During Decode");
+    const assetFirst = await makeAudioAsset("decode-first.wav", 2, 554);
+    const assetSecond = await makeAudioAsset("decode-second.wav", 2, 440);
 
     const prevConcurrency = mediaQueue.concurrency;
     mediaQueue.setConcurrency(Math.max(2, prevConcurrency));
 
-    const newerStarted = gate();
-    const newerRelease = gate();
+    const firstStarted = gate();
+    const firstRelease = gate();
     audioAnalysis.analyseAudioInWorker.mockImplementation(
       async (file, options) => {
-        if (file.endsWith("reseq-newer.wav")) {
-          newerStarted.open();
-          await newerRelease.opened;
+        if (file.endsWith("decode-first.wav")) {
+          firstStarted.open();
+          await firstRelease.opened;
         }
         return actualAudioAnalysis.analyseAudioInWorker(file, options);
       }
     );
 
     try {
-      const linkedNewer = await linkTrackAudios(trackId, [assetNewer]);
-      const newerAudioId = linkedNewer.audios[0]!.id;
+      const linkedFirst = await linkTrackAudios(trackId, [assetFirst]);
+      const firstAudioId = linkedFirst.audios[0]!.id;
+      await firstStarted.opened;
 
-      // Newer audio starts decoding while at version 1.
-      await newerStarted.opened;
-
-      // Linking an older file resequences older -> v1 and newer -> v2.
-      const linkedOlder = await linkTrackAudios(trackId, [assetOlder]);
-      const olderAudioId = linkedOlder.audios.find(
-        (a) => a.assetId === assetOlder
+      // The second version is analysed while the first is still decoding, so
+      // only the first's own write can store the diff between them.
+      const linkedSecond = await linkTrackAudios(trackId, [assetSecond]);
+      const secondAudioId = linkedSecond.audios.find(
+        (a) => a.assetId === assetSecond
       )!.id;
-      await settleJobs(linkedOlder.analysisJobIds);
+      await settleJobs(linkedSecond.analysisJobIds);
+      expect(await diffStored(firstAudioId, secondAudioId)).toBe(false);
 
-      newerRelease.open();
-      await settleJobs(linkedNewer.analysisJobIds);
+      firstRelease.open();
+      await settleJobs(linkedFirst.analysisJobIds);
 
-      expect(await diffStored(olderAudioId, newerAudioId)).toBe(true);
+      expect(await diffStored(firstAudioId, secondAudioId)).toBe(true);
     } finally {
-      newerRelease.open();
+      firstRelease.open();
       mediaQueue.setConcurrency(prevConcurrency);
       audioAnalysis.analyseAudioInWorker.mockImplementation(
         actualAudioAnalysis.analyseAudioInWorker

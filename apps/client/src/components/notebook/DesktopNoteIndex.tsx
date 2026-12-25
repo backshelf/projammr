@@ -13,6 +13,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -30,12 +31,16 @@ export function DesktopNoteIndex({
   loadError?: string | null;
 }) {
   const isMobile = useIsMobile();
+  // While hydrating, `isMobile` is the server's guess from the request, and
+  // acting on a wrong one would take a phone away from its list.
+  const hydrated = useHydrated();
   const router = useRouter();
 
   useEffect(() => {
-    if (loadError !== null || latestNoteId === null || isMobile) return;
+    if (!hydrated || isMobile) return;
+    if (loadError !== null || latestNoteId === null) return;
     router.replace(noteHref(latestNoteId));
-  }, [isMobile, latestNoteId, loadError, router]);
+  }, [hydrated, isMobile, latestNoteId, loadError, router]);
 
   if (loadError !== null) {
     return (

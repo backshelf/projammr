@@ -1,6 +1,6 @@
 "use client";
 
-import { mastheadTitle } from "@/components/masthead/Masthead";
+import { mastheadTitle } from "@/components/masthead/masthead-title";
 import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import {
   SecondaryControls,

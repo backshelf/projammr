@@ -5,8 +5,8 @@ import { optionsOf } from "../options.js";
 /**
  * Every kind of delete that can ask before it runs, named by what goes and
  * where from: `file` is a row of the project's Files table, `attachment` a
- * file deleted from the list on an entity's page, `audioVersion` a file
- * deleted from a track's audio versions.
+ * file deleted from the list on an entity's page, `audioVersion` a
+ * version removed from a track, or its file deleted from the versions list.
  */
 export const DELETE_KINDS = [
   "project",

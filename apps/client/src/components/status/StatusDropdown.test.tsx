@@ -100,6 +100,16 @@ describe("StatusDropdown", () => {
     );
   });
 
+  it("links an editor to the project's statuses from the menu", async () => {
+    renderDropdown();
+    await openMenu();
+
+    const manage = await screen.findByText("Manage statuses");
+    expect(manage.closest("a")?.getAttribute("href")).toBe(
+      "/settings/project/1/statuses"
+    );
+  });
+
   it("words the failure with the kind's noun", async () => {
     patchField.mockResolvedValue({ error: "a status from another project" });
     renderDropdown({ targetKind: "collection" });

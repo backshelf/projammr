@@ -35,6 +35,9 @@ describe("GET /projects/:id/export", () => {
     await send("PATCH", `/tracks/${first}`, {
       artists: ["Ada", "Bo"],
       notes: paragraph("Needs a new bridge"),
+      tempo: "92.5",
+      rootNote: "F#",
+      scale: "Minor",
     });
     await send("POST", "/notes", {
       trackId: first,
@@ -63,7 +66,7 @@ describe("GET /projects/:id/export", () => {
       project: { id: number };
       statuses: unknown[];
       collections: { id: number; trackIds: number[] }[];
-      tracks: { id: number; archivedAt: string | null; lyrics: string }[];
+      tracks: { id: number; archivedAt: string | null }[];
     };
     expect(json.project.id).toBe(suite.projectId!);
     expect(json.statuses.length).toBeGreaterThan(0);
@@ -73,9 +76,20 @@ describe("GET /projects/:id/export", () => {
     const archived = json.tracks.find((t) => t.id === second);
     expect(typeof archived?.archivedAt).toBe("string");
 
-    expect(files.get("tracks.csv")).toContain(
-      `${first},"Slow, Low?","Ada, Bo"`
-    );
+    // The key and tempo are the track's own: it has no set to take them from.
+    expect(json.tracks.find((t) => t.id === first)).toMatchObject({
+      tempo: "92.5",
+      rootNote: "F#",
+      scale: "Minor",
+      key: "F# Minor",
+      bpm: "92.5",
+    });
+    const row = files
+      .get("tracks.csv")!
+      .split("\r\n")
+      .find((line) => line.startsWith(`${first},`));
+    expect(row).toStartWith(`${first},"Slow, Low?","Ada, Bo"`);
+    expect(row).toContain(",F# Minor,92.5,");
     expect(files.get("running-orders.csv")).toContain(
       `${collectionId},EP,1,${second},Outro\r\n` +
         `${collectionId},EP,2,${first},"Slow, Low?"\r\n`

@@ -1,4 +1,5 @@
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { usePins } from "@/components/pins/PinsProvider";
 import { rowActionTargetIds } from "@/components/tables/row-action-target";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import type { RowData } from "@tanstack/react-table";
@@ -90,6 +91,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
 }: RowActionsState<TData, TChild>) {
   const router = useRouter();
   const copyText = useCopyText();
+  const pins = usePins();
   const { undoWindowMs } = useFeedbackPolicy();
 
   return useCallback(
@@ -151,8 +153,17 @@ export function useRowActions<TData extends RowData, TChild = never>({
         return () => void move(rowId, overId);
       };
 
+      const subject = rowActions?.play?.(row);
+
       return {
-        playback: rowActions?.play?.(row),
+        playback: subject,
+        pin:
+          pins && subject && !many
+            ? {
+                pinned: pins.isPinned(subject),
+                onToggle: () => pins.togglePin(subject),
+              }
+            : undefined,
         statuses: orderedStatuses,
         collections: bulkCollections,
         priorityLevels: bulkPriorityLevels,
@@ -316,6 +327,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
       router,
       copyText,
       undoWindowMs,
+      pins,
     ]
   );
 }

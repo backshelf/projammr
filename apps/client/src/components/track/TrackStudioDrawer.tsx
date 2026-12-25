@@ -1,5 +1,7 @@
 "use client";
 
+import { SetComments } from "@/components/comments/SetComments";
+import { SET_COMMENT_PARAM } from "@/lib/set-comment";
 import { setSessionMain } from "@/actions/sessions";
 import { TRACK_STUDIO_SCOPE } from "@/components/commands/entity";
 import { useCommandScope } from "@/components/commands/provider";
@@ -318,6 +320,7 @@ export function TrackStudioDrawer({
       from: null,
       to: null,
       checkpoints: null,
+      [SET_COMMENT_PARAM]: null,
     });
   }, [write]);
 
@@ -1602,6 +1605,14 @@ export function TrackStudioDrawer({
                           </CollapsibleContent>
                         </Collapsible>
                       )}
+
+                      <SetComments
+                        key={session.id}
+                        sessionId={session.id}
+                        commentId={
+                          Number(searchParams.get(SET_COMMENT_PARAM)) || null
+                        }
+                      />
                     </TabsContent>
 
                     <TabsContent value="history" className="space-y-6">

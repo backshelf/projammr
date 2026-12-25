@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as clientApi from "@/lib/client-api";
 import { ENTITY_COMMANDS } from "@/components/commands/entity";
 import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
@@ -409,6 +409,30 @@ mock.module("@/lib/client-api", () => ({
   getSessionDeepDiff: getSessionDeepDiffMock,
 }));
 
+const commentsMock = mock(async () => [
+  {
+    id: 77,
+    parentId: null,
+    content: "printing them tonight",
+    targetType: "session",
+    targetId: 812,
+    positionMs: null,
+    createdAt: "2026-09-14T10:00:00.000Z",
+    resolvedAt: null,
+    replies: [],
+    user: { id: "u2", name: "Ada" },
+    viewerCan: { amend: false, resolve: false },
+  },
+]);
+mock.module("@/actions/comments", () => ({
+  createComment: mock(),
+  deleteComment: mock(),
+  getCommentsForTarget: commentsMock,
+  reopenComment: mock(),
+  resolveComment: mock(),
+  updateComment: mock(),
+}));
+
 const realCommitLog = await import("@workspace/ui/lib/commit-log");
 const buildCommitsSpy = mock(realCommitLog.buildCommits);
 mock.module("@workspace/ui/lib/commit-log", () => ({
@@ -632,6 +656,22 @@ describe("TrackStudioDrawer", () => {
     );
   });
 
+  it("shows the set's comments and takes the reader to the one asked for", async () => {
+    const scrolled = spyOn(Element.prototype, "scrollIntoView");
+    try {
+      renderDrawer({ search: "studio=overview&session=812&setComment=77" });
+
+      const comment = await screen.findByText("printing them tonight");
+      expect(commentsMock).toHaveBeenCalledWith("session", 812);
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect((scrolled.mock.contexts[0] as Element).contains(comment)).toBe(
+        true
+      );
+    } finally {
+      scrolled.mockRestore();
+    }
+  });
+
   it("does not duplicate saves/commits fetches when switching overview -> history or opening history directly", async () => {
     const { rerender } = renderDrawer({
       search: "studio=overview&session=812",
@@ -675,7 +715,9 @@ describe("TrackStudioDrawer", () => {
       {
         saveId: 90,
         sessionId: 812,
+        sessionName: "Coast Road.als",
         savedAt: "2026-09-14T10:00:00.000Z",
+        newer: null,
         commit: {
           id: 41,
           message: "added strings",

@@ -1,5 +1,6 @@
 import type { SearchResult } from "@/components/command-palette/use-search";
 import { ENTITIES } from "@/entities";
+import { SET_COMMENT_PARAM } from "@/lib/set-comment";
 import { settingsHref } from "@/lib/settings/href";
 import { hrefFromParsedRoute } from "@/lib/utils";
 
@@ -73,10 +74,14 @@ export function resultHref(result: SearchResult, projectId: number): string {
         const qs = params.toString();
         return qs ? `${base}?${qs}` : `${base}#comments`;
       }
+      // A set linked to a track opens in the track's studio drawer, which the
+      // session page redirects to with the comment to show.
+      const asked =
+        targetType === "session" ? `?${SET_COMMENT_PARAM}=${result.id}` : "";
       return `${hrefFromParsedRoute(
         ENTITIES[targetType].pageRoute(targetId, {}),
         projectId
-      )}#comments`;
+      )}${asked}#comments`;
     }
     case "session":
       return hrefFromParsedRoute(

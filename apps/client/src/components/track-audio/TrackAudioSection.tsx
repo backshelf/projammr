@@ -25,6 +25,7 @@ import { DuplicateFlag } from "@/components/track-audio/DuplicateFlag";
 import { FromCommitLink } from "@/components/track-audio/FromCommitLink";
 import { LoudnessLabel } from "@/components/track-audio/LoudnessLabel";
 import { MeasureStack } from "@/components/track-audio/MeasureStack";
+import { NewerCommitsLink } from "@/components/track-audio/NewerCommitsLink";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioDialog } from "@/components/track-audio/TrackAudioDialog";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
@@ -37,10 +38,15 @@ import {
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
 import { useSelectedStrips } from "@/components/track-audio/use-selected-strips";
 import { swapVersion } from "@/components/track-audio/use-version-switch";
-import { duplicateOfVersion } from "@/components/track-audio/version-rows";
+import {
+  audioDate,
+  duplicateOfVersion,
+} from "@/components/track-audio/version-rows";
+import { useVersionUploads } from "@/components/track-audio/version-uploads-context";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
+import { UploadRows } from "@/components/uploads/use-upload-queue";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import {
   ChevronRight,
@@ -51,6 +57,8 @@ import {
   Upload,
 } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
+import { AUDIO_ACCEPT } from "@workspace/api/lib/upload";
+import { DropZone } from "@workspace/ui/components/drop-zone";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +66,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
 import { m } from "@workspace/ui/lib/motion";
@@ -74,6 +83,8 @@ function VersionOverflowMenu({
   title,
   playable,
   canEdit,
+  onUpload,
+  onEditWords,
   onShare,
   onManage,
 }: {
@@ -81,6 +92,8 @@ function VersionOverflowMenu({
   title: string;
   playable: MusicPlayerTrack;
   canEdit: boolean;
+  onUpload?: () => void;
+  onEditWords?: () => void;
   onShare: () => void;
   onManage: () => void;
 }) {
@@ -108,6 +121,15 @@ function VersionOverflowMenu({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {onUpload && (
+            <>
+              <DropdownMenuItem onSelect={onUpload}>
+                <Upload aria-hidden />
+                Upload new version…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onSelect={() => void queueNext()}>
             Play next
           </DropdownMenuItem>
@@ -126,6 +148,11 @@ function VersionOverflowMenu({
                 <LinkIcon aria-hidden />
                 Share
               </DropdownMenuItem>
+              {onEditWords && (
+                <DropdownMenuItem onSelect={onEditWords}>
+                  Label and note…
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onManage}>
                 Manage versions…
               </DropdownMenuItem>
@@ -156,7 +183,9 @@ export function TrackAudioSection({
   const canEdit = useProjectRole()?.can("editor") ?? false;
   const [manageOpen, setManageOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  useEntityKey("upload", () => setManageOpen(true), canEdit);
+  const uploads = useVersionUploads();
+  const format = useFormat();
+  useEntityKey("upload", () => uploads?.openPicker(), uploads !== null);
 
   const store = useMusicPlayerStore();
   const { playAt, endCompare, retry } = usePlayerActions();
@@ -361,6 +390,7 @@ export function TrackAudioSection({
                   audios={audios}
                   selectedAudioId={selected.id}
                   onSelect={handleSelect}
+                  onUpload={uploads?.openPicker}
                   onManage={canEdit ? () => setManageOpen(true) : undefined}
                 >
                   <button
@@ -381,6 +411,9 @@ export function TrackAudioSection({
                     </span>
                   </button>
                 </TrackAudioDropdown>
+                <span className="shrink-0 whitespace-nowrap text-ink-soft tabular-nums">
+                  {format.date(audioDate(selected.asset))}
+                </span>
 
                 {selected.isPrimary && selected.primaryPinned && (
                   <span
@@ -408,10 +441,7 @@ export function TrackAudioSection({
                 </span>
 
                 <span className="shrink-0">
-                  <LoudnessLabel
-                    lufs={selected.lufs}
-                    truePeakDb={selected.truePeakDb}
-                  />
+                  <LoudnessLabel audio={selected} />
                 </span>
 
                 {selected.analysisOutstanding && (
@@ -430,6 +460,16 @@ export function TrackAudioSection({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:max-w-full phone:min-w-0 phone:shrink phone:flex-wrap phone:border-l-0 phone:pl-0">
+                {uploads && (
+                  <button
+                    type="button"
+                    onClick={uploads.openPicker}
+                    className={cn(AUDIO_PILL, "whitespace-nowrap")}
+                  >
+                    <Upload aria-hidden />
+                    New version
+                  </button>
+                )}
                 {durationMs > 0 && (
                   <button
                     type="button"
@@ -465,15 +505,32 @@ export function TrackAudioSection({
                   title={title}
                   playable={selectedPlayable}
                   canEdit={canEdit}
+                  onUpload={uploads?.openPicker}
+                  onEditWords={
+                    uploads ? () => uploads.editWords(selected) : undefined
+                  }
                   onShare={() => setShareOpen(true)}
                   onManage={() => setManageOpen(true)}
                 />
               </div>
             </div>
 
-            {selected.bouncedFrom?.commit?.message && (
-              <div className="flex min-w-0 items-center font-mono text-micro text-ink-soft/85">
+            {(selected.label || selected.note) && (
+              <p className="max-w-[72ch] text-small text-pretty [overflow-wrap:anywhere] text-ink-soft">
+                {selected.label && (
+                  <strong className="font-medium text-ink">
+                    {selected.label}
+                  </strong>
+                )}
+                {selected.label && selected.note && ": "}
+                {selected.note}
+              </p>
+            )}
+
+            {selected.bouncedFrom && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 font-mono text-micro text-ink-soft/85">
                 <FromCommitLink audio={selected} trackId={trackId} />
+                <NewerCommitsLink audio={selected} trackId={trackId} />
               </div>
             )}
           </div>
@@ -496,16 +553,16 @@ export function TrackAudioSection({
             </HeightReveal>
           )}
         </>
-      ) : canEdit ? (
-        <button
-          type="button"
-          onClick={() => setManageOpen(true)}
+      ) : uploads ? (
+        <DropZone
+          onFiles={uploads.uploadVersions}
+          accept={AUDIO_ACCEPT}
+          multiple
+
           className={cn(
-            "group flex w-full cursor-pointer items-center justify-between gap-4 rounded-sm",
-            "border border-dashed border-[color-mix(in_oklab,var(--ink)_24%,transparent)]",
-            "bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] px-4 py-3.5 text-left backdrop-blur-xs motion-ink",
-            "hover:border-art/70 hover:bg-[color-mix(in_oklab,var(--paper)_60%,transparent)]",
-            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-art"
+            "group flex w-full items-center justify-between gap-4 rounded-sm",
+            "border-[color-mix(in_oklab,var(--ink)_24%,transparent)]",
+            "bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] px-4 py-3.5 text-left backdrop-blur-xs"
           )}
         >
           <span className="flex min-w-0 items-center gap-3">
@@ -514,18 +571,22 @@ export function TrackAudioSection({
             </span>
             <span className="min-w-0">
               <span className="block text-small font-medium text-ink">
-                Add a version
+                Drop the first version here, or choose a file
               </span>
               <span className="block truncate font-mono text-micro text-ink-soft">
-                WAV · FLAC · MP3 · AIFF — loudness, key, BPM &amp; spectrogram
+                WAV · FLAC · MP3 · AIFF · M4A · AAC · OGG
               </span>
             </span>
           </span>
           <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong px-2.5 font-mono text-micro text-ink-soft motion-ink group-hover:border-ink-faint group-hover:text-ink phone:hidden">
             Upload
           </span>
-        </button>
+        </DropZone>
       ) : null}
+
+      {/* One place whichever branch is above, so a row that is following its
+          analysis is not remounted when the first version arrives. */}
+      {uploads && <UploadRows queue={uploads.queue} className="mt-3" />}
 
       {canEdit && (
         <>

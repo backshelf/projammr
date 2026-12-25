@@ -3,6 +3,7 @@
 import { LoudnessReading } from "@workspace/ui/components/loudness/loudness-reading";
 import { LiveLoudnessScale } from "@/components/loudness/LiveLoudnessScale";
 import { LoudnessUnit } from "@workspace/ui/components/loudness/loudness-unit";
+import { AnalysisStatus } from "@/components/track-audio/AnalysisStatus";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { formatTruePeakValue } from "@workspace/ui/lib/loudness";
@@ -37,9 +38,13 @@ export function TrackLoudness({ trackId }: { trackId: number }) {
       >
         LOUDNESS
       </RailLabel>
-      {lufs == null ? (
-        <div className="text-small text-ink-soft italic">measuring…</div>
-      ) : (
+      {selected && lufs == null ? (
+        <AnalysisStatus
+          key={selected.id}
+          audio={selected}
+          className="text-small text-ink-soft italic"
+        />
+      ) : lufs == null ? null : (
         <LoudnessReading lufs={lufs} format={format}>
           <LoudnessUnit unit="LUFS" />
           {selected?.truePeakDb != null && (

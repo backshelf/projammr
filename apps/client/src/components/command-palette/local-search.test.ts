@@ -85,6 +85,21 @@ describe("local-search", () => {
     expect(hits.projects.map((p) => p.item.id)).toEqual([2]);
   });
 
+  it("finds a track by the status, tempo and key its row prints", () => {
+    const status = { name: "Mastering", colourHex: "", percentage: 80 };
+    const index = {
+      ...RECENTS,
+      indexTracks: RECENTS.indexTracks?.map((track) =>
+        track.id === 10 ? { ...track, status } : track
+      ),
+    };
+    for (const query of ["mastering", "124 bpm", "f# minor"]) {
+      expect(
+        searchLocalIndex(index, 1, query).projectResults.map((r) => r.id)
+      ).toEqual([10]);
+    }
+  });
+
   it("merges local and remote hits without duplicates, enriching snippets while preserving canonical group and live-first order", () => {
     const local = searchLocalIndex(RECENTS, 1, "low").projectResults;
     const remote: SearchResult[] = [
@@ -137,7 +152,8 @@ describe("local-search", () => {
       "plugin",
       "sample",
     ]);
-    expect(scopeServerTypes("notes")).toEqual(["comment", "asset"]);
+    expect(scopeServerTypes("notes")).toEqual(["comment"]);
+    expect(scopeServerTypes("files")).toEqual(["asset"]);
     expect(scopeServerTypes("commands")).toEqual([]);
   });
 });

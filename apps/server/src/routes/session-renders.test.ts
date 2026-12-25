@@ -265,8 +265,55 @@ describe("render bounce, analysis and pin", () => {
       .where(eq(saves.sessionId, set.sessionId));
     const saveIdOf = (save: SavePayload) =>
       rows.find((row) => row.hash === save.hash)!.id;
-    return { sessionId: set.sessionId, saveIdOf };
+    return { set, sessionId: set.sessionId, saveIdOf };
   }
+
+  it("counts the commits made on the branch since the bounce, checkpoints aside", async () => {
+    requireProject();
+    const trackId = await mkTrack("Stale Bounce");
+    const label = "Stale Bounce";
+    const pushed = [0, 1, 2, 3].map((n) =>
+      savePayload(`${label} ${n}`, T0 + n * 1000)
+    );
+    const { set, sessionId, saveIdOf } = await sessionWithHistory(
+      label,
+      trackId,
+      pushed,
+      false
+    );
+    const commitOn = async (n: number, kind = "user") => {
+      const commit = commitPayload(
+        `${label} commit ${n}`,
+        n === 0 ? null : hashes[n - 1]!,
+        [pushed[n]!],
+        { kind }
+      );
+      hashes[n] = commit.hash;
+      await pushCommits(suite, set, "main", [commit]);
+    };
+    const hashes: string[] = [];
+    await commitOn(0);
+    const asset = await uploadAsset("stale-bounce.wav");
+    const bounced = await (
+      await accept(sessionId, {
+        assetId: asset.id,
+        bouncedFromSaveId: saveIdOf(pushed[0]!),
+      })
+    ).json();
+    expect(bounced.audios[0].bouncedFrom).toMatchObject({
+      sessionName: expect.any(String),
+      newer: null,
+    });
+
+    await commitOn(1);
+    await commitOn(2);
+    await commitOn(3, "checkpoint");
+    const track = await (await request("viewer", `/tracks/${trackId}`)).json();
+    expect(track.audios[0].bouncedFrom.newer).toEqual({
+      commits: 2,
+      saveId: saveIdOf(pushed[2]!),
+    });
+  });
 
   it("names the commit made on exactly the bounced save", async () => {
     requireProject();

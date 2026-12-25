@@ -1,6 +1,7 @@
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { DeviceApproval } from "@/components/auth/DeviceApproval";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
+import { DocsLink } from "@/components/navigation/DocsLink";
 import { signInUrlFor } from "@/lib/next-path";
 import {
   paramString,
@@ -8,6 +9,7 @@ import {
   type RawSearchParams,
 } from "@/lib/oauth-query";
 import { getCachedSession, isSignedOut } from "@/lib/session";
+import { DOCS } from "@workspace/ui/lib/site";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -42,6 +44,9 @@ export default async function DevicePage({
       }
     >
       <DeviceApproval initialCode={paramString(sp.user_code)} />
+      <DocsLink href={DOCS.installDit} className="text-small">
+        How to install dit and sign in
+      </DocsLink>
     </CenteredPageShell>
   );
 }

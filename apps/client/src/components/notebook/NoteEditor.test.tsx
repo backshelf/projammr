@@ -10,16 +10,27 @@ import {
 } from "@testing-library/react";
 import type { NoteDetail } from "@workspace/api/api";
 import type { BlockEditorProps } from "@workspace/ui/components/block-editor";
-import { afterEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+  spyOn,
+} from "bun:test";
 import { advanceTimersByTimeAsync } from "@workspace/test/timers";
 
-const copyNoteText = mock(async () => {});
+const copyText = mock(async () => {});
+const push = mock();
 const linkDialogOpen = mock();
 let latestEditorProps: BlockEditorProps | null = null;
 
+let pathname = "/notes/7";
 mock.module("next/navigation", () => ({
-  usePathname: () => "/notes/7",
-  useRouter: () => ({ push: mock(), refresh: mock() }),
+  usePathname: () => pathname,
+  useRouter: () => ({ push, refresh: mock() }),
 }));
 mock.module("next/dynamic", () => ({
   default: () => (props: BlockEditorProps) => {
@@ -29,11 +40,15 @@ mock.module("next/dynamic", () => ({
 }));
 const deleteNote = mock(async () => ({ ok: true }));
 const unlinkNote = mock(async () => ({ ok: true }));
+const linkNote = mock(async () => ({ ok: true }));
 mock.module("@/actions/notes", () => ({
   deleteNote,
+  linkNote,
   unlinkNote,
 }));
-mock.module("@/components/notebook/copy-note-text", () => ({ copyNoteText }));
+mock.module("@/components/copy-text/CopyTextProvider", () => ({
+  useCopyText: () => copyText,
+}));
 mock.module("@/components/notebook/LinkNoteDialog", () => ({
   LinkNoteDialog: ({ open }: { open: boolean }) => {
     linkDialogOpen(open);
@@ -54,13 +69,17 @@ mock.module("@/components/navigation/AppLink", () => ({
 }));
 const createNoteClient = mock();
 const saveNoteClient = mock();
+const getNoteClient = mock();
 mock.module("@/lib/notes-client", () => ({
   createNoteClient,
+  getNoteClient,
   saveNoteClient,
 }));
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => "plain",
 }));
+let offline = false;
+mock.module("next/offline", () => ({ useOffline: () => offline }));
 let mobile = false;
 mock.module("@workspace/ui/hooks/use-mobile", () => ({
   useIsMobile: () => mobile,
@@ -70,11 +89,13 @@ mock.module("@/components/theme/AppThemeProvider", () => ({
 }));
 const toastSuccess = mock();
 const toastError = mock();
+const toastDismiss = mock();
 mock.module("sonner", () => ({
-  toast: { success: toastSuccess, error: toastError },
+  toast: { success: toastSuccess, error: toastError, dismiss: toastDismiss },
 }));
 
 const { NoteEditor } = await import("./NoteEditor");
+type NoteSource = import("./NoteEditor").NoteSource;
 
 function detail(can: Partial<NoteDetail["can"]> = {}): NoteDetail {
   return {
@@ -87,6 +108,13 @@ function detail(can: Partial<NoteDetail["can"]> = {}): NoteDetail {
     can: { write: true, unlink: false, delete: true, ...can },
   } as unknown as NoteDetail;
 }
+
+const blocks = (text: string) => [
+  {
+    type: "paragraph" as const,
+    content: [{ type: "text" as const, text, styles: {} }],
+  },
+];
 
 function press(key: string) {
   act(() => {
@@ -109,27 +137,58 @@ function renderEditor(surface: "notebook" | "track", note = detail()) {
   );
 }
 
-afterEach(() => {
-  cleanup();
+const saved = (note: Partial<NoteDetail>) => ({
+  data: { ...detail(), ...note },
+  response: new Response(null, { status: 200 }),
+});
+const refused = (status: number) => ({
+  error: { error: "nope" },
+  response: new Response(null, { status }),
+});
+
+const savesWork = () => {
+  saveNoteClient.mockReset();
+  saveNoteClient.mockImplementation(async (id, version) =>
+    saved({ id, version: version + 1 })
+  );
+};
+beforeEach(savesWork);
+
+afterEach(async () => {
+  // Unsaved edits outlive their editor, so let every one of them save.
   jest.useRealTimers();
+  savesWork();
+  cleanup();
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  pathname = "/notes/7";
+  push.mockClear();
+  linkNote.mockClear();
+  unlinkNote.mockClear();
+  toastDismiss.mockClear();
+  getNoteClient.mockReset();
   mobile = false;
+  offline = false;
   notebookMock = null;
   latestEditorProps = null;
-  copyNoteText.mockClear();
+  copyText.mockClear();
   linkDialogOpen.mockClear();
   deleteNote.mockClear();
   toastSuccess.mockClear();
   toastError.mockClear();
   createNoteClient.mockReset();
-  saveNoteClient.mockReset();
 });
 
 describe("NoteEditor keys", () => {
-  it("copies the note's text on y and opens the link dialog on t on the notebook surface", () => {
+  it("copies the text on screen on y and opens the link dialog on t on the notebook surface", () => {
     renderEditor("notebook");
 
+    act(() =>
+      latestEditorProps!.onDocumentDirty!(() => blocks("not saved yet"))
+    );
     press("y");
-    expect(copyNoteText).toHaveBeenCalledWith(7);
+    expect(copyText).toHaveBeenCalledWith("not saved yet", expect.anything());
     press("t");
     expect(linkDialogOpen).toHaveBeenLastCalledWith(true);
   });
@@ -139,7 +198,7 @@ describe("NoteEditor keys", () => {
 
     press("y");
     press("t");
-    expect(copyNoteText).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
     expect(linkDialogOpen).not.toHaveBeenCalledWith(true);
   });
 
@@ -180,7 +239,14 @@ describe("NoteEditor keys", () => {
       screen.getByRole("button", { name: "Lyrics mode", pressed: false })
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Link to track" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Use as a track’s lyrics…",
+      })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Export or print…" })
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
@@ -481,9 +547,10 @@ describe("NoteEditor keys", () => {
 
     expect(upsert).toHaveBeenCalledTimes(4);
     expect(upsert.mock.calls[3]![0]).toMatchObject({ id: 7, pinned: false });
-    expect(toastError).toHaveBeenCalledWith("This note changed elsewhere");
+    expect(toastError).toHaveBeenLastCalledWith("Couldn’t pin note");
     fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
     expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
+    savesWork();
   });
 });
 
@@ -686,5 +753,241 @@ describe("NoteEditor read-first mode", () => {
     renderEditor("notebook", lyricsNote());
     expect(latestEditorProps).not.toBeNull();
     expect(latestEditorProps?.variant).toBe("lyrics");
+  });
+});
+
+describe("NoteEditor with unsaved text", () => {
+  const layout: React.ComponentProps<typeof NoteEditor>["layout"] = ({
+    status,
+    menu,
+    modeSwitch,
+    editor,
+  }) => (
+    <div>
+      {status}
+      {modeSwitch}
+      {menu}
+      {editor}
+    </div>
+  );
+  const show = (
+    source: NoteSource,
+    surface: "notebook" | "track" = "notebook"
+  ) =>
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor surface={surface} layout={layout} {...source} />
+      </CommandRegistry>
+    );
+  const type = (text: string) =>
+    act(() => latestEditorProps!.onDocumentDirty!(() => blocks(text)));
+  const settle = () =>
+    act(async () => {
+      await advanceTimersByTimeAsync(1500);
+    });
+  const warnsBeforeUnload = () => {
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    return unload.defaultPrevented;
+  };
+  const theirs = {
+    ...detail(),
+    version: 4,
+    body: blocks("theirs"),
+  } as NoteDetail;
+
+  /** Types "mine" onto a note somebody else has changed meanwhile. */
+  const meetConflict = async () => {
+    jest.useFakeTimers();
+    saveNoteClient.mockResolvedValueOnce(refused(409));
+    getNoteClient.mockResolvedValue(saved(theirs));
+    const view = show({ note: detail() });
+    type("mine");
+    await settle();
+    return view;
+  };
+
+  it("keeps the text editable on a conflict and saves it over the other version on Keep mine", async () => {
+    await meetConflict();
+
+    expect(screen.getByRole("alert").textContent).toContain("Two versions");
+    expect(latestEditorProps?.editable).toBe(true);
+    expect(warnsBeforeUnload()).toBe(true);
+
+    type("mine, and more");
+    saveNoteClient.mockResolvedValueOnce(
+      saved({ version: 5, body: blocks("mine, and more") as never })
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    });
+
+    expect(saveNoteClient).toHaveBeenLastCalledWith(7, 4, {
+      body: blocks("mine, and more"),
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(warnsBeforeUnload()).toBe(false);
+  });
+
+  it("shows the other version when asked, and still offers the replaced text", async () => {
+    await meetConflict();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use the other version" })
+      );
+    });
+
+    expect(latestEditorProps?.value).toBe(JSON.stringify(blocks("theirs")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+    toastSuccess.mock.lastCall![1].action.onClick();
+    expect(copyText).toHaveBeenLastCalledWith("mine", expect.anything());
+  });
+
+  it("changes nothing when the other version cannot be loaded", async () => {
+    await meetConflict();
+    getNoteClient.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use the other version" })
+      );
+    });
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy my text" }));
+    expect(copyText).toHaveBeenLastCalledWith("mine", expect.anything());
+
+    getNoteClient.mockResolvedValue(saved(theirs));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    });
+  });
+
+  it("holds the text after the note is left and gives it back when opened again", async () => {
+    const view = await meetConflict();
+    view.unmount();
+
+    expect(warnsBeforeUnload()).toBe(true);
+    const [, options] = toastError.mock.lastCall!;
+    options.action.onClick();
+    expect(push).toHaveBeenCalledWith("/notes/7");
+
+    show({ note: theirs });
+    expect(latestEditorProps?.value).toBe(JSON.stringify(blocks("mine")));
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    });
+    expect(warnsBeforeUnload()).toBe(false);
+  });
+
+  it("saves by itself when the connection returns", async () => {
+    jest.useFakeTimers();
+    saveNoteClient.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    saveNoteClient.mockResolvedValueOnce(saved({ version: 2 }));
+    show({ note: detail() });
+    offline = true;
+    type("written on a train");
+    await settle();
+    expect(
+      screen.getByText("Offline. Will save when you’re back.")
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    offline = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    expect(saveNoteClient).toHaveBeenLastCalledWith(7, 1, {
+      body: blocks("written on a train"),
+    });
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("puts a left draft in the notebook when its track was given other lyrics", async () => {
+    jest.useFakeTimers();
+    pathname = "/project/1/track/3";
+    createNoteClient.mockResolvedValueOnce(refused(409));
+    createNoteClient.mockResolvedValueOnce(saved({ id: 9 }));
+    const view = show({ draft: { trackId: 3 } }, "track");
+    fireEvent.click(screen.getByRole("button", { name: "Write lyrics…" }));
+    type("mine");
+    view.unmount();
+    await settle();
+
+    expect(createNoteClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trackId: undefined, body: blocks("mine") })
+    );
+    toastSuccess.mock.lastCall![1].action.onClick();
+    expect(push).toHaveBeenCalledWith("/notes/9");
+    expect(warnsBeforeUnload()).toBe(false);
+  });
+
+  it("opens a new note ready to type, with its type to choose, and names the tab once saved", async () => {
+    jest.useFakeTimers();
+    pathname = "/notes/new";
+    createNoteClient.mockResolvedValueOnce(
+      saved({ id: 9, title: "Halogen", lyricsMode: true })
+    );
+    show({ draft: {} });
+    expect(latestEditorProps?.autoFocus).toBe(true);
+    expect(latestEditorProps?.variant).toBe("plain");
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Lyrics"));
+    });
+    expect(latestEditorProps?.variant).toBe("lyrics");
+    expect(createNoteClient).not.toHaveBeenCalled();
+
+    type("Halogen");
+    await settle();
+    expect(createNoteClient).toHaveBeenCalledWith(
+      expect.objectContaining({ lyricsMode: true })
+    );
+    expect(document.title).toStartWith("Halogen");
+  });
+
+  it("offers Undo on unlinking my own lyrics, and asks first about someone else's", async () => {
+    mobile = true;
+    const linked = {
+      ...detail({ unlink: true }),
+      author: { id: "u1", name: "Ana" },
+      track: { id: 3, title: "Halogen", projectId: 1 },
+    } as unknown as NoteDetail;
+    const unlink = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Unlink from track" })
+        );
+      });
+    };
+    const view = show({ note: linked });
+    await unlink();
+    expect(unlinkNote).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      toastSuccess.mock.lastCall![1].action.onClick();
+    });
+    expect(linkNote).toHaveBeenCalledWith(7, 3);
+    view.unmount();
+
+    show(
+      { note: { ...linked, can: { ...linked.can, delete: false } } },
+      "track"
+    );
+    await unlink();
+    expect(unlinkNote).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Unlink Ana’s lyrics?")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Unlink" }));
+    });
+    expect(unlinkNote).toHaveBeenCalledTimes(2);
   });
 });

@@ -30,6 +30,7 @@ export function EntityPicker<T extends { id: number }>({
   onPick,
   placeholder,
   emptyLabel,
+  linkedChip = "Linked",
   exclude,
   singleSelect = false,
   resetKey,
@@ -42,6 +43,8 @@ export function EntityPicker<T extends { id: number }>({
   placeholder: string;
   /** Shown when nothing is loaded at all (as opposed to nothing matching). */
   emptyLabel: string;
+  /** What a row that cannot be picked says, when it is not simply linked. */
+  linkedChip?: string;
   /** Rows to leave out entirely (the target itself). */
   exclude?: (item: T) => boolean;
   /** Replace the linked set on pick instead of adding to it (single-target links). */
@@ -175,7 +178,7 @@ export function EntityPicker<T extends { id: number }>({
                     <Spinner className="size-3.5" />
                   ) : isLinked ? (
                     <StatusChip flag colour="var(--ink-soft)">
-                      Linked
+                      {linkedChip}
                     </StatusChip>
                   ) : null}
                 </button>

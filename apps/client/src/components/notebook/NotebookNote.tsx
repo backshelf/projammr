@@ -20,7 +20,7 @@ export function NotebookNote(props: NoteSource) {
     <NoteEditor
       {...props}
       surface={"notebook"}
-      layout={({ status, menu, editor }) => (
+      layout={({ status, menu, modeSwitch, editor }) => (
         <div
           className={
             "flex min-h-full w-full max-w-full flex-col px-(--gutter) pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))] md:pb-[calc(2.75rem+var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]"
@@ -62,8 +62,9 @@ export function NotebookNote(props: NoteSource) {
                   </AppLink>
                 </StatusChip>
               )}
+              {modeSwitch}
             </div>
-            <div className={"ml-auto flex shrink-0 items-center gap-2"}>
+            <div className={"ml-auto flex min-w-0 items-center gap-2"}>
               {status}
               {menu}
             </div>

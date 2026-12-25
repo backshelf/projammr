@@ -182,19 +182,51 @@ describe("AppAttachment", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("leaves processing once the file is added as track audio", async () => {
+  it("leaves processing once the file is added as a version, naming the number it got", async () => {
     const { container } = renderTile(webUpload);
 
-    await chooseMenuItem("Add as track audio");
+    await chooseMenuItem("Add as version");
     expect(linkTrackAudios).toHaveBeenCalledWith(7, [42]);
     expect(container.querySelector('[data-state="processing"]')).not.toBeNull();
 
-    await act(async () => resolveLink([]));
-    expect(toastSuccess).toHaveBeenCalledWith("Added as track audio");
+    await act(async () =>
+      resolveLink({ audios: [{ assetId: 42, version: 3 }], analysisJobIds: [] })
+    );
+    expect(toastSuccess).toHaveBeenCalledWith("Added as v3");
     expect(container.querySelector('[data-state="processing"]')).toBeNull();
   });
 
-  it("hides Delete and Add as track audio for read-only viewers while keeping read/play actions", async () => {
+  it("says which version a file already is, instead of offering to add it again", async () => {
+    render(
+      <AppAttachment
+        asset={webUpload}
+        attachTo="session"
+        parentId={7}
+        trackId={3}
+        version={4}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <ProjectProvider project={{ id: 1, name: "Demo", role: "editor" }}>
+            <MotionProvider>{children}</MotionProvider>
+          </ProjectProvider>
+        ),
+      }
+    );
+    expect(screen.getByText("v4")).toBeDefined();
+
+    await openMenu();
+    expect(
+      screen.queryByRole("menuitem", { name: "Add as version" })
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    });
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText(/This is v4 of the track/)).toBeDefined();
+  });
+
+  it("hides Delete and Add as version for read-only viewers while keeping read/play actions", async () => {
     renderTile(webUpload, "viewer");
 
     await openMenu();
@@ -203,7 +235,7 @@ describe("AppAttachment", () => {
     expect(screen.getByRole("menuitem", { name: "Play" })).toBeDefined();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     expect(
-      screen.queryByRole("menuitem", { name: "Add as track audio" })
+      screen.queryByRole("menuitem", { name: "Add as version" })
     ).toBeNull();
   });
 
