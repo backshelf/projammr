@@ -3,14 +3,13 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { AppSidebarGroup } from "@/components/sidebar/AppSidebarGroup";
 import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
 import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
+import { SidebarDataProvider } from "@/components/sidebar/SidebarDataProvider";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
-import { roleSatisfies } from "@/lib/roles";
-import { cachedProjectToday, cachedShellData } from "@/lib/server-data";
+import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { imageUrl, initials } from "@/lib/utils";
 import { Settings as SettingsIcon, UserCircle } from "@backshelf/icons";
-import { isActionError } from "@workspace/api/lib/action-result";
 import {
   Avatar,
   AvatarFallback,
@@ -47,30 +46,27 @@ import { Suspense } from "react";
  */
 export const AppSidebar = ({
   hasCurrentProject = true,
-  currentProjectId = null,
 }: {
   hasCurrentProject?: boolean;
-  currentProjectId?: number | null;
 } = {}) => {
   return (
     <ResponsiveSidebar>
-      <Suspense
-        fallback={
-          <SidebarProjectsFallback hasCurrentProject={hasCurrentProject} />
-        }
-      >
-        <SidebarProjects />
-      </Suspense>
-      <SidebarContent
-        className={
-          "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent_100%)]"
-        }
-      >
-        <AppSidebarGroup
-          currentProjectId={currentProjectId}
-          renderId={randomUUID()}
-        />
-      </SidebarContent>
+      <SidebarDataProvider renderId={randomUUID()}>
+        <Suspense
+          fallback={
+            <SidebarProjectsFallback hasCurrentProject={hasCurrentProject} />
+          }
+        >
+          <SidebarProjects />
+        </Suspense>
+        <SidebarContent
+          className={
+            "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent_100%)]"
+          }
+        >
+          <AppSidebarGroup />
+        </SidebarContent>
+      </SidebarDataProvider>
       <MusicPlayer placement={"sidebar"} />
       <SidebarFooter className={"border-t border-rule/70"}>
         <SidebarMenu>
@@ -105,23 +101,11 @@ export const AppSidebar = ({
 };
 
 async function SidebarProjects() {
-  const { user, projects, currentProject } = await cachedShellData();
+  const { user, projects } = await cachedShellData();
 
   if (!user) return null;
 
-  const canEdit =
-    currentProject != null && roleSatisfies(currentProject.role, "editor");
-  const today = canEdit ? await cachedProjectToday(currentProject.id) : null;
-  const unassignedCount =
-    today && !isActionError(today) ? today.unassignedSets.total : 0;
-
-  return (
-    <AppSidebarHeader
-      projects={projects}
-      currentProject={currentProject}
-      unassignedCount={unassignedCount}
-    />
-  );
+  return <AppSidebarHeader projects={projects} />;
 }
 
 function SidebarProjectsFallback({

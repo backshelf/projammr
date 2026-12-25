@@ -1,7 +1,6 @@
 "use client";
 
 import { TabBar } from "@/components/dock/TabBar";
-import { CurrentProjectProvider } from "@/components/dock/CurrentProjectProvider";
 import { MiniPlayer } from "@/components/music-player/MiniPlayer";
 import { useCurrentTrack } from "@/components/music-player/player-hooks";
 import { useTabContext } from "@/hooks/use-tab-context";
@@ -32,24 +31,8 @@ import { useEffect } from "react";
  * nothing pads for a dock that has hidden itself. `--keyboard` carries the
  * same value in pixels for `command.tsx`'s palette, which has no `--dock`
  * to read.
- *
- * `currentProjectId` is the `currentProject` cookie, read server-side in
- * `app/layout.tsx` — it lets the project-scoped tabs resolve an `href` while
- * the route itself carries no project id, on `/notes` and in the settings hub.
  */
-export function Dock({
-  currentProjectId,
-}: {
-  currentProjectId: number | null;
-}) {
-  return (
-    <CurrentProjectProvider currentProjectId={currentProjectId}>
-      <DockContent />
-    </CurrentProjectProvider>
-  );
-}
-
-function DockContent() {
+export function Dock() {
   const current = useCurrentTrack();
   const tabContext = useTabContext();
   const keyboardInset = useKeyboardInset();

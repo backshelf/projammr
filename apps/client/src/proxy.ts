@@ -24,6 +24,16 @@ function projectIdFromPath(pathname: string): number | null {
 }
 
 /**
+ * Whether the browser is loading a page, rather than the router fetching one.
+ * The router also fetches a page the reader has only hovered over, so a fetch
+ * says nothing about which project is open; `CurrentProjectProvider` writes the
+ * cookie once a client navigation lands.
+ */
+function isPageLoad(request: NextRequest): boolean {
+  return request.headers.get("accept")?.includes("text/html") ?? false;
+}
+
+/**
  * Merges `name=value` pairs from API `Set-Cookie` headers into the outgoing
  * `Cookie` header forwarded to Next's RSC render, replacing any stale values
  * of the same cookie name so layouts and server fetches hit the fresh cache.
@@ -141,13 +151,14 @@ export async function proxy(request: NextRequest) {
     : setCookies;
 
   if (outgoingSetCookies.length > 0) {
+    const persisted = isPageLoad(request) ? outgoingSetCookies : setCookies;
     const headers = new Headers(request.headers);
     headers.set(
       "cookie",
       mergeSetCookiesIntoCookieHeader(headers.get("cookie"), outgoingSetCookies)
     );
     const response = NextResponse.next({ request: { headers } });
-    for (const cookie of outgoingSetCookies) {
+    for (const cookie of persisted) {
       response.headers.append("Set-Cookie", cookie);
     }
     return response;

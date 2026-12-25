@@ -26,6 +26,9 @@ function requestFor(path: string, headers: Record<string, string> = {}) {
   return new NextRequest(`http://localhost:3000${path}`, { headers });
 }
 
+/** A browser loading a page, as opposed to the router fetching one. */
+const PAGE_LOAD = { accept: "text/html,application/xhtml+xml" };
+
 function forwardedFor(res: Response | undefined): string | null {
   return res?.headers.get("x-middleware-request-x-forwarded-for") ?? null;
 }
@@ -123,7 +126,7 @@ describe("proxy", () => {
     });
     isSignedOut.mockReturnValue(false);
 
-    const fresh = await proxy(requestFor("/project/42/track/9"));
+    const fresh = await proxy(requestFor("/project/42/track/9", PAGE_LOAD));
     expect(fresh).toBeDefined();
     expect(fresh!.headers.getSetCookie()).toEqual([
       "currentProject=42; Path=/; SameSite=Lax",
@@ -134,6 +137,7 @@ describe("proxy", () => {
 
     const switched = await proxy(
       requestFor("/project/42", {
+        ...PAGE_LOAD,
         cookie: "sidebar_state=true; currentProject=7",
       })
     );
@@ -151,6 +155,22 @@ describe("proxy", () => {
     expect(await proxy(requestFor("/project/abc"))).toBeUndefined();
   });
 
+  it("renders a hovered project's prefetch for that project without making it the current one", async () => {
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [],
+    });
+    isSignedOut.mockReturnValue(false);
+
+    const fetched = await proxy(
+      requestFor("/project/42", { accept: "*/*", cookie: "currentProject=7" })
+    );
+    expect(fetched!.headers.getSetCookie()).toEqual([]);
+    expect(fetched!.headers.get("x-middleware-request-cookie")).toBe(
+      "currentProject=42"
+    );
+  });
+
   it("propagates refreshed session cookies alongside currentProject to both the RSC request and the browser response", async () => {
     const refreshed =
       "__Secure-better-auth.session_data=fresh-token; Path=/; HttpOnly; Secure; Max-Age=300";
@@ -162,6 +182,7 @@ describe("proxy", () => {
 
     const res = await proxy(
       requestFor("/project/1", {
+        ...PAGE_LOAD,
         cookie:
           "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=stale-token",
       })

@@ -78,6 +78,10 @@ const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 const { SidebarProvider } = await import("@workspace/ui/components/sidebar");
 const { TooltipProvider } = await import("@workspace/ui/components/tooltip");
+const { CurrentProjectProvider } =
+  await import("@/components/layout/CurrentProjectProvider");
+const { SidebarDataProvider } =
+  await import("@/components/sidebar/SidebarDataProvider");
 const { AppSidebarGroup } =
   await import("@/components/sidebar/AppSidebarGroup");
 
@@ -124,16 +128,25 @@ const EXPANDED_POLICIES = {
   },
 };
 
+const SHELL_PROJECTS = new Map<number | null, { id: number | null }>();
+/** One object per project for the whole file, as one server render gives. */
+function shellProject(id: number | null) {
+  const held = SHELL_PROJECTS.get(id) ?? { id };
+  SHELL_PROJECTS.set(id, held);
+  return held;
+}
+
 function sidebarGroup(currentProjectId: number | null, renderId = "first") {
   return (
     <TooltipProvider>
       <PoliciesProvider policies={EXPANDED_POLICIES}>
         <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
           <SidebarProvider>
-            <AppSidebarGroup
-              currentProjectId={currentProjectId}
-              renderId={renderId}
-            />
+            <CurrentProjectProvider shell={shellProject(currentProjectId)}>
+              <SidebarDataProvider renderId={renderId}>
+                <AppSidebarGroup />
+              </SidebarDataProvider>
+            </CurrentProjectProvider>
           </SidebarProvider>
         </SettingsProvider>
       </PoliciesProvider>

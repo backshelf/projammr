@@ -17,19 +17,13 @@ mock.module("@/lib/browser-api", () => ({
 }));
 
 const routeState: {
-  pathname: string;
   current: { projectId: number; route: { kind: "project" } } | null;
 } = {
-  pathname: "/project/7",
   current: { projectId: 7, route: { kind: "project" } },
 };
 
-mock.module("@/hooks/use-current-route", () => ({
-  useCurrentRoute: () => routeState.current,
-}));
-
-mock.module("next/navigation", () => ({
-  usePathname: () => routeState.pathname,
+mock.module("@/components/layout/CurrentProjectProvider", () => ({
+  useCurrentProjectId: () => routeState.current?.projectId ?? 7,
 }));
 
 let lastPaletteProps: {
@@ -205,7 +199,7 @@ function renderMount() {
     <PoliciesProvider policies={DEFAULT_POLICIES}>
       <CommandPaletteProvider>
         <TriggerControls />
-        <CommandPaletteMount currentProjectId={7} />
+        <CommandPaletteMount />
       </CommandPaletteProvider>
     </PoliciesProvider>
   );
@@ -226,7 +220,6 @@ beforeEach(() => {
   browserApiGet.mockReset();
   installDefaultApiResponses();
   lastPaletteProps = null;
-  routeState.pathname = "/project/7";
   routeState.current = { projectId: 7, route: { kind: "project" } };
 });
 
@@ -238,7 +231,7 @@ describe("CommandPaletteMount", () => {
       <PoliciesProvider policies={DEFAULT_POLICIES}>
         <CommandPaletteProvider>
           <TriggerControls />
-          <CommandPaletteMount currentProjectId={7} />
+          <CommandPaletteMount />
         </CommandPaletteProvider>
       </PoliciesProvider>
     );
@@ -313,7 +306,7 @@ describe("CommandPaletteMount", () => {
       <PoliciesProvider policies={DEFAULT_POLICIES}>
         <CommandPaletteProvider>
           <TriggerControls />
-          <CommandPaletteMount currentProjectId={7} />
+          <CommandPaletteMount />
         </CommandPaletteProvider>
       </PoliciesProvider>
     );
@@ -359,7 +352,7 @@ describe("CommandPaletteMount", () => {
       <PoliciesProvider policies={DEFAULT_POLICIES}>
         <CommandPaletteProvider>
           <TriggerControls />
-          <CommandPaletteMount currentProjectId={7} />
+          <CommandPaletteMount />
         </CommandPaletteProvider>
       </PoliciesProvider>
     );

@@ -25,7 +25,7 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   ViewportProvider (`resolveViewportTier(headers)` from `Sec-CH-UA-Mobile` with
                                   `User-Agent` fallback so `useIsMobile` hydrates single-tier without mismatches).
                                   Signed-out/guest → bare <main>{children}. Otherwise CopyTextProvider >
-                                  PoliciesProvider (`cachedPolicies()`) > MusicPlayerProvider
+                                  PoliciesProvider (`cachedPolicies()`) > CurrentProjectProvider > MusicPlayerProvider
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
                                   `sidebar_state` cookie; `--sidebar-width` from the shell policy's
@@ -671,7 +671,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
 ## API access and auth
 
 - **Server actions** (`src/actions/*.ts`, one `"use server"` file per resource: activity, admin, assets,
-  collections, comments, cookie, custom-fields, images, instance, labels, machines, me, members, notes, patch-field, player-metadata,
+  collections, comments, custom-fields, images, instance, labels, machines, me, members, notes, patch-field, player-metadata,
   priorities (`getPriorityLevels(projectId)`, the scale a list page, the entity pages' tables, the track rail, the
   palette and the activity feeds read; `createPriorityLevel`/`updatePriorityLevel`/`reorderPriorityLevels`/
   `deletePriorityLevel`, each wrapped in `written()`, back the Priorities pane), projects, relation-types, repos, save-description, saved-views, sessions, sharelinks, statuses,
@@ -696,7 +696,7 @@ updateCheck}`) the sign-in card and the Instance section's About pane both read.
   (`router.refresh()`, or `refresh()` from `next/cache` inside a Server Action) is the only primitive. A Server
   Action called from a bare async handler is still dispatched inside a transition (`callServer` wraps it). **Path params are strings.** `patch-field.ts`
   exports `patchField`/`patchEntity` (`PatchableEntity = EntityKind`), routing each kind's PATCH through
-  `ENTITY_API[entityType].patch`; `save-description.ts` `saveRichText`; `cookie.ts` only sets `currentProject`; `me.ts` `getMe`/`getMyProjects`/`getMyHeatmap`;
+  `ENTITY_API[entityType].patch`; `save-description.ts` `saveRichText`; `me.ts` `getMe`/`getMyProjects`/`getMyHeatmap`;
   `notes.ts` `getMyNotes`/`getNote`/`deleteNote`/`linkNote`/`unlinkNote`; `sharelinks.ts` share-link CRUD,
   convert, options and share-comment CRUD (404 → "invalid", 410 → "expired"); `images.ts` `setImageOnParent(imageId,
 kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argument, since the server resolves the
@@ -753,7 +753,9 @@ kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argu
   `better-auth.*`/`__Secure-better-auth.*` cookies and carries the `anonymousClient` plugin (guest sessions for
   share/invite). No client session hook: session data is read server-side and passed as props; the only per-user
   surface is `/profile` (`authClient.updateUser` etc.). `lib/sign-out.ts` `signOut()` = `authClient.signOut()` +
-  full reload. `currentProject` cookie set by `ProjectCookieUpdater` → `setProjectCookie`.
+  full reload. The `currentProject` cookie is a hint for the server's next render, never the shell's own state: `proxy.ts`
+  sets it on a page load of `/project/:id` (not on the router's fetches, which include hover prefetches), and
+  `CurrentProjectProvider` writes it when a client navigation lands on another project.
 - **Roles**: `lib/roles.ts` `roleSatisfies(role, min)` (viewer<editor<admin<owner); `hooks/use-project-role.tsx`
   `ProjectProvider`, mounted by the project layout with `project: Pick<Project, "id" | "name" | "role">`,
   backs both `useProject()` → `{ id, name, role, can(min) }`, which throws outside a project route, and
@@ -2282,9 +2284,15 @@ an editor closing re-pushes the grid on top. Only the shortcuts overlay uses `on
 grid element's `onKeyDown`. A cell carries `role="gridcell"`; `isActivationTarget(target, combo)` does not let a
 gridcell claim `Enter`, so `Enter` reaches the keymap, while space on a cell stays inert as on any other role.
 
+**The shell's project** (`layout/CurrentProjectProvider.tsx`, in `(app)/layout.tsx`): `useCurrentProjectId()` is the
+project the sidebar, dock and palette belong to: the one the URL names (`/project/:id`, `/settings/project/:id`), else the
+last one it named, else the cookie. A client navigation never renders the shared layout again, so nothing in the shell may
+take its project from a server prop. The layout passes `shell={{ id }}`, a new object per server render, which is when
+the cookie's answer (cleared by leaving or deleting a project) replaces the one held.
+
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams `AppSidebarHeader` (from `cachedShellData()`; square-cover project switcher with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
-`AppSidebarGroup({ currentProjectId, renderId })` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `AppSidebarGroup` (client) reads its lists through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
+`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
+`AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`RecentlyEdited`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
 the policy says; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/
@@ -2299,8 +2307,7 @@ and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {l
 `LeaveProjectScope` (`LeaveProjectDropdownMenuItem.tsx`), which holds the `LeaveProjectDialog` beside the menu so it
 outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it.
 
-**Phone chrome** (`dock/`, `md:hidden`): `Dock` (in `(app)/layout.tsx`, `currentProjectId` from the cookie →
-`CurrentProjectProvider`/`useCurrentProjectId()`) is the fixed bottom container: `MiniPlayer` above `TabBar`,
+**Phone chrome** (`dock/`, `md:hidden`): `Dock` (in `(app)/layout.tsx`) is the fixed bottom container: `MiniPlayer` above `TabBar`,
 safe-area padded (`hidden` when `hasKeyboard` is true alongside `body[data-keyboard]`); `TabBar`'s `<nav>` carries `data-slot="tabbar"`, which `globals.css` reads with a
 `:has()` selector so the tab bar reserves its share of `--dock` from first paint; `Dock.tsx` still sets
 `body[data-miniplayer]` (track loaded) as an effect, since that state is client-only. Renders nothing when
@@ -2310,7 +2317,7 @@ neither row has anything to show. `tabs.ts`: `TabContext = { projectId: number
 `DockTabId`; `TabBar` shows `dockTabs(useShellPolicy().dockTabs)` with `tracking-[0.04em]` labels — the listed tabs in the listed order, each once,
 however few. A link tab whose `href` is null is skipped; no tab lights in the settings hub.
 `hooks/use-tab-context.ts` widens `hooks/use-current-route.ts` (`{ projectId, route } | null`, `/project/:id` only) to
-`/notes` using the cookie project, and to `/settings` using the project its Project section names, else the cookie's. `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
+`/notes`, `/projects` and `/settings` using the shell's project (`useCurrentProjectId()`). `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
 with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
 onOpenChange? })` + `SHEET_ROW` (48 px
 rows) back both sheets and `RowActionSheet`.
@@ -3184,7 +3191,7 @@ type still in use shows its count, tied to its disabled delete button by `aria-d
 `actions/relation-types.ts` `createRelationType`/`renameRelationType`/`reorderRelationTypes`/
 `deleteRelationType`), `SettingsImageGrid`. `auth/` `AuthWrapper`, `CenteredPageShell` (`wide`), `InviteFlow` (signed out: an `AuthCard`
 with the register child then the sign-in child, both `defaultEmail` = the preview's `email` and `lockEmail`, no guest
-tab; signed in: Accept → `acceptInvite` + `setProjectCookie`; the invite page's shell carries the "Join {project}"
+tab; signed in: Accept → `acceptInvite`; the invite page's shell carries the "Join {project}"
 heading and `generateMetadata` titles the tab from the same `cache()`d `getInvitePreview`), `ProfilePage` (avatar via `useFileDrop` + `uploadImage`, name/email/
 password via `authClient`, `ProfileHeatmap`; identity only, every preference being the settings hub's; `emailEnabled`,
 `passwordRule` and `selfDeletion` are read once in `(app)/profile/page.tsx` through `actions/instance.ts`'s
@@ -3195,7 +3202,7 @@ rule, `DeleteAccountSection` is left out while `selfDeletion` is off, and `email
 whether account deletion needs a password or only a mailed confirmation; `DevicesSection` lists
 `authClient.listSessions()` with a per-row `revokeSession`, `describeDevice`/`sortByLastActive`/
 `revokeDeviceSession` factored into `auth/devices.ts` so they are unit-testable without a DOM; `DeleteAccountSection`
-reads `GET /me/deletion-plan` and gates the destructive call behind the shared `ConfirmDeleteDialog`), `ProjectCookieUpdater`.
+reads `GET /me/deletion-plan` and gates the destructive call behind the shared `ConfirmDeleteDialog`).
 `AuthWrapper` reads the three sign-in states off `lib/sign-in-copy.ts`'s `signInCopy({hasUsers, registration})`
 (the wording over `@workspace/ui/lib/sign-in-state`'s `signInState`, no accounts yet → bootstrap copy, win over registration since bootstrap defaults it "open"; closed → hides
 Register; open → plain) and feeds `@workspace/ui`'s `AuthCard`/`LoginForm` a `recovery: {kind:"link",href} |

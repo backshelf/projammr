@@ -12,15 +12,13 @@ import {
   type PaletteLoadedData,
 } from "@/components/command-palette/palette-data";
 import type { SettingResult } from "@/components/command-palette/settings-results";
+import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import {
   recentSessions,
   recentTracks,
 } from "@/components/sidebar/sidebar-lists";
-import { useCurrentRoute } from "@/hooks/use-current-route";
 import { useShellPolicy } from "@/lib/policies/provider";
-import { settingsProjectId } from "@/lib/settings/href";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const CommandPalette = dynamic(
@@ -56,21 +54,11 @@ const NO_SETTINGS: readonly SettingResult[] = [];
  * palette searches locally at once. Focusing a palette trigger warms a project
  * that has none yet.
  */
-export function CommandPaletteMount({
-  currentProjectId = null,
-}: {
-  currentProjectId?: number | null;
-}) {
+export function CommandPaletteMount() {
   const { open, preloadCount } = useCommandPalette();
-  const current = useCurrentRoute();
-  const pathname = usePathname();
   const shell = useShellPolicy();
 
-  const activeProjectId =
-    current?.projectId ??
-    settingsProjectId(pathname) ??
-    currentProjectId ??
-    null;
+  const activeProjectId = useCurrentProjectId();
 
   const [load] = useState(createPaletteLoader);
   const [loaded, setLoaded] = useState<

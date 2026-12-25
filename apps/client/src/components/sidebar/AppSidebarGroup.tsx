@@ -1,6 +1,7 @@
 "use client";
 
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { useSidebarData } from "@/components/sidebar/SidebarDataProvider";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import {
   SidebarCollections,
@@ -11,11 +12,7 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
-import { useCurrentRoute } from "@/hooks/use-current-route";
 import { distinctArtwork } from "@/lib/art";
-import { browserApi } from "@/lib/browser-api";
-import { roleSatisfies } from "@/lib/roles";
-import { settingsProjectId } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -23,16 +20,9 @@ import {
   NOTES_HREF,
   noteTitle,
 } from "@/lib/utils";
-import type {
-  CollectionSummary,
-  NoteSummary,
-  Project,
-  ProjectToday,
-  TrackSummary,
-} from "@workspace/api/api";
+import type { NoteSummary } from "@workspace/api/api";
 import {
   isActionError,
-  toActionResult,
   type ActionError,
 } from "@workspace/api/lib/action-result";
 import {
@@ -42,52 +32,6 @@ import {
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@workspace/ui/components/sidebar";
-import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-
-type LoadedSidebarData =
-  | {
-      kind: "workspace";
-      projectId: null;
-      notes: NoteSummary[] | ActionError;
-    }
-  | {
-      kind: "project";
-      projectId: number;
-      projectImage: string | null;
-      canEdit: boolean;
-      collections: CollectionSummary[] | ActionError;
-      tracks: TrackSummary[] | ActionError;
-      notes: NoteSummary[] | ActionError;
-      unassignedCount: number;
-      missingSampleCount: number;
-    };
-
-const subscribeNoop = () => () => {};
-
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    subscribeNoop,
-    () => true,
-    () => false
-  );
-}
-
-function isUnauthorized(value: unknown): boolean {
-  return isActionError(value) && value.status === 401;
-}
-
-async function safeGet<T>(
-  request: Promise<{ data?: T; error?: unknown; response: Response }>,
-  fallbackError: string
-): Promise<T | ActionError> {
-  try {
-    return await toActionResult<T>(await request, fallbackError);
-  } catch {
-    return { error: fallbackError };
-  }
-}
 
 function SidebarGroupsSkeleton({ hasProject }: { hasProject: boolean }) {
   return (
@@ -119,151 +63,16 @@ function SidebarGroupsSkeleton({ hasProject }: { hasProject: boolean }) {
   );
 }
 
-/**
- * The desktop sidebar's sections for the active project (or personal notebook
- * when no project is selected). Fetching is gated behind the desktop viewport
- * check (`width >= 768px`) so phones never stream or request sidebar lists.
- *
- * `renderId` is new each time the server renders the shell, which is what every
- * route refresh does (`router.refresh()`, a `written()` action), so the lists
- * reload after a write and stay put across plain navigations.
- */
-export function AppSidebarGroup({
-  currentProjectId = null,
-  renderId,
-}: {
-  currentProjectId?: number | null;
-  renderId: string;
-}) {
-  const hydrated = useHydrated();
-  const isMobile = useIsMobile();
-  const isDesktop = hydrated && !isMobile;
+/** The desktop sidebar's sections for the shell's project, or the personal
+ *  notebook alone when none is selected. */
+export function AppSidebarGroup() {
+  const {
+    projectId: activeProjectId,
+    loaded: state,
+    retry: handleRetry,
+  } = useSidebarData();
 
-  const current = useCurrentRoute();
-  const pathname = usePathname();
-  const router = useRouter();
-
-  const activeProjectId =
-    current?.projectId ??
-    settingsProjectId(pathname) ??
-    currentProjectId ??
-    null;
-
-  const [state, setState] = useState<LoadedSidebarData | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
-
-  const handleRetry = useCallback(() => {
-    setReloadCount((count) => count + 1);
-  }, []);
-
-  useEffect(() => {
-    if (!isDesktop) return;
-
-    const controller = new AbortController();
-    const { signal } = controller;
-
-    async function load() {
-      if (activeProjectId === null) {
-        const allNotes = await safeGet<NoteSummary[]>(
-          browserApi.GET("/api/notes", { signal }),
-          "Failed to load notes"
-        );
-        if (signal.aborted) return;
-        if (isUnauthorized(allNotes)) {
-          router.replace("/auth/recover");
-          return;
-        }
-        setState({
-          kind: "workspace",
-          projectId: null,
-          notes: allNotes,
-        });
-        return;
-      }
-
-      const path = { id: String(activeProjectId) };
-      const projectPromise = safeGet<Project>(
-        browserApi.GET("/api/projects/{id}", { params: { path }, signal }),
-        "Failed to load project"
-      );
-      const collectionsPromise = safeGet<CollectionSummary[]>(
-        browserApi.GET("/api/projects/{id}/collections/summary", {
-          params: { path },
-          signal,
-        }),
-        "Failed to load collections"
-      );
-      const tracksPromise = safeGet<TrackSummary[]>(
-        browserApi.GET("/api/projects/{id}/tracks/summary", {
-          params: { path },
-          signal,
-        }),
-        "Failed to load tracks"
-      );
-      const notesPromise = safeGet<NoteSummary[]>(
-        browserApi.GET("/api/notes", { signal }),
-        "Failed to load notes"
-      );
-      const todayPromise = projectPromise.then((proj) =>
-        !isActionError(proj) && roleSatisfies(proj.role, "editor")
-          ? safeGet<ProjectToday>(
-              browserApi.GET("/api/projects/{id}/today", {
-                params: { path },
-                signal,
-              }),
-              "Failed to load today"
-            )
-          : null
-      );
-
-      const [project, collections, allTracks, allNotes, today] =
-        await Promise.all([
-          projectPromise,
-          collectionsPromise,
-          tracksPromise,
-          notesPromise,
-          todayPromise,
-        ]);
-
-      if (signal.aborted) return;
-
-      if (
-        isUnauthorized(project) ||
-        isUnauthorized(collections) ||
-        isUnauthorized(allTracks) ||
-        isUnauthorized(allNotes)
-      ) {
-        router.replace("/auth/recover");
-        return;
-      }
-
-      const canEdit =
-        !isActionError(project) && roleSatisfies(project.role, "editor");
-      const projectImage = isActionError(project) ? null : project.image;
-
-      setState({
-        kind: "project",
-        projectId: activeProjectId,
-        projectImage,
-        canEdit,
-        collections,
-        tracks: allTracks,
-        notes: allNotes,
-        unassignedCount:
-          today && !isActionError(today) ? today.unassignedSets.total : 0,
-        missingSampleCount:
-          today && !isActionError(today) ? today.missingSamples : 0,
-      });
-    }
-
-    void load();
-
-    return () => {
-      controller.abort();
-    };
-  }, [isDesktop, activeProjectId, renderId, reloadCount, router]);
-
-  if (!isDesktop || !state || state.projectId !== activeProjectId) {
+  if (!state) {
     return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;
   }
 

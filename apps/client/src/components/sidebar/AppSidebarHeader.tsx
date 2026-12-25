@@ -1,8 +1,11 @@
+"use client";
+
 import { JobsTray } from "@/components/jobs/JobsTray";
 import { AppLink } from "@/components/navigation/AppLink";
 import LeaveProjectDropdownMenuItem, {
   LeaveProjectScope,
 } from "@/components/sidebar/LeaveProjectDropdownMenuItem";
+import { useSidebarData } from "@/components/sidebar/SidebarDataProvider";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import { SidebarSearchTrigger } from "@/components/sidebar/SidebarSearchTrigger";
 import {
@@ -12,7 +15,7 @@ import {
   NEW_PROJECT_HREF,
 } from "@/lib/utils";
 import { Home as HomeIcon, Plus, ChevronsUpDown } from "@backshelf/icons";
-import { Project } from "@workspace/api/api";
+import type { Project } from "@workspace/api/api";
 import {
   Avatar,
   AvatarFallback,
@@ -33,16 +36,35 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 
-export default async function AppSidebarHeader({
+type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+
+/** The project switcher, search and Home, for the project the shell is on. */
+export default function AppSidebarHeader({
   projects,
-  currentProject,
-  unassignedCount = 0,
 }: {
-  projects: Pick<Project, "name" | "image" | "id">[];
-  currentProject?: Pick<Project, "name" | "image" | "id">;
-  unassignedCount?: number;
+  projects: SwitcherProject[];
 }) {
+  const { projectId, loaded } = useSidebarData();
+  const router = useRouter();
+  const currentProject = projects.find((project) => project.id === projectId);
+  const unassignedCount =
+    loaded?.kind === "project" ? loaded.unassignedCount : 0;
+
+  // `projects` is as old as the shell's last server render, so a project created
+  // or joined since is missing from it. One refresh per project fetches it; a
+  // project the viewer cannot see stays missing.
+  const missingId =
+    projectId !== null && currentProject === undefined ? projectId : null;
+  const refreshedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (missingId === null || refreshedFor.current === missingId) return;
+    refreshedFor.current = missingId;
+    router.refresh();
+  }, [missingId, router]);
+
   return (
     <SidebarHeader className={"border-b border-rule/70"}>
       <SidebarMenu className={"gap-1"}>
