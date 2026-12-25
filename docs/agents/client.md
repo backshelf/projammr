@@ -986,7 +986,10 @@ projects })`, read by `(app)/page.tsx` from the `navigation.landing`/`navigation
   `{ theme, resolvedTheme, setTheme }`; signed in `setTheme` writes `appearance.theme` through
   `useUserSettingsWrite()` and toasts a refusal with `toastRefusedWrite`, the store's rollback flowing back through
   the effect. `bindThemeHotkey` (off in the root layout) binds `d` with ui's `useThemeHotkey`. `SettingsToaster` passes
-  `resolvedTheme` to the `Toaster`. `useSettingsUserId()` (`provider.tsx`) is the member's id or `null`.
+  `resolvedTheme` to the `Toaster`. The context itself holds only the choice; each `useTheme()` resolves the scheme for
+  itself, because **a context above the page must not change right after hydration**: React drops the server's markup of
+  every page still hydrating below it, with any file chosen or text typed in it, and draws the page again.
+  `useSettingsUserId()` (`provider.tsx`) is the member's id or `null`.
 
 ### Brand (`src/lib/brand.ts`, `src/lib/brand-context.tsx`, `src/lib/brand-defaults.ts`)
 
