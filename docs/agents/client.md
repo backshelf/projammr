@@ -21,8 +21,10 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   the session, `viewerFormat()`, `cachedEffectiveSettings()` and `cachedBrand()`
                                   together and spreads the settings' `documentAttributes` onto `<html>` and its
                                   `documentProperties` onto `<html>`'s inline `style` (see Settings).
-(app)/layout.tsx                  Signed-in shell. getCachedSession(); signed-out/guest → bare <main>{children}.
-                                  Otherwise CopyTextProvider >
+(app)/layout.tsx                  Signed-in shell. getCachedSession() + cookies() + headers(); wraps both branches in
+                                  ViewportProvider (`resolveViewportTier(headers)` from `Sec-CH-UA-Mobile` with
+                                  `User-Agent` fallback so `useIsMobile` hydrates single-tier without mismatches).
+                                  Signed-out/guest → bare <main>{children}. Otherwise CopyTextProvider >
                                   PoliciesProvider (`cachedPolicies()`) > MusicPlayerProvider
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
