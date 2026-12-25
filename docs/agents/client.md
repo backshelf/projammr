@@ -1666,7 +1666,7 @@ next to the saved-views menu, shown only when the table owns the URL) calls `url
 `EntityTableContext.customFields` and the bulk bar as `bulkFields`. Every part is keyed `cf_<id>` (the column
 id, filter param, sort and grouping key, and the save name): `custom-field-columns.tsx`'s `customFieldColumns`
 (one column per field, reading the row's `fields` bag, drawn by the kind's `Display` or `format`, `meta.group:
-"Fields"` so `ColumnSettingsMenu` lists them under that heading and moves them among themselves) and
+"Fields"` so `ColumnSettingsMenu` — whose list, `ColumnList`, loads on open with dnd-kit — lists them under that heading and moves them among themselves) and
 `custom-field-parts.ts` (`customFieldCells` — `kindForField` per field; `customFieldKeys` for
 `initiallyHiddenColumns` and the draft ids; `customFieldFilterColumns` by type through `TABLE_TYPES`;
 `customFieldGroupings` / `customFieldGroupKey` / `customFieldSeed` for select and checkbox groupings). A filter

@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  Sliders,
-  Bookmark,
-  ChevronDown,
-  ChevronUp,
-  LayoutList,
-  StarFilled,
-} from "@backshelf/icons";
+import { Sliders, Bookmark, LayoutList, StarFilled } from "@backshelf/icons";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import type { SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
@@ -29,6 +22,7 @@ import {
 import { filterViewQuery } from "@/lib/table-params";
 import type { SavedViewsConfig } from "./generic-table-types";
 import { SavedViewName } from "./SavedViewName";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 
 import { SavedViewRowExtras } from "./SavedViewRowExtras";
@@ -44,26 +38,18 @@ export type ColumnControl = {
   toggleVisibility: (visible: boolean) => void;
 };
 
-/**
- * `columns`, which list each group's together, as the runs the menu draws: the
- * ungrouped columns under no heading, then one run per group under its name.
- */
-function columnSections(columns: readonly ColumnControl[]) {
-  const sections: { group?: string; columns: ColumnControl[] }[] = [];
-  for (const column of columns) {
-    const last = sections.at(-1);
-    if (last && last.group === column.group) last.columns.push(column);
-    else sections.push({ group: column.group, columns: [column] });
-  }
-  return sections;
-}
+const ColumnList = dynamic(
+  () => import("./ColumnList").then((m) => m.ColumnList),
+  { ssr: false, loading: () => <div className="h-72" /> }
+);
 
 /**
- * Toolbar popover for column layout: show/hide each hideable column, nudge a
- * column left or right in the order, and reset all widths to their defaults.
+ * Toolbar popover for column layout: show/hide each hideable column, drag
+ * or nudge a column to another place in the order, and reset all widths to their defaults.
  * A grouped column (a custom field) is listed under its group's heading and
  * moves among its group only. Every change is written straight to table
- * state, which mirrors into the URL.
+ * state, which mirrors into the URL. The list takes the height the window has
+ * and fades where it goes on.
  */
 export function ColumnSettingsMenu({
   columns,
@@ -85,67 +71,21 @@ export function ColumnSettingsMenu({
           Columns
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-2">
-        <div className="mb-1 flex items-center justify-between px-1">
+      <PopoverContent align="end" className="flex w-64 flex-col p-2">
+        <div className="mb-1 flex shrink-0 items-center justify-between px-1">
           <span className="text-small font-medium">Columns</span>
           <Button variant="ghost" size="sm" onClick={onResetWidths}>
             Reset widths
           </Button>
         </div>
-        <div className="max-h-72 overflow-y-auto">
-          {columnSections(columns).map((section) => (
-            <div
-              key={section.group ?? ""}
-              role="group"
-              aria-label={section.group}
-              className="space-y-0.5 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2"
-            >
-              {section.group && (
-                <div className="px-1 pb-0.5 text-micro text-ink-soft">
-                  {section.group}
-                </div>
-              )}
-              {section.columns.map((column, index) => (
-                <div
-                  key={column.id}
-                  className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-ink/4"
-                >
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-small">
-                    <input
-                      type="checkbox"
-                      checked={column.isVisible}
-                      onChange={(e) =>
-                        column.toggleVisibility(e.target.checked)
-                      }
-                    />
-                    <span className="truncate">{column.label}</span>
-                  </label>
-                  <button
-                    aria-label={`Move ${column.label} up`}
-                    disabled={index === 0}
-                    className="text-ink-soft hover:text-ink disabled:opacity-30"
-                    onClick={() => onMove(column.id, -1)}
-                  >
-                    <ChevronUp size={14} />
-                  </button>
-                  <button
-                    aria-label={`Move ${column.label} down`}
-                    disabled={index === section.columns.length - 1}
-                    className="text-ink-soft hover:text-ink disabled:opacity-30"
-                    onClick={() => onMove(column.id, 1)}
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
+        <div className="min-h-0 scroll-fade-y overflow-y-auto overscroll-contain">
+          <ColumnList columns={columns} onMove={onMove} />
         </div>
         {onSaveAsDefault && (
           <Button
             variant="ghost"
             size="sm"
-            className="mt-1 w-full justify-start"
+            className="mt-1 w-full shrink-0 justify-start"
             title="Use these columns, this sort and this grouping in every project, and for Reset view"
             onClick={onSaveAsDefault}
           >

@@ -74,13 +74,14 @@ describe("Toolbar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /columns/i }));
     await act(async () => {});
-    fireEvent.click(screen.getByRole("checkbox", { name: /genre/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /genre/i }));
     expect(screen.queryByRole("columnheader", { name: /genre/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /move title down/i }));
     expect(headers().findIndex((t) => /title/i.test(t ?? ""))).toBeGreaterThan(
       headers().findIndex((t) => /status/i.test(t ?? ""))
     );
+    expect(screen.getByRole("button", { name: "Drag Title" })).toBeTruthy();
   });
 
   it("hides URL-owned filter, group-by, views, and reset controls on embedded tables", () => {
