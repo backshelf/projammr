@@ -26,7 +26,9 @@ advancing.
 (`STATIC_ROOT`) for that file alone. So no file sees another's rows, locks or instance settings, no run sees an earlier
 one's, and files that change the whole instance run beside the rest. `withMigratedDatabase` copies the unclaimed one.
 The database `DATABASE_URL` names is only connected to. Everything is dropped at the end; a run that was killed is
-cleaned up by the next one an hour later. Arguments pass to `bun test`: `bun run test ./src/routes/notes.test.ts`.
+cleaned up by the next one an hour later. Arguments pass to `bun test`: `bun run test ./src/routes/notes.test.ts`, or
+`bun run test --changed=master` for only the files a branch reaches. The slowest files start first, by the times the
+last run left in the untracked `.test-timings.json`.
 
 It uses half as many workers again as there are cores, up to eight, each with a pool of eight connections. Two runs at
 once can pass Postgres's default 100: start a shared server with `-c max_connections=300`. `STATIC_ROOT` is separate for

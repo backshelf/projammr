@@ -19,6 +19,7 @@ import {
  *
  *   bun run test
  *   bun run test ./src/routes/notes.test.ts -t "returns 403"
+ *   bun run test --changed=master
  *
  * `DATABASE_URL` names the server and a database to connect to while creating
  * the others; nothing in that database is read or written. Its role needs
@@ -28,6 +29,8 @@ import {
 /** A run still going after this long has a leaked handle or a stalled worker. */
 const TIMEOUT_MS = 300_000;
 const MAX_WORKERS = 8;
+/** Untracked: each machine measures its own. */
+const TIMINGS = ".test-timings.json";
 /** The lock-race tests hold five connections at once. */
 const POOL_MAX = "8";
 
@@ -128,6 +131,9 @@ try {
       "--timeout=30000",
       "--path-ignore-patterns=dist/**",
       "--preload=./src/test/isolate-file.ts",
+      // The slowest files start first, by what the last run measured.
+      `--timings=${TIMINGS}`,
+      "--update-timings",
       ...process.argv.slice(2),
     ],
     {
