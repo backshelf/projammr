@@ -59,6 +59,7 @@ import { repoArchiveRoutes } from "./routes/repo-archive.js";
 import { sampleRoutes } from "./routes/samples.js";
 import { saveRoutes } from "./routes/saves.js";
 import { sessionHistoryRoutes } from "./routes/repo-history.js";
+import { projectExportRoutes } from "./routes/project-export.js";
 import { entityRepoRoutes, projectRepoRoutes } from "./routes/repos.js";
 import settings from "./routes/settings.js";
 import shareGuest from "./routes/share-guest.js";
@@ -237,6 +238,9 @@ mountEntities(app);
 // A project's repos hang off the project's own mount, which `mountEntities`
 // has already gated on the project in the path.
 app.route("/projects", projectRepoRoutes());
+// The export reads the whole project, so it shares the zips' bucket.
+app.on("GET", "/projects/:id/export", rateLimit("repo-archive"));
+app.route("/projects", projectExportRoutes());
 app.route("/tracks", entityRepoRoutes("track"));
 app.route("/collections", entityRepoRoutes("collection"));
 

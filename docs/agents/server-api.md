@@ -87,6 +87,7 @@ version, updateCheck, passwordMin, passwordMax, guestAccess, selfDeletion, brand
     so a signed-out page, dit or a manifest can show the mark from `/static/<key>` (or `/media/<key>`
     through the web app, `?w=` for a resize).
 15. `mountEntities(app)` — see **Entity registry** below — then `app.route("/projects", projectRepoRoutes())`,
+    `app.route("/projects", projectExportRoutes())`,
     `app.route("/tracks", entityRepoRoutes("track"))`, `app.route("/collections", entityRepoRoutes("collection"))`,
     `app.route("/sessions", sessionHistoryRoutes())`, `app.route("/sessions", sessionPresenceRoutes())`, and
     `app.route("/sessions", sessionRenderRoutes())`, which hang off those entity mounts and their gates.
@@ -434,31 +435,31 @@ in `@workspace/settings/groups/instance-rate-limits`, which also gives each buck
 settings, and a floor is its settings' schema minimum). `rateLimit(name)` and `spendToken(name, key)`
 (`middleware/rate-limit.ts`) read the allowance per call:
 
-| Bucket              | Default | Floor | Where                                                                                                                      |
-| ------------------- | ------- | ----- | -------------------------------------------------------------------------------------------------------------------------- |
-| `moves`             | 10/20   | 1/1   | `moveRateLimit` (the three entity moves), MCP `move_to_project`                                                            |
-| `bulk-moves`        | 5/10    | 1/1   | `bulkMoveRateLimit` (`POST /bulk/move`)                                                                                    |
-| `session-moves`     | 10/20   | 1/1   | MCP `link_sessions`                                                                                                        |
-| `audio-backfill`    | 5/10    | 1/1   | `POST /projects/:id/audio-backfill`, MCP backfill tool                                                                     |
-| `share-read`        | 60/120  | 10/20 | `GET /share/:token`, `/share/:token/comments`                                                                              |
-| `share-stream`      | 20/60   | 10/20 | `/share/:token/stream`, `/share/:token/cover/:id`                                                                          |
-| `share-comment`     | 5/10    | 1/1   | posting, editing, deleting a share comment                                                                                 |
-| `email-change`      | 5/10    | 1/1   | `/me/email`                                                                                                                |
-| `notes-save`        | 60/120  | 10/20 | `PATCH /notes/:id`                                                                                                         |
-| `lyrics-analyze`    | 60/120  | 10/20 | `POST /lyrics/analyze`                                                                                                     |
-| `settings-write`    | 60/120  | 10/20 | `PATCH`, `PUT`, `POST` under `/settings/*`                                                                                 |
-| `image-upload`      | 100/300 | 5/10  | `POST /images/upload`, `POST /images/instance`, `POST /images/import`                                                      |
-| `upload`            | 100/300 | 5/10  | `POST /assets/upload`                                                                                                      |
-| `repo-objects`      | 100/300 | 5/10  | `POST /dit/v1/repos/:id/objects` (the pack upload; not the `missing` negotiation)                                          |
-| `repo-archive`      | 10/10   | 1/1   | `GET /commits/:id/archive`, `GET /repos/:id/archive` (the zips), `POST /dit/v1/repos/:id/objects/fetch` (the object fetch) |
-| `convert`           | 10/10   | 1/1   | `POST /assets/:id/convert`                                                                                                 |
-| `oauth-register`    | 5/5     | 1/1   | `/auth/oauth2/register`                                                                                                    |
-| `auth-signin`       | 10/20   | 3/3   | `/auth/sign-in/email`                                                                                                      |
-| `auth-signup`       | 5/5     | 2/2   | `/auth/sign-up/email`                                                                                                      |
-| `guest-signin`      | 5/10    | 2/2   | `/auth/sign-in/anonymous`                                                                                                  |
-| `device-signin`     | 5/10    | 2/2   | `/auth/device/code`, `/auth/device` (the code lookup), per account when signed in, else per address                        |
-| `mcp`               | 60/120  | 10/20 | every authenticated `POST /mcp`                                                                                            |
-| `machine-heartbeat` | 10/10   | 3/3   | `PUT /machines/:id`, per machine                                                                                           |
+| Bucket              | Default | Floor | Where                                                                                                                                                  |
+| ------------------- | ------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `moves`             | 10/20   | 1/1   | `moveRateLimit` (the three entity moves), MCP `move_to_project`                                                                                        |
+| `bulk-moves`        | 5/10    | 1/1   | `bulkMoveRateLimit` (`POST /bulk/move`)                                                                                                                |
+| `session-moves`     | 10/20   | 1/1   | MCP `link_sessions`                                                                                                                                    |
+| `audio-backfill`    | 5/10    | 1/1   | `POST /projects/:id/audio-backfill`, MCP backfill tool                                                                                                 |
+| `share-read`        | 60/120  | 10/20 | `GET /share/:token`, `/share/:token/comments`                                                                                                          |
+| `share-stream`      | 20/60   | 10/20 | `/share/:token/stream`, `/share/:token/cover/:id`                                                                                                      |
+| `share-comment`     | 5/10    | 1/1   | posting, editing, deleting a share comment                                                                                                             |
+| `email-change`      | 5/10    | 1/1   | `/me/email`                                                                                                                                            |
+| `notes-save`        | 60/120  | 10/20 | `PATCH /notes/:id`                                                                                                                                     |
+| `lyrics-analyze`    | 60/120  | 10/20 | `POST /lyrics/analyze`                                                                                                                                 |
+| `settings-write`    | 60/120  | 10/20 | `PATCH`, `PUT`, `POST` under `/settings/*`                                                                                                             |
+| `image-upload`      | 100/300 | 5/10  | `POST /images/upload`, `POST /images/instance`, `POST /images/import`                                                                                  |
+| `upload`            | 100/300 | 5/10  | `POST /assets/upload`                                                                                                                                  |
+| `repo-objects`      | 100/300 | 5/10  | `POST /dit/v1/repos/:id/objects` (the pack upload; not the `missing` negotiation)                                                                      |
+| `repo-archive`      | 10/10   | 1/1   | `GET /commits/:id/archive`, `GET /repos/:id/archive`, `GET /projects/:id/export` (the zips), `POST /dit/v1/repos/:id/objects/fetch` (the object fetch) |
+| `convert`           | 10/10   | 1/1   | `POST /assets/:id/convert`                                                                                                                             |
+| `oauth-register`    | 5/5     | 1/1   | `/auth/oauth2/register`                                                                                                                                |
+| `auth-signin`       | 10/20   | 3/3   | `/auth/sign-in/email`                                                                                                                                  |
+| `auth-signup`       | 5/5     | 2/2   | `/auth/sign-up/email`                                                                                                                                  |
+| `guest-signin`      | 5/10    | 2/2   | `/auth/sign-in/anonymous`                                                                                                                              |
+| `device-signin`     | 5/10    | 2/2   | `/auth/device/code`, `/auth/device` (the code lookup), per account when signed in, else per address                                                    |
+| `mcp`               | 60/120  | 10/20 | every authenticated `POST /mcp`                                                                                                                        |
+| `machine-heartbeat` | 10/10   | 3/3   | `PUT /machines/:id`, per machine                                                                                                                       |
 
 ## Middleware (`src/middleware/`)
 
@@ -1362,6 +1363,14 @@ Every hash in a body (save, xml, tree, side, commit, parent, object) must pass `
 **Lineage objects (`db/queries/commits.ts`, `linkLineageObjects` in `db/queries/objects.ts`).** A commit may carry `lineageObjects`, up to two hex ids: its own save's id and its commit object's id. Each is linked into the repo's `repo_objects` the way a claim is: a hash the repo already holds is left alone, a hash held by a repo of a project the pusher is a member of is linked with no upload, and any other is refused. A refused hash fails the push with 400 `lineage_not_held` and names the refused hashes in `details.hashes`, before the commit is stored. A replayed commit applies the same rule. A dit that predates the field omits it and nothing is linked. `recordCommits` takes the object locks (`lockObjects`) of every lineage object of the whole push, replayed commits' and fresh ones, in one statement right after the branch row lock, and `linkLineageObjects` takes none of its own: a transaction takes all its object locks together, in key order, and none after.
 
 **Time in set (`db/queries/segments.ts`).** A commit's `timeInSet` (`GET /sessions/:id/commits`, MCP `list_commits` and `get_commit`) is the whole seconds of its branch's segments that fall in the commit's window, `(parent save's fileUpdatedAt, own save's fileUpdatedAt]`; the first commit's window is unbounded below. Segments that overlap across machines count once, a segment crossing a window's edge is clipped to it, and a segment on another branch never counts. It is `null` when no segment time falls in the window, and when the commit's save is not newer than its parent's (a clock that stepped back): that commit has no window, and reading it never fails. A session's `history.timeInSet` (`GET /sessions/:id`, MCP `get_session`) is the union of every segment of the session across branches and machines, `0` when there are none.
+
+**Project export (`routes/project-export.ts`, `lib/project-export.ts`).** `GET /projects/:id/export`, any member, is the
+project's catalogue as a zip named after it, archived rows included: `project.json` (`version`, the project, statuses,
+priority levels, labels, custom fields, and every list row of tracks, collections (their `trackIds` in running order) and
+sets with its notes and lyrics as Markdown), `tracks.csv`, `collections.csv`, `running-orders.csv`, `sets.csv`
+(`csvFile`, `@workspace/session-diff/csv`), and `Lyrics/<title>.md` and `Notes/<title>.md` per track. The rows are the
+listings' own pages read to the end in id order; lyrics go through `getNote`, so they are read as the caller may read
+them. It holds no audio, set files, samples, images or comments, and there is no import. Metered by `repo-archive`.
 
 **Archives (`lib/archive.ts`, `lib/zip.ts`, `lib/sample-objects.ts`).** `zipChunks(entries)` is an in-tree store-only
 streaming ZIP writer (audio is already compressed): a `Uint8Array` entry is written with its size and `node:zlib`
