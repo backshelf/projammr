@@ -10,11 +10,12 @@ mock.module("@/components/jobs/JobsTray", () => ({ JobsTray: () => null }));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({
     children,
-    prefetch: _prefetch,
-    ...props
-  }: ComponentProps<"a"> & { prefetch?: unknown }) => (
-    <a {...props}>{children}</a>
-  ),
+    ...rest
+  }: ComponentProps<"a"> & { prefetch?: unknown }) => {
+    const props = { ...rest };
+    delete props.prefetch;
+    return <a {...props}>{children}</a>;
+  },
 }));
 mock.module("@/components/sidebar/LeaveProjectDropdownMenuItem", () => ({
   default: () => null,

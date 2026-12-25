@@ -45,12 +45,14 @@ export function PinsProvider({ children }: { children: ReactNode }) {
     projectId: number | null;
     pins: readonly Pin[];
   }>({ projectId: null, pins: NO_PINS });
-  const readRef = useRef(0);
+  /** The read whose answer still counts; anything newer replaces or clears it. */
+  const readRef = useRef<object | null>(null);
   const writesRef = useRef(0);
 
   const load = useCallback(async () => {
-    const read = ++readRef.current;
     if (projectId === null) return;
+    const read = {};
+    readRef.current = read;
     const pins = await getPins(browserApi, projectId).catch(() => null);
     if (read !== readRef.current || pins === null || isActionError(pins))
       return;
@@ -60,7 +62,7 @@ export function PinsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void load();
     return () => {
-      readRef.current++;
+      readRef.current = null;
     };
   }, [load]);
 
@@ -74,7 +76,7 @@ export function PinsProvider({ children }: { children: ReactNode }) {
       const pinned = !isPinned({ kind, id });
       const name = title ? `“${title}”` : kind;
       // A read already on its way would put the old list back.
-      readRef.current++;
+      readRef.current = null;
       writesRef.current++;
       setState({
         projectId,

@@ -321,7 +321,7 @@ describe("AppSidebarGroup", () => {
   it("shows a new pin at once and takes it back when the server refuses it", async () => {
     setViewportWidth(1280);
     browserApiGet.mockImplementation(defaultDesktopHandler());
-    let answer = (_: unknown) => {};
+    let answer: (value: unknown) => void = () => {};
     browserApiPut.mockReturnValue(
       new Promise((resolve) => {
         answer = resolve;

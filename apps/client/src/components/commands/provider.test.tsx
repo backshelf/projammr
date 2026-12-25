@@ -514,11 +514,12 @@ describe("CommandProvider", () => {
   });
 
   it("stays in the shell's project, with its role, on a page outside every project", () => {
+    const editorRole = "editor" as const;
     current.value = { projectId: 7, route: { kind: "project" } };
     shellProject.id = 7;
     const { getByTestId, rerender } = render(
       <CommandProvider>
-        <CommandProjectRole projectId={7} role="editor" />
+        <CommandProjectRole projectId={7} role={editorRole} />
         <Probe />
       </CommandProvider>
     );

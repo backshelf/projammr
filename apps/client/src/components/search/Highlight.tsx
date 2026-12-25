@@ -30,16 +30,22 @@ export function Highlight({ children: text }: { children: string }) {
   const parts = text.split(new RegExp(`(${pattern})`, "gi"));
   if (parts.length === 1) return text;
 
-  return parts.map((part, index) =>
-    index % 2 === 1 ? (
+  let at = 0;
+  const pieces = parts.map((part, index) => {
+    const piece = { part, start: at, matched: index % 2 === 1 };
+    at += part.length;
+    return piece;
+  });
+  return pieces.map(({ part, start, matched }) =>
+    matched ? (
       <mark
-        key={index}
+        key={`match-${start}`}
         className="rounded-[1px] bg-[color-mix(in_oklab,var(--art)_28%,transparent)] text-inherit"
       >
         {part}
       </mark>
     ) : (
-      <Fragment key={index}>{part}</Fragment>
+      <Fragment key={`text-${start}`}>{part}</Fragment>
     )
   );
 }

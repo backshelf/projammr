@@ -86,7 +86,7 @@ describe("local-search", () => {
   });
 
   it("finds a track by the status, tempo and key its row prints", () => {
-    const status = { name: "Mastering", colourHex: "#aabbcc", percentage: 80 };
+    const status = { name: "Mastering", colourHex: "", percentage: 80 };
     const index = {
       ...RECENTS,
       indexTracks: RECENTS.indexTracks?.map((track) =>

@@ -4,7 +4,7 @@ import type { Status } from "@workspace/api/api";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 
 const playInContext = mock(async () => {});
-const usePlayback = mock((_subject: unknown) => ({
+const usePlayback = mock<(subject: unknown) => object>(() => ({
   playInContext,
   queueNext: mock(async () => {}),
   queueLast: mock(async () => {}),

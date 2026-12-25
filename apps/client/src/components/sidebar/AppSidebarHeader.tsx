@@ -79,10 +79,10 @@ export default function AppSidebarHeader({
   // project the viewer cannot see stays missing.
   const missingId =
     projectId !== null && currentProject === undefined ? projectId : null;
-  const refreshedFor = useRef<number | null>(null);
+  const refreshedForRef = useRef<number | null>(null);
   useEffect(() => {
-    if (missingId === null || refreshedFor.current === missingId) return;
-    refreshedFor.current = missingId;
+    if (missingId === null || refreshedForRef.current === missingId) return;
+    refreshedForRef.current = missingId;
     router.refresh();
   }, [missingId, router]);
 
