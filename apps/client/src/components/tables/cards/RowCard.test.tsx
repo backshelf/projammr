@@ -92,6 +92,8 @@ describe("RowCard long-press", () => {
     await waitFor(() => {
       expect(onOpenActions).toHaveBeenCalledWith(10);
     });
+    fireEvent.pointerUp(link);
+    fireEvent.click(link);
   });
 
   it("says what a bare number is, where the card has no label for it", () => {
