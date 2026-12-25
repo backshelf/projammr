@@ -3,13 +3,15 @@
 import { linkNote } from "@/actions/notes";
 import { getTrackSummaries } from "@/actions/tracks";
 import type { PickerLoad } from "@/components/product-linking/EntityPicker";
+import { InlineLoadError } from "@/components/product-linking/InlineLoadError";
 import { LinkPickerDialog } from "@/components/product-linking/LinkPickerDialog";
 import {
   TrackRow,
   trackMatches,
 } from "@/components/product-linking/picker-rows";
+import { useDialogLoader } from "@/hooks/use-dialog-loader";
 import { clientGetMyProjects } from "@/lib/client-api";
-import type { MyProject, TrackSummary } from "@workspace/api/api";
+import type { TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Label } from "@workspace/ui/components/label";
 import {
@@ -19,8 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useState } from "react";
 
 /**
  * Makes an open note a track's lyrics. Notes are not scoped to a project, so
@@ -35,23 +36,16 @@ export function LinkNoteDialog({
   onOpenChange: (open: boolean) => void;
   noteId: number;
 }) {
-  const [projects, setProjects] = useState<MyProject[] | null>(null);
+  const {
+    status: projectsStatus,
+    data: projects,
+    error: projectsError,
+    retry: retryProjects,
+  } = useDialogLoader(clientGetMyProjects, {
+    enabled: open,
+    fallbackError: "Could not load projects.",
+  });
   const [projectId, setProjectId] = useState("");
-
-  useEffect(() => {
-    if (!open || projects !== null) return;
-
-    let cancelled = false;
-    void clientGetMyProjects().then((result) => {
-      if (cancelled) return;
-      if (isActionError(result)) toast.error(result.error);
-      else setProjects(result);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, projects]);
 
   const load = useCallback<PickerLoad<TrackSummary>>(async () => {
     const result = await getTrackSummaries(Number(projectId));
@@ -75,6 +69,7 @@ export function LinkNoteDialog({
           <Select
             value={projectId}
             onValueChange={setProjectId}
+            disabled={projectsStatus !== "ready"}
             items={(projects ?? []).map((project) => ({
               value: String(project.id),
               label: project.name,
@@ -83,7 +78,11 @@ export function LinkNoteDialog({
             <SelectTrigger id={"link-note-project"} className={"w-full"}>
               <SelectValue
                 placeholder={
-                  projects === null ? "Loading projects…" : "Choose a project"
+                  projectsStatus === "error"
+                    ? "Could not load projects"
+                    : projectsStatus !== "ready"
+                      ? "Loading projects…"
+                      : "Choose a project"
                 }
               />
             </SelectTrigger>
@@ -95,6 +94,13 @@ export function LinkNoteDialog({
               ))}
             </SelectContent>
           </Select>
+          {projectsStatus === "error" && (
+            <InlineLoadError
+              message={projectsError ?? "Could not load projects."}
+              onRetry={retryProjects}
+              className="mt-1"
+            />
+          )}
         </div>
       }
       scopeKey={projectId}

@@ -21,8 +21,10 @@ import {
   clusterMarks,
   type CommentMark,
 } from "@workspace/ui/components/waveform";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -50,7 +52,7 @@ const TRACK_BASE = cn(
  * across the bar reads as a glitch.
  */
 const FILL = cn(
-  "block h-full w-full origin-left scale-x-(--v) bg-art motion-ink",
+  "block h-full w-full origin-left bg-art motion-ink",
   "group-data-seeking/scrub:transition-[scale]",
   "group-data-seeking/scrub:duration-(--dur-quick) group-data-seeking/scrub:ease-arrive"
 );
@@ -66,56 +68,99 @@ const GLIDE_MS = 140;
 type SeekGlide = { start: () => void; cancel: () => void };
 
 /**
- * Holds its own position for the length of a pointer drag so incoming rAF
- * progress frames do not snap the fill back under the finger, seeking once on
- * release.
+ * Holds its own position in a ref for the length of a pointer drag so incoming
+ * playback frames do not snap the fill back under the finger, caching the
+ * slider rect on press and coalescing pointermove repaints to one rAF per
+ * frame before seeking once on release.
  */
 function useScrubDrag(
   duration: number,
   getProgress: () => number,
   seek: (seconds: number) => void,
-  glide: SeekGlide
+  glide: SeekGlide,
+  onDragFrame: (seconds: number) => void
 ) {
-  const [dragPos, setDragPos] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragPosRef = useRef<number | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const onDragFrameRef = useLatestRef(onDragFrame);
   const playback = usePlaybackPolicy();
 
-  const positionFor = (event: PointerEvent<HTMLElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return clampPosition((event.clientX - rect.left) / rect.width, duration);
+  const cancelPendingFrame = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  };
+
+  useEffect(() => cancelPendingFrame, []);
+
+  const positionFromRect = (clientX: number, rect: DOMRect | null) => {
+    if (!rect || rect.width === 0) return 0;
+    return clampPosition((clientX - rect.left) / rect.width, duration);
   };
 
   const release = (event: PointerEvent<HTMLElement>) => {
-    if (dragPos === null) return;
-    seek(positionFor(event));
-    setDragPos(null);
+    if (dragPosRef.current === null) return;
+    cancelPendingFrame();
+    const finalPos = rectRef.current
+      ? positionFromRect(event.clientX, rectRef.current)
+      : dragPosRef.current;
+    rectRef.current = null;
+    dragPosRef.current = null;
+    setDragging(false);
+    seek(finalPos);
   };
 
   const cancelDrag = () => {
-    if (dragPos === null) return;
+    if (dragPosRef.current === null) return;
+    cancelPendingFrame();
+    rectRef.current = null;
+    dragPosRef.current = null;
     glide.cancel();
-    setDragPos(null);
+    setDragging(false);
   };
 
   return {
-    dragPos,
+    dragging,
+    dragPosRef,
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         if (!duration) return;
         event.currentTarget.setPointerCapture(event.pointerId);
+        cancelPendingFrame();
+        const rect = event.currentTarget.getBoundingClientRect();
+        rectRef.current = rect;
+        const pos = positionFromRect(event.clientX, rect);
+        dragPosRef.current = pos;
         glide.start();
-        setDragPos(positionFor(event));
+        setDragging(true);
+        onDragFrameRef.current(pos);
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
-        if (dragPos === null) return;
+        if (dragPosRef.current === null || !rectRef.current) return;
         glide.cancel();
-        setDragPos(positionFor(event));
+        dragPosRef.current = positionFromRect(event.clientX, rectRef.current);
+        if (rafRef.current === null) {
+          rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            if (dragPosRef.current !== null) {
+              onDragFrameRef.current(dragPosRef.current);
+            }
+          });
+        }
       },
       onPointerUp: release,
       onPointerCancel: cancelDrag,
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (event.key === "Escape" && dragPosRef.current !== null) {
+          cancelDrag();
+          return;
+        }
         const target = keyboardSeek(
           event.key,
-          dragPos ?? getProgress(),
+          dragPosRef.current ?? getProgress(),
           duration,
           seekStep(playback, event.shiftKey)
         );
@@ -157,10 +202,16 @@ export function Scrub({
   const { getProgress } = useMusicPlayerStore();
   const { seek } = usePlayerActions();
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
+  const fillRef = useRef<HTMLElement>(null);
+  const playheadRef = useRef<HTMLSpanElement>(null);
   const leadRef = useRef<HTMLSpanElement>(null);
   const trailRef = useRef<HTMLSpanElement>(null);
+  const lastProgressRef = useRef<{
+    fraction: string;
+    fill: HTMLElement | null;
+    playhead: HTMLSpanElement | null;
+  }>({ fraction: "", fill: null, playhead: null });
   const { playerTime } = useFormat();
 
   const glideUntilRef = useRef(0);
@@ -173,28 +224,52 @@ export function Scrub({
     },
   };
 
-  const { dragPos, handlers } = useScrubDrag(
-    duration,
-    getProgress,
-    seek,
-    glide
-  );
-
-  useProgressFrames((seconds) => {
-    const readout = progressReadout(dragPos ?? seconds, duration, playerTime);
-    rootRef.current?.style.setProperty("--v", String(readout.fraction));
-    sliderRef.current?.toggleAttribute(
-      "data-seeking",
-      performance.now() < glideUntilRef.current
-    );
+  const paint = (seconds: number) => {
+    const readout = progressReadout(seconds, duration, playerTime);
+    const fill = fillRef.current;
+    const playhead = playheadRef.current;
+    const fractionStr = readout.fraction.toFixed(4);
+    const last = lastProgressRef.current;
+    if (
+      last.fraction !== fractionStr ||
+      last.fill !== fill ||
+      last.playhead !== playhead
+    ) {
+      last.fraction = fractionStr;
+      last.fill = fill;
+      last.playhead = playhead;
+      if (fill) {
+        fill.style.scale = `${fractionStr} 1`;
+      }
+      if (playhead) {
+        playhead.style.transform = `translateX(${(readout.fraction * 100).toFixed(4)}%)`;
+      }
+    }
+    const slider = sliderRef.current;
+    const seeking = performance.now() < glideUntilRef.current;
+    if (slider && slider.hasAttribute("data-seeking") !== seeking) {
+      slider.toggleAttribute("data-seeking", seeking);
+    }
     writeAttribute(
-      sliderRef.current,
+      slider,
       "aria-valuenow",
       String(Math.round(readout.position))
     );
-    writeAttribute(sliderRef.current, "aria-valuetext", readout.valueText);
+    writeAttribute(slider, "aria-valuetext", readout.valueText);
     writeText(leadRef.current, readout.lead);
     writeText(trailRef.current, readout.trail);
+  };
+
+  const { dragging, dragPosRef, handlers } = useScrubDrag(
+    duration,
+    getProgress,
+    seek,
+    glide,
+    paint
+  );
+
+  useProgressFrames((seconds) => {
+    paint(dragPosRef.current ?? seconds);
   }, active);
 
   const markClusters = useMemo(
@@ -207,10 +282,10 @@ export function Scrub({
 
   if (size === "hairline") {
     return (
-      <div ref={rootRef} className={"block"} aria-hidden>
+      <div className={"block"} aria-hidden>
         <span className={"block w-full"}>
           <span className={cn(TRACK_BASE, "h-0.5 rounded-none")}>
-            <i className={FILL} />
+            <i ref={fillRef} className={FILL} style={{ scale: "0 1" }} />
           </span>
         </span>
       </div>
@@ -219,9 +294,7 @@ export function Scrub({
 
   const isCard = size === "card";
   const inlineRow = isCard && showTimes;
-  const dragging = dragPos !== null;
-  const initialSeconds =
-    active && duration > 0 ? (dragPos ?? getProgress()) : 0;
+  const initialSeconds = active && duration > 0 ? getProgress() : 0;
   const initialReadout = progressReadout(initialSeconds, duration, playerTime);
 
   const slider = (
@@ -255,7 +328,7 @@ export function Scrub({
         )}
         aria-hidden
       >
-        <i className={FILL} />
+        <i ref={fillRef} className={FILL} style={{ scale: "0 1" }} />
       </span>
 
       {markClusters.length > 0 && (
@@ -287,9 +360,11 @@ export function Scrub({
           surfaces that steps up to a bordered studio fader cap on hover,
           focus, drag, and in the full-screen listening room. */}
       <span
+        ref={playheadRef}
         className={
-          "pointer-events-none absolute inset-x-0 top-1/2 translate-x-[calc(var(--v)*100%)] -translate-y-1/2"
+          "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
         }
+        style={{ transform: "translateX(0%)" }}
         aria-hidden
       >
         <span
@@ -316,7 +391,6 @@ export function Scrub({
   if (isCard) {
     return (
       <div
-        ref={rootRef}
         className={cn(
           showTimes ? "flex items-center gap-2" : "block",
           className
@@ -337,10 +411,7 @@ export function Scrub({
   }
 
   return (
-    <div
-      ref={rootRef}
-      className={cn("relative flex flex-col gap-0.5", className)}
-    >
+    <div className={cn("relative flex flex-col gap-0.5", className)}>
       {slider}
       {showTimes && (
         <span className={"flex items-center justify-between"}>

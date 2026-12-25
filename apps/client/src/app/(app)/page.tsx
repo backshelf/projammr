@@ -17,7 +17,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Page() {
-  const session = await getCachedSession();
+  const [session, cookieStore] = await Promise.all([
+    getCachedSession(),
+    cookies(),
+  ]);
 
   // A session the API could not answer for is not a signed-out one: offering
   // the sign-in form here would invite a reader to sign in again over the same
@@ -36,7 +39,6 @@ export default async function Page() {
     return <SignInPrompt />;
   }
 
-  const cookieStore = await cookies();
   const cookieValue = cookieStore.get("currentProject")?.value;
   const cookieProjectId = cookieValue ? Number(cookieValue) : null;
 

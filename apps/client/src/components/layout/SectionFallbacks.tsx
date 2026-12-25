@@ -168,3 +168,48 @@ export function ProjectBodyFallback() {
     </div>
   );
 }
+
+const WEEK_STRIP_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * Holds the vertical rhythm of `TodayReadout` (`WeekStrip` + `TodaySentence`)
+ * inside the project masthead while `ProjectMastheadReadout` resolves, keeping
+ * `ProjectHomeBody` from shifting downward after initial paint.
+ */
+export function TodayReadoutFallback() {
+  return (
+    <div
+      data-slot="today-readout-fallback"
+      aria-hidden
+      className="flex flex-col gap-3"
+    >
+      <div className="flex flex-col gap-2">
+        <div className="max-w-full overflow-x-auto [--hm-cell:11px] [--hm-gap:3px]">
+          <div className="inline-flex flex-col gap-1">
+            <div className="grid grid-flow-col grid-rows-1 gap-(--hm-gap)">
+              {WEEK_STRIP_DAYS.map((day) => (
+                <span
+                  key={day}
+                  className={cn("size-(--hm-cell) rounded-[2px]", BAR)}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <p className="text-micro">
+          <span
+            className={cn("inline-block h-[0.85em] w-36 align-middle", BAR)}
+          />
+        </p>
+      </div>
+      <p className="text-body">
+        <span
+          className={cn(
+            "inline-block h-[0.85em] w-72 max-w-full align-middle",
+            BAR
+          )}
+        />
+      </p>
+    </div>
+  );
+}

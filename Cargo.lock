@@ -1112,14 +1112,12 @@ name = "dit-projammr"
 version = "1.0.0"
 dependencies = [
  "clap",
- "dirs 7.0.0",
  "dit-cli",
  "dit-core",
  "dit-daemon",
  "dit-daw-ableton",
  "dit-daws",
  "dit-ipc",
- "getrandom 0.4.4",
  "libc",
  "lofty",
  "serde",
@@ -1127,7 +1125,6 @@ dependencies = [
  "sha2",
  "strsim",
  "tempfile",
- "thiserror 2.0.21",
  "windows-sys 0.101.0",
 ]
 
