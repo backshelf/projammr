@@ -115,9 +115,9 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   sidebar's Settings item, the account menu, the phone account sheet, `g ,` and the
                                   palette on every signed-in page. TopStrip back.
 (app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a 401 preview (guest access off) → SignInPrompt.
-(app)/notes/layout.tsx            Redirects signed-out to "/"; cachedMyNotes →
-                                  LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
-(app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note or prompts "Start a note" (hidden below `md:`).
+(app)/notes/layout.tsx            Redirects signed-out to "/"; cachedMyNotes + the
+                                  `currentProject` cookie → LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
+(app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note (only once hydrated, since the server's viewport is a guess) or prompts "Start a note" (hidden below `md:`).
 (app)/notes/new/page.tsx          Blank NotebookNote (static segment so `/notes/new` never hits `[id]` as NaN).
 (app)/notes/[id]/page.tsx         cachedNote(id) → notFound() on error → NotebookNote.
 (app)/project/new/page.tsx        Renders modules/project/new directly; TopStrip back.
@@ -706,7 +706,7 @@ kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argu
   the client**, Bearer is for non-browser clients only). `lib/client-api.ts` — `clientGet*` reads that skip a server-action round
   trip (track sessions/attachments/audios/peaks, collection primary audios/track summaries, my projects, active
   jobs, project/my heatmap, project saves). `lib/notes-client.ts`
-  (`createNoteClient`, `saveNoteClient`, `getNoteTextClient`) returns openapi-fetch's raw `{data,error,response}`
+  (`createNoteClient`, `saveNoteClient`, `getNoteClient`) returns openapi-fetch's raw `{data,error,response}`
   so the autosave can read a 409. Uploads: `components/uploads/upload-client.ts` `uploadAsset`/`uploadImage`
   over `uploadMultipart` from `@workspace/api/lib/authed-client` (XHR, real `onProgress`); they bypass server
   actions because of the 1 MB body cap. The same file's `uploadLimit()` reads the enforced byte cap
@@ -1205,9 +1205,9 @@ rejects because the page has no secure context. `CopyTextProvider` (mounted once
 that in a `copy(value, { success? })` shared through context; `useCopyText()` reads it. When both copy paths
 fail, the provider opens a dialog with the value pre-selected in a read-only input instead of an error toast, so
 the user can select and copy it by hand. Every link copy goes through this — `CopyButton`, the row menu's
-`onCopyLink`, `SettingsMembers`'s `copyInviteLink` — except the spreadsheet TSV copy (`use-cell-clipboard.ts`)
-and the note-text copy (`notebook/copy-note-text.ts`), which have their own gesture constraints and stay on
-`navigator.clipboard` directly.
+`onCopyLink`, `SettingsMembers`'s `copyInviteLink` — and so does a note's text, read from the open editor so it
+includes what is not saved yet. The exception is the spreadsheet TSV copy (`use-cell-clipboard.ts`), which has its own
+gesture constraints and stays on `navigator.clipboard` directly.
 
 **Page frame.** `layout/shell.ts` exports `CANVAS` (the scroll container: named-area grid `head/rail` over
 `body/rail`, `stack:` collapses to `grid-rows-[max-content_max-content_1fr]` and `head`→`rail`→`body`; `overscroll-y-contain pb-(--dock)`), `MASTHEAD_AREA`,
@@ -2157,7 +2157,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   mounted: `j`/`k` open the next/previous note in the list's visible order (pinned first, after the filter, clamped
   at the ends, `j` opening the first and `k` the last when no note is open) and `f` focuses the filter input.
   `NOTE_SCOPE`, pushed by `NoteEditor` only on `surface === "notebook"` so it never shadows a track page's keys:
-  `y` copies the note's text and `t` opens the link dialog, absent while the note's rights or saved state do not
+  `y` copies the note's text as it is on screen and `t` opens the link dialog, absent while the note's rights or saved state do not
   allow it, as the `⋯` menu's own items are.
 - `dialogs.ts` and `command-bar.ts` — `confirm-dialog` and `command-prompt`; both are described below.
 - `index.ts`'s `COMMANDS` concatenates every area's list and calls `assertUniqueIds` again across all of them.
@@ -2890,16 +2890,29 @@ major's spoke; it also takes `tempo` so a dot's `FloatingNote` names the BPM and
 `beatSeconds(bpm)` through `.key-beat` in globals.css) read `GET /collections/{id}/status`'s `tempo`/`keys`, each carrying one entry per track (`{id, title, bpm}` /
 `{id, title, key}`) rather than an aggregate, since a ring or a per-track tick needs the individual tracks.
 
-**Notebook** (`notebook/`): `NotebookShell` (`NotebookContext { summaries, upsert, remove }` seeded from the
+**Notebook** (`notebook/`): `NotebookShell` (`NotebookContext { summaries, loadError, currentProjectId, upsert, remove }` seeded from the
 server list; two `ScrollRoot` panes from `md:`, named `pane="notes"`/`"note"` so they keep separate scroll
 offsets, below that `usePathname() !== NOTES_HREF` picks list or editor, while `(app)/notes/page.tsx`'s `DesktopNoteIndex` auto-opens the latest note on desktop or shows `"Start a note"`), `NoteList` (search via `noteMatches`, pinned/unpinned, linked-track chip inside `RowMain` beside the timestamp), `NoteEditor` (mounted by `NotebookNote`
-surface `"notebook"` and `track/TrackLyricsEditor` surface `"track"`; takes `layout({ status, menu, editor })`;
+surface `"notebook"` and `track/TrackLyricsEditor` surface `"track"`; takes `layout({ status, menu, editAction, editing, modeSwitch, editor })`;
 wraps `NoteEditorSession` keyed by an `epoch` that bumps when the URL names another row or the server `version` is
-ahead — callers pass no `key`; the lyrics toggle is a `⋯` menu checkbox and new notes default to lyrics mode),
+ahead, but never under unsaved edits while the address stays put — callers pass no `key`; the lyrics toggle is a
+`⋯` menu checkbox, joined on a new note by the `modeSwitch` pill, and new notes default to lyrics mode),
 `save-queue.ts` `createSaveQueue` (one request in flight, later edits merge; first flush is `create` guarded by
-`isBlankDocument` from `@workspace/ui/lib/block-document`, then `save(id, version, patch)`; 409 → `conflict` locked until Reload; states
-`draft|saved|unsaved|saving|conflict|error`), `copy-note-text.ts` (`GET /notes/:id/text` → clipboard via a pending
-`ClipboardItem` for Safari), `LinkNoteDialog` (note → track, project-scoped `LinkPickerDialog`). Note helpers in
+`isBlankDocument` from `@workspace/ui/lib/block-document`, then `save(id, version, patch)`; states
+`draft|saved|unsaved|saving|conflict|error`). No edit leaves the queue unsaved except through `cancel`: a failure keeps
+the patch and retries network errors, 408, 429 and 5xx from 5 s, doubling to 60 s; a 409 loads the latest version and
+takes it up silently unless both sides changed the text, which is `conflict` — edits still collect and the editor stays
+editable, but nothing is sent until `overwrite` (Keep mine) or `createUnlinked` (a track draft whose track got other
+lyrics). `NoteConflict.tsx` is the notice with Keep mine / Use the other version / Copy my text. `note-work.ts`
+`createNoteWork` holds the queue, the mode and the block reader **outside the component**, in a module-level set of
+unsaved work that owns the one `beforeunload` warning and the `online`/`focus` retry. An unmounting editor `detach`es
+to a listener that only toasts (Open, Copy text), and the next editor for that note or draft resumes it through
+`findUnsavedWork`. Unsaved text is **memory only**: notes are encrypted at rest, so never write it to browser storage.
+A save that creates or retitles a note fires `notifyInvalidated("notes")`, which `AppSidebarGroup` answers by
+refetching notes alone, since a route refresh could take the caret. `ExportNoteDialog.tsx` (.txt download, or print
+through a `[data-print-sheet]` portal styled in `doc-prose.css`), `LinkNoteDialog` (note → track, project-scoped
+`LinkPickerDialog` starting on the current project, listing only projects the reader can edit and disabling tracks whose
+summary has `hasLyrics`). New links call `lib/hold-keyboard.ts` so iOS keeps the soft keyboard up into the editor. Note helpers in
 `lib/utils.ts`: `noteTitle`, `noteMatches`, `noteIdFromPath`. `lib/rich-text.ts` `richTextDocument` parses a
 BlockNote JSON string for `jsonb` fields (undefined on empty/invalid).
 

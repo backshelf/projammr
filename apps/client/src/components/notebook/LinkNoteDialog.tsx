@@ -11,6 +11,7 @@ import {
 } from "@/components/product-linking/picker-rows";
 import { useDialogLoader } from "@/hooks/use-dialog-loader";
 import { clientGetMyProjects } from "@/lib/client-api";
+import { roleSatisfies } from "@/lib/roles";
 import type { TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Label } from "@workspace/ui/components/label";
@@ -31,32 +32,47 @@ export function LinkNoteDialog({
   open,
   onOpenChange,
   noteId,
+  currentProjectId = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   noteId: number;
+  /** The project last worked in, chosen to start with. */
+  currentProjectId?: number | null;
 }) {
   const {
     status: projectsStatus,
-    data: projects,
+    data: allProjects,
     error: projectsError,
     retry: retryProjects,
   } = useDialogLoader(clientGetMyProjects, {
     enabled: open,
     fallbackError: "Could not load projects.",
   });
-  const [projectId, setProjectId] = useState("");
+  // A viewer cannot give a track lyrics, so their projects are not offered.
+  const projects = allProjects?.filter((project) =>
+    roleSatisfies(project.role, "editor")
+  );
+  const [chosen, setChosen] = useState("");
+  const starting =
+    projects?.find((project) => project.id === currentProjectId) ??
+    (projects?.length === 1 ? projects[0] : undefined);
+  const projectId = chosen || (starting ? String(starting.id) : "");
 
   const load = useCallback<PickerLoad<TrackSummary>>(async () => {
     const result = await getTrackSummaries(Number(projectId));
-    return isActionError(result) ? result : { items: result };
+    if (isActionError(result)) return result;
+    return {
+      items: result,
+      linkedIds: result.flatMap((track) => (track.hasLyrics ? track.id : [])),
+    };
   }, [projectId]);
 
   return (
     <LinkPickerDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={"Link to a track"}
+      title={"Use as a track’s lyrics"}
       description={
         <>
           The note becomes that track&rsquo;s lyrics, and everyone on the
@@ -68,7 +84,7 @@ export function LinkNoteDialog({
           <Label htmlFor={"link-note-project"}>Project</Label>
           <Select
             value={projectId}
-            onValueChange={setProjectId}
+            onValueChange={setChosen}
             disabled={projectsStatus !== "ready"}
             items={(projects ?? []).map((project) => ({
               value: String(project.id),
@@ -82,7 +98,9 @@ export function LinkNoteDialog({
                     ? "Could not load projects"
                     : projectsStatus !== "ready"
                       ? "Loading projects…"
-                      : "Choose a project"
+                      : projects?.length === 0
+                        ? "No projects you can edit"
+                        : "Choose a project"
                 }
               />
             </SelectTrigger>
@@ -109,8 +127,9 @@ export function LinkNoteDialog({
       renderRow={(track) => <TrackRow track={track} />}
       placeholder={"Search by title, artist, key or BPM…"}
       emptyLabel={"No tracks in this project yet."}
+      linkedChip={"Has lyrics"}
       link={(track) => linkNote(noteId, track.id)}
-      linkedLabel={(track) => `Linked to "${track.title}"`}
+      linkedLabel={(track) => `Now the lyrics of “${track.title}”`}
     />
   );
 }

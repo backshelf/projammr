@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps } from "react";
+import { notifyInvalidated } from "@/lib/mutation";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
@@ -245,6 +246,26 @@ describe("AppSidebarGroup", () => {
       expect(screen.getByText("4 unassigned")).toBeTruthy();
       expect(screen.getByLabelText("2 missing samples")).toBeTruthy();
     });
+  });
+
+  it("reloads only the notes when a note is written, without a route refresh", async () => {
+    setViewportWidth(1280);
+    let note = SAMPLE_NOTE;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({ "/api/notes": () => okResponse([note]) })
+    );
+    renderSidebarGroup(7);
+    await screen.findByText("Verse 1");
+
+    note = { ...SAMPLE_NOTE, title: "Halogen" };
+    browserApiGet.mockClear();
+    await act(async () => notifyInvalidated("notes"));
+
+    expect(screen.getByText("Halogen")).toBeTruthy();
+    expect(browserApiGet.mock.calls.map(([path]) => path)).toEqual([
+      "/api/notes",
+    ]);
+    expect(routerRefresh).not.toHaveBeenCalled();
   });
 
   it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {

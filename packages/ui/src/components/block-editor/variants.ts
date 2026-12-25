@@ -14,6 +14,8 @@ export type VariantProps = {
    */
   onDocumentDirty?: (readBlocks: () => PartialBlock[]) => void;
   editable?: boolean;
+  /** Takes focus as it mounts, with the caret after the last line. */
+  autoFocus?: boolean;
   placeholder?: string;
   /** Accessible name for the editor's `role="textbox"` surface. Defaults to `"Document editor"`. */
   ariaLabel?: string;

@@ -6,6 +6,7 @@ import {
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
+import { holdKeyboard } from "@/lib/hold-keyboard";
 import { hrefFromParsedRoute, NEW_NOTE_HREF } from "@/lib/utils";
 import { Disc, FileMusic, Music, Notebook, Plus } from "@backshelf/icons";
 import { SheetClose } from "@workspace/ui/components/sheet";
@@ -68,7 +69,11 @@ export function QuickCreateSheet({
         </>
       )}
       <SheetClose asChild nativeButton={false}>
-        <AppLink href={NEW_NOTE_HREF} className={SHEET_ROW}>
+        <AppLink
+          href={NEW_NOTE_HREF}
+          onClick={holdKeyboard}
+          className={SHEET_ROW}
+        >
           <Notebook className={"size-5 shrink-0 text-ink-soft"} />
           New Note
         </AppLink>

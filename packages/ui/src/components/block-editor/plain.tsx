@@ -22,6 +22,7 @@ export default function PlainEditor({
   onChange,
   onDocumentDirty,
   editable,
+  autoFocus,
   placeholder,
   ariaLabel,
   theme,
@@ -35,6 +36,7 @@ export default function PlainEditor({
   const editor = useCreateBlockNote({
     schema: plainSchema,
     initialContent,
+    autofocus: autoFocus ? "end" : undefined,
     domAttributes: editorDomAttributes(ariaLabel),
     // Both keys, as the lyrics editor sets them: `default` shows only on the
     // line holding the caret, so without `emptyDocument` a blank note reads

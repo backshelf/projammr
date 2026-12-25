@@ -34288,6 +34288,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "hasLyrics": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -34302,7 +34305,8 @@
                       "key",
                       "keyTonic",
                       "keyScale",
-                      "artwork"
+                      "artwork",
+                      "hasLyrics"
                     ],
                     "additionalProperties": false
                   }

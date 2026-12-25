@@ -1514,6 +1514,8 @@ export const trackSummarySchema = trackSchema
     keyScale: z.string().nullable(),
     collectionTitle: z.string().nullable().optional(),
     artwork: artworkSchema.nullable(),
+    /** Whether a note is linked as its lyrics; a track takes only one. */
+    hasLyrics: z.boolean(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
@@ -1542,6 +1544,10 @@ export async function getTrackSummaries(
       // The covers a track without its own falls back to before the project's.
       collections: { columns: { id: true, title: true, image: true } },
     },
+    extras: {
+      hasLyrics: (t, { sql }) =>
+        sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${t.id})`,
+    },
     // Live tracks first, each group newest first.
     orderBy: (t, { sql }) => [
       sql`${t.archivedAt} is not null`,
@@ -1560,6 +1566,7 @@ export async function getTrackSummaries(
     statusId: row.statusId,
     updatedAt: row.updatedAt,
     archivedAt: row.archivedAt,
+    hasLyrics: row.hasLyrics,
     ...deriveTrackMusicMeta(row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??

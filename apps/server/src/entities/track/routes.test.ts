@@ -270,6 +270,28 @@ describe("tracks", () => {
     expect(summaries.find((row) => row.id === trackId)).toMatchObject(halves);
   });
 
+  it("says which tracks already have lyrics in the summary, without the note", async () => {
+    requireProject();
+    const withLyrics = await mkTrack("Has Lyrics");
+    const without = await mkTrack("No Lyrics");
+    const created = await request("owner", "/notes", {
+      method: "POST",
+      body: JSON.stringify({
+        trackId: withLyrics,
+        body: [{ type: "paragraph", content: [{ type: "text", text: "la" }] }],
+      }),
+    });
+    expect(created.status).toBe(201);
+
+    const summaries = (await (
+      await request("viewer", `/projects/${suite.projectId}/tracks/summary`)
+    ).json()) as { id: number; hasLyrics: boolean }[];
+    const lyricsOf = (id: number) =>
+      summaries.find((row) => row.id === id)?.hasLyrics;
+    expect(lyricsOf(withLyrics)).toBe(true);
+    expect(lyricsOf(without)).toBe(false);
+  });
+
   it("gates track endpoints by role", async () => {
     requireProject();
     const trackId = await mkTrack("Gated Track");

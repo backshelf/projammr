@@ -18,6 +18,7 @@ export type InvalidationKey =
   | "status-rollup"
   | "collection-tracks"
   | "machines"
+  | "notes"
   | "track-sessions";
 type StoreKey = Exclude<InvalidationKey, "route" | "route-coalesced">;
 
@@ -70,6 +71,14 @@ export const onInvalidated = (
   return () => set.delete(listener);
 };
 
+/**
+ * Tells the lists held under `key` to load again, for a write that is not a
+ * `Mutation`: the note editor's autosave, which must never re-render its route.
+ */
+export const notifyInvalidated = (key: StoreKey): void => {
+  listeners.get(key)?.forEach((listener) => listener());
+};
+
 /** The part of a router `applyMutation` needs to refresh the route. */
 export type MutationRouter = { refresh: () => void };
 
@@ -104,12 +113,12 @@ export const applyMutation = async <T>(
         scheduleBackgroundRefresh(router, routeDebounceMs);
       }
     } else if (key === "status-rollup") {
-      listeners.get(key)?.forEach((listener) => listener());
+      notifyInvalidated(key);
       if (!refreshesRoute) {
         scheduleBackgroundRefresh(router, rollupDebounceMs);
       }
     } else {
-      listeners.get(key)?.forEach((listener) => listener());
+      notifyInvalidated(key);
     }
   }
   return result;

@@ -14,6 +14,7 @@ import {
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { distinctArtwork } from "@/lib/art";
 import { browserApi } from "@/lib/browser-api";
+import { onInvalidated } from "@/lib/mutation";
 import { roleSatisfies } from "@/lib/roles";
 import { settingsProjectId } from "@/lib/settings/href";
 import {
@@ -262,6 +263,20 @@ export function AppSidebarGroup({
       controller.abort();
     };
   }, [isDesktop, activeProjectId, renderId, reloadCount, router]);
+
+  // The note editor saves without a route refresh, which would take the caret.
+  useEffect(() => {
+    if (!isDesktop) return;
+    return onInvalidated("notes", () => {
+      void safeGet<NoteSummary[]>(
+        browserApi.GET("/api/notes"),
+        "Failed to load notes"
+      ).then((notes) => {
+        if (isActionError(notes)) return;
+        setState((shown) => shown && { ...shown, notes });
+      });
+    });
+  }, [isDesktop]);
 
   if (!isDesktop || !state || state.projectId !== activeProjectId) {
     return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;

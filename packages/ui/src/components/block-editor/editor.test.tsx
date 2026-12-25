@@ -1,6 +1,15 @@
-import { cleanup, render, renderHook, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { BlockEditor } from "./index";
+import { LyricsContext } from "./lyrics/context";
 import { useBlockDocument } from "./use-document";
 import { editorDomAttributes } from "./variants";
 
@@ -47,6 +56,51 @@ describe("BlockEditor accessible names", () => {
         )
       ).getAttribute("aria-label")
     ).toBe("Lyrics editor");
+  });
+});
+
+describe("BlockEditor for a new lyric", () => {
+  it("takes focus when asked, and opens a rhyme lookup from its button", async () => {
+    render(
+      <LyricsContext
+        value={{
+          dictionary: {
+            analyze: async () => [],
+            rhymes: async () => ({
+              perfect: [{ word: "light", syllables: 1, score: 1 }],
+              near: [],
+            }),
+            synonyms: async () => [],
+          },
+          prefixes: { rhyme: ";", synonym: "=" },
+        }}
+      >
+        <BlockEditor
+          variant="lyrics"
+          ariaLabel="Lyrics editor"
+          autoFocus
+          value={JSON.stringify([
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "all night", styles: {} }],
+            },
+          ])}
+        />
+      </LyricsContext>
+    );
+    const textbox = await screen.findByRole(
+      "textbox",
+      { name: "Lyrics editor" },
+      { timeout: 5000 }
+    );
+    await waitFor(() => expect(document.activeElement).toBe(textbox));
+
+    // The touch accessory bar has a Rhymes button of its own.
+    const toolbar = document.querySelector<HTMLElement>(
+      '[data-slot="lyrics-toolbar"]'
+    )!;
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Rhymes" }));
+    expect(await screen.findByRole("listbox", { name: "Rhymes" })).toBeTruthy();
   });
 });
 

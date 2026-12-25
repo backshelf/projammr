@@ -68,7 +68,7 @@ export const NOTEBOOK_COMMANDS = [
     },
     {
       id: "link-note",
-      label: "Link note to a track",
+      label: "Use note as a track’s lyrics",
       group: "Notebook",
       keys: ["t"],
       when: (ctx) => ctx.surface.link !== null,

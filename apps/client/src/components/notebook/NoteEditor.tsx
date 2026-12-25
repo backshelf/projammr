@@ -1,7 +1,8 @@
 "use client";
 
 import "@workspace/ui/styles/doc-prose.css";
-import { deleteNote, unlinkNote } from "@/actions/notes";
+import { deleteNote, linkNote, unlinkNote } from "@/actions/notes";
+import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import {
   BottomSheet,
   SHEET_ROW,
@@ -11,22 +12,30 @@ import { ReadOnlyBlocks } from "@/components/editing/ReadOnlyBlocks";
 import { AppLink } from "@/components/navigation/AppLink";
 import { NOTE_SCOPE, type NoteSurface } from "@/components/commands/notebook";
 import { useCommandScope } from "@/components/commands/provider";
-import { copyNoteText } from "@/components/notebook/copy-note-text";
+import { ExportNoteDialog } from "@/components/notebook/ExportNoteDialog";
 import { LinkNoteDialog } from "@/components/notebook/LinkNoteDialog";
-import { useNotebook } from "@/components/notebook/NotebookShell";
 import {
-  createSaveQueue,
-  type Draft,
-  type NoteEdit,
-  type SaveState,
-} from "@/components/notebook/save-queue";
+  createNoteWork,
+  findUnsavedWork,
+  type NoteBlocks,
+  type NoteWork,
+  type NoteWorkListener,
+} from "@/components/notebook/note-work";
+import { useNotebook } from "@/components/notebook/NotebookShell";
+import { NoteConflict } from "@/components/notebook/NoteConflict";
+import type { Draft, SaveState } from "@/components/notebook/save-queue";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import { createNoteClient, saveNoteClient } from "@/lib/notes-client";
+import { toastActionResult } from "@/lib/action-toast";
+import { useBrand } from "@/lib/brand-context";
+import { notifyInvalidated } from "@/lib/mutation";
+import { getNoteClient } from "@/lib/notes-client";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { useSetting } from "@/lib/settings/provider";
-import { noteHref, noteIdFromPath, NOTES_HREF } from "@/lib/utils";
+import { noteHref, noteIdFromPath, NOTES_HREF, noteTitle } from "@/lib/utils";
 import { Check, DotsVertical } from "@backshelf/icons";
 import type { NoteDetail } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { blockLines } from "@workspace/media/block-text";
 import type {
   BlockEditorProps,
   EditorVariant,
@@ -49,10 +58,12 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { IconButton } from "@workspace/ui/components/icon-button";
+import { SegmentedPill } from "@workspace/ui/components/segmented-pill";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
+import { useOffline } from "next/offline";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -74,8 +85,6 @@ const BlockNoteEditor: ComponentType<BlockEditorProps> = dynamic(
     ),
   { ssr: false }
 );
-
-const EMPTY_DOCUMENT = JSON.stringify([{ type: "paragraph" }]);
 
 /** Every right a draft has: it is the caller's, and there is nothing to act on. */
 const DRAFT_RIGHTS = { write: true, unlink: false, delete: false };
@@ -103,6 +112,8 @@ type NoteEditorParts = {
   editAction: ReactNode;
   /** True once BlockNoteEditor is active for this session. */
   editing: boolean;
+  /** Lyrics or Plain, on a new note only; the menu holds it from then on. */
+  modeSwitch: ReactNode;
   /** The editing surface itself. */
   editor: ReactNode;
 };
@@ -130,18 +141,25 @@ const identityOf = (note: NoteDetail | undefined): Identity =>
  *
  * - the address names a different row (another note picked, a link made or
  *   removed under a track, a delete, or the notebook's New link pressed);
- * - the server's version is ahead of the one the editor holds, which is what
- *   "Reload" after a conflict needs to see.
+ * - the server's version is ahead of the one the editor holds.
+ *
+ * Neither happens under edits that are not saved yet while the address stays
+ * put: the save settles which version stands, and asks when it cannot.
  */
 export function NoteEditor(props: NoteEditorProps) {
   const pathname = usePathname();
   // The row the session below holds, as it last reported it — the created
   // note's id and the version of its latest save.
   const [held, setHeld] = useState<Identity>(() => identityOf(props.note));
+  const [unsaved, setUnsaved] = useState(false);
+  // The version taken over the reader's own text after a conflict, until the
+  // route hands down one at least as new.
+  const [replacement, setReplacement] = useState<NoteDetail | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [seen, setSeen] = useState({ note: props.note, pathname });
 
-  if (seen.note !== props.note || seen.pathname !== pathname) {
+  const moved = seen.pathname !== pathname;
+  if (moved || (seen.note !== props.note && !unsaved)) {
     setSeen({ note: props.note, pathname });
     // A draft's first save rewrites the address to its new note without a
     // navigation, so the route is still `new` and hands down no note at all:
@@ -150,52 +168,176 @@ export function NoteEditor(props: NoteEditorProps) {
     const named = props.note?.id ?? noteIdFromPath(pathname);
     const differentRow = named !== (held?.id ?? null);
     const serverAhead =
-      props.note != null && held != null && props.note.version > held.version;
+      !unsaved &&
+      props.note != null &&
+      held != null &&
+      props.note.version > held.version;
     if (differentRow || serverAhead) {
       setHeld(identityOf(props.note));
+      setUnsaved(false);
       setEpoch((current) => current + 1);
+    }
+    if (
+      differentRow ||
+      (props.note && replacement && props.note.version >= replacement.version)
+    ) {
+      setReplacement(null);
     }
   }
 
-  return <NoteEditorSession key={epoch} {...props} onIdentity={setHeld} />;
+  const replace = useCallback((latest: NoteDetail | null) => {
+    setReplacement(latest);
+    setHeld(identityOf(latest ?? undefined));
+    setUnsaved(false);
+    setEpoch((current) => current + 1);
+  }, []);
+
+  const { surface, layout } = props;
+  const source: NoteSource = replacement
+    ? { note: replacement }
+    : props.note
+      ? { note: props.note }
+      : { draft: props.draft };
+
+  return (
+    <NoteEditorSession
+      key={epoch}
+      surface={surface}
+      layout={layout}
+      {...source}
+      replaced={replacement !== null}
+      onIdentity={setHeld}
+      onUnsaved={setUnsaved}
+      onReplace={replace}
+    />
+  );
 }
+
+/**
+ * What a note left with unsaved edits says once its editor is gone: nothing
+ * while the save is on its way, and one toast, with the way back and the text
+ * itself, if it fails.
+ */
+function leftBehind(
+  work: NoteWork,
+  {
+    title,
+    open,
+    copy,
+    onSaved,
+  }: {
+    title: string;
+    open: () => void;
+    copy: () => void;
+    onSaved: (note: NoteDetail) => void;
+  }
+): NoteWorkListener {
+  let told = false;
+  return {
+    onSaved: (saved) => {
+      onSaved(saved);
+      notifyInvalidated("notes");
+    },
+    onState: (state) => {
+      if (state === "saved") toast.dismiss(work.key);
+      // A draft whose track was given other lyrics has no page to go back to,
+      // so it becomes a note in the notebook, where nothing is replaced.
+      if (state === "conflict" && work.queue.identity === null) {
+        void work.createUnlinked().then(() => {
+          if (work.queue.state !== "saved") return;
+          toast.success(
+            "This track already had lyrics, so yours are in your notebook",
+            { action: { label: "Open", onClick: open } }
+          );
+        });
+        return;
+      }
+      if (told || (state !== "error" && state !== "conflict")) return;
+      told = true;
+      toast.error(
+        state === "conflict"
+          ? `“${title}” was changed somewhere else, so your text isn’t saved`
+          : `“${title}” isn’t saved yet`,
+        {
+          id: work.key,
+          description: "Your text is kept while this tab stays open.",
+          duration: Infinity,
+          action: { label: "Open", onClick: open },
+          cancel: { label: "Copy text", onClick: copy },
+        }
+      );
+    },
+  };
+}
+
+const plainText = (blocks: NoteBlocks) => blockLines(blocks).join("\n");
 
 function NoteEditorSession({
   surface,
   layout,
   note,
   draft,
+  replaced,
   onIdentity,
-}: NoteEditorProps & { onIdentity: (identity: Identity) => void }) {
+  onUnsaved,
+  onReplace,
+}: NoteEditorProps & {
+  /** Mounted by choosing the other version, from a button that is now gone. */
+  replaced: boolean;
+  onIdentity: (identity: Identity) => void;
+  onUnsaved: (unsaved: boolean) => void;
+  /** Starts again from `latest`, or from the props when there is none. */
+  onReplace: (latest: NoteDetail | null) => void;
+}) {
   const router = useRouter();
+  const [openedAt] = useState(usePathname());
   const notebook = useNotebook();
   const { resolvedTheme } = useTheme();
   const newNoteMode = useSetting("editor.newNoteMode");
+  const copyText = useCopyText();
+  const brand = useBrand();
+  const offline = useOffline();
+  const { undoWindowMs } = useFeedbackPolicy();
 
-  const [initialDocument] = useState(() =>
-    note ? JSON.stringify(note.body) : EMPTY_DOCUMENT
-  );
-  // Lazy reader for the current block array. Nothing renders it: the editor
-  // owns its document from the moment it mounts, so reading blocks only when a
-  // save flushes or the mode switches avoids serializing on every keystroke.
-  const readBlocksRef = useRef<() => ReturnType<typeof parseInitialValue>>(
-    () => (note ? parseInitialValue(note.body) : [{ type: "paragraph" }])
-  );
+  // The text and its saves live outside this component, so a note left before
+  // the server took its edits opens again with them.
+  const [{ work, resumed }] = useState(() => {
+    const source = note ? { note } : { draft: draft ?? {} };
+    const left = findUnsavedWork(source);
+    return {
+      resumed: left !== undefined,
+      work:
+        left ??
+        createNoteWork({
+          ...source,
+          lyricsMode: note
+            ? note.lyricsMode
+            : (draft?.lyricsMode ?? newNoteMode === "lyrics"),
+        }),
+    };
+  });
+  const { queue } = work;
   // What the editor mounts with. A mounted editor never re-reads this, so it
   // changes only when the mode switch remounts it — and then it has to be the
   // text as typed, or the switch would discard everything since the load.
-  const [mount, setMount] = useState<{ variant: EditorVariant; value: string }>(
-    () => ({
-      variant: (
-        note ? note.lyricsMode : (draft?.lyricsMode ?? newNoteMode === "lyrics")
-      )
-        ? "lyrics"
-        : "plain",
-      value: initialDocument,
-    })
+  const [mount, setMount] = useState<{
+    variant: EditorVariant;
+    value: string;
+    focus: boolean;
+  }>(() => ({
+    variant: work.lyricsMode ? "lyrics" : "plain",
+    value: JSON.stringify(work.read()),
+    // A new note is for typing into. A track's draft is focused by the
+    // section that reveals it.
+    focus: replaced || (surface === "notebook" && !note),
+  }));
+  const [state, setState] = useState<SaveState>(queue.state);
+  const [conflictNotice, setConflictNotice] = useState<HTMLDivElement | null>(
+    null
   );
-  const [state, setState] = useState<SaveState>(note ? "saved" : "draft");
   const [linking, setLinking] = useState(false);
+  const [exporting, setExporting] = useState<NoteBlocks | null>(null);
+  const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const isMobile = useIsMobile();
   // The row as the server last described it — null while this is still a
@@ -221,6 +363,9 @@ function NoteEditorSession({
   // current ones through a ref rather than the ones captured at mount.
   const onSaved = useLatestRef((saved: NoteDetail, created: boolean) => {
     onIdentity({ id: saved.id, version: saved.version });
+    if (saved.title !== latestConfirmedRow.current?.title) {
+      notifyInvalidated("notes");
+    }
     setConfirmedRow(saved);
     setRow(saved);
     notebook?.upsert(saved);
@@ -236,38 +381,44 @@ function NoteEditorSession({
     }
   });
 
-  const [queue] = useState(() =>
-    createSaveQueue(
-      identityOf(note),
-      { ...draft, lyricsMode: mount.variant === "lyrics" },
-      {
-        create: createNoteClient,
-        save: saveNoteClient,
-        onSaved: (saved, created) => onSaved.current(saved, created),
-        onState: setState,
-      }
-    )
+  const title = noteTitle(row?.title ?? "");
+  const away = useLatestRef((): NoteWorkListener =>
+    leftBehind(work, {
+      title,
+      // A track's lyrics are read on its page; anything else in the notebook.
+      open: () =>
+        router.push(
+          queue.identity && (surface === "notebook" || !work.trackId)
+            ? noteHref(queue.identity.id)
+            : openedAt
+        ),
+      copy: () => void copyText(plainText(work.read()), { success: "Copied" }),
+      onSaved: (saved) => notebook?.upsert(saved),
+    })
   );
-
-  // Bound once: going away is the only thing that runs this, and the pending
-  // save is not awaited — blocking the navigation on the round trip would
-  // show as a stall.
+  // Going away hands the saves on rather than awaiting them: blocking the
+  // navigation on the round trip would show as a stall.
   useEffect(() => {
-    return () => void queue.settle();
-  }, [queue]);
+    toast.dismiss(work.key);
+    const detach = work.attach(
+      {
+        onSaved: (saved, created) => onSaved.current(saved, created),
+        onState: (next) => {
+          setState(next);
+          onUnsaved(next !== "draft" && next !== "saved");
+        },
+        onTextMoved: onReplace,
+      },
+      () => away.current()
+    );
+    return detach;
+  }, [work, away, onSaved, onUnsaved, onReplace]);
 
-  // Warn before closing or reloading the tab while edits have not been saved.
-  const hasUnsavedWork =
-    state === "unsaved" || state === "saving" || state === "error";
+  // The route names the tab once, before the first line that titles the note
+  // is written.
   useEffect(() => {
-    if (!hasUnsavedWork) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [hasUnsavedWork]);
+    if (surface === "notebook") document.title = `${title} · ${brand.name}`;
+  }, [surface, title, brand.name]);
 
   const rights = row?.can ?? DRAFT_RIGHTS;
   const canEdit = rights.write;
@@ -276,7 +427,7 @@ function NoteEditorSession({
   // track lyrics section was just revealed from the add line; keep resting
   // track pages and read-only viewers on lightweight static blocks.
   const [editing, setEditing] = useState(
-    () => canEdit && (surface === "notebook" || revealed)
+    () => canEdit && (surface === "notebook" || revealed || resumed)
   );
   const isEditing = editing && canEdit;
   const enterEdit = useCallback(() => {
@@ -297,28 +448,22 @@ function NoteEditorSession({
   );
 
   async function setMode(next: boolean) {
-    let blocks = readBlocksRef.current();
+    let blocks = work.read();
     if (next) {
       blocks = splitSoftBreaks(blocks);
     }
-    readBlocksRef.current = () => blocks;
-    // A draft with nothing typed yet stays a draft: the mode is remembered
-    // for the create, not written as an empty note.
-    const blank = !queue.identity && isBlankDocument(blocks);
-    queue.queue(
-      blank
-        ? { lyricsMode: next }
-        : {
-            body: blocks as NonNullable<NoteEdit["body"]>,
-            lyricsMode: next,
-          },
-      0
+    // The remount below must not race a save still carrying the old mode. A
+    // draft with nothing typed yet stays a draft: the mode is remembered for
+    // the create, not written as an empty note.
+    await work.setMode(
+      blocks,
+      next,
+      !queue.identity && isBlankDocument(blocks)
     );
-    // The remount below must not race a save still carrying the old mode.
-    await queue.settle();
     setMount({
       variant: next ? "lyrics" : "plain",
       value: JSON.stringify(blocks),
+      focus: true,
     });
   }
 
@@ -351,16 +496,59 @@ function NoteEditorSession({
     });
   };
 
-  const copy = () => {
-    if (!noteId) return;
-    void copyNoteText(noteId)
-      .then(() => toast.success("Copied"))
-      .catch(() => toast.error("Couldn't copy note"));
+  const copyBlocks = (blocks: NoteBlocks) =>
+    void copyText(plainText(blocks), { success: "Copied" });
+  const copy = () => copyBlocks(work.read());
+
+  /** The version the server holds, or null once its absence has been said. */
+  const loadOther = async (id: number): Promise<NoteDetail | null> => {
+    const latest = await getNoteClient(id)
+      .then((res) => res.data)
+      .catch(() => undefined);
+    if (latest) return latest;
+    toast.error("Couldn’t load the other version. Your text is still here.");
+    return null;
+  };
+
+  const keepMine = async () => {
+    const id = queue.identity?.id;
+    if (id === undefined) {
+      await work.createUnlinked();
+      if (queue.state === "saved") toast.success("Saved to your notebook");
+      return;
+    }
+    const other = await loadOther(id);
+    if (!other) return;
+    await work.keepMine(other);
+    if (queue.state !== "saved") return;
+    toast.success("Kept your version", {
+      duration: undoWindowMs,
+      action: {
+        label: "Copy the other",
+        onClick: () => copyBlocks(other.body),
+      },
+    });
+  };
+
+  const takeOther = async () => {
+    const mine = work.read();
+    const id = queue.identity?.id;
+    const other = id === undefined ? null : await loadOther(id);
+    if (id !== undefined && !other) return;
+    work.discard();
+    if (other) notebook?.upsert(other);
+    onReplace(other);
+    // The track's own lyrics: only the route knows which note they are.
+    if (!other) startTransition(() => router.refresh());
+    toast.success("Switched to the other version", {
+      duration: undoWindowMs,
+      action: { label: "Copy mine", onClick: () => copyBlocks(mine) },
+    });
   };
 
   // The menu's own conditions: a note links to a track only while it is
   // saved, the author's and not linked already.
-  const canCopy = noteId !== null;
+  const canCopy = noteId !== null || state !== "draft";
   const canLink = noteId !== null && isAuthor && !rights.unlink;
   const keys = useLatestRef({ copy, link: () => setLinking(true) });
   const noteSurface = useMemo<NoteSurface>(
@@ -372,13 +560,62 @@ function NoteEditorSession({
   );
   useCommandScope(NOTE_SCOPE, noteSurface, surface === "notebook");
 
+  // Someone else's lyrics go back to a notebook the reader cannot open, and
+  // with no author left there is no notebook for them to go back to.
+  const author = row?.author;
+  const unlinkWarning =
+    author === null
+      ? {
+          title: "Delete these lyrics?",
+          description:
+            "The person who wrote them has left, so there is no notebook to put them back in. Unlinking deletes them for good.",
+          confirmLabel: "Delete lyrics",
+          done: "Lyrics deleted",
+        }
+      : !rights.delete
+        ? {
+            title: `Unlink ${author?.name ?? "someone else"}’s lyrics?`,
+            description:
+              "They go back to their writer’s own notebook. You won’t be able to read them or link them again.",
+            confirmLabel: "Unlink",
+            done: "Unlinked. The lyrics are back in their writer’s notebook.",
+          }
+        : null;
+
   const unlink = async () => {
     if (!noteId) return;
+    await queue.settle();
+    if (queue.state !== "saved") {
+      toast.error("Your latest changes aren’t saved, so nothing was unlinked");
+      return;
+    }
+    const trackId = row?.track?.id;
     const result = await unlinkNote(noteId);
     if (isActionError(result)) {
       toast.error(result.error);
       return;
     }
+    toastActionResult(
+      {
+        ok: true,
+        message:
+          unlinkWarning?.done ?? "Unlinked. It’s still in your notebook.",
+        undo:
+          unlinkWarning || trackId === undefined
+            ? undefined
+            : async () => {
+                const linked = await linkNote(noteId, trackId);
+                return isActionError(linked)
+                  ? { ok: false, message: linked.error }
+                  : { ok: true, message: "Linked again" };
+              },
+      },
+      undoWindowMs
+    );
+  };
+  const requestUnlink = () => {
+    if (unlinkWarning) setConfirmingUnlink(true);
+    else void unlink();
   };
 
   const remove = async () => {
@@ -388,7 +625,7 @@ function NoteEditorSession({
       toast.error(result.error);
       return;
     }
-    queue.cancel();
+    work.discard();
     notebook?.remove(noteId);
     if (surface === "notebook") router.push(NOTES_HREF);
     router.refresh();
@@ -398,7 +635,11 @@ function NoteEditorSession({
   const status = (
     <SaveStateLabel
       state={state}
-      onReload={() => router.refresh()}
+      offline={offline}
+      onResolve={() => {
+        conflictNotice?.scrollIntoView({ block: "center" });
+        conflictNotice?.querySelector("button")?.focus({ preventScroll: true });
+      }}
       onRetry={() => void queue.settle()}
     />
   );
@@ -448,7 +689,7 @@ function NoteEditorSession({
         </button>
         <button
           type={"button"}
-          disabled={!noteId}
+          disabled={!canCopy}
           onClick={() => runSheetAction(copy)}
           className={cn(
             SHEET_ROW,
@@ -457,12 +698,23 @@ function NoteEditorSession({
         >
           Copy as plain text
         </button>
+        <button
+          type={"button"}
+          disabled={!canCopy}
+          onClick={() => runSheetAction(() => setExporting(work.read()))}
+          className={cn(
+            SHEET_ROW,
+            "disabled:pointer-events-none disabled:opacity-40"
+          )}
+        >
+          Export or print…
+        </button>
       </div>
       <div className={"border-t border-rule"}>
         {rights.unlink ? (
           <button
             type={"button"}
-            onClick={() => runSheetAction(() => void unlink())}
+            onClick={() => runSheetAction(requestUnlink)}
             className={SHEET_ROW}
           >
             Unlink from track
@@ -477,7 +729,7 @@ function NoteEditorSession({
               "disabled:pointer-events-none disabled:opacity-40"
             )}
           >
-            Link to track
+            Use as a track’s lyrics…
           </button>
         )}
         {surface === "track" && noteId && (
@@ -523,12 +775,18 @@ function NoteEditorSession({
         >
           {row?.pinned ? "Unpin" : "Pin"}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!noteId} onSelect={copy}>
+        <DropdownMenuItem disabled={!canCopy} onSelect={copy}>
           Copy as plain text
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!canCopy}
+          onSelect={() => setExporting(work.read())}
+        >
+          Export or print…
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {rights.unlink ? (
-          <DropdownMenuItem onSelect={() => void unlink()}>
+          <DropdownMenuItem onSelect={requestUnlink}>
             Unlink from track
           </DropdownMenuItem>
         ) : (
@@ -536,7 +794,7 @@ function NoteEditorSession({
             disabled={!canLink}
             onSelect={() => keys.current.link()}
           >
-            Link to track
+            Use as a track’s lyrics…
           </DropdownMenuItem>
         )}
         {surface === "track" && noteId && (
@@ -567,7 +825,20 @@ function NoteEditorSession({
       </button>
     ) : null;
 
-  const editor = (
+  const modeSwitch =
+    surface === "notebook" && !note && rights.write ? (
+      <SegmentedPill
+        aria-label={"Note type"}
+        options={[
+          { value: "lyrics", label: "Lyrics" },
+          { value: "plain", label: "Plain" },
+        ]}
+        value={mount.variant === "lyrics" ? "lyrics" : "plain"}
+        onValueChange={(next) => void setMode(next === "lyrics")}
+      />
+    ) : null;
+
+  const surfaceBox = (
     // No explicit width: `.doc-surface` bleeds into the gutter with a
     // negative inline margin, and a 100% width would pin its right edge.
     <div
@@ -592,14 +863,9 @@ function NoteEditorSession({
           key={mount.variant}
           variant={mount.variant}
           value={mount.value}
-          onDocumentDirty={(readBlocks) => {
-            readBlocksRef.current = readBlocks;
-            queue.queue(
-              { body: () => readBlocks() as NonNullable<NoteEdit["body"]> },
-              1500
-            );
-          }}
-          editable={rights.write && state !== "conflict"}
+          onDocumentDirty={work.edit}
+          autoFocus={mount.focus}
+          editable={rights.write}
           theme={resolvedTheme === "dark" ? "dark" : "light"}
           placeholder={rights.write ? PLACEHOLDER[surface] : " "}
           ariaLabel={ARIA_LABEL[surface]}
@@ -622,12 +888,54 @@ function NoteEditorSession({
 
   return (
     <>
-      {layout({ status, menu, editAction, editing: isEditing, editor })}
+      {layout({
+        status,
+        menu,
+        editAction,
+        editing: isEditing,
+        modeSwitch,
+        editor: (
+          <>
+            {state === "conflict" && (
+              <NoteConflict
+                ref={setConflictNotice}
+                taken={noteId === null}
+                onKeepMine={keepMine}
+                onUseOther={takeOther}
+                onCopy={copy}
+              />
+            )}
+            {surfaceBox}
+          </>
+        ),
+      })}
+      {exporting && (
+        <ExportNoteDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setExporting(null);
+          }}
+          title={title}
+          blocks={exporting}
+          lyricsMode={lyricsMode}
+        />
+      )}
+      {unlinkWarning && (
+        <ConfirmDeleteDialog
+          open={confirmingUnlink}
+          onOpenChange={setConfirmingUnlink}
+          title={unlinkWarning.title}
+          description={unlinkWarning.description}
+          confirmLabel={unlinkWarning.confirmLabel}
+          onConfirm={unlink}
+        />
+      )}
       {noteId && (
         <LinkNoteDialog
           open={linking}
           onOpenChange={setLinking}
           noteId={noteId}
+          currentProjectId={notebook?.currentProjectId ?? null}
         />
       )}
       <ConfirmDeleteDialog
@@ -643,20 +951,25 @@ const STATE_LABELS: Record<SaveState, string> = {
   saved: "Saved",
   unsaved: "Unsaved",
   saving: "Saving…",
-  conflict: "This note changed elsewhere",
+  conflict: "Not saved",
   error: "Couldn’t save",
 };
 
 function SaveStateLabel({
   state,
-  onReload,
+  offline,
+  onResolve,
   onRetry,
 }: {
   state: SaveState;
-  onReload: () => void;
+  offline: boolean;
+  /** Brings the choice between the two versions into view. */
+  onResolve: () => void;
   onRetry: () => void;
 }) {
-  const failed = state === "conflict" || state === "error";
+  // Being offline is not a fault: the edit is sent as soon as it can be.
+  const waiting = state === "error" && offline;
+  const failed = state === "conflict" || (state === "error" && !waiting);
 
   return (
     <span
@@ -664,19 +977,19 @@ function SaveStateLabel({
       aria-live={"polite"}
     >
       <span className={failed ? "text-danger" : "text-ink-soft"}>
-        {STATE_LABELS[state]}
+        {waiting ? "Offline. Will save when you’re back." : STATE_LABELS[state]}
       </span>
       {state === "conflict" && (
         <Button
           variant={"ghost"}
           size={"xs"}
           className={"coarse:min-h-11"}
-          onClick={onReload}
+          onClick={onResolve}
         >
-          Reload
+          Choose a version
         </Button>
       )}
-      {state === "error" && (
+      {failed && state === "error" && (
         <Button
           variant={"ghost"}
           size={"xs"}
