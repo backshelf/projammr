@@ -145,21 +145,66 @@ describe("DraftRow", () => {
     expect(bpm!.getAttribute("aria-invalid")).toBeNull();
   });
 
-  it("locks fields while saving and cancels on Escape", async () => {
-    let finish: (ok: boolean) => void = () => {};
-    const onCreate = mock(
-      () => new Promise<boolean>((resolve) => (finish = resolve))
-    );
+  it("cancels on Escape", () => {
     const onCancel = mock();
-    setup({ fields: { title: { type: "text" } }, onCreate, onCancel });
-
+    setup({ fields: { title: { type: "text" } }, onCancel });
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 
-    act(() => createButton().click());
-    expect(screen.getByRole("textbox").closest("[inert]")).not.toBeNull();
-    await act(async () => finish(true));
-    expect(screen.getByRole("textbox").closest("[inert]")).toBeNull();
+  it("clears and holds focus while a row saves, so the next title is typed into it", async () => {
+    const finish: ((ok: boolean) => void)[] = [];
+    const onCreate = mock<NewRowConfig["onCreate"]>(
+      () => new Promise<boolean>((resolve) => finish.push(resolve))
+    );
+    setup({
+      fields: {
+        title: { type: "text", required: true },
+        artists: { type: "list" },
+      },
+      onCreate,
+      autoFocus: true,
+    });
+    const [title, artists] = screen.getAllByRole(
+      "textbox"
+    ) as HTMLInputElement[];
+
+    fireEvent.change(title!, { target: { value: "Longshore" } });
+    artists!.focus();
+    await act(async () => {
+      fireEvent.keyDown(artists!, { key: "Enter" });
+    });
+    expect(document.activeElement).toBe(title!);
+    expect(title!.value).toBe("");
+    expect(title!.closest("[inert]")).toBeNull();
+
+    // Typed and submitted before the first save settles: queued, not dropped.
+    fireEvent.change(title!, { target: { value: "Lifeguard" } });
+    await act(async () => {
+      fireEvent.keyDown(title!, { key: "Enter" });
+    });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish[0]!(true));
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(onCreate.mock.calls.map(([draft]) => draft.title)).toEqual([
+      "Longshore",
+      "Lifeguard",
+    ]);
+    await act(async () => finish[1]!(true));
+    expect(document.activeElement).toBe(title!);
+  });
+
+  it("puts a failed row's values back unless the next one is already being typed", async () => {
+    const { onCreate } = setup({
+      fields: { title: { type: "text", required: true } },
+      onCreate: mock<NewRowConfig["onCreate"]>(async () => false),
+    });
+    const title = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Longshore" } });
+    await create();
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(title.value).toBe("Longshore");
   });
 
   it("omits hidden custom fields unless seeded by a group header", async () => {

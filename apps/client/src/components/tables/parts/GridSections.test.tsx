@@ -125,7 +125,7 @@ describe("GridSections", () => {
       expect(screen.queryByRole("button", { name: /^\+ Add to/ })).toBeNull();
     });
 
-    it("opens a locked group-seeded draft, creates the row, and closes the draft", async () => {
+    it("opens a locked group-seeded draft, creates the row, and stays open for the group's next one", async () => {
       happyDOM.setURL(GROUPED_URL);
       const { container } = renderGrid(undefined, undefined, {
         ...grouped,
@@ -151,6 +151,11 @@ describe("GridSections", () => {
       });
 
       expect(onCreate).toHaveBeenCalledWith({ title: "Fresh", genre: "Pop" });
+      expect(document.activeElement).toBe(title!);
+      expect(title!.value).toBe("");
+      expect(seeded?.value).toBe("Pop");
+
+      fireEvent.keyDown(title!, { key: "Escape" });
       const restoredAdd = screen.getByRole("button", { name: "+ Add to Pop" });
       expectLabelInName(restoredAdd);
       expect(getVisibleText(restoredAdd)).toBe("+ Add");

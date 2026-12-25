@@ -101,6 +101,7 @@ function DraftField({
   error,
   disabled,
   autoFocus,
+  focusRequest,
   onChange,
   onKeyDown,
 }: {
@@ -111,6 +112,8 @@ function DraftField({
   error?: string;
   disabled: boolean;
   autoFocus: boolean;
+  /** Takes focus again each time this counts up; 0 has asked for nothing yet. */
+  focusRequest: number;
   onChange: (raw: string) => void;
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
 }) {
@@ -123,6 +126,11 @@ function DraftField({
     if (autoFocus)
       ref.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
   }, [autoFocus]);
+
+  useEffect(() => {
+    if (focusRequest > 0)
+      ref.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
+  }, [focusRequest]);
 
   if (label && kind.entry === "toggle") {
     return (
@@ -195,6 +203,12 @@ type DraftFormOptions = {
   columnIds: string[];
   initialValues?: CoercedDraft;
   lockedFields?: readonly string[];
+  /**
+   * Set on a form that closes once its row exists, which holds its fields until
+   * then. Without it the form stays open for the next row: it clears and takes
+   * focus as soon as one is submitted, so a title typed while the last one
+   * saves lands in the field instead of running the page's hotkeys.
+   */
   onCreated?: () => void;
   onCancel?: () => void;
   autoFocus?: boolean;
@@ -211,7 +225,19 @@ function useDraftForm({
 }: DraftFormOptions) {
   const [draft, setDraft] = useState<DraftValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [isSaving, setIsSaving] = useState(false);
+  const [savesInFlight, setSavesInFlight] = useState(0);
+  const isSaving = savesInFlight > 0;
+  const [focusRequest, setFocusRequest] = useState(0);
+  // Rows submitted in a run are created one after another, in the order typed.
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  // The draft as it stands when a save fails, `null` once the form has gone.
+  const heldDraftRef = useRef<DraftValues | null>(draft);
+  useEffect(() => {
+    heldDraftRef.current = draft;
+    return () => {
+      heldDraftRef.current = null;
+    };
+  }, [draft]);
   const locked = useMemo(() => new Set(lockedFields), [lockedFields]);
   // What each field holds: the row's defaults until the user types over them.
   const shownDraft = useMemo(
@@ -243,7 +269,40 @@ function useDraftForm({
     [config.fields, columnIds, initialValues]
   );
 
+  const staysOpen = onCreated === undefined;
+
+  const createNext = useCallback(
+    (value: CoercedDraft, typed: DraftValues) => {
+      setSavesInFlight((count) => count + 1);
+      queueRef.current = queueRef.current.then(async () => {
+        const ok = await config.onCreate(value).catch(() => false);
+        setSavesInFlight((count) => count - 1);
+        if (ok) return;
+        // The typed values come back unless something else is there by now.
+        const held = heldDraftRef.current;
+        if (held && Object.values(held).every((raw) => raw === "")) {
+          setDraft(typed);
+          return;
+        }
+        const name = Object.values(typed).find((raw) => raw !== "");
+        toast.error(name ? `"${name}" wasn't created` : "Row wasn't created", {
+          action: {
+            label: "Try again",
+            onClick: () => createNextRef.current(value, typed),
+          },
+        });
+      });
+    },
+    [config]
+  );
+  const createNextRef = useRef(createNext);
+  useEffect(() => {
+    createNextRef.current = createNext;
+  }, [createNext]);
+
   const submit = useCallback(async () => {
+    // A second Enter on the cleared form is the last row's, not an empty one's.
+    if (isSaving && (!staysOpen || Object.keys(draft).length === 0)) return;
     const result = validateDraft(
       shownFields,
       shownDraft,
@@ -262,18 +321,36 @@ function useDraftForm({
       return;
     }
 
-    setIsSaving(true);
+    if (staysOpen) {
+      setDraft({});
+      setErrors({});
+      setFocusRequest((count) => count + 1);
+      createNext(result.value, draft);
+      return;
+    }
+
+    setSavesInFlight(1);
     try {
-      const ok = await config.onCreate(result.value);
-      if (ok) {
+      if (await config.onCreate(result.value)) {
         setDraft({});
         setErrors({});
-        onCreated?.();
+        onCreated();
       }
     } finally {
-      setIsSaving(false);
+      setSavesInFlight(0);
     }
-  }, [config, shownFields, shownDraft, initialValues, lockedFields, onCreated]);
+  }, [
+    config,
+    draft,
+    shownFields,
+    shownDraft,
+    initialValues,
+    lockedFields,
+    isSaving,
+    staysOpen,
+    createNext,
+    onCreated,
+  ]);
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLElement>) => {
@@ -330,8 +407,9 @@ function useDraftForm({
             : (shownDraft[id] ?? "")
         }
         error={errors[id]}
-        disabled={isLocked || isSaving}
+        disabled={isLocked || (isSaving && !staysOpen)}
         autoFocus={autoFocus && id === firstFieldColumn}
+        focusRequest={id === firstFieldColumn ? focusRequest : 0}
         onChange={(value) => setField(id, value)}
         onKeyDown={onKeyDown}
       />

@@ -156,7 +156,8 @@ export function DraftTableRow<
 
 /**
  * A draft row seeded with `section`'s group, open under its header while
- * `addingInGroup` names the section.
+ * `addingInGroup` names the section. It stays open after a create, ready for
+ * the group's next row, until Escape or the header's own "Cancel".
  */
 export function SeededDraftRow<TData extends RowData, TChild = never>({
   section,
@@ -183,7 +184,8 @@ export function SeededDraftRow<TData extends RowData, TChild = never>({
           pinnedColumnId={pinnedColumnId}
           initialValues={{ [seed.field]: seed.value }}
           lockedFields={[seed.field]}
-          onCreated={() => setAddingInGroup(null)}
+          autoFocus
+          onCancel={() => setAddingInGroup(null)}
         />
       )}
     </AnimatePresence>
