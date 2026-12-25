@@ -177,6 +177,44 @@ describe("the grid's keys against the table's and the player's", () => {
     expect(cell("10::status").hasAttribute("data-selected")).toBe(true);
   });
 
+  it("gives a picker cell its focus back when Escape closes the picker", async () => {
+    const { cell } = renderRowKeys();
+    press(cell("10::priority"));
+    fireEvent.keyDown(cell("10::priority"), { key: "Enter" });
+    await settle();
+    const list = document.querySelector<HTMLElement>('[role="listbox"]')!;
+    const option = list.querySelector<HTMLElement>('[role="option"]')!;
+    act(() => option.focus());
+
+    fireEvent.keyDown(option, { key: "Escape" });
+    await settle();
+    await settle();
+
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.activeElement).toBe(cell("10::priority"));
+  });
+
+  it("steps over the columns no cell of which can be selected", async () => {
+    const { cell } = renderRowKeys({
+      columns: [
+        ...columns,
+        priorityHelper.accessor(() => "", { id: "waiting", header: "Waiting" }),
+        priorityHelper.accessor(() => "", { id: "length", header: "Length" }),
+        withPriority.at(-1)!,
+      ],
+      navigableColumns: ["title", "notes", "priority"],
+    });
+    press(cell("10::notes"));
+
+    fireEvent.keyDown(cell("10::notes"), { key: "ArrowRight" });
+    expect(cell("10::priority").hasAttribute("data-selected")).toBe(true);
+    await settle();
+    expect(document.activeElement).toBe(cell("10::priority"));
+
+    fireEvent.keyDown(cell("10::priority"), { key: "ArrowLeft" });
+    expect(cell("10::notes").hasAttribute("data-selected")).toBe(true);
+  });
+
   it("stops ArrowRight/ArrowLeft on a column resize separator from reaching cell selection or the player", () => {
     const { cell, getByRole } = renderKeys();
     press(cell("10::title"));

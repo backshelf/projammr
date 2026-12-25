@@ -296,17 +296,21 @@ export function useCellGrid<TData extends RowData>({
           return;
         }
       }
-      const active = document.activeElement;
-      const cellEl = gridRef.current?.querySelector<HTMLElement>(
-        cellSelector(rowKey, columnId)
-      );
-      if (
-        active == null ||
-        active === document.body ||
-        (cellEl != null && cellEl.contains(active))
-      ) {
-        focusCellElement(rowKey, columnId);
-      }
+      // Asked a frame later: a picker's list is drawn outside the cell and still
+      // holds the focus as it closes, while a press elsewhere has moved it by then.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const cellEl = gridRef.current?.querySelector<HTMLElement>(
+          cellSelector(rowKey, columnId)
+        );
+        const wentElsewhere =
+          active != null &&
+          active !== document.body &&
+          !cellEl?.contains(active);
+        if (wentElsewhere) return;
+        if (cellEl) cellEl.focus();
+        else focusCellElement(rowKey, columnId);
+      });
     },
     [dispatchCell, focusCellElement, gridRef, table]
   );

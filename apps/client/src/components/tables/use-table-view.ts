@@ -113,9 +113,14 @@ export function useTableView<TData extends RowData, TChild = never>(
 
   // Built from the ungated prop: a viewer's grid is navigable and copyable,
   // while `entryOf` makes every cell of it read-only.
+  // Keyed by its contents, since the list is often a new array each render and
+  // the column model below is built from it.
+  const selectableKey = JSON.stringify(
+    navigableColumns ?? Object.keys(ungatedEditableCells ?? {})
+  );
   const selectableColumnIds = useMemo(
-    () => new Set(navigableColumns ?? Object.keys(ungatedEditableCells ?? {})),
-    [navigableColumns, ungatedEditableCells]
+    () => new Set(JSON.parse(selectableKey) as string[]),
+    [selectableKey]
   );
 
   const hierarchyEnabled = Boolean(subRows);
@@ -131,8 +136,18 @@ export function useTableView<TData extends RowData, TChild = never>(
         ? [SELECT_COLUMN as (typeof inputColumns)[number]]
         : []),
     ];
-    return leading.length > 0 ? [...leading, ...inputColumns] : inputColumns;
-  }, [inputColumns, enableSelection, hierarchyEnabled]);
+    // Declared on the column rather than through the table's per-cell predicate:
+    // the arrow keys, Tab and select-all skip only the columns that opt out.
+    return [...leading, ...inputColumns].map((column) => {
+      const id =
+        column.id ??
+        ("accessorKey" in column ? String(column.accessorKey) : undefined);
+      return {
+        ...column,
+        enableCellSelection: id !== undefined && selectableColumnIds.has(id),
+      };
+    });
+  }, [inputColumns, enableSelection, hierarchyEnabled, selectableColumnIds]);
 
   const leadingColumnCount =
     (hierarchyEnabled ? 1 : 0) + (enableSelection ? 1 : 0);

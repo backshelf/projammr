@@ -187,8 +187,6 @@ export function DataTable<TData extends RowData, TChild = never>(
       autoResetCellSelection: false,
       autoResetExpanded: false,
       enableSubRowSelection: false,
-      enableCellSelection: (cell) =>
-        view.selectableColumnIds.has(cell.column.id),
       state: {
         ...view.tableState,
         ...(enableSelection ? { rowSelection: selection.rowSelection } : {}),
