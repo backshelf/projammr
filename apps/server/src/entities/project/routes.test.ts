@@ -1869,7 +1869,7 @@ describe("paginated project lists", () => {
     }
     expect(
       Object.keys((collRow.tracks as Record<string, unknown>[])[0]!).sort()
-    ).toEqual(["hasPlayableAudio", "id", "image", "priority", "title"]);
+    ).toEqual(["hasPlayableAudio", "id", "image", "priority", "status", "title"]);
 
     const sessRow = (
       await getPage<Record<string, unknown>>("sessions", "q=shape-session")
