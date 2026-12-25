@@ -237,6 +237,14 @@ export function withFilters(href: string, filters: TableFilters): string {
   return query ? `${href}?${query}` : href;
 }
 
+/** Whether `view` leaves rows out: it searches, or it sets a column filter. */
+export function narrowsRows(view: TableSearchParams): boolean {
+  return Object.entries(view).some(
+    ([key, value]) =>
+      (key === "q" || isFilterParam(key)) && value !== undefined && value !== ""
+  );
+}
+
 type RawSearchParams = Record<string, string | string[] | undefined>;
 
 /**

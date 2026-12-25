@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { Input } from "@workspace/ui/components/input";
+import { Spinner } from "@workspace/ui/components/spinner";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
@@ -44,11 +45,14 @@ function TableSearch({
   onChange,
   className,
   touch,
+  busy,
   inputRef,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  /** Whether the rows for what is typed are still on their way. */
+  busy: boolean;
   /** Receives the input element on mount and `null` on unmount. */
   inputRef?: (input: HTMLInputElement | null) => void;
   /**
@@ -60,7 +64,13 @@ function TableSearch({
 }) {
   return (
     <div className={cn("relative", className)}>
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+      <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-ink-soft">
+        {busy ? (
+          <Spinner aria-label="Searching" />
+        ) : (
+          <SearchIcon className="size-4" />
+        )}
+      </span>
       <Input
         ref={inputRef}
         type="search"
@@ -101,6 +111,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
     setSelectMode,
     registerSearch,
     defaultSort,
+    rowsStale,
   } = useDataTable<TData, TChild>();
 
   const columnVisibility = table.state.columnVisibility;
@@ -252,6 +263,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           value={urlState.state.globalFilter}
           onChange={(value) => table.setGlobalFilter(value)}
           className="max-w-xs"
+          busy={rowsStale}
           inputRef={registerSearch}
         />
 
@@ -378,6 +390,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           onChange={(value) => table.setGlobalFilter(value)}
           className="flex-1"
           touch
+          busy={rowsStale}
         />
         <Button
           variant="outline"

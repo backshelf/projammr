@@ -26,7 +26,11 @@ import {
   cachedSavedViews,
   cachedStatuses,
 } from "@/lib/server-data";
-import { TABLE_PARAM, type TableSearchParams } from "@/lib/table-params";
+import {
+  narrowsRows,
+  TABLE_PARAM,
+  type TableSearchParams,
+} from "@/lib/table-params";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { listBody, type ListScope } from "@/modules/entity-list/body";
 import { archivedListCopy, listCopy } from "@/modules/entity-list/copy";
@@ -170,7 +174,9 @@ export default async function EntityList<K extends TableEntityKind>({
                 kind={kind}
                 config={config}
                 scope={scope}
+                projectId={projectId}
                 projectName={project.name}
+                query={query}
                 pagePromise={pagePromise}
               />
             </Suspense>
@@ -308,21 +314,30 @@ async function EntityListLede<K extends TableEntityKind>({
   kind,
   config,
   scope,
+  projectId,
   projectName,
+  query,
   pagePromise,
 }: {
   kind: K;
   config: EntityListConfig<K>;
   scope: ListScope;
+  projectId: number;
   projectName: string;
+  query: TableSearchParams;
   pagePromise: ReturnType<PageLoader[K]>;
 }) {
-  const page = await pagePromise;
+  const [page, total] = await Promise.all([
+    pagePromise,
+    scope === "live" && narrowsRows(query)
+      ? config.total(projectId, query.archived)
+      : undefined,
+  ]);
   const count = isActionError(page) ? undefined : page.rowCount;
   const entity = entityModule(kind);
   return scope === "archived"
     ? archivedListCopy(entity, count).lede
-    : listCopy(entity, config, projectName, count).lede;
+    : listCopy(entity, config, projectName, count, total).lede;
 }
 
 /** The table, the board or the empty state, as {@link listBody} decides once

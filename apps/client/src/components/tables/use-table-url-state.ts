@@ -231,6 +231,13 @@ export function useTableViewState() {
     []
   );
 
+  /** Drops the search and every column filter, keeping the sort and layout. */
+  const clearFilters = useCallback(() => {
+    replaceNextRef.current = false;
+    layoutOnlyRef.current = false;
+    setState((prev) => ({ ...prev, globalFilter: "", columnFilters: {} }));
+  }, []);
+
   // "Show all of this group": clears grouping and pins the group's own filter,
   // landing on the ordinary paginated list scoped to that one group.
   const drillIntoGroup = useCallback((filterParam: string, value: string) => {
@@ -352,6 +359,7 @@ export function useTableViewState() {
       setSorting,
       setColumnFilter,
       setColumnFilters,
+      clearFilters,
       drillIntoGroup,
       setColumnVisibility,
       setColumnOrder,
@@ -367,6 +375,7 @@ export function useTableViewState() {
       setSorting,
       setColumnFilter,
       setColumnFilters,
+      clearFilters,
       drillIntoGroup,
       setColumnVisibility,
       setColumnOrder,

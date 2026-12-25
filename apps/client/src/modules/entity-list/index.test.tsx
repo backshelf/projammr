@@ -58,6 +58,8 @@ mock.module("@/lib/server-data", () => ({
 
 const { default: EntityList, defaultViewTarget } = await import("./index");
 const { ENTITY_LISTS } = await import("./lists");
+const { listCopy } = await import("./copy");
+const { narrowsRows } = await import("@/lib/table-params");
 
 beforeEach(() => {
   cachedEffectiveSettings.mockReset();
@@ -178,6 +180,28 @@ describe("EntityList defaultViewTarget", () => {
     ).children[0];
     const actionClassName = pageHead?.props?.action?.props?.className ?? "";
     expect(actionClassName.split(/\s+/)).toContain("flex-wrap");
+  });
+});
+
+describe("list size", () => {
+  it("counts a searched list against the whole of its scope", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 10,
+      archivedTracks: 4,
+      activeSessions: 6,
+    });
+    expect(await ENTITY_LISTS.track.total(7)).toBe(10);
+    expect(await ENTITY_LISTS.track.total(7, "include")).toBe(14);
+    expect(await ENTITY_LISTS.session.total(7)).toBe(6);
+
+    const lede = (count: number, total?: number) =>
+      listCopy(entityModule("track"), ENTITY_LISTS.track, "Demo", count, total)
+        .lede;
+    expect(lede(10)).toBe("Every track in Demo — 10 tracks.");
+    expect(lede(0, 10)).toBe("Every track in Demo — 0 of 10 tracks.");
+    expect(narrowsRows({ sort: "title.asc", view: "board" })).toBe(false);
+    expect(narrowsRows({ q: "zzz" })).toBe(true);
+    expect(narrowsRows({ status: 3 })).toBe(true);
   });
 });
 

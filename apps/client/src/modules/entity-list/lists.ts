@@ -61,6 +61,14 @@ export type EntityListConfig<K extends TableEntityKind> = {
     archived?: TracksPageQuery["archived"],
     pageSize?: number
   ) => ReturnType<PageLoader[K]>;
+  /**
+   * How many rows the live list holds with no search or filter, in the
+   * archived scope it is in; `undefined` when that cannot be read.
+   */
+  total: (
+    projectId: number,
+    archived?: TracksPageQuery["archived"]
+  ) => Promise<number | undefined>;
   /** Loads the lists the kind's table offers in its pickers. */
   loadScope: (projectId: number) => Promise<EntityTableScope[K]>;
   /**
@@ -93,6 +101,10 @@ const collectionList: EntityListConfig<"collection"> = {
       page: 1,
       pageSize,
     }),
+  total: async (projectId) => {
+    const collections = await getCollectionSummaries(projectId);
+    return isActionError(collections) ? undefined : collections.length;
+  },
   loadScope: async () => ({}),
   defaultQuery: (values) => ({
     query: buildDefaultQuery(
@@ -113,6 +125,10 @@ const sessionList: EntityListConfig<"session"> = {
       page: 1,
       pageSize,
     }),
+  total: async (projectId) => {
+    const counts = await getProjectCounts(projectId);
+    return isActionError(counts) ? undefined : counts.activeSessions;
+  },
   loadScope: async (projectId) => {
     const [tracks, daws, machines] = await Promise.all([
       getTrackSummaries(projectId),
@@ -152,6 +168,14 @@ const trackList: EntityListConfig<"track"> = {
       page: 1,
       pageSize,
     }),
+  total: async (projectId, archived) => {
+    const counts = await getProjectCounts(projectId);
+    if (isActionError(counts)) return undefined;
+    if (archived === "only") return counts.archivedTracks;
+    return archived === "include"
+      ? counts.activeTracks + counts.archivedTracks
+      : counts.activeTracks;
+  },
   loadScope: async (projectId) => {
     const collections = await getCollectionSummaries(projectId);
     return { collections: isActionError(collections) ? [] : collections };

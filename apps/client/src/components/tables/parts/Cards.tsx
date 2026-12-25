@@ -1,6 +1,7 @@
 "use client";
 
 import type { RowData } from "@tanstack/react-table";
+import { cn } from "@workspace/ui/lib/utils";
 import { type ReactNode, useCallback, useMemo } from "react";
 
 import { cardFieldsFrom } from "../cards/card-fields";
@@ -20,10 +21,19 @@ import { useRowActions } from "../use-row-actions";
  * empty state speaks for both tiers.
  */
 export function Cards<TData extends RowData, TChild = never>(): ReactNode {
-  const { hasCardTier, showCards, hasRows } = useDataTable<TData, TChild>();
+  const { hasCardTier, showCards, hasRows, rowsStale } = useDataTable<
+    TData,
+    TChild
+  >();
   if (!hasCardTier || !hasRows || !showCards) return null;
   return (
-    <div className="md:hidden">
+    <div
+      aria-busy={rowsStale || undefined}
+      className={cn(
+        "motion-reveal md:hidden",
+        rowsStale && "opacity-50"
+      )}
+    >
       <CardList<TData, TChild> />
     </div>
   );

@@ -227,6 +227,7 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     sections,
     totalRows,
     defaultSort,
+    rowsStale,
     urlState,
   } = useDataTable<TData, TChild>();
 
@@ -447,7 +448,10 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody
+            aria-busy={rowsStale || undefined}
+            className={cn("motion-reveal", rowsStale && "opacity-50")}
+          >
             <GridSections<TData, TChild> />
           </TableBody>
         </Table>

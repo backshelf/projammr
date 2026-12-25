@@ -40,6 +40,7 @@ type TableViewInput<TData extends RowData, TChild = never> = Pick<
   | "peek"
   | "cards"
   | "emptyText"
+  | "noMatchText"
   | "filterColumns"
   | "filterPresets"
   | "facets"
@@ -72,6 +73,7 @@ export function useTableView<TData extends RowData, TChild = never>(
     peek: peekProp,
     cards,
     emptyText = "No results.",
+    noMatchText = "Nothing matches",
     filterColumns,
     filterPresets,
     facets,
@@ -231,6 +233,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       groupByOptions,
       activeGroupKey,
       emptyText,
+      noMatchText,
       filterColumns,
       filterPresets,
       facets,
@@ -256,6 +259,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       groupByOptions,
       activeGroupKey,
       emptyText,
+      noMatchText,
       filterColumns,
       filterPresets,
       facets,

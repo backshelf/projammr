@@ -169,7 +169,10 @@ export type PageResult<TData> = {
 export interface DataTableProps<TData extends RowData, TChild = never> {
   data: TData[];
   columns: DataTableColumns<TData>;
+  /** What the table says when it has no rows at all. */
   emptyText?: string;
+  /** What it says when its search or filters leave none. */
+  noMatchText?: string;
   /** Map of column ID → editable cell config. Supersedes column meta */
   editableCells?: Record<string, EditableCellConfig>;
   /**

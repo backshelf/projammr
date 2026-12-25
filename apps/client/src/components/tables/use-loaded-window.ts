@@ -377,6 +377,12 @@ export function useLoadedWindow<TData extends RowData>({
       () => {
         if (committedRef.current.generation === job.generation) {
           toast.error("Couldn't refresh the table");
+          // Nothing is on its way any more. A window of another view's rows
+          // stays pending, so it still never pages.
+          void commit(job.generation, (current) => ({
+            ...current,
+            refetch: null,
+          }));
         }
       }
     );
@@ -477,6 +483,7 @@ export function useLoadedWindow<TData extends RowData>({
   );
 
   const more = !grouped && hasMore(held);
+
   const loaded = useMemo(
     (): LoadedStatus => ({
       count: held.rows.length,
@@ -491,6 +498,8 @@ export function useLoadedWindow<TData extends RowData>({
     setData,
     /** The server's count of rows matching the view. */
     rowCount: held.rowCount,
+    /** Whether the rows are still another view's, with this one's on the way. */
+    stale: held.pending && (serverDriven || held.refetch !== null),
     loaded,
     loadMore,
     ensureLoaded,

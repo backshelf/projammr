@@ -155,8 +155,10 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   gridHandlers: ReturnType<typeof useRowCursor>["gridHandlers"];
   /** Whether the current page has any rows. */
   hasRows: boolean;
-  /** What the empty state says. */
+  /** What the empty state says when the table holds no rows. */
   emptyText: string;
+  /** What it says when the search or the filters leave none. */
+  noMatchText: string;
   /** Undefined when the table cannot move rows, which includes a viewer. */
   moveToProject: DataTableProps<TData, TChild>["moveToProject"];
   setMoveTarget: (target: MoveTarget<TData> | null) => void;
@@ -213,6 +215,8 @@ export type DataTableStateValue<TData extends RowData> = {
   menuRequest: RowMenuRequest | null;
   /** How far the loaded rows reach and whether their next page is on its way. */
   loaded: LoadedStatus;
+  /** Whether the rows shown are still the last search, sort or filter's. */
+  rowsStale: boolean;
   /**
    * Appends the next page; a call while one loads shares its promise. Settles
    * once the page has committed, or at once when there is nothing to load.

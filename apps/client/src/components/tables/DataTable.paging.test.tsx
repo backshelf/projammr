@@ -511,6 +511,7 @@ describe("DataTable loaded window: a view change", () => {
 
     expect(calls.map(({ page }) => page)).toEqual([1]);
     expect(calls[0]?.view.sort).toBeDefined();
+    expect(state().rowsStale).toBe(true);
 
     const sorted = rowsOf(PAGE, 21);
     await settle(calls[0], pageResult(sorted, 9));
@@ -521,6 +522,7 @@ describe("DataTable loaded window: a view change", () => {
       hasMore: true,
       state: "idle",
     });
+    expect(state().rowsStale).toBe(false);
   });
 
   it("does not page an embedded table's mount rows when its new view's refetch fails", async () => {
@@ -532,6 +534,7 @@ describe("DataTable loaded window: a view change", () => {
 
     expect(toastError).toHaveBeenCalledWith("Couldn't refresh the table");
     expect(state().loaded.hasMore).toBe(false);
+    expect(state().rowsStale).toBe(false);
     await (
       await begin(() => state().loadMore())
     ).promise;

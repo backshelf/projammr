@@ -21,7 +21,9 @@ export function listCopy(
   module: Pick<EntityModule, "nouns">,
   config: Pick<EntityListConfig<TableEntityKind>, "ledeOpening">,
   projectName: string,
-  count?: number
+  count?: number,
+  /** The list's size before the search and filters `count` is what is left of. */
+  total?: number
 ): ListCopy {
   const { singular, plural } = module.nouns;
   const opening = `${config.ledeOpening} ${projectName}`;
@@ -32,7 +34,9 @@ export function listCopy(
     lede:
       count === undefined
         ? `${opening}.`
-        : `${opening} — ${pluralizeCount(count, singular)}.`,
+        : total === undefined
+          ? `${opening} — ${pluralizeCount(count, singular)}.`
+          : `${opening} — ${count} of ${pluralizeCount(total, singular)}.`,
   };
 }
 

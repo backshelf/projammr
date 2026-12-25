@@ -73,6 +73,23 @@ describe("Grid", () => {
     expect(screen.queryByText("Nothing here.")).toBeNull();
   });
 
+  it("says a search left nothing, not that the table is empty, and clears it", () => {
+    const { container } = renderGrid(undefined, undefined, {
+      emptyText: "No tracks yet",
+      noMatchText: "No tracks match",
+    });
+    fireEvent.change(
+      screen.getAllByRole("searchbox", { name: "Search the table" })[0]!,
+      { target: { value: "zzz" } }
+    );
+    expect(titles(container)).toEqual([]);
+    expect(screen.getByText("No tracks match")).not.toBeNull();
+    expect(screen.queryByText("No tracks yet")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(titles(container)).toEqual(["One", "Two"]);
+  });
+
   it("lifts cell clipping while editing so floating validation errors stay visible", () => {
     const { cell } = renderGrid();
     const titleCell = cell("10::title");
