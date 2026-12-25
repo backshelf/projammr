@@ -22,7 +22,7 @@ import {
   ResponsivePickerSearch,
   ResponsivePickerTrigger,
 } from "@workspace/ui/components/responsive-picker";
-import { useMemo, useState } from "react";
+import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -30,6 +30,9 @@ import { OverflowChipList } from "./OverflowChipList";
 
 // One identity for the absent case, so the memos below actually memoise.
 const NO_LABELS: Label[] = [];
+
+/** One write of an entity's labels: the full set it should hold, plus names to create into it. */
+type LabelWrite = { labels: Label[]; names: string[] };
 
 function LabelBadge({
   label,
@@ -80,14 +83,31 @@ export function LabelsCell({
   const canEdit = can?.("editor") ?? true;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const desiredLabelsRef = useRef<Label[] | null>(null);
+  const pendingNextRef = useRef<LabelWrite | null>(null);
 
   const rowLabels = labels ?? NO_LABELS;
   const vocabulary = projectLabels ?? NO_LABELS;
 
+  // Holds the last server-confirmed label set so a debounced route refresh
+  // does not revert optimistic chips between mutation completion and refresh.
+  const [seenLabels, setSeenLabels] = useState(rowLabels);
+  const [committedLabels, setCommittedLabels] = useState(rowLabels);
+  if (seenLabels !== rowLabels) {
+    setSeenLabels(rowLabels);
+    setCommittedLabels(rowLabels);
+  }
+
+  const [optimisticLabels, setOptimisticLabels] =
+    useOptimistic(committedLabels);
+  const [, startTransition] = useTransition();
+
   const selectedIds = useMemo(
-    () => new Set(rowLabels.map((l) => l.id)),
-    [rowLabels]
+    () => new Set(optimisticLabels.map((l) => l.id)),
+    [optimisticLabels]
   );
 
   const filtered = useMemo(() => {
@@ -101,39 +121,100 @@ export function LabelsCell({
     (l) => l.name.toLowerCase() === draft.trim().toLowerCase()
   );
 
-  async function commit(input: { labelIds?: number[]; names?: string[] }) {
-    setSaving(true);
-    try {
-      const result = await mutate(setEntityLabels(entityType, entityId, input));
-      if (isActionError(result)) {
-        toast.error(`Failed to update labels: ${result.error}`);
+  /**
+   * Runs one label write at a time. Each replaces the whole set, so a write that
+   * overlapped another would drop what the other added; whatever is asked for
+   * meanwhile waits in `pendingNextRef` and goes out as the next one.
+   */
+  function flushWrites(initial: LabelWrite): Promise<void> {
+    const run = (async () => {
+      let target: LabelWrite | null = initial;
+      try {
+        while (target) {
+          const current: LabelWrite = target;
+          const result = await mutate(
+            setEntityLabels(entityType, entityId, {
+              labelIds: current.labels.map((l) => l.id),
+              ...(current.names.length > 0 ? { names: current.names } : {}),
+            })
+          );
+          if (isActionError(result)) {
+            pendingNextRef.current = null;
+            toast.error(`Failed to update labels: ${result.error}`);
+            return;
+          }
+          const saved = Array.isArray(result) ? result : current.labels;
+          setCommittedLabels(saved);
+          target = pendingNextRef.current;
+          pendingNextRef.current = null;
+          if (target && current.names.length > 0) {
+            // Whatever queued up behind a create was chosen before the created
+            // label had an id, so it is added to that set here.
+            const known = new Set(
+              [...current.labels, ...target.labels].map((l) => l.id)
+            );
+            const labels = [
+              ...target.labels,
+              ...saved.filter((l) => !known.has(l.id)),
+            ];
+            target = { ...target, labels };
+            desiredLabelsRef.current = labels;
+            startTransition(() => setOptimisticLabels(labels));
+          }
+        }
+      } catch {
+        pendingNextRef.current = null;
+        toast.error("Failed to update labels");
+      } finally {
+        desiredLabelsRef.current = null;
+        inFlightRef.current = null;
       }
-    } catch {
-      toast.error("Failed to update labels");
-    } finally {
-      setSaving(false);
-    }
+    })();
+    inFlightRef.current = run;
+    return run;
   }
 
   function toggle(id: number) {
-    if (saving) return;
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    void commit({ labelIds: [...next] });
+    const base = desiredLabelsRef.current ?? optimisticLabels;
+    let nextLabels: Label[];
+    if (base.some((l) => l.id === id)) {
+      nextLabels = base.filter((l) => l.id !== id);
+    } else {
+      const found = vocabulary.find((l) => l.id === id);
+      if (!found) return;
+      nextLabels = [...base, found];
+    }
+    desiredLabelsRef.current = nextLabels;
+    const write: LabelWrite = {
+      labels: nextLabels,
+      names: pendingNextRef.current?.names ?? [],
+    };
+    if (inFlightRef.current) pendingNextRef.current = write;
+    startTransition(async () => {
+      setOptimisticLabels(nextLabels);
+      await (inFlightRef.current ?? flushWrites(write));
+    });
   }
 
-  function addNew() {
-    if (saving) return;
+  async function addNew() {
+    if (creatingRef.current) return;
     const name = draft.trim();
     if (!name) return;
+    const labels = desiredLabelsRef.current ?? optimisticLabels;
+    const write: LabelWrite = { labels, names: [name] };
+    desiredLabelsRef.current = labels;
+    creatingRef.current = true;
+    setCreating(true);
     setDraft("");
-    void commit({ labelIds: [...selectedIds], names: [name] });
+    if (inFlightRef.current) pendingNextRef.current = write;
+    await (inFlightRef.current ?? flushWrites(write));
+    creatingRef.current = false;
+    setCreating(false);
   }
 
   return (
     <OverflowChipList
-      items={rowLabels}
+      items={optimisticLabels}
       maxVisible={2}
       getKey={(label) => label.id}
       overflowLabel="labels"
@@ -157,7 +238,11 @@ export function LabelsCell({
                 aria-label="Edit labels"
                 className="size-6 shrink-0 in-[td]:coarse:min-h-0"
               >
-                {rowLabels.length ? <Plus size={14} /> : <Tag size={14} />}
+                {optimisticLabels.length ? (
+                  <Plus size={14} />
+                ) : (
+                  <Tag size={14} />
+                )}
               </Button>
             </ResponsivePickerTrigger>
             <ResponsivePickerContent
@@ -174,7 +259,7 @@ export function LabelsCell({
                 onKeyDown={(e) => {
                   if (
                     e.key === "Enter" &&
-                    !saving &&
+                    !creating &&
                     draft.trim() &&
                     !exactMatch
                   ) {
@@ -187,7 +272,6 @@ export function LabelsCell({
                   <ResponsivePickerItem
                     key={label.id}
                     selected={selectedIds.has(label.id)}
-                    disabled={saving}
                     onSelect={() => toggle(label.id)}
                     icon={
                       <span
@@ -206,7 +290,7 @@ export function LabelsCell({
                   </ResponsivePickerItem>
                 ))}
                 {draft.trim() && !exactMatch && (
-                  <ResponsivePickerCreate disabled={saving} onSelect={addNew}>
+                  <ResponsivePickerCreate disabled={creating} onSelect={addNew}>
                     Create “{draft.trim()}”
                   </ResponsivePickerCreate>
                 )}

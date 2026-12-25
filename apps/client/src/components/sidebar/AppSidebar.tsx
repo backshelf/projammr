@@ -23,7 +23,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import { Loading } from "@workspace/ui/components/layout/loading";
 import {
   SidebarContent,
   SidebarFooter,
@@ -38,6 +37,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 
 /**
@@ -47,8 +47,10 @@ import { Suspense } from "react";
  */
 export const AppSidebar = ({
   hasCurrentProject = true,
+  currentProjectId = null,
 }: {
   hasCurrentProject?: boolean;
+  currentProjectId?: number | null;
 } = {}) => {
   return (
     <ResponsiveSidebar>
@@ -64,9 +66,10 @@ export const AppSidebar = ({
           "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent_100%)]"
         }
       >
-        <Loading>
-          <SidebarGroups />
-        </Loading>
+        <AppSidebarGroup
+          currentProjectId={currentProjectId}
+          renderId={randomUUID()}
+        />
       </SidebarContent>
       <MusicPlayer placement={"sidebar"} />
       <SidebarFooter className={"border-t border-rule/70"}>
@@ -119,12 +122,6 @@ async function SidebarProjects() {
       unassignedCount={unassignedCount}
     />
   );
-}
-
-async function SidebarGroups() {
-  const { currentProject } = await cachedShellData();
-
-  return <AppSidebarGroup project={currentProject ?? undefined} />;
 }
 
 function SidebarProjectsFallback({

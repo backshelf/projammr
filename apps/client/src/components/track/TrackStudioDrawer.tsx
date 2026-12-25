@@ -5,6 +5,7 @@ import { TRACK_STUDIO_SCOPE } from "@/components/commands/entity";
 import { useCommandScope } from "@/components/commands/provider";
 import { useOpenDeepLink } from "@/components/deep-link/DeepLinkProvider";
 import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { AppLink } from "@/components/navigation/AppLink";
 import { SessionPicker } from "@/components/product-linking/pickers";
 import { LastPushLine } from "@/components/repo/LastPush";
@@ -192,16 +193,24 @@ const EMPTY_BRANCHES: SessionBranch[] = [];
 const EMPTY_PRESENCE: MachinePresence[] = [];
 const EMPTY_ENTRIES: LogEntry[] = [];
 
+type KeyedFetchState<K, T> =
+  | { status: "idle" }
+  | { status: "loading"; key: K }
+  | { status: "ok"; key: K; data: T }
+  | { status: "error"; key: K };
+
 type SessionFetchState =
+  | { status: "idle" }
+  | { status: "loading"; sessionId: number }
   | {
-      sessionId: number;
       status: "ok";
+      sessionId: number;
       detail: GetSession;
       presence: MachinePresence[];
     }
   | {
-      sessionId: number;
       status: "error";
+      sessionId: number;
       presence: MachinePresence[];
     };
 
@@ -252,33 +261,39 @@ export function TrackStudioDrawer({
   const showCheckpoints = searchParams.get("checkpoints") === "1";
   const requestedBranch = searchParams.get("branch");
 
-  const [sessionsList, setSessionsList] = useState<Session[] | null>(null);
-  const [sessionFetch, setSessionFetch] = useState<SessionFetchState | null>(
-    null
+  const [sessionsFetch, setSessionsFetch] = useState<
+    KeyedFetchState<number, Session[]>
+  >({ status: "idle" });
+  const [sessionsRetrySeq, setSessionsRetrySeq] = useState(0);
+  const [reposFetch, setReposFetch] = useState<KeyedFetchState<number, Repo[]>>(
+    { status: "idle" }
   );
+  const [reposRetrySeq, setReposRetrySeq] = useState(0);
+  const [sessionFetch, setSessionFetch] = useState<SessionFetchState>({
+    status: "idle",
+  });
   const [sessionRetrySeq, setSessionRetrySeq] = useState(0);
-  const [branches, setBranches] = useState<SessionBranch[]>([]);
+  const [branchesFetch, setBranchesFetch] = useState<
+    KeyedFetchState<number, SessionBranch[]>
+  >({ status: "idle" });
   const [loadedBranchesFor, setLoadedBranchesFor] = useState<number | null>(
     null
   );
-  const [overviewSaves, setOverviewSaves] = useState<SessionSave[]>([]);
-  const [overviewCommits, setOverviewCommits] = useState<SessionCommit[]>([]);
-  const [historySaves, setHistorySaves] = useState<SessionSave[]>([]);
-  const [historyCommits, setHistoryCommits] = useState<SessionCommit[]>([]);
-  const [allBranchCommitsState, setAllBranchCommitsState] = useState<{
-    sessionId: number;
-    commits: SessionCommit[];
-  } | null>(null);
-  const [repos, setRepos] = useState<Repo[] | null>(null);
-  const [loadedOverview, setLoadedOverview] = useState<{
-    sessionId: number;
-    branch: string;
-  } | null>(null);
+  const [branchesRetrySeq, setBranchesRetrySeq] = useState(0);
+  const [overviewFetch, setOverviewFetch] = useState<
+    KeyedFetchState<string, { saves: SessionSave[]; commits: SessionCommit[] }>
+  >({ status: "idle" });
+  const [overviewRetrySeq, setOverviewRetrySeq] = useState(0);
+  const [historyFetch, setHistoryFetch] = useState<
+    KeyedFetchState<string, { saves: SessionSave[]; commits: SessionCommit[] }>
+  >({ status: "idle" });
+  const [historyRetrySeq, setHistoryRetrySeq] = useState(0);
+  const [allBranchCommitsState, setAllBranchCommitsState] = useState<
+    KeyedFetchState<number, SessionCommit[]>
+  >({ status: "idle" });
+  const loadedAllBranchCommitsForRef = useRef<number | null>(null);
+  const [allBranchCommitsRetrySeq, setAllBranchCommitsRetrySeq] = useState(0);
   const loadedOverviewRef = useRef<{
-    sessionId: number;
-    branch: string;
-  } | null>(null);
-  const [loadedHistory, setLoadedHistory] = useState<{
     sessionId: number;
     branch: string;
   } | null>(null);
@@ -316,19 +331,47 @@ export function TrackStudioDrawer({
     [write, activeSessionId]
   );
 
+  const sessionsList =
+    sessionsFetch.status === "ok" && sessionsFetch.key === trackId
+      ? sessionsFetch.data
+      : null;
+  const sessionsLoadError =
+    open && sessionsFetch.status === "error" && sessionsFetch.key === trackId;
+
+  const repos =
+    reposFetch.status === "ok" && reposFetch.key === trackId
+      ? reposFetch.data
+      : null;
+  const reposLoadError =
+    open && reposFetch.status === "error" && reposFetch.key === trackId;
+
   const activeFetch =
     open &&
     activeSessionId != null &&
-    sessionFetch?.sessionId === activeSessionId
+    sessionFetch.status !== "idle" &&
+    sessionFetch.sessionId === activeSessionId
       ? sessionFetch
       : null;
   const session = activeFetch?.status === "ok" ? activeFetch.detail : null;
   const sessionLoadError = activeFetch?.status === "error";
-  const presence = activeFetch?.presence ?? EMPTY_PRESENCE;
+  const presence =
+    activeFetch &&
+    (activeFetch.status === "ok" || activeFetch.status === "error")
+      ? activeFetch.presence
+      : EMPTY_PRESENCE;
   const sessionBranches =
-    open && activeSessionId != null && loadedBranchesFor === activeSessionId
-      ? branches
+    open &&
+    activeSessionId != null &&
+    loadedBranchesFor === activeSessionId &&
+    branchesFetch.status === "ok" &&
+    branchesFetch.key === activeSessionId
+      ? branchesFetch.data
       : EMPTY_BRANCHES;
+  const branchesLoadError =
+    open &&
+    activeSessionId != null &&
+    branchesFetch.status === "error" &&
+    branchesFetch.key === activeSessionId;
   const activeBranchName = useMemo(
     () =>
       resolveBranchName({
@@ -349,7 +392,8 @@ export function TrackStudioDrawer({
   const holder = useMemo(() => holderOfSession(presence), [presence]);
   const mainHolder =
     activeSessionId === mainSessionId &&
-    sessionFetch?.sessionId === mainSessionId
+    sessionFetch.status !== "idle" &&
+    sessionFetch.sessionId === mainSessionId
       ? holder
       : railHolder;
   const restoreHolder = useMemo(
@@ -377,32 +421,58 @@ export function TrackStudioDrawer({
     });
   }, [openStudio, mainTarget]);
 
-  // Zero fetches while closed: load track sessions + active session only when open.
+  // Zero fetches while closed: load track sessions, repos, active session,
+  // and branches independently when open so one failed read never blanks siblings.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void Promise.all([
-      clientGetTrackSessions(trackId),
-      clientGetTrackRepos(trackId),
-    ]).then(([sessRes, reposRes]) => {
-      if (cancelled) return;
-      if (!isActionError(sessRes)) setSessionsList(sessRes);
-      if (!isActionError(reposRes)) setRepos(reposRes);
-    });
+    void clientGetTrackSessions(trackId)
+      .then((sessRes) => {
+        if (cancelled) return;
+        if (isActionError(sessRes)) {
+          setSessionsFetch({ status: "error", key: trackId });
+        } else {
+          setSessionsFetch({ status: "ok", key: trackId, data: sessRes });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSessionsFetch({ status: "error", key: trackId });
+      });
     return () => {
       cancelled = true;
     };
-  }, [open, trackId]);
+  }, [open, trackId, sessionsRetrySeq]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void clientGetTrackRepos(trackId)
+      .then((reposRes) => {
+        if (cancelled) return;
+        if (isActionError(reposRes)) {
+          setReposFetch({ status: "error", key: trackId });
+        } else {
+          setReposFetch({ status: "ok", key: trackId, data: reposRes });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setReposFetch({ status: "error", key: trackId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, trackId, reposRetrySeq]);
 
   useEffect(() => {
     if (!open || activeSessionId == null) return;
     let cancelled = false;
     void Promise.all([
       clientGetSession(activeSessionId),
-      clientGetSessionPresence(activeSessionId),
-      clientGetSessionBranches(activeSessionId),
+      clientGetSessionPresence(activeSessionId).catch(() => EMPTY_PRESENCE),
     ])
-      .then(([detailRes, presenceRes, branchesRes]) => {
+      .then(([detailRes, presenceRes]) => {
         if (cancelled) return;
         if (isActionError(detailRes)) {
           setSessionFetch({
@@ -418,8 +488,6 @@ export function TrackStudioDrawer({
             presence: presenceRes,
           });
         }
-        setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
-        setLoadedBranchesFor(activeSessionId);
         setNowIso(new Date().toISOString());
       })
       .catch(() => {
@@ -435,68 +503,148 @@ export function TrackStudioDrawer({
     };
   }, [open, activeSessionId, sessionRetrySeq]);
 
+  useEffect(() => {
+    if (!open || activeSessionId == null) return;
+    let cancelled = false;
+    void clientGetSessionBranches(activeSessionId)
+      .then((branchesRes) => {
+        if (cancelled) return;
+        if (isActionError(branchesRes)) {
+          setBranchesFetch({ status: "error", key: activeSessionId });
+          return;
+        }
+        setBranchesFetch({
+          status: "ok",
+          key: activeSessionId,
+          data: branchesRes,
+        });
+        setLoadedBranchesFor(activeSessionId);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setBranchesFetch({ status: "error", key: activeSessionId });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeSessionId, branchesRetrySeq]);
+
+  const retryLoadSessions = useCallback(() => {
+    setSessionsFetch({ status: "loading", key: trackId });
+    setSessionsRetrySeq((seq) => seq + 1);
+  }, [trackId]);
+
+  const retryLoadRepos = useCallback(() => {
+    setReposFetch({ status: "loading", key: trackId });
+    setReposRetrySeq((seq) => seq + 1);
+  }, [trackId]);
+
   const retryLoadSession = useCallback(() => {
-    setSessionFetch(null);
+    if (activeSessionId != null) {
+      setSessionFetch({ status: "loading", sessionId: activeSessionId });
+    }
     setSessionRetrySeq((seq) => seq + 1);
-  }, []);
+  }, [activeSessionId]);
+
+  const retryLoadBranches = useCallback(() => {
+    if (activeSessionId != null) {
+      setBranchesFetch({ status: "loading", key: activeSessionId });
+    }
+    setBranchesRetrySeq((seq) => seq + 1);
+  }, [activeSessionId]);
+
+  const retryLoadOverview = useCallback(() => {
+    if (activeSessionId != null) {
+      setOverviewFetch({
+        status: "loading",
+        key: `${activeSessionId}:${activeBranchName}`,
+      });
+    }
+    setOverviewRetrySeq((seq) => seq + 1);
+  }, [activeSessionId, activeBranchName]);
+
+  const retryLoadHistory = useCallback(() => {
+    if (activeSessionId != null) {
+      setHistoryFetch({
+        status: "loading",
+        key: `${activeSessionId}:${activeBranchName}`,
+      });
+    }
+    setHistoryRetrySeq((seq) => seq + 1);
+  }, [activeSessionId, activeBranchName]);
+
+  const retryLoadAllBranchCommits = useCallback(() => {
+    if (activeSessionId != null) {
+      setAllBranchCommitsState({ status: "loading", key: activeSessionId });
+    }
+    setAllBranchCommitsRetrySeq((seq) => seq + 1);
+  }, [activeSessionId]);
 
   const needFullHistory = activeTab === "history";
   const overviewSavesLimit = requestedBranch?.trim() ? OVERVIEW_SAVES_LIMIT : 8;
 
-  // Load saves and branch commits in parallel with session detail / branches.
-  // Overview loads 8 saves with full `meta` on the default branch (100 when a
-  // specific branch is requested) for `resolveBranchSessionView`; History loads
-  // up to 500 slim saves and commits without `meta` (carrying server-computed
-  // summary chips) into separate state so switching back to Overview keeps
-  // full metadata without re-fetching.
+  // Load history saves and branch commits in parallel with session detail / branches.
+  // History loads up to 500 slim saves and commits without `meta` (carrying
+  // server-computed summary chips) into separate state so switching back to
+  // Overview keeps full metadata without re-fetching. `historyFetch` holds one
+  // result, so `loadedHistoryRef` is cleared as each read starts and set only when
+  // it succeeds: it never names a branch whose result has been replaced.
   useEffect(() => {
-    if (!open || activeSessionId == null) return;
-    if (needFullHistory) {
-      const prevLoaded = loadedHistoryRef.current;
-      if (
-        prevLoaded?.sessionId === activeSessionId &&
-        prevLoaded.branch === activeBranchName
-      ) {
-        return;
-      }
+    if (!open || activeSessionId == null || !needFullHistory) return;
+    const prevLoaded = loadedHistoryRef.current;
+    if (
+      prevLoaded?.sessionId === activeSessionId &&
+      prevLoaded.branch === activeBranchName
+    ) {
+      return;
+    }
 
-      let cancelled = false;
-      void Promise.all([
-        clientGetSessionSaves(activeSessionId, HISTORY_SAVES_LIMIT),
-        clientGetSessionCommits(activeSessionId, {
-          branch: activeBranchName,
-          limit: MOST_COMMITS,
-        }),
-      ]).then(([savesRes, commitsRes]) => {
+    let cancelled = false;
+    loadedHistoryRef.current = null;
+    const key = `${activeSessionId}:${activeBranchName}`;
+    void Promise.all([
+      clientGetSessionSaves(activeSessionId, HISTORY_SAVES_LIMIT),
+      clientGetSessionCommits(activeSessionId, {
+        branch: activeBranchName,
+        limit: MOST_COMMITS,
+      }),
+    ])
+      .then(([savesRes, commitsRes]) => {
         if (cancelled) return;
-        const latestLoaded = loadedHistoryRef.current;
-        setHistorySaves((prev) =>
-          !isActionError(savesRes)
-            ? savesRes
-            : latestLoaded?.sessionId === activeSessionId
-              ? prev
-              : EMPTY_SAVES
-        );
-        setHistoryCommits((prev) =>
-          !isActionError(commitsRes)
-            ? commitsRes
-            : latestLoaded?.sessionId === activeSessionId &&
-                latestLoaded.branch === activeBranchName
-              ? prev
-              : EMPTY_COMMITS
-        );
-        const nextLoaded = {
+        if (isActionError(savesRes) || isActionError(commitsRes)) {
+          setHistoryFetch({ status: "error", key });
+          return;
+        }
+        loadedHistoryRef.current = {
           sessionId: activeSessionId,
           branch: activeBranchName,
         };
-        loadedHistoryRef.current = nextLoaded;
-        setLoadedHistory(nextLoaded);
+        setHistoryFetch({
+          status: "ok",
+          key,
+          data: { saves: savesRes, commits: commitsRes },
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHistoryFetch({ status: "error", key });
       });
-      return () => {
-        cancelled = true;
-      };
-    }
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    activeSessionId,
+    activeBranchName,
+    needFullHistory,
+    historyRetrySeq,
+  ]);
 
+  // Overview loads 8 saves with full `meta` on the default branch (100 when a
+  // specific branch is requested) for `resolveBranchSessionView`.
+  // `loadedOverviewRef` follows `loadedHistoryRef`'s rule.
+  useEffect(() => {
+    if (!open || activeSessionId == null || needFullHistory) return;
     const prevLoaded = loadedOverviewRef.current;
     if (
       prevLoaded?.sessionId === activeSessionId &&
@@ -506,6 +654,8 @@ export function TrackStudioDrawer({
     }
 
     let cancelled = false;
+    loadedOverviewRef.current = null;
+    const key = `${activeSessionId}:${activeBranchName}`;
     const isRequestedBranch = Boolean(requestedBranch?.trim());
     void Promise.all([
       clientGetSessionSaves(activeSessionId, overviewSavesLimit, {
@@ -516,31 +666,27 @@ export function TrackStudioDrawer({
         limit: FIRST_COMMITS,
         ...(isRequestedBranch ? { includeMeta: true } : {}),
       }),
-    ]).then(([savesRes, commitsRes]) => {
-      if (cancelled) return;
-      const latestLoaded = loadedOverviewRef.current;
-      setOverviewSaves((prev) =>
-        !isActionError(savesRes)
-          ? savesRes
-          : latestLoaded?.sessionId === activeSessionId
-            ? prev
-            : EMPTY_SAVES
-      );
-      setOverviewCommits((prev) =>
-        !isActionError(commitsRes)
-          ? commitsRes
-          : latestLoaded?.sessionId === activeSessionId &&
-              latestLoaded.branch === activeBranchName
-            ? prev
-            : EMPTY_COMMITS
-      );
-      const nextLoaded = {
-        sessionId: activeSessionId,
-        branch: activeBranchName,
-      };
-      loadedOverviewRef.current = nextLoaded;
-      setLoadedOverview(nextLoaded);
-    });
+    ])
+      .then(([savesRes, commitsRes]) => {
+        if (cancelled) return;
+        if (isActionError(savesRes) || isActionError(commitsRes)) {
+          setOverviewFetch({ status: "error", key });
+          return;
+        }
+        loadedOverviewRef.current = {
+          sessionId: activeSessionId,
+          branch: activeBranchName,
+        };
+        setOverviewFetch({
+          status: "ok",
+          key,
+          data: { saves: savesRes, commits: commitsRes },
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOverviewFetch({ status: "error", key });
+      });
     return () => {
       cancelled = true;
     };
@@ -551,6 +697,7 @@ export function TrackStudioDrawer({
     needFullHistory,
     overviewSavesLimit,
     requestedBranch,
+    overviewRetrySeq,
   ]);
 
   // Multi-branch sessions fetch all-branch commits once on History for the branch graph.
@@ -561,26 +708,32 @@ export function TrackStudioDrawer({
     sessionBranches.length > 1;
   useEffect(() => {
     if (!needAllBranches || activeSessionId == null) return;
-    if (allBranchCommitsState?.sessionId === activeSessionId) return;
+    if (loadedAllBranchCommitsForRef.current === activeSessionId) return;
 
     let cancelled = false;
-    void clientGetSessionCommits(activeSessionId, { limit: MOST_COMMITS }).then(
-      (allCommitsRes) => {
+    loadedAllBranchCommitsForRef.current = null;
+    void clientGetSessionCommits(activeSessionId, { limit: MOST_COMMITS })
+      .then((allCommitsRes) => {
         if (cancelled) return;
-        setAllBranchCommitsState((prev) => ({
-          sessionId: activeSessionId,
-          commits: !isActionError(allCommitsRes)
-            ? allCommitsRes
-            : prev?.sessionId === activeSessionId
-              ? prev.commits
-              : EMPTY_COMMITS,
-        }));
-      }
-    );
+        if (isActionError(allCommitsRes)) {
+          setAllBranchCommitsState({ status: "error", key: activeSessionId });
+          return;
+        }
+        loadedAllBranchCommitsForRef.current = activeSessionId;
+        setAllBranchCommitsState({
+          status: "ok",
+          key: activeSessionId,
+          data: allCommitsRes,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAllBranchCommitsState({ status: "error", key: activeSessionId });
+      });
     return () => {
       cancelled = true;
     };
-  }, [needAllBranches, activeSessionId, allBranchCommitsState?.sessionId]);
+  }, [needAllBranches, activeSessionId, allBranchCommitsRetrySeq]);
 
   const currentHref = useMemo(() => {
     const qs = new URLSearchParams(searchParams.toString());
@@ -597,43 +750,67 @@ export function TrackStudioDrawer({
     const unsubscribe = onInvalidated("track-sessions", () => {
       const seq = ++requestSeq;
       void (async () => {
-        const sessRes = await clientGetTrackSessions(trackId);
-        if (cancelled || seq !== requestSeq || isActionError(sessRes)) return;
-        setSessionsList(sessRes);
-
-        if (activeSessionId == null) {
-          if (sessRes[0]) {
-            write({ session: String(sessRes[0].id) });
+        try {
+          const sessRes = await clientGetTrackSessions(trackId);
+          if (cancelled || seq !== requestSeq) return;
+          if (isActionError(sessRes)) {
+            setSessionsFetch({ status: "error", key: trackId });
+            return;
           }
-          return;
-        }
+          setSessionsFetch({ status: "ok", key: trackId, data: sessRes });
 
-        const stillLinked = sessRes.some((s) => s.id === activeSessionId);
-        if (!stillLinked) {
-          if (sessRes[0]) {
-            write({
-              session: String(sessRes[0].id),
-              branch: null,
-              from: null,
-              to: null,
-            });
-          } else {
-            closeDrawer();
+          if (activeSessionId == null) {
+            if (sessRes[0]) {
+              write({ session: String(sessRes[0].id) });
+            }
+            return;
           }
-          return;
-        }
 
-        const detailRes = await clientGetSession(activeSessionId);
-        if (cancelled || seq !== requestSeq || isActionError(detailRes)) return;
-        setSessionFetch((prev) => ({
-          sessionId: activeSessionId,
-          status: "ok",
-          detail: detailRes,
-          presence:
-            prev?.sessionId === activeSessionId
-              ? prev.presence
-              : EMPTY_PRESENCE,
-        }));
+          const stillLinked = sessRes.some((s) => s.id === activeSessionId);
+          if (!stillLinked) {
+            if (sessRes[0]) {
+              write({
+                session: String(sessRes[0].id),
+                branch: null,
+                from: null,
+                to: null,
+              });
+            } else {
+              closeDrawer();
+            }
+            return;
+          }
+
+          const detailRes = await clientGetSession(activeSessionId);
+          if (cancelled || seq !== requestSeq) return;
+          if (isActionError(detailRes)) {
+            setSessionFetch((prev) => ({
+              sessionId: activeSessionId,
+              status: "error",
+              presence:
+                prev.status !== "idle" &&
+                prev.status !== "loading" &&
+                prev.sessionId === activeSessionId
+                  ? prev.presence
+                  : EMPTY_PRESENCE,
+            }));
+            return;
+          }
+          setSessionFetch((prev) => ({
+            sessionId: activeSessionId,
+            status: "ok",
+            detail: detailRes,
+            presence:
+              prev.status !== "idle" &&
+              prev.status !== "loading" &&
+              prev.sessionId === activeSessionId
+                ? prev.presence
+                : EMPTY_PRESENCE,
+          }));
+        } catch {
+          if (cancelled || seq !== requestSeq) return;
+          setSessionsFetch({ status: "error", key: trackId });
+        }
       })();
     });
 
@@ -720,23 +897,59 @@ export function TrackStudioDrawer({
   };
 
   const loadingSession =
-    open && activeSessionId != null && activeFetch === null;
+    open &&
+    activeSessionId != null &&
+    (activeFetch === null || activeFetch.status === "loading");
+  const activeBranchKey =
+    activeSessionId != null ? `${activeSessionId}:${activeBranchName}` : null;
   const overviewReady =
-    loadedOverview?.sessionId === activeSessionId &&
-    loadedOverview.branch === activeBranchName;
+    activeBranchKey !== null &&
+    overviewFetch.status === "ok" &&
+    overviewFetch.key === activeBranchKey;
+  const overviewLoadError =
+    open &&
+    activeBranchKey !== null &&
+    overviewFetch.status === "error" &&
+    overviewFetch.key === activeBranchKey;
   const historyReady =
-    loadedHistory?.sessionId === activeSessionId &&
-    loadedHistory.branch === activeBranchName;
-  const overviewSessionSaves = overviewReady ? overviewSaves : EMPTY_SAVES;
+    activeBranchKey !== null &&
+    historyFetch.status === "ok" &&
+    historyFetch.key === activeBranchKey;
+  const historyLoadError =
+    open &&
+    activeBranchKey !== null &&
+    historyFetch.status === "error" &&
+    historyFetch.key === activeBranchKey;
+  const overviewSessionSaves = overviewReady
+    ? overviewFetch.data.saves
+    : EMPTY_SAVES;
   const overviewSessionCommits = overviewReady
-    ? overviewCommits
+    ? overviewFetch.data.commits
     : EMPTY_COMMITS;
-  const historySessionSaves = historyReady ? historySaves : EMPTY_SAVES;
-  const historySessionCommits = historyReady ? historyCommits : EMPTY_COMMITS;
+  const historySessionSaves = historyReady
+    ? historyFetch.data.saves
+    : EMPTY_SAVES;
+  const historySessionCommits = historyReady
+    ? historyFetch.data.commits
+    : EMPTY_COMMITS;
+  const allBranchCommitsReady =
+    activeSessionId != null &&
+    allBranchCommitsState.status === "ok" &&
+    allBranchCommitsState.key === activeSessionId;
+  const allBranchCommitsLoadError =
+    needAllBranches &&
+    activeSessionId != null &&
+    allBranchCommitsState.status === "error" &&
+    allBranchCommitsState.key === activeSessionId;
+  const allBranchCommitsLoading =
+    needAllBranches &&
+    activeSessionId != null &&
+    !allBranchCommitsReady &&
+    !allBranchCommitsLoadError;
   const sessionAllCommits = historyReady
     ? sessionBranches.length > 1
-      ? allBranchCommitsState?.sessionId === activeSessionId
-        ? allBranchCommitsState.commits
+      ? allBranchCommitsReady
+        ? allBranchCommitsState.data
         : EMPTY_COMMITS
       : historySessionCommits
     : EMPTY_COMMITS;
@@ -744,9 +957,8 @@ export function TrackStudioDrawer({
     open &&
     activeTab === "history" &&
     activeSessionId != null &&
-    (!historyReady ||
-      (sessionBranches.length > 1 &&
-        allBranchCommitsState?.sessionId !== activeSessionId));
+    !historyReady &&
+    !historyLoadError;
   const dawDisplayName =
     session?.dawName ??
     session?.daw ??
@@ -1083,6 +1295,27 @@ export function TrackStudioDrawer({
                 </div>
               )}
             </div>
+            {(sessionsLoadError ||
+              (branchesLoadError && activeSessionId != null)) && (
+              <div className="mt-2 space-y-2">
+                {sessionsLoadError && (
+                  <ReadErrorState
+                    variant="compact"
+                    title="Couldn't load linked DAW sets."
+                    detail="Your linked sets are safe. Retry when your connection stabilizes."
+                    onRetry={retryLoadSessions}
+                  />
+                )}
+                {branchesLoadError && activeSessionId != null && (
+                  <ReadErrorState
+                    variant="compact"
+                    title="Couldn't load branches."
+                    detail="Your branches are safe. Retry when your connection stabilizes."
+                    onRetry={retryLoadBranches}
+                  />
+                )}
+              </div>
+            )}
           </SheetHeader>
 
           {activeSessionId == null ? (
@@ -1135,22 +1368,22 @@ export function TrackStudioDrawer({
                     <Spinner />
                   </div>
                 ) : sessionLoadError || !session ? (
-                  <div className="flex flex-col items-start gap-3 py-6">
-                    <p className="text-small text-ink-soft">
-                      Could not load session details.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={retryLoadSession}
-                    >
-                      Retry
-                    </Button>
-                  </div>
+                  <ReadErrorState
+                    title="Couldn't load session details."
+                    detail="Your DAW set and saves are safe. Retry when your connection stabilizes."
+                    onRetry={retryLoadSession}
+                  />
                 ) : (
                   <>
                     <TabsContent value="overview" className="space-y-8">
+                      {overviewLoadError && (
+                        <ReadErrorState
+                          variant="compact"
+                          title="Couldn't load recent saves and commits."
+                          detail="Your saves and commits are safe. Retry when your connection stabilizes."
+                          onRetry={retryLoadOverview}
+                        />
+                      )}
                       <section className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
                         <div>
                           <p className={cn(LABEL, "text-ink-faint")}>DAW</p>
@@ -1248,13 +1481,23 @@ export function TrackStudioDrawer({
                             />
                           </SaveDiffControls>
                         </section>
-                      ) : (
+                      ) : !overviewLoadError ? (
                         <p className="text-small text-ink-soft">
                           {structureEmptyLabel(session)}
                         </p>
-                      )}
+                      ) : null}
 
-                      {activeRepo && (
+                      {reposLoadError ? (
+                        <section className="space-y-2 border-t border-rule pt-5">
+                          <SectionHead>REPOSITORY</SectionHead>
+                          <ReadErrorState
+                            variant="compact"
+                            title="Couldn't load repository details."
+                            detail="Your repository and commits are safe. Retry when your connection stabilizes."
+                            onRetry={retryLoadRepos}
+                          />
+                        </section>
+                      ) : activeRepo ? (
                         <section className="space-y-2 border-t border-rule pt-5">
                           <SectionHead
                             action={
@@ -1311,7 +1554,7 @@ export function TrackStudioDrawer({
                             </Button>
                           </div>
                         </section>
-                      )}
+                      ) : null}
 
                       {(notePreview(session.notes) ||
                         session.attachments.length > 0) && (
@@ -1366,6 +1609,13 @@ export function TrackStudioDrawer({
                         <div className="flex items-center justify-center py-10">
                           <Spinner />
                         </div>
+                      ) : historyLoadError ? (
+                        <ReadErrorState
+                          variant="compact"
+                          title="Couldn't load session history."
+                          detail="Your saves and commits are safe. Retry when your connection stabilizes."
+                          onRetry={retryLoadHistory}
+                        />
                       ) : !historyLog || session.saveCount === 0 ? (
                         <p className="text-small text-ink-soft">
                           No saves recorded yet.
@@ -1403,7 +1653,32 @@ export function TrackStudioDrawer({
                             shallow
                           />
 
-                          {historyLog.showBranchGraph && (
+                          {allBranchCommitsLoadError ? (
+                            <section>
+                              <SectionHead
+                                count={sessionBranches.length || undefined}
+                              >
+                                BRANCHES
+                              </SectionHead>
+                              <ReadErrorState
+                                variant="compact"
+                                title="Couldn't load branch graph."
+                                detail="Your branches and commits are safe. Retry when your connection stabilizes."
+                                onRetry={retryLoadAllBranchCommits}
+                              />
+                            </section>
+                          ) : allBranchCommitsLoading ? (
+                            <section>
+                              <SectionHead
+                                count={sessionBranches.length || undefined}
+                              >
+                                BRANCHES
+                              </SectionHead>
+                              <div className="flex items-center justify-center py-4">
+                                <Spinner />
+                              </div>
+                            </section>
+                          ) : historyLog.showBranchGraph ? (
                             <section>
                               <SectionHead
                                 count={sessionBranches.length || undefined}
@@ -1423,7 +1698,7 @@ export function TrackStudioDrawer({
                                 shallow
                               />
                             </section>
-                          )}
+                          ) : null}
 
                           {compareSelection?.toSave &&
                             (compareDiffState.diff ||

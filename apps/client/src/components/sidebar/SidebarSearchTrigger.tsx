@@ -12,13 +12,14 @@ import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
  * palette; the palette's own input takes over from there.
  */
 export function SidebarSearchTrigger() {
-  const { setOpen } = useCommandPalette();
+  const { setOpen, preload } = useCommandPalette();
   const hint = useIsApplePlatform() ? "⌘K" : "Ctrl K";
 
   return (
     <SidebarMenuButton
       size={"sm"}
       onClick={() => setOpen(true)}
+      onFocus={() => preload()}
       className={
         "justify-between gap-2 border border-rule bg-paper/50 text-ink-soft hover:border-rule-strong hover:bg-sidebar-accent hover:text-ink dark:bg-paper/25"
       }

@@ -1,224 +1,334 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import type {
-  ActionError,
-  CollectionSummary,
-  MyProject,
-  NoteSummary,
-  ProjectCounts,
-  TrackSummary,
-} from "@workspace/api/api";
-import { MotionProvider } from "@workspace/ui/components/motion-provider";
-import { SidebarProvider } from "@workspace/ui/components/sidebar";
-import { TooltipProvider } from "@workspace/ui/components/tooltip";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
-class RedirectError extends Error {
-  constructor(readonly url: string) {
-    super(`NEXT_REDIRECT ${url}`);
-  }
-}
+const browserApiGet = mock();
+mock.module("@/lib/browser-api", () => ({
+  browserApi: { GET: browserApiGet },
+}));
 
-const refresh = mock(() => {});
+const routeState: {
+  pathname: string;
+  current: { projectId: number; route: { kind: "project" } } | null;
+} = {
+  pathname: "/project/7",
+  current: { projectId: 7, route: { kind: "project" } },
+};
+
+mock.module("@/hooks/use-current-route", () => ({
+  useCurrentRoute: () => routeState.current,
+}));
+
+const routerReplace = mock(() => {});
+const routerRefresh = mock(() => {});
+// One object for every render, as Next's own router is.
+const router = {
+  refresh: routerRefresh,
+  replace: routerReplace,
+  push: mock(() => {}),
+};
 const navigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
   ...navigation,
-  redirect: (url: string) => {
-    throw new RedirectError(url);
-  },
-  usePathname: () => "/project/1",
-  useRouter: () => ({
-    refresh,
-    replace: mock(() => {}),
-    push: mock(() => {}),
-  }),
+  usePathname: () => routeState.pathname,
+  useRouter: () => router,
 }));
 
-mock.module("server-only", () => ({}));
 mock.module("@/components/navigation/AppLink", () => ({
-  AppLink: ({ href, children, ...rest }: ComponentProps<"a">) => (
-    <a href={href} {...rest}>
+  AppLink: ({ children, ...props }: ComponentProps<"a">) => (
+    <a {...props}>{children}</a>
+  ),
+}));
+
+mock.module("@/components/sidebar/SidebarNavLink", () => ({
+  SidebarNavLink: ({
+    children,
+    href,
+    className,
+  }: {
+    children: React.ReactNode;
+    href: string;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
       {children}
     </a>
   ),
 }));
-mock.module("@workspace/ui/hooks/use-mobile", () => ({
-  useIsMobile: () => false,
+
+mock.module("@/components/sidebar/SidebarCollectionItem", () => ({
+  SidebarCollectionItem: ({
+    collection,
+  }: {
+    collection: { id: number; title: string };
+  }) => <li>{collection.title}</li>,
 }));
 
-let collectionsResult: CollectionSummary[] | ActionError = [];
-let tracksResult: TrackSummary[] | ActionError = [];
-let notesResult: NoteSummary[] | ActionError = [];
-let countsResult: ProjectCounts | ActionError = {
-  activeTracks: 4,
-  archivedTracks: 1,
-  activeSessions: 6,
-  unassignedSets: 3,
-  missingSamples: 2,
-};
-
-const cachedProjectCounts = mock<
-  (projectId: number) => Promise<ProjectCounts | ActionError>
->(async () => countsResult);
-const cachedProjectToday = mock(async () => {
-  throw new Error("AppSidebarGroup must not call cachedProjectToday");
-});
-
-const serverData = await import("@/lib/server-data");
-mock.module("@/lib/server-data", () => ({
-  ...serverData,
-  cachedCollectionSummaries: async () => collectionsResult,
-  cachedTrackSummaries: async () => tracksResult,
-  cachedMyNotes: async () => notesResult,
-  cachedProjectCounts,
-  cachedProjectToday,
-}));
-
-const { AppSidebarGroup } = await import("./AppSidebarGroup");
-const { DEFAULT_POLICIES } = await import("@/lib/policies/policies");
 const { PoliciesProvider } = await import("@/lib/policies/provider");
 const { SettingsProvider } = await import("@/lib/settings/provider");
-const { DEFAULT_EFFECTIVE_SETTINGS } = await import("@/lib/settings/effective");
+const { effectiveSettings } = await import("@/lib/settings/effective");
+const { SidebarProvider } = await import("@workspace/ui/components/sidebar");
+const { TooltipProvider } = await import("@workspace/ui/components/tooltip");
+const { AppSidebarGroup } =
+  await import("@/components/sidebar/AppSidebarGroup");
 
-const PROJECT: MyProject = {
-  id: 1,
-  name: "Canopy",
-  description: null,
-  image: null,
-  role: "editor",
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-} as MyProject;
+const originalMatchMedia = window.matchMedia;
+const originalInnerWidth = window.innerWidth;
 
-const SAMPLE_COLLECTION: CollectionSummary = {
-  id: 10,
-  title: "LP1 Demos",
-  artwork: null,
-  tracks: [],
-  updatedAt: "2026-01-02T00:00:00.000Z",
-} as unknown as CollectionSummary;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: width,
+  });
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("768") ? width < 768 : false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  })) as unknown as typeof window.matchMedia;
+}
 
-const SAMPLE_TRACK: TrackSummary = {
-  id: 20,
-  title: "Glass Meadow",
-  artwork: null,
-  archivedAt: null,
-  updatedAt: "2026-01-02T00:00:00.000Z",
-} as unknown as TrackSummary;
+function okResponse<T>(data: T) {
+  return { data, response: new Response(null, { status: 200 }) };
+}
 
-const SAMPLE_NOTE: NoteSummary = {
-  id: 30,
-  title: "Chorus sketch",
-  updatedAt: "2026-01-02T00:00:00.000Z",
-  track: null,
-} as unknown as NoteSummary;
+function errorResponse(status: number, message = "Server error") {
+  return {
+    error: { message },
+    response: new Response(null, { status }),
+  };
+}
 
-function Shell({
-  children,
-  policies = DEFAULT_POLICIES,
-}: {
-  children: ReactNode;
-  policies?: typeof DEFAULT_POLICIES;
-}) {
+const EXPANDED_POLICIES = {
+  ...DEFAULT_POLICIES,
+  shell: {
+    ...DEFAULT_POLICIES.shell,
+    sidebarSections: DEFAULT_POLICIES.shell.sidebarSections.map((section) => ({
+      ...section,
+      collapsed: false,
+    })),
+  },
+};
+
+function sidebarGroup(currentProjectId: number | null, renderId = "first") {
   return (
-    <SettingsProvider initial={DEFAULT_EFFECTIVE_SETTINGS} userId="u1">
-      <PoliciesProvider policies={policies}>
-        <MotionProvider>
-          <TooltipProvider>
-            <SidebarProvider>{children}</SidebarProvider>
-          </TooltipProvider>
-        </MotionProvider>
+    <TooltipProvider>
+      <PoliciesProvider policies={EXPANDED_POLICIES}>
+        <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
+          <SidebarProvider>
+            <AppSidebarGroup
+              currentProjectId={currentProjectId}
+              renderId={renderId}
+            />
+          </SidebarProvider>
+        </SettingsProvider>
       </PoliciesProvider>
-    </SettingsProvider>
+    </TooltipProvider>
   );
 }
 
-async function captureRedirect(
-  fn: () => Promise<unknown>
-): Promise<string | null> {
-  try {
-    await fn();
-    return null;
-  } catch (error) {
-    if (error instanceof RedirectError) return error.url;
-    throw error;
-  }
+function renderSidebarGroup(currentProjectId: number | null = 7) {
+  return render(sidebarGroup(currentProjectId));
+}
+
+const SAMPLE_PROJECT = {
+  id: 7,
+  name: "Harbor",
+  role: "editor",
+  image: null,
+};
+
+const SAMPLE_COLLECTION = {
+  id: 11,
+  title: "Summer EP",
+  trackCount: 3,
+  artwork: null,
+};
+
+const SAMPLE_TRACK = {
+  id: 21,
+  title: "Low Tide",
+  archivedAt: null,
+  artwork: null,
+};
+
+const SAMPLE_NOTE = {
+  id: 31,
+  title: "Verse 1",
+  updatedAt: "2026-01-01T00:00:00Z",
+  track: null,
+};
+
+const SAMPLE_COUNTS = {
+  activeTracks: 4,
+  archivedTracks: 1,
+  activeSessions: 6,
+  unassignedSets: 4,
+  missingSamples: 2,
+};
+
+function defaultDesktopHandler(
+  overrides: Partial<Record<string, () => unknown>> = {}
+) {
+  return async (path: string) => {
+    if (overrides[path]) return overrides[path]!();
+    switch (path) {
+      case "/api/projects/{id}":
+        return okResponse(SAMPLE_PROJECT);
+      case "/api/projects/{id}/collections/summary":
+        return okResponse([SAMPLE_COLLECTION]);
+      case "/api/projects/{id}/tracks/summary":
+        return okResponse([SAMPLE_TRACK]);
+      case "/api/notes":
+        return okResponse([SAMPLE_NOTE]);
+      case "/api/projects/{id}/counts":
+        return okResponse(SAMPLE_COUNTS);
+      default:
+        return errorResponse(404, "unexpected");
+    }
+  };
 }
 
 beforeEach(() => {
-  collectionsResult = [SAMPLE_COLLECTION];
-  tracksResult = [SAMPLE_TRACK];
-  notesResult = [SAMPLE_NOTE];
-  countsResult = {
-    activeTracks: 4,
-    archivedTracks: 1,
-    activeSessions: 6,
-    unassignedSets: 3,
-    missingSamples: 2,
-  };
-  cachedProjectCounts.mockClear();
-  cachedProjectToday.mockClear();
-  refresh.mockClear();
+  browserApiGet.mockReset();
+  routerReplace.mockClear();
+  routerRefresh.mockClear();
+  routeState.pathname = "/project/7";
+  routeState.current = { projectId: 7, route: { kind: "project" } };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.matchMedia = originalMatchMedia;
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: originalInnerWidth,
+  });
+});
 
-describe("AppSidebarGroup project counts", () => {
-  it("reads unassignedSets and missingSamples from cachedProjectCounts without calling cachedProjectToday", async () => {
-    const expandedPolicies = {
-      ...DEFAULT_POLICIES,
-      shell: {
-        ...DEFAULT_POLICIES.shell,
-        sidebarSections: DEFAULT_POLICIES.shell.sidebarSections.map((s) => ({
-          ...s,
-          collapsed: false,
-        })),
-      },
-    };
-    const element = await AppSidebarGroup({ project: PROJECT });
-    render(<Shell policies={expandedPolicies}>{element}</Shell>);
+describe("AppSidebarGroup", () => {
+  it("does not fetch sidebar data below 768px (mobile viewport)", () => {
+    setViewportWidth(390);
+    const { container } = renderSidebarGroup(7);
 
-    expect(cachedProjectCounts).toHaveBeenCalledTimes(1);
-    expect(cachedProjectCounts).toHaveBeenCalledWith(1);
-    expect(cachedProjectToday).not.toHaveBeenCalled();
-
-    expect(screen.getByText("3 unassigned")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "2 missing samples" })).toBeTruthy();
+    expect(browserApiGet).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="sidebar-groups-skeleton"]')
+    ).not.toBeNull();
   });
 
-  it("skips cachedProjectCounts for viewer role", async () => {
-    const element = await AppSidebarGroup({
-      project: { ...PROJECT, role: "viewer" },
+  it("renders skeleton first and loads collections, tracks, studio counters, and notes on desktop", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(defaultDesktopHandler());
+
+    const { container } = renderSidebarGroup(7);
+    expect(
+      container.querySelector('[data-slot="sidebar-groups-skeleton"]')
+    ).not.toBeNull();
+
+    await waitFor(() => {
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+      expect(screen.getByText("Verse 1")).toBeTruthy();
+      expect(screen.getByText("4 unassigned")).toBeTruthy();
+      expect(screen.getByLabelText("2 missing samples")).toBeTruthy();
     });
-    render(<Shell>{element}</Shell>);
 
-    expect(cachedProjectCounts).not.toHaveBeenCalled();
-    expect(cachedProjectToday).not.toHaveBeenCalled();
+    const paths = browserApiGet.mock.calls.map(([path]) => path);
+    expect(paths).toContain("/api/projects/{id}/counts");
+    expect(paths).not.toContain("/api/projects/{id}/today");
   });
-});
 
-describe("AppSidebarGroup read error handling", () => {
-  it("isolates a collections 500 ActionError inside Collections with Try again while keeping sibling sections and header links", async () => {
-    collectionsResult = { error: "Internal server error", status: 500 };
+  it("skips project counts fetch for viewer role", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}": () =>
+          okResponse({ ...SAMPLE_PROJECT, role: "viewer" }),
+      })
+    );
 
-    const element = await AppSidebarGroup({ project: PROJECT });
-    render(<Shell>{element}</Shell>);
+    renderSidebarGroup(7);
 
-    expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New collection" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
-    expect(screen.getByText("Studio")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+    });
 
-    expect(screen.getByText("Glass Meadow")).toBeTruthy();
-    expect(screen.getByText("Chorus sketch")).toBeTruthy();
+    const paths = browserApiGet.mock.calls.map(([path]) => path);
+    expect(paths).not.toContain("/api/projects/{id}/counts");
+    expect(paths).not.toContain("/api/projects/{id}/today");
+  });
+
+  it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {
+    setViewportWidth(1280);
+    let track = SAMPLE_TRACK;
+    let counts = SAMPLE_COUNTS;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () => okResponse([track]),
+        "/api/projects/{id}/counts": () => okResponse(counts),
+      })
+    );
+    const { container, rerender } = renderSidebarGroup(7);
+    await screen.findByText("Low Tide");
+    const reads = browserApiGet.mock.calls.length;
+
+    routeState.pathname = "/project/7/track/21";
+    await act(async () => rerender(sidebarGroup(7)));
+    expect(browserApiGet).toHaveBeenCalledTimes(reads);
+
+    // The track is renamed and a set assigned in place, on the same page.
+    track = { ...SAMPLE_TRACK, title: "High Tide" };
+    counts = { ...SAMPLE_COUNTS, unassignedSets: 3 };
+    rerender(sidebarGroup(7, "second"));
+    expect(
+      container.querySelector('[data-slot="sidebar-groups-skeleton"]')
+    ).toBeNull();
+    await screen.findByText("High Tide");
+    expect(screen.queryByText("Low Tide")).toBeNull();
+    expect(screen.getByText("3 unassigned")).toBeTruthy();
+  });
+
+  it("isolates a collections 500 error inside Collections with Try again while keeping sibling sections and header links", async () => {
+    setViewportWidth(1280);
+    let failCollections = true;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/collections/summary": () =>
+          failCollections
+            ? errorResponse(500, "Internal server error")
+            : okResponse([SAMPLE_COLLECTION]),
+      })
+    );
+
+    renderSidebarGroup(7);
+
+    await waitFor(() => {
+      expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "New collection" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByText("Studio")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+      expect(screen.getByText("Verse 1")).toBeTruthy();
+    });
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -231,23 +341,35 @@ describe("AppSidebarGroup read error handling", () => {
       .closest('[data-slot="sidebar-group"]');
     expect(collectionsGroup?.contains(alert)).toBe(true);
 
-    const retryButton = within(alert).getByRole("button", {
-      name: "Try again",
+    failCollections = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
-    fireEvent.click(retryButton);
-    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("renders an inline compact ReadErrorState inside Tracks on 500 ActionError instead of an empty list", async () => {
-    tracksResult = { error: "Tracks unavailable", status: 500 };
+  it("renders an inline compact ReadErrorState inside Tracks on 500 error instead of an empty list", async () => {
+    setViewportWidth(1280);
+    let failTracks = true;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () =>
+          failTracks
+            ? errorResponse(500, "Tracks unavailable")
+            : okResponse([SAMPLE_TRACK]),
+      })
+    );
 
-    const element = await AppSidebarGroup({ project: PROJECT });
-    render(<Shell>{element}</Shell>);
+    renderSidebarGroup(7);
 
-    expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New track" })).toBeTruthy();
-    expect(screen.getByText("LP1 Demos")).toBeTruthy();
-    expect(screen.getByText("Chorus sketch")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "New track" })).toBeTruthy();
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.getByText("Verse 1")).toBeTruthy();
+    });
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -259,23 +381,31 @@ describe("AppSidebarGroup read error handling", () => {
       .closest('[data-slot="sidebar-group"]');
     expect(tracksGroup?.contains(alert)).toBe(true);
 
-    const retryButton = within(alert).getByRole("button", {
-      name: "Try again",
+    failTracks = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
-    fireEvent.click(retryButton);
-    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("renders an inline compact ReadErrorState inside Notebook on 500 ActionError in project mode", async () => {
-    notesResult = { error: "Notes unavailable", status: 500 };
+  it("renders an inline compact ReadErrorState inside Notebook on 500 error in project mode", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/notes": () => errorResponse(500, "Notes unavailable"),
+      })
+    );
 
-    const element = await AppSidebarGroup({ project: PROJECT });
-    render(<Shell>{element}</Shell>);
+    renderSidebarGroup(7);
 
-    expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New note" })).toBeTruthy();
-    expect(screen.getByText("LP1 Demos")).toBeTruthy();
-    expect(screen.getByText("Glass Meadow")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "New note" })).toBeTruthy();
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+    });
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -291,15 +421,25 @@ describe("AppSidebarGroup read error handling", () => {
     ).toBeTruthy();
   });
 
-  it("renders an inline compact ReadErrorState in the workspace fallback when cachedMyNotes fails", async () => {
-    notesResult = { error: "Notes unavailable", status: 500 };
+  it("renders an inline compact ReadErrorState in the workspace fallback when notes fail", async () => {
+    setViewportWidth(1280);
+    routeState.pathname = "/notes";
+    routeState.current = null;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/notes": () => errorResponse(500, "Notes unavailable"),
+      })
+    );
 
-    const element = await AppSidebarGroup({});
-    render(<Shell>{element}</Shell>);
+    renderSidebarGroup(null);
 
-    expect(screen.getByRole("navigation", { name: "Workspace" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New note" })).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("navigation", { name: "Workspace" })
+      ).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "New note" })).toBeTruthy();
+    });
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -311,46 +451,82 @@ describe("AppSidebarGroup read error handling", () => {
   });
 
   it("redirects to /auth/recover when any sidebar summary read returns 401", async () => {
-    collectionsResult = { error: "Unauthorized", status: 401 };
-    expect(
-      await captureRedirect(() => AppSidebarGroup({ project: PROJECT }))
-    ).toBe("/auth/recover");
+    setViewportWidth(1280);
 
-    collectionsResult = [SAMPLE_COLLECTION];
-    tracksResult = { error: "Unauthorized", status: 401 };
-    expect(
-      await captureRedirect(() => AppSidebarGroup({ project: PROJECT }))
-    ).toBe("/auth/recover");
-
-    tracksResult = [SAMPLE_TRACK];
-    notesResult = { error: "Unauthorized", status: 401 };
-    expect(
-      await captureRedirect(() => AppSidebarGroup({ project: PROJECT }))
-    ).toBe("/auth/recover");
-
-    expect(await captureRedirect(() => AppSidebarGroup({}))).toBe(
-      "/auth/recover"
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/collections/summary": () =>
+          errorResponse(401, "Unauthorized"),
+      })
     );
+    const first = renderSidebarGroup(7);
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/auth/recover");
+    });
+    first.unmount();
+    routerReplace.mockClear();
+
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () =>
+          errorResponse(401, "Unauthorized"),
+      })
+    );
+    const second = renderSidebarGroup(7);
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/auth/recover");
+    });
+    second.unmount();
+    routerReplace.mockClear();
+
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/notes": () => errorResponse(401, "Unauthorized"),
+      })
+    );
+    const third = renderSidebarGroup(7);
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/auth/recover");
+    });
+    third.unmount();
+    routerReplace.mockClear();
+
+    routeState.pathname = "/notes";
+    routeState.current = null;
+    renderSidebarGroup(null);
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/auth/recover");
+    });
   });
 
   it("renders no alerts and preserves normal empty behavior for valid empty arrays", async () => {
-    collectionsResult = [];
-    tracksResult = [];
-    notesResult = [];
-
-    const { unmount } = render(
-      <Shell>{await AppSidebarGroup({ project: PROJECT })}</Shell>
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/collections/summary": () => okResponse([]),
+        "/api/projects/{id}/tracks/summary": () => okResponse([]),
+        "/api/notes": () => okResponse([]),
+      })
     );
 
-    expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
-    expect(screen.getByText("Studio")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+    const { unmount } = renderSidebarGroup(7);
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByText("Studio")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+    });
     expect(screen.queryByRole("alert")).toBeNull();
     unmount();
 
-    render(<Shell>{await AppSidebarGroup({})}</Shell>);
-    expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+    routeState.pathname = "/notes";
+    routeState.current = null;
+    renderSidebarGroup(null);
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
+    });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

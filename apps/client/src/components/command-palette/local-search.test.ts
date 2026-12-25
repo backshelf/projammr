@@ -10,10 +10,6 @@ import { describe, expect, it } from "bun:test";
 const RECENTS: PaletteRecents = {
   projectId: 1,
   canEdit: true,
-  allTracks: [
-    { id: 10, title: "Low Tide", archived: false },
-    { id: 11, title: "Low Tide (Old Sketch)", archived: true },
-  ],
   collections: [
     {
       id: 1,

@@ -2,6 +2,7 @@
 
 import "@blocknote/react/style.css";
 import "@blocknote/shadcn/style.css";
+import "../../styles/block-editor.css";
 import type {
   BlockNoteEditor,
   BlockSchema,
@@ -55,9 +56,7 @@ export function EditorFrame<
         filePanel={false}
         sideMenu={false}
         tableHandles={false}
-        className={
-          "h-full bg-transparent p-0 text-primary [&_.ProseMirror]:!bg-transparent [&_.bn-container]:!bg-transparent [&_.bn-editor]:!bg-transparent [&_.bn-editor]:!px-0"
-        }
+        className={"h-full bg-transparent p-0 text-primary"}
       >
         {children}
       </BlockNoteView>

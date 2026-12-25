@@ -1,0 +1,130 @@
+/* --- BlockNote editor overrides & checklist controls ---------------------
+   Co-located with `EditorFrame` so BlockNote's own selectors load only inside
+   the dynamic editor chunk, after `@blocknote/react/style.css` and
+   `@blocknote/shadcn/style.css`. The utilities `@blocknote/shadcn` uses are
+   compiled by `globals.css`: a second utilities layer here would load after
+   the root sheet's and beat its responsive variants (`hidden md:block`).
+
+   BlockNote ships a stylesheet that hard-codes the face, size, leading and
+   colour on `.bn-default-styles` and `.bn-editor`, and sizes the checklist
+   control from `.bn-block-content[data-content-type=…]`. Those selectors
+   outweigh anything led by `.doc`, so the `!important` declarations below are
+   what it takes to reach the elements at all; everything the wrapper can
+   simply pass down is inherited rather than restated. */
+
+/* The editor root sits transparent on the wrapper so the hover surface reads
+   through it, and takes its colour and leading from the wrapper. */
+.doc :is(.ProseMirror, .bn-container) {
+  background-color: transparent !important;
+}
+
+.doc :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]) {
+  padding: 0 !important;
+  background-color: transparent !important;
+  font-size: var(--t-body) !important;
+  line-height: inherit !important;
+  color: inherit !important;
+}
+
+.doc .bn-root.bn-shadcn {
+  display: grid !important;
+  padding: 0 !important;
+}
+
+.doc :is(.bn-default-styles, .bn-default-styles :is(p, li)) {
+  font-family: var(--font-doc) !important;
+}
+
+/* Editor typography: `reading` (`data-editor` on <html>) sets notes and
+   lyrics a step up the scale on longer leading, for writing at length. It
+   never drops under the 16px Safari's focus zoom starts below. */
+:root[data-editor="reading"]
+  .doc
+  :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]) {
+  font-size: max(1rem, var(--t-lead)) !important;
+}
+
+/* Safari zooms the page when a field it focuses sets text under 16px, and the
+   editor is a field the whole width of a phone or touch tablet. Below the
+   phone tier or on coarse pointers the editor takes at least the browser
+   default instead (a larger text size keeps its own), and the compact body
+   size returns on fine-pointer viewports at or above 768px. */
+@media (width < 768px), (pointer: coarse) {
+  .doc :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]) {
+    font-size: max(1rem, var(--t-body)) !important;
+  }
+}
+
+/* Checklist boxes: a small square outline that fills with the artwork accent
+   when ticked. The default control is replaced outright so the box reads at
+   the same weight as the surrounding hairlines. */
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"] {
+  position: relative;
+  appearance: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  align-self: center;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"]:checked {
+  background: var(--art);
+  border-color: var(--art);
+}
+
+/* The tick is drawn rather than glyph-set so it stays crisp at 14px. */
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"]:checked::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.25rem;
+  border-left: 1.5px solid var(--paper);
+  border-bottom: 1.5px solid var(--paper);
+  transform: rotate(-45deg) translate(0.5px, -1px);
+}
+
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--art);
+  outline-offset: 2px;
+}
+
+/* Expand the 14px hairline checkbox hit area to 24px by default and 44px on
+   coarse pointers using `::before` so `:checked::after` keeps drawing the
+   tick. */
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: -0.3125rem;
+}
+
+@media (pointer: coarse) {
+  .doc
+    .bn-block-content[data-content-type="checkListItem"]
+    > div
+    > input[type="checkbox"]::before {
+    inset: -0.9375rem;
+  }
+}

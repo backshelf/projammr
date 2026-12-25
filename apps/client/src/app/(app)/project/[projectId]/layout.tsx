@@ -1,3 +1,4 @@
+import { CommandProjectRole } from "@/components/commands/provider";
 import { DockProjectRole } from "@/components/dock/DockContext";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { JobsRole } from "@/components/jobs/JobsProvider";
@@ -46,6 +47,7 @@ export default async function ProjectLayout({ params, children }: Props) {
           <SettingsFormatProvider prefs={format.prefs} zone={format.zone}>
             <JobsRole projectId={project.id} role={project.role} />
             <DockProjectRole projectId={project.id} role={project.role} />
+            <CommandProjectRole projectId={project.id} role={project.role} />
             <div className={"flex h-full min-h-0 flex-col"}>
               <Suspense fallback={<TopStripFallback />}>
                 <TopStrip project={project} />

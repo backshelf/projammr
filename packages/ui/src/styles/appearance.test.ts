@@ -72,7 +72,14 @@ function parse(css: string): Block[] {
   return blocks;
 }
 
-const STYLES = ["foundation.css", "atmosphere.css", "doc.css", "motion.css"];
+const STYLES = [
+  "foundation.css",
+  "atmosphere.css",
+  "doc-prose.css",
+  "block-editor.css",
+  "block-editor-lyrics.css",
+  "motion.css",
+];
 const files = Object.fromEntries(
   STYLES.map((name) => [
     name,
@@ -520,7 +527,7 @@ describe("appearance stylesheet invariants", () => {
 
   it("preserves lyrics gutter layout and empty placeholder when syllables/rhymes are off", () => {
     const offRule = (attribute: string) =>
-      files["doc.css"]!.find((b) =>
+      files["block-editor-lyrics.css"]!.find((b) =>
         b.prelude.includes(`[${attribute}="off"]`)
       )!;
 
@@ -583,7 +590,7 @@ describe("appearance stylesheet invariants", () => {
     );
     expect(htmlRule?.declarations["font-family"]).toBe("var(--font-body)");
 
-    const docRule = files["doc.css"]!.find(
+    const docRule = files["doc-prose.css"]!.find(
       (b) => b.prelude === ".doc" && b.context.length === 0
     );
     expect(docRule?.declarations["--font-doc"]).toBe("var(--font-body)");
@@ -612,27 +619,44 @@ describe("appearance stylesheet invariants", () => {
     expect(grain?.declarations["will-change"]).toBe("auto");
   });
 
-  it("places the phone and coarse-pointer 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
-    const doc = files["doc.css"]!;
-    const headingIndex = doc.findIndex(
+  it("places the phone and coarse-pointer 16px auto-zoom floor after heading/section and editor sizing rules", () => {
+    const prose = files["doc-prose.css"]!;
+    const headingIndex = prose.findIndex(
       (b) =>
         b.context.length === 0 &&
         b.prelude.includes('[data-content-type="heading"]') &&
         b.prelude.includes('[data-content-type="section"]') &&
         b.declarations["font-size"] === "var(--t-small) !important"
     );
-    const mobileFloorIndex = doc.findIndex(
+    const proseMobileFloorIndex = prose.findIndex(
       (b) =>
         b.context.join() === "@media (width < 768px), (pointer: coarse)" &&
-        b.prelude.includes(".bn-editor") &&
-        b.prelude.includes("[contenteditable]") &&
         b.prelude.includes('[data-content-type="heading"]') &&
         b.prelude.includes('[data-content-type="section"]') &&
         b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"
     );
 
     expect(headingIndex).toBeGreaterThanOrEqual(0);
-    expect(mobileFloorIndex).toBeGreaterThan(headingIndex);
+    expect(proseMobileFloorIndex).toBeGreaterThan(headingIndex);
+
+    const editor = files["block-editor.css"]!;
+    const editorBaseIndex = editor.findIndex(
+      (b) =>
+        b.context.length === 0 &&
+        b.prelude.includes(".bn-editor") &&
+        b.prelude.includes("[contenteditable]") &&
+        b.declarations["font-size"] === "var(--t-body) !important"
+    );
+    const editorMobileFloorIndex = editor.findIndex(
+      (b) =>
+        b.context.join() === "@media (width < 768px), (pointer: coarse)" &&
+        b.prelude.includes(".bn-editor") &&
+        b.prelude.includes("[contenteditable]") &&
+        b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"
+    );
+
+    expect(editorBaseIndex).toBeGreaterThanOrEqual(0);
+    expect(editorMobileFloorIndex).toBeGreaterThan(editorBaseIndex);
   });
 
   it("resolves every non-glob @source directive in globals.css to an existing path", () => {
@@ -645,6 +669,31 @@ describe("appearance stylesheet invariants", () => {
       if (target.includes("*")) continue;
       expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
     }
+  });
+
+  it("emits Tailwind utilities only from globals.css, never from the lazily loaded sheets", () => {
+    const globals = readFileSync(join(import.meta.dir, "globals.css"), "utf8");
+    expect(globals).toContain('@source "../../node_modules/@blocknote/shadcn"');
+
+    // A lazy sheet's utilities would load after the root sheet's and beat its
+    // responsive variants at equal specificity.
+    for (const file of [
+      "doc-prose.css",
+      "block-editor.css",
+      "block-editor-lyrics.css",
+    ]) {
+      const css = readFileSync(join(import.meta.dir, file), "utf8");
+      expect(css, file).not.toMatch(/@(import|source|tailwind)\b/);
+    }
+  });
+
+  it("keeps resting lyrics styles out of the editor-only sheets", () => {
+    const find = (file: string) =>
+      files[file]!.find(
+        (b) => b.prelude === '.doc-surface[data-variant="lyrics"]'
+      );
+    expect(find("doc-prose.css")?.declarations["max-width"]).toBe("none");
+    expect(find("block-editor-lyrics.css")).toBeUndefined();
   });
 
   it("gates grain-shift activation to desktop viewports and covers removed toasts under reduced motion", () => {
@@ -671,7 +720,7 @@ describe("appearance stylesheet invariants", () => {
     expect(reducedRemovedToast).toBeDefined();
   });
 
-  it("defines hit-target-24 in foundation.css and expands doc.css checklist checkboxes on default and coarse pointers", () => {
+  it("defines hit-target-24 in foundation.css and expands block-editor.css checklist checkboxes on default and coarse pointers", () => {
     const hitTarget = files["foundation.css"]!.find(
       (b) =>
         b.prelude === "&::after" && b.context.includes("@utility hit-target-24")
@@ -682,8 +731,8 @@ describe("appearance stylesheet invariants", () => {
       "min(0px, calc((100% - 1.5rem) / 2))"
     );
 
-    const doc = files["doc.css"]!;
-    const checkboxBase = doc.find(
+    const editor = files["block-editor.css"]!;
+    const checkboxBase = editor.find(
       (b) =>
         b.context.length === 0 &&
         b.prelude.includes('[data-content-type="checkListItem"]') &&
@@ -691,7 +740,7 @@ describe("appearance stylesheet invariants", () => {
     );
     expect(checkboxBase?.declarations.position).toBe("relative");
 
-    const checkboxDefaultBefore = doc.find(
+    const checkboxDefaultBefore = editor.find(
       (b) =>
         b.context.length === 0 &&
         b.prelude.includes('[data-content-type="checkListItem"]') &&
@@ -700,7 +749,7 @@ describe("appearance stylesheet invariants", () => {
     expect(checkboxDefaultBefore?.declarations.position).toBe("absolute");
     expect(checkboxDefaultBefore?.declarations.inset).toBe("-0.3125rem");
 
-    const checkboxCoarseBefore = doc.find(
+    const checkboxCoarseBefore = editor.find(
       (b) =>
         b.context.join() === "@media (pointer: coarse)" &&
         b.prelude.includes('[data-content-type="checkListItem"]') &&

@@ -32,8 +32,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   `sidebarWidthRem`) > RailStateProvider (initialCollapsed from the
                                   `rail_collapsed` cookie) > CommandProvider > DockBridgeProvider (bridges project
                                   role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay)
-                                  [AppSidebar, MusicPlayer, Dock, <main h-dvh> with AppPullToRefresh,
-                                  Suspense(CommandPaletteRecents, fallback CommandPaletteMount)].
+                                  [AppSidebar, MusicPlayer, Dock, CommandPaletteMount, <main h-dvh> with
+                                  AppPullToRefresh].
 (app)/page.tsx                    "/": shells only. `unavailable` session → "Can't reach Projammr" shell; signed
                                   out → SignInPrompt (CenteredPageShell + AuthWrapper, shared with
                                   `(app)/sign-in`). Otherwise reads the `currentProject` cookie and
@@ -665,7 +665,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   answer is as old as the server's cookie cache: a promotion can take up to five minutes to show the Instance
   section, while a demotion revokes the session instead, so it ends as a sign-out rather than a stale shell —
   no data rides on it either way, since `/api/admin/*` re-reads the row every request),
-  `cachedShellData()` → `{ user, projects, currentProject }` (feeds `AppSidebar`, `TopStrip`, palette recents).
+  `cachedShellData()` → `{ user, projects, currentProject }` (feeds `AppSidebarHeader` and `TopStrip`).
   Server actions cannot be `cache()`d themselves; anything read by several components on one page goes here.
 
 ## API access and auth
@@ -885,7 +885,7 @@ projects })`, read by `(app)/page.tsx` from the `navigation.landing`/`navigation
   `store.ts`) repaints them on every change (a write, its rollback, a new read), a nested project store paints its
   own on mount and hands the outer store's back on unmount. `editor.syllableCounts` / `editor.rhymeLetters` paint
   `data-lyrics-syllables="off"` / `data-lyrics-rhymes="off"` (nothing when shown), which
-  `packages/ui/src/styles/doc.css` reads to blank the lyrics gutter's count and rhyme-letter columns
+  `packages/ui/src/styles/block-editor-lyrics.css` reads to blank the lyrics gutter's count and rhyme-letter columns
   without collapsing their width. `appearance.accentFallback` (hex, or `""` for none) is the one property-form
   entry: the inline `--art-fallback` custom property on `<html>`, left off at `""`, painted the same as every
   attribute.
@@ -2047,16 +2047,20 @@ the limit the server serves: `uploads/use-upload-limit.ts`'s `useUploadLimit()` 
 and holds null (no hint) until it answers or when it cannot.
 
 **Command palette** (`command-palette/`): `command-palette-context.tsx` `CommandPaletteProvider`/
-`useCommandPalette()` → `{ open, setOpen, openWith, initialQuery }` (`openWith(query)` opens the palette with
+`useCommandPalette()` → `{ open, setOpen, openWith, initialQuery, preload, preloadCount }` (`openWith(query)` opens the palette with
 `query` typed, so it lands in that prefix command's mode; `CommandPalette` copies `initialQuery` into its query
 on each closed→open transition, and `setOpen` resets it to empty; opened by the sidebar trigger, the Search tab and the
 `command-palette` (`mod+k`) and `search` (`/`) commands in `commands/palette.ts`). `CommandPaletteMount` is the
 only mount point (`next/dynamic` ssr:false —
-Next 16 requires that in a client component; a new `CommandPalette` prop flows through it) and also
-publishes `recents` into the command registry's context through `commands/provider.tsx`'s
-`usePublishCommandContext` (withdrawn on unmount), so `ActionContext.canEdit`/`routeTrack` come from the same
-data the palette renders with. `CommandPaletteRecents`
-(async RSC) passes the cookie project's lightweight summaries (collections, tracks with studio meta + `collectionTitle`, sessions, repos, statuses), the viewer's decrypted personal `NoteSummary[]`, sibling `MyProject[]`, `canEdit` (editor+, from `cachedProject`'s role — the palette mounts above `ProjectProvider`, so `useProjectRole()` is `null` there), `allTracks` (`{ id, title, archived }` for every track), and `settings` (`settings-results.ts`'s `settingResults({ isAdmin, project })`). `CommandPaletteMount` slices recents for the empty state under `useShellPolicy()` while keeping the full summary lists attached for `0ms` local search (`local-search.ts`). `CommandPalette({ recents, settings })` orchestrates state, search hooks, keyboard handlers, and mode views (`PaletteEmptyView.tsx`, `PaletteSubModes.tsx`, `PaletteSearchResults.tsx`, with shared helpers/types in `palette-types.ts`); guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`; renders a single-row scope filter bar (`SearchScopeBar`: `All · Collections · Tracks · Studio · Notes & Comments · Commands & Settings`, cycled with `Tab`/`Shift+Tab`), merges `0ms` local hits (`searchLocalIndex`) with `100ms`-debounced server deep search (`useSearch`, `limit = 50`) in strict group priority (`Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project`), caps each group at `5` in `All` with `"Show all N"` expansion, replaces legacy `ArtSwatch` squares with `RecordSleeve` (`28px` cover sleeves) + `SearchIconSlot`, and offers one-click/`⌘↵` playback on playable collections and tracks (`SearchRows.tsx` `PlayableRow` places the bare Play button outside `[role="option"]`). Settings search (`settings-hub/search.ts` `scoreSettings`/`searchSettings`, shared with `HubSearch`) ranks `label > keywords > group > description` via `lib/search-scoring.ts` `scoreMultiField`. Query order: pending collection op →
+Next 16 requires that in a client component; a new `CommandPalette` prop flows through it). It gets no server
+payload: `palette-data.ts`'s `createPaletteLoader()` reads the active project's summaries (collections, tracks,
+sessions, repos, statuses), the viewer's `NoteSummary[]` and `MyProject[]` and the `settings` results
+(`settings-results.ts`'s `settingResults({ isAdmin, project })`) through `browserApi`. Every open reads them again
+while the last ones loaded for that project stay on screen, so a write made since shows up on the next open; a read
+that fails keeps its last answer unless it was refused (401/403/404). Focusing a trigger calls `preload()`, which
+warms a project that has nothing loaded yet. The loader lives in the mount's state, so nothing it holds outlives the
+signed-in shell. `CommandPaletteMount` slices recents for the empty state under `useShellPolicy()` while keeping the
+full summary lists attached for `0ms` local search (`local-search.ts`). `CommandPalette({ recents, settings })` orchestrates state, search hooks, keyboard handlers, and mode views (`PaletteEmptyView.tsx`, `PaletteSubModes.tsx`, `PaletteSearchResults.tsx`, with shared helpers/types in `palette-types.ts`); guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`; renders a single-row scope filter bar (`SearchScopeBar`: `All · Collections · Tracks · Studio · Notes & Comments · Commands & Settings`, cycled with `Tab`/`Shift+Tab`), merges `0ms` local hits (`searchLocalIndex`) with `100ms`-debounced server deep search (`useSearch`, `limit = 50`) in strict group priority (`Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project`), caps each group at `5` in `All` with `"Show all N"` expansion, replaces legacy `ArtSwatch` squares with `RecordSleeve` (`28px` cover sleeves) + `SearchIconSlot`, and offers one-click/`⌘↵` playback on playable collections and tracks (`SearchRows.tsx` `PlayableRow` places the bare Play button outside `[role="option"]`). Settings search (`settings-hub/search.ts` `scoreSettings`/`searchSettings`, shared with `HubSearch`) ranks `label > keywords > group > description` via `lib/search-scoring.ts` `scoreMultiField`. Query order: pending collection op →
 `collection-op.ts` `matchCollectionOpPrefix` (`add `/`move `; move only when the route has a `collectionId`;
 `planCollectionOp` → remove/add steps) → `prefix-match.ts` `matchPrefixCommand(commands, query, aliases)` (every
 command's own prefix first, then the shell policy's `paletteAliases`, extra words mapped to a command id, each
@@ -2182,14 +2186,15 @@ closes the overlay rather than reaching whatever opened under it. `useModalScope
 `DIALOG_SCOPE`. `CommandProvider` renders `CommandRegistry` with `COMMANDS` and the app's `ActionContext` — the
 route, player, theme, policies, the shortcuts overlay's own open state (`useShortcutsOverlay()` → `{ open, setOpen }`,
 so `ShortcutsOverlay`'s `?` and the palette's `keyboard-shortcuts` command share one piece of state instead of a
-second key listener) and the palette recents `usePublishCommandContext` publishes (`canEdit`, `routeTrack`, both
-`false`/`null` until published). It passes the effective `keybindings.client` setting through
+second key listener) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
+pages) gives `canEdit` and `CommandRouteTrack` (the track page) gives `routeTrack`, each `false`/`null` until
+published for the project or track on the route. It passes the effective `keybindings.client` setting through
 `clientKeyOverrides` (`key-overrides.ts`) as the registry's `overrides`: an empty override for a reserved command
 (`?`, `mod+k`) is dropped, and `close-keyboard-shortcuts` takes the keys of `keyboard-shortcuts` whatever is stored
 for it. Hooks: `useCommand(id)`/`useCommands()` (every command, live keys and
 availability), `useRunCommand()` (runs a command by id with the current context, as its key would),
 `useKeymapState()` (the keymap's scope stack, pending chord, count and candidates), `useActionContext()`,
-`useModalScope`, `useCommandScope`, `useShortcutsOverlay`, `usePublishCommandContext`.
+`useModalScope`, `useCommandScope`, `useShortcutsOverlay`.
 
 `dialogs.ts`'s `DIALOG_COMMANDS` is one command in `DIALOG_SCOPE`: `confirm-dialog`, `mod+Enter`,
 `allowInInput` (so it fires while a dialog's field has focus), available while `ctx.surface.confirm` is set,
@@ -2278,8 +2283,8 @@ grid element's `onKeyDown`. A cell carries `role="gridcell"`; `isActivationTarge
 gridcell claim `Enter`, so `Enter` reaches the keymap, while space on a cell stays inert as on any other role.
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams two `cachedShellData()` readers — `AppSidebarHeader` (square-cover project switcher with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and
-`AppSidebarGroup({ project? })` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `AppSidebarGroup` (RSC, reading `sidebar-reads.ts`) wraps
+`AppSidebar` (RSC) streams `AppSidebarHeader` (from `cachedShellData()`; square-cover project switcher with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
+`AppSidebarGroup({ currentProjectId, renderId })` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `AppSidebarGroup` (client) reads its lists through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`RecentlyEdited`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
 the policy says; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/

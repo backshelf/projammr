@@ -1,0 +1,183 @@
+/* --- Lyrics ---------------------------------------------------------------
+   The syllable count and rhyme letter sit at each line's right edge, painted
+   from decoration attributes so the editor never re-renders for them.
+
+   They are two fixed columns rather than one string, and both hang off the
+   line itself rather than off the attributes they print: `attr()` on a
+   missing attribute is the empty string, so a line with no rhyme letter — or
+   no count yet, while the dictionary is still answering — holds its columns
+   open and every figure on the page stacks in the same place. Reserving them
+   only when the count is there would hand the width back to the text on the
+   keystroke that made the word unknown, and the line would reflow into the
+   gutter and back out again. The widths carry the gaps — `margin-left: auto`
+   cannot also hold a minimum one open. */
+
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]::before,
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]::after {
+  align-self: baseline;
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  text-align: right;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]::before {
+  content: attr(data-syllables);
+  order: 1;
+  margin-left: auto;
+  width: 5ch;
+}
+
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]::after {
+  content: attr(data-rhyme);
+  order: 2;
+  width: 2.5ch;
+}
+
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-syllables-estimated="true"]::before {
+  content: "~"attr(data-syllables);
+}
+
+/* BlockNote prints its placeholder into the same `::after` the rhyme letter
+   owns, from a stylesheet it injects into the head when the editor mounts —
+   after this file, so the rhyme column has to outrank it rather than sit
+   later in the cascade. A blank line between verses is part of the shape of a
+   lyric, not a gap waiting to be filled, so it gets no invite. */
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]:not(
+    [data-is-only-empty-block]
+  )::after {
+  content: attr(data-rhyme) !important;
+}
+
+/* `editor.syllableCounts` off keeps the left gutter column width via an empty
+   `::before` so lines do not jump; `editor.rhymeLetters` off omits the right
+   `::after` badge via `content: none !important`. */
+html[data-lyrics-syllables="off"]
+  .doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]::before {
+  content: "";
+}
+
+html[data-lyrics-rhymes="off"]
+  .doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"]:not(
+    [data-is-only-empty-block]
+  )::after {
+  content: none !important;
+}
+
+/* A document that is nothing but one empty line is the one place the invite
+   belongs, and that line has no count, no letter and no text to hold a column
+   open for — so it hands the gutter back and the placeholder reads as prose,
+   where the typing will start. */
+.doc[data-variant="lyrics"]
+  .bn-block-content[data-content-type="paragraph"][data-is-only-empty-block]::after {
+  order: 0;
+  width: auto;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-align: left;
+}
+
+/* Rhyme groups rotate the artwork hue; the chroma floor keeps groups
+   distinguishable on a page with no artwork, where --art is grey. The step is
+   small enough that the first few groups stay analogous to the artwork
+   instead of jumping across the wheel. */
+.doc[data-variant="lyrics"] {
+  --rhyme-l: 0.55;
+  --rhyme-step: 40;
+}
+
+.dark .doc[data-variant="lyrics"] {
+  --rhyme-l: 0.76;
+}
+
+/* Relative colour substitutes `h` as a plain number of degrees, so the
+   rotation is a number too — adding an angle to it voids the whole colour and
+   the rhymes fall back to the ink. */
+.doc[data-variant="lyrics"] [style*="--rhyme-index"] {
+  --rhyme: oklch(
+    from var(--art) var(--rhyme-l) max(c, 0.14)
+      calc(h + var(--rhyme-index) * var(--rhyme-step))
+  );
+}
+
+.doc[data-variant="lyrics"] .bn-block-content[data-rhyme]::after {
+  color: var(--rhyme);
+}
+
+.doc[data-variant="lyrics"] .lyric-rhyme {
+  text-decoration: underline;
+  text-decoration-color: var(--rhyme);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+/* A slant rhyme is a weaker relation than a perfect one, and reads as a
+   weaker line. */
+.doc[data-variant="lyrics"] .lyric-rhyme-slant {
+  text-decoration-style: dashed;
+}
+
+/* When the lyrics editor is mounted, the first section sits inside BlockNote's
+   `.bn-block-outer:first-child` wrapper rather than directly under `.doc`. */
+.doc[data-variant="lyrics"]
+  .bn-block-outer:first-child
+  .bn-block-content[data-content-type="section"] {
+  margin-top: 0;
+}
+
+/* The section is a React block spec, so ProseMirror hangs its node decoration
+   on the renderer's wrapper rather than on `.bn-block-content` inside it —
+   the stats are read off whichever element carries the attribute, and the
+   wrapper stacks its children in a column, so the stats are lifted out of the
+   flow and pinned to the label's own line. */
+.doc[data-variant="lyrics"] [data-section-lines] {
+  position: relative;
+}
+
+.doc[data-variant="lyrics"] [data-section-lines]::after {
+  content: attr(data-section-lines) " lines · " attr(data-section-average)
+    " avg";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc[data-variant="lyrics"]
+  [data-section-lines]:not([data-section-average])::after {
+  content: attr(data-section-lines) " lines";
+}
+
+/* Below the phone tier, stack section stats compactly beneath the label so the
+   label keeps the full measure instead of giving up a fixed right gutter. */
+@media (width < 768px) {
+  .doc[data-variant="lyrics"] [data-section-lines] {
+    padding-right: 0;
+  }
+
+  .doc[data-variant="lyrics"] [data-section-lines]::after {
+    position: static;
+    display: block;
+    margin-top: 0.125rem;
+  }
+}
