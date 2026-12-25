@@ -113,6 +113,7 @@ export function RackEq() {
 
       {selectedBand && selectedBandIndex != null && (
         <div
+          role="group"
           aria-label={`Band ${selectedBandIndex + 1} quick actions`}
           className="hidden flex-wrap items-center justify-between gap-2 rounded-sm border border-rule-strong bg-paper-sunk px-2.5 py-2 coarse:flex"
         >

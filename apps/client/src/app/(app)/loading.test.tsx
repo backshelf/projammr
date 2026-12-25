@@ -88,6 +88,8 @@ describe("route loading skeletons", () => {
       const html = renderToStaticMarkup(<Component />);
       expect(html).toContain('aria-busy="true"');
       expect(html).toContain(`aria-label="${label}"`);
+      // A label is only read out on an element with a role.
+      expect(html).toMatch(/<[^>]*role="status"[^>]*aria-busy/);
       expect(html).toContain('data-slot="skeleton"');
     });
   }

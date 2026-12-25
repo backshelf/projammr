@@ -86,6 +86,7 @@ export function TableDefaultViewsControl({
   if (projectId === null) {
     return (
       <p
+        role="group"
         id={id}
         aria-labelledby={labelIdOf(id)}
         aria-describedby={describedByOf(id)}

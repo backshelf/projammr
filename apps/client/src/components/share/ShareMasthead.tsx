@@ -89,6 +89,7 @@ export function DurationReadout({
   return (
     <span
       key={"total"}
+      role="img"
       aria-label={`${format.duration(durationMs)} total`}
       className={className}
     >

@@ -301,6 +301,7 @@ export function BranchGraph({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           className="flex flex-wrap items-center gap-1.5"
+          role="group"
           aria-label="Branch lanes"
         >
           {model.lanes.map((lane) => {

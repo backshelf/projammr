@@ -308,7 +308,12 @@ const ROW_NOTES: Partial<Record<SettingKey, ReactNode>> = {
 /** Quiet hairline-row placeholder while an async hub pane streams in. */
 function PaneSkeleton() {
   return (
-    <div className="flex flex-col" aria-busy aria-label="Loading section">
+    <div
+      className="flex flex-col"
+      role="status"
+      aria-busy
+      aria-label="Loading section"
+    >
       {[0, 1, 2].map((row) => (
         <div
           key={row}

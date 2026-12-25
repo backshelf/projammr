@@ -120,6 +120,8 @@ describe("ImageUploader touch cover delete confirmation", () => {
 
     const addCover = screen.getByText("Add cover");
     expect(addCover.classList.contains("phone:hidden")).toBe(false);
+    // The button goes by the words on it.
+    expect(screen.getByRole("button", { name: "Add cover" })).toBeTruthy();
   });
 
   it("opens an action sheet instead of overlapping a tiny remove button on coarse sleeve and thumb covers", async () => {

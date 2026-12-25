@@ -101,6 +101,7 @@ export function AudioCommentPanel({
       : allResolved
         ? `${resolvedCount} resolved`
         : pluralizeCount(visibleComments.length, "comment");
+  const unreadText = unreadCount > 0 ? `${unreadCount} new` : null;
 
   const handleOpenChange = (open: boolean) => {
     if (!open) composingRef.current = false;
@@ -119,12 +120,20 @@ export function AudioCommentPanel({
   const trigger = (
     <button
       type="button"
-      aria-label={unreadCount > 0 ? `${label}, ${unreadCount} new` : label}
+      // Opens with what the pill shows, so it can be asked for by voice.
+      aria-label={[pillText, unreadText, `on v${selected.version}`]
+        .filter(Boolean)
+        .join(" ")}
       className={cn(AUDIO_PILL, allResolved && "border-rule")}
     >
       {allResolved ? <Check aria-hidden /> : <Message aria-hidden />}
       {pillText}
-      {unreadCount > 0 && <span className="text-art">{unreadCount} new</span>}
+      {unreadText && (
+        <>
+          {" "}
+          <span className="text-art">{unreadText}</span>
+        </>
+      )}
     </button>
   );
 

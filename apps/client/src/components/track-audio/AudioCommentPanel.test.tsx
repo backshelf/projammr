@@ -255,7 +255,7 @@ describe("the open popover", () => {
     expect(onSeek.mock.calls[0]![0]).toBe(112_000);
   });
 
-  it("says how many comments are new", async () => {
+  it("says how many comments are new, in the words the pill shows", async () => {
     list = mock(async () => [
       onOther({
         unread: true,
@@ -263,7 +263,8 @@ describe("the open popover", () => {
       }),
     ]);
     renderPage();
-    expect(await pill(/2 new/)).toBeTruthy();
+    const shown = (await pill("1 comment 2 new on v1")).textContent;
+    expect(shown).toBe("1 comment 2 new");
   });
 
   it("leads to the comments open on another version", async () => {

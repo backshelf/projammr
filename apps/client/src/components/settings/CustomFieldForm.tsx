@@ -185,6 +185,7 @@ export default function CustomFieldForm({
       ) : (
         <>
           <span
+            role="group"
             aria-label="Type"
             className="rounded-md bg-paper-sunk px-2 py-1 text-micro text-ink-soft"
           >
