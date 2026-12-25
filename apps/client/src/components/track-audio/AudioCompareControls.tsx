@@ -76,6 +76,7 @@ export function AudioCompareControls({
         audios={others}
         selectedAudioId={selected.id}
         onSelect={start}
+        pickOnly
       >
         <button type="button" className={AUDIO_PILL}>
           <ArrowsLeftRight />
