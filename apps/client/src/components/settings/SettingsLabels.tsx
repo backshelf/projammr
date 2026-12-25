@@ -3,6 +3,7 @@
 import { ColourList } from "@/components/settings/ColourList";
 import { LabelItem } from "@/components/settings/LabelItem";
 import SettingsLabelForm from "@/components/settings/SettingsLabelForm";
+import { startingColour } from "@/components/settings/starting-colour";
 import { useProjectRole } from "@/hooks/use-project-role";
 import type { Label } from "@workspace/api/api";
 
@@ -22,7 +23,12 @@ export function SettingsLabels({
       canEdit={canEdit}
       empty={labels.length === 0}
       renderAddForm={(close) => (
-        <SettingsLabelForm projectId={projectId} mode="create" onDone={close} />
+        <SettingsLabelForm
+          projectId={projectId}
+          mode="create"
+          colour={startingColour(labels.map((label) => label.colourHex))}
+          onDone={close}
+        />
       )}
     >
       {labels.map((label) => (

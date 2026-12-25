@@ -53,6 +53,19 @@ export async function updateStatus(
   return written(toActionResult(res, "Failed to update status"));
 }
 
+/** Puts a project's statuses in the order `ids` gives: every one of them once. */
+export async function reorderStatuses(
+  projectId: number,
+  ids: number[]
+): Promise<Status[] | ActionError> {
+  const res = await serverApi.PUT("/api/projects/{id}/statuses/order", {
+    params: { path: { id: String(projectId) } },
+    body: { ids },
+  });
+
+  return written(toActionResult(res, "Failed to reorder statuses"));
+}
+
 export async function deleteStatus(
   id: number
 ): Promise<{ ok: true } | ActionError> {

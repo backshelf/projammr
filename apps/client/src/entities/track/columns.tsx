@@ -118,7 +118,7 @@ export function trackColumns(
       }
     ),
     priorityColumn(columnHelper),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
       cell: (info) => {

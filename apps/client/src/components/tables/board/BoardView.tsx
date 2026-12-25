@@ -42,6 +42,7 @@ import {
 import { toast } from "sonner";
 
 import { PeekPanel, type PeekRow } from "../PeekPanel";
+import { inStatusOrder } from "@/components/status/status-order";
 import { usePeekRow } from "../use-peek-row";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
@@ -56,6 +57,7 @@ const NO_STATUS: Status = {
   projectId: 0,
   name: "No status",
   percentage: -1,
+  rank: -1,
   description: null,
   colourHex: "var(--ink-soft)",
   createdAt: "",
@@ -327,10 +329,7 @@ export function BoardView<TRow extends { id: number }>({
   /** Collapse empty status columns on load while keeping a toggle to show them. */
   defaultHideEmpty?: boolean;
 }) {
-  const realStatuses = useMemo(
-    () => [...statuses].sort((a, b) => a.percentage - b.percentage),
-    [statuses]
-  );
+  const realStatuses = useMemo(() => inStatusOrder(statuses), [statuses]);
   const orderedStatuses = useMemo(
     () => [NO_STATUS, ...realStatuses],
     [realStatuses]

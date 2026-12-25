@@ -32,15 +32,19 @@ Every project starts with three statuses:
 | In Progress | 50%        |
 | Complete    | 100%       |
 
-These three are shared by every project on the instance, and only an instance admin can change them. Add your own
-beside them for the stages your songs actually go through, such as writing, tracking, mixing and mastering.
+They belong to your project, so rename them, change them or delete them, and add more for the stages your songs
+actually go through, such as writing, tracking, mixing and mastering.
 
-Statuses always list in order of completion, lowest first: in the status menu, in the project's settings, and as the
-columns of a [board](/docs/guide/tables/#boards).
+Statuses list in an order you choose, the same one in the status menu, in the project's settings, and as the
+columns of a [board](/docs/guide/tables/#boards). A new status takes its place by its completion; the up and down
+arrows on its row in settings move it from there.
 
 ### Adding and changing statuses
 
-<Screenshot id="statuses" alt="A project's statuses in settings, each with its colour and completion percentage" />
+<Screenshot
+  id="statuses"
+  alt="A project's statuses in settings, each with its colour and completion percentage"
+/>
 
 <Steps>
 
@@ -59,8 +63,9 @@ one-line form, and **Save** keeps your edit while **Cancel** or Escape drops it.
 pencil and the bin; viewers see the list only.
 
 <Aside type="caution" title="Deleting a status">
-  The bin button deletes one of your project's own statuses immediately, without asking. Every track and
-  collection that had it goes back to "To Do". The three shared statuses cannot be deleted from a project.
+  The bin button asks first, then deletes the status. Every track and collection
+  that had it moves to the first status in the list. A project keeps at least
+  one status, so the last one has no bin.
 </Aside>
 
 ### Setting a status

@@ -3172,9 +3172,9 @@ viewer-visible, built on one shape: `ColourList` is the section head with an Add
 at the top of the list, `ColourItem` is a row that swaps for its one-line form, and `InlineForm` is the form shell
 with Save, Cancel and Escape). A row is a `StatusPill` whose background is the item's own colour, ink chosen by
 `getContrastColour`, `ColourRowAction` for its hover- and focus-revealed pencil and bin; Add, pencil and bin are for
-editors and up. `StatusItem`/`SettingsStatusForm` (name, description, colour, completion; sorted by percentage, no bin on
-a shared status; delete through the `status` delete gate's `ConfirmDeleteDialog`, "Delete “{name}”?", saying its
-tracks and collections move to the default status) and `LabelItem`/`SettingsLabelForm` (name, colour; delete through
+editors and up. `StatusItem`/`SettingsStatusForm` (name, description, colour, completion; listed by `rank` with move arrows through `reorderStatuses`, no bin on
+the only one left; delete through the `status` delete gate's `ConfirmDeleteDialog`, "Delete “{name}”?", saying its
+tracks and collections move to the first status left) and `LabelItem`/`SettingsLabelForm` (name, colour; delete through
 the `label` gate's `ConfirmDeleteDialog`, "Delete “{name}”?") are each pane's part; both forms use `ColourInput`; `actions/labels.ts`
 `createLabel`/`updateLabel`/`deleteLabel`, and `LabelsCell`'s picker links an editor here with "Manage labels"),
 `SettingsRelationTypes` (the Relation types pane, the same `ColourList` shell with no colour to draw, so its

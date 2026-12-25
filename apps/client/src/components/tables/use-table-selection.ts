@@ -1,6 +1,6 @@
 "use client";
 
-import { byPipelinePosition } from "@/components/status/components/StatusMenu";
+import { inStatusOrder } from "@/components/status/status-order";
 import type { BulkSelection } from "@/entities/api";
 import type { RowData } from "@tanstack/react-table";
 import { type RefObject, useCallback, useMemo, useState } from "react";
@@ -198,8 +198,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   // every row's menu.
   const bulkStatuses = bulk?.bulkStatuses;
   const orderedStatuses = useMemo(
-    () =>
-      bulkStatuses ? [...bulkStatuses].sort(byPipelinePosition) : undefined,
+    () => (bulkStatuses ? inStatusOrder(bulkStatuses) : undefined),
     [bulkStatuses]
   );
   const bulkCollections = bulk?.bulkCollections;

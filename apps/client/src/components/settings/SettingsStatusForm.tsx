@@ -1,7 +1,10 @@
 "use client";
 
 import { createStatus, updateStatus } from "@/actions/statuses";
-import { ColourInput } from "@/components/settings/ColourInput";
+import {
+  ColourInput,
+  optionalHexColourSchema,
+} from "@/components/settings/ColourInput";
 import { InlineForm } from "@/components/settings/InlineForm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { Status } from "@workspace/api/api";
@@ -13,9 +16,9 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 const statusSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().trim().min(1, "Name is required"),
   description: z.string().optional(),
-  colourHex: z.string().optional(),
+  colourHex: optionalHexColourSchema,
   percentage: z
     .number("Completion is a number from 0 to 100")
     .min(0, "Completion is a number from 0 to 100")
@@ -29,6 +32,8 @@ type SettingsStatusFormProps = {
   projectId: number;
   mode: "create" | "edit";
   status?: Status;
+  /** The colour a new status starts from. */
+  colour?: string;
   onDone: () => void;
 };
 
@@ -37,6 +42,7 @@ export default function SettingsStatusForm({
   projectId,
   mode,
   status,
+  colour = "",
   onDone,
 }: SettingsStatusFormProps) {
   const id = useId();
@@ -45,12 +51,15 @@ export default function SettingsStatusForm({
     defaultValues: {
       name: status?.name ?? "",
       description: status?.description ?? "",
-      colourHex: status?.colourHex ?? "",
+      colourHex: status?.colourHex ?? colour,
       percentage: status?.percentage || 0,
     },
   });
 
-  const onSubmit = async (data: StatusFormData) => {
+  const onSubmit = async ({ colourHex, ...rest }: StatusFormData) => {
+    // A cleared colour is left out, so the server keeps or picks one; it
+    // refuses an empty string.
+    const data = { ...rest, ...(colourHex ? { colourHex } : {}) };
     if (mode === "create") {
       const result = await createStatus({ ...data, projectId });
       if (isActionError(result)) {

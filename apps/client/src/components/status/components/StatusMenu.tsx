@@ -1,6 +1,7 @@
 "use client";
 
 import { StatusDisplayType } from "@/components/status/StatusDisplay";
+import { inStatusOrder } from "@/components/status/status-order";
 import { FloatingNote } from "@workspace/ui/components/floating-note";
 import {
   ResponsivePickerItem,
@@ -39,15 +40,6 @@ const statusMenuItem = cn(
   "[&>span:first-of-type>span:first-child]:flex [&>span:first-of-type>span:first-child]:items-center [&>span:first-of-type>span:first-child]:justify-between [&>span:first-of-type>span:first-child]:gap-3",
   "[&>span:first-of-type>span:nth-child(2)]:whitespace-normal"
 );
-
-/**
- * Rows are ordered by pipeline position, so a menu always reads bottom-of-the
- * -pipeline to top no matter what order the statuses arrived in.
- */
-export const byPipelinePosition = (
-  a: StatusDisplayType,
-  b: StatusDisplayType
-) => a.percentage - b.percentage;
 
 const statusVars = (status: StatusDisplayType): CSSProperties =>
   ({
@@ -153,7 +145,7 @@ const useHoveredStatus = () => {
 };
 
 /**
- * The whole picker: one row per status in pipeline order, plus the note panel
+ * The whole picker: one row per status in the project's order, plus the note panel
  * for whichever row the pointer is over. Every menu that offers a status —
  * the rail dropdown, the table cell — is this list behind its own trigger.
  */
@@ -169,10 +161,7 @@ export const StatusMenuList = ({
 }) => {
   const isMobile = useIsMobile();
   const { hovered, anchor, menuProps, rowHandlers } = useHoveredStatus();
-  const ordered = useMemo(
-    () => [...statuses].sort(byPipelinePosition),
-    [statuses]
-  );
+  const ordered = useMemo(() => inStatusOrder(statuses), [statuses]);
 
   return (
     <>

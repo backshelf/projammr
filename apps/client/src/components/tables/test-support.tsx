@@ -92,6 +92,7 @@ export const mixing: NonNullable<FieldConfig["statuses"]>[number] = {
   // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
   colourHex: "#336699",
   percentage: 50,
+  rank: 0,
   description: null,
   projectId: null,
   createdAt: "2026-01-01T00:00:00.000Z",

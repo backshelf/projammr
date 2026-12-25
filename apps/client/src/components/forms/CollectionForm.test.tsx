@@ -59,6 +59,7 @@ const shipped: Status = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   name: "Shipped",
   percentage: 100,
+  rank: 0,
   description: null,
   // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
   colourHex: "#336699",

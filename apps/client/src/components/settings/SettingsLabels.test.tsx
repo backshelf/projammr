@@ -131,7 +131,10 @@ describe("SettingsLabels", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });
 
-    expect(createLabel).toHaveBeenCalledWith(7, { name: "live set" });
+    expect(createLabel).toHaveBeenCalledWith(7, {
+      name: "live set",
+      colourHex: expect.stringMatching(/^#\w{6}$/),
+    });
     expect(screen.queryByRole("form")).toBeNull();
   });
 

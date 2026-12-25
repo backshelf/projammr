@@ -53,7 +53,7 @@ export function collectionColumns(
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
     }),
     priorityColumn(columnHelper),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
       cell: (info) => {
