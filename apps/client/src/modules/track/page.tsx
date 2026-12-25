@@ -27,6 +27,7 @@ import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
+import { CommandRouteTrack } from "@/components/commands/provider";
 import { TrackLoudness } from "@/components/loudness/TrackLoudness";
 import { TrackSpectrum } from "@/components/spectrum/TrackSpectrum";
 import { Masthead } from "@/components/masthead/Masthead";
@@ -175,6 +176,10 @@ export default async function TrackPage({
         previousHref={neighbourHref(previous)}
         nextHref={neighbourHref(next)}
       >
+        <CommandRouteTrack
+          projectId={projectId}
+          track={{ id: track.id, title: track.title, archived }}
+        />
         <TrackAudioProvider
           audios={track.audios}
           primaryAudio={track.primaryAudio}

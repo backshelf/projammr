@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MotionProvider } from "./motion-provider";
@@ -107,5 +107,88 @@ describe("SidebarTrigger", () => {
     expect(panel?.className).toContain("motion-move");
     expect(panel?.className).toContain("duration-(--dur-settle)");
     expect(panel?.className).toContain("-translate-x-full");
+  });
+});
+
+describe('Sidebar mobile="hidden"', () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalInnerWidth = window.innerWidth;
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+  });
+
+  function mockViewport(initialWidth: number) {
+    let width = initialWidth;
+    const listeners = new Set<() => void>();
+    const setWidth = (next: number) => {
+      width = next;
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: next,
+      });
+      for (const listener of listeners) listener();
+    };
+
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: width,
+    });
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("768") ? width < 768 : false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: (_event: string, cb: () => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_event: string, cb: () => void) => {
+        listeners.delete(cb);
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    return { setWidth };
+  }
+
+  it("unmounts children below 768px while keeping the desktop gap container, and remounts above 768px", () => {
+    const viewport = mockViewport(390);
+    const { container } = render(
+      <SidebarProvider>
+        <Sidebar collapsible="offcanvas" mobile="hidden">
+          <div data-testid="sidebar-child">Desktop sidebar content</div>
+        </Sidebar>
+      </SidebarProvider>
+    );
+
+    expect(screen.queryByTestId("sidebar-child")).toBeNull();
+    expect(container.querySelector('[data-slot="sidebar-gap"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="sidebar-container"]')
+    ).toBeNull();
+
+    act(() => {
+      viewport.setWidth(1280);
+    });
+
+    expect(screen.getByTestId("sidebar-child")).toBeTruthy();
+    expect(
+      container.querySelector('[data-slot="sidebar-container"]')
+    ).not.toBeNull();
+
+    act(() => {
+      viewport.setWidth(600);
+    });
+
+    expect(screen.queryByTestId("sidebar-child")).toBeNull();
+    expect(container.querySelector('[data-slot="sidebar-gap"]')).not.toBeNull();
   });
 });

@@ -139,7 +139,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: true,
-        allTracks: [],
         tracks: [],
         sessions: [],
         collections: [
@@ -232,7 +231,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: true,
-        allTracks: [],
         tracks: [],
         sessions: [],
       },
@@ -282,7 +280,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: true,
-        allTracks: [],
         tracks: [],
         sessions: [],
         collections: [{ id: 1, title: "Solstice", trackCount: 3 }],
@@ -380,7 +377,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: true,
-        allTracks: [],
         tracks: [],
         sessions: [],
         collections: [{ id: 1, title: "Solstice", trackCount: 3 }],
@@ -413,7 +409,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 99,
         canEdit: true,
-        allTracks: [],
         tracks: [{ id: 888, title: "Other Project Track" }],
         sessions: [{ id: 777, name: "Other Project Session", trackId: null }],
         collections: [{ id: 666, title: "Other Project EP", trackCount: 4 }],
@@ -475,7 +470,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: false,
-        allTracks: [],
         tracks: [],
         sessions: [],
         collections: [],
@@ -497,7 +491,6 @@ describe("CommandPalette", () => {
       recents: {
         projectId: 1,
         canEdit: true,
-        allTracks: [],
         tracks: [],
         sessions: [],
         collections: [],
@@ -593,7 +586,6 @@ describe("CommandPalette", () => {
                 recents={{
                   projectId: 1,
                   canEdit: true,
-                  allTracks: [],
                   tracks: [],
                   sessions: [],
                   collections: [],

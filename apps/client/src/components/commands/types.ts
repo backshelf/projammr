@@ -53,10 +53,10 @@ export type ActionContext = {
   /** Opens the now-playing sheet on the Lab view. */
   openLab: () => void;
   /** Whether the viewer is an editor or above in the route's project;
-   *  `false` outside a project or until the palette's recents publish it. */
+   *  `false` outside a project or until the project layout publishes it. */
   canEdit: boolean;
-  /** The track the route names, `null` off a track page or until the
-   *  palette's recents publish the project's tracks. */
+  /** The track the route names, `null` off a track page or until the active
+   *  track route publishes it. */
   routeTrack: RouteTrack | null;
   /** How long an action's Undo stays on offer: the feedback policy's undo
    *  window. */

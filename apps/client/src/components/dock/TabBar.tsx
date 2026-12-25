@@ -131,7 +131,7 @@ function TabItem({
   optimisticId: DockTabId | null;
   onPressTab: (id: DockTabId) => void;
 }) {
-  const { open, setOpen } = useCommandPalette();
+  const { open, setOpen, preload } = useCommandPalette();
   const haptic = useHaptics();
   const router = useRouter();
   const routeActive = tab.isActive(context);
@@ -191,6 +191,7 @@ function TabItem({
         className={className}
         aria-haspopup={"dialog"}
         aria-expanded={open}
+        onFocus={() => preload()}
         onClick={() => {
           haptic();
           setOpen(true);

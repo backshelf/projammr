@@ -18,6 +18,11 @@ type CommandPaletteContextValue = {
   /** What the palette starts with the next time it opens: empty for a plain
    *  open, the `openWith` query otherwise. */
   initialQuery: string;
+  /** Signals that a palette trigger was focused so `CommandPaletteMount` can
+   *  warm the active project's index before the dialog opens. */
+  preload: () => void;
+  /** Increments each time a trigger requests a preload. */
+  preloadCount: number;
 };
 
 const CommandPaletteContext = createContext<CommandPaletteContextValue | null>(
@@ -31,6 +36,7 @@ const CommandPaletteContext = createContext<CommandPaletteContextValue | null>(
  */
 export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState({ open: false, initialQuery: "" });
+  const [preloadCount, setPreloadCount] = useState(0);
   const setOpen = useCallback(
     (open: boolean) => setState({ open, initialQuery: "" }),
     []
@@ -39,9 +45,12 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
     (query: string) => setState({ open: true, initialQuery: query }),
     []
   );
+  const preload = useCallback(() => {
+    setPreloadCount((count) => count + 1);
+  }, []);
   const value = useMemo(
-    () => ({ ...state, setOpen, openWith }),
-    [state, setOpen, openWith]
+    () => ({ ...state, setOpen, openWith, preload, preloadCount }),
+    [state, setOpen, openWith, preload, preloadCount]
   );
   return (
     <CommandPaletteContext value={value}>{children}</CommandPaletteContext>

@@ -499,7 +499,7 @@ export function CommandPalette({
         projectId: actionContext.projectId,
         route: current?.route ?? null,
         pathname: actionContext.pathname,
-        canEdit: listedRecents?.canEdit ?? false,
+        canEdit: listedRecents?.canEdit ?? actionContext.canEdit,
       })
     : [];
   const quickJumpByCommandId = new Map(

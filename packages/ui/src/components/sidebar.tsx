@@ -146,10 +146,10 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none";
   /**
    * What the sidebar becomes below the mobile breakpoint. `"sheet"` slides it
-   * in over the page; `"hidden"` renders only the desktop tree, whose `md:`
-   * classes hide it on phones, for an app that gives phones different chrome
-   * altogether. `"hidden"` is also the only branch that renders the same
-   * markup on the server as in the browser, so it never flashes on hydration.
+   * in over the page; `"hidden"` keeps only the outer `hidden md:block` shell
+   * and desktop width-gap element while unmounting `{children}` below the
+   * mobile breakpoint, for an app that gives phones different chrome
+   * altogether.
    */
   mobile?: "sheet" | "hidden";
 }) {
@@ -201,6 +201,8 @@ function Sidebar({
     );
   }
 
+  const hideMobileChildren = mobile === "hidden" && isMobile;
+
   return (
     <div
       className="group peer hidden text-sidebar-foreground md:block"
@@ -224,28 +226,30 @@ function Sidebar({
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
         )}
       />
-      <div
-        data-slot="sidebar-container"
-        data-side={side}
-        className={cn(
-          // The column itself moves strictly on the compositor via translate-x.
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) motion-move duration-(--dur-settle) data-[side=left]:left-0 group-data-[collapsible=offcanvas]:data-[side=left]:-translate-x-full data-[side=right]:right-0 group-data-[collapsible=offcanvas]:data-[side=right]:translate-x-full md:flex",
-          // Adjust the padding for floating and inset variants.
-          variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
-          className
-        )}
-        {...props}
-      >
+      {!hideMobileChildren && (
         <div
-          data-sidebar="sidebar"
-          data-slot="sidebar-inner"
-          className="@container/sidebar flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-overlay group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          data-slot="sidebar-container"
+          data-side={side}
+          className={cn(
+            // The column itself moves strictly on the compositor via translate-x.
+            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) motion-move duration-(--dur-settle) data-[side=left]:left-0 group-data-[collapsible=offcanvas]:data-[side=left]:-translate-x-full data-[side=right]:right-0 group-data-[collapsible=offcanvas]:data-[side=right]:translate-x-full md:flex",
+            // Adjust the padding for floating and inset variants.
+            variant === "floating" || variant === "inset"
+              ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
+              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            className
+          )}
+          {...props}
         >
-          {children}
+          <div
+            data-sidebar="sidebar"
+            data-slot="sidebar-inner"
+            className="@container/sidebar flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-overlay group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          >
+            {children}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

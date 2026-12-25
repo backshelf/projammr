@@ -32,8 +32,12 @@ mock.module("@/components/sidebar/ResponsiveSidebar", () => ({
 mock.module("@/components/sidebar/AppSidebarHeader", () => ({
   default: () => null,
 }));
+const renderIds: string[] = [];
 mock.module("@/components/sidebar/AppSidebarGroup", () => ({
-  AppSidebarGroup: () => null,
+  AppSidebarGroup: ({ renderId }: { renderId: string }) => {
+    renderIds.push(renderId);
+    return null;
+  },
 }));
 mock.module("@/components/sidebar/SignOutDropdownMenuItem", () => ({
   default: () => null,
@@ -46,6 +50,25 @@ const { AppSidebar } = await import("./AppSidebar");
 afterEach(cleanup);
 
 describe("AppSidebar", () => {
+  it("hands the sidebar lists a new renderId on every render, so a route refresh reloads them", async () => {
+    const shell = () => (
+      <TooltipProvider>
+        <SidebarProvider>
+          <AppSidebar />
+        </SidebarProvider>
+      </TooltipProvider>
+    );
+    let rerender!: ReturnType<typeof render>["rerender"];
+    await act(async () => {
+      ({ rerender } = render(shell()));
+    });
+    const first = renderIds.at(-1);
+    await act(async () => rerender(shell()));
+
+    expect(first).toBeTruthy();
+    expect(renderIds.at(-1)).not.toBe(first);
+  });
+
   it("renders a neutral skeleton placeholder instead of 'Sign in' while SidebarAccount is suspended", async () => {
     let container!: HTMLElement;
     await act(async () => {
