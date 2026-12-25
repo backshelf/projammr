@@ -51,7 +51,6 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
 import { onInvalidated } from "@/lib/mutation";
 import {
-  clientGetProjectSamples,
   clientGetSession,
   clientGetSessionBranches,
   clientGetSessionCommits,
@@ -83,7 +82,6 @@ import type {
   GetTrack,
   MachinePresence,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -272,9 +270,6 @@ export function TrackStudioDrawer({
     commits: SessionCommit[];
   } | null>(null);
   const [repos, setRepos] = useState<Repo[] | null>(null);
-  const [projectSamples, setProjectSamples] = useState<
-    SampleUsage[] | undefined
-  >(undefined);
   const [loadedOverview, setLoadedOverview] = useState<{
     sessionId: number;
     branch: string;
@@ -291,7 +286,6 @@ export function TrackStudioDrawer({
     sessionId: number;
     branch: string;
   } | null>(null);
-  const [loadedGearFor, setLoadedGearFor] = useState<number | null>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -587,27 +581,6 @@ export function TrackStudioDrawer({
       cancelled = true;
     };
   }, [needAllBranches, activeSessionId, allBranchCommitsState?.sessionId]);
-
-  // Lazy load project samples when Gear & Samples tab opens.
-  useEffect(() => {
-    if (
-      !open ||
-      activeTab !== "gear" ||
-      activeSessionId == null ||
-      loadedGearFor === projectId
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void clientGetProjectSamples(projectId).then((res) => {
-      if (cancelled) return;
-      if (!isActionError(res)) setProjectSamples(res);
-      setLoadedGearFor(projectId);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, activeTab, activeSessionId, projectId, loadedGearFor]);
 
   const currentHref = useMemo(() => {
     const qs = new URLSearchParams(searchParams.toString());
@@ -1636,7 +1609,6 @@ export function TrackStudioDrawer({
                         (session.samples?.length ?? 0) > 0 && (
                           <SessionSamples
                             session={session}
-                            usage={projectSamples}
                             defaults={shell.inventoryDefaults.samples}
                           />
                         )}

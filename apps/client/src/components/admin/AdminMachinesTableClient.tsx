@@ -2,6 +2,7 @@
 
 import { PageLinks } from "@/components/tables/PageLinks";
 import { Input } from "@workspace/ui/components/input";
+import { NativeSelect } from "@workspace/ui/components/native-select";
 import {
   Table,
   TableBody,
@@ -87,17 +88,16 @@ export function AdminMachinesTableClient({
             aria-label="Search machines"
             className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
-          <select
+          <NativeSelect
             value={sort}
             onChange={(event) => setSort(event.target.value as MachineSort)}
             aria-label="Sort machines"
-            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="lastSeen">Last seen</option>
             <option value="name">Name</option>
             <option value="owner">Owner</option>
             <option value="platform">Platform</option>
-          </select>
+          </NativeSelect>
         </div>
       )}
 

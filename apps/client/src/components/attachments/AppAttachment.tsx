@@ -1,43 +1,23 @@
 "use client";
 import { deleteAsset } from "@/actions/assets";
 import { linkTrackAudios } from "@/actions/track-audios";
+import { AssetActionsMenu } from "@/components/attachments/AssetActionsMenu";
 import {
   AssetProvenanceNote,
-  AssetProvenancePopover,
   provenanceLine,
-  useMenuDetails,
 } from "@/components/attachments/AssetProvenance";
 import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
-import { usePlayerActions } from "@/components/music-player/player-hooks";
-import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { imageUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import {
-  DotsVertical,
-  Download as DownloadIcon,
-  File,
-  InfoCircle,
-  Music,
-  MusicPlus,
-  PlayFilled,
-  Trash,
-} from "@backshelf/icons";
+import { File, Music, MusicPlus, Trash } from "@backshelf/icons";
 import type { AttachedAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isAudioFileName } from "@workspace/api/lib/upload";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu";
+import { DropdownMenuItem } from "@workspace/ui/components/dropdown-menu";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { FingerprintMark } from "@workspace/ui/components/fingerprint-mark";
-import { IconButton } from "@workspace/ui/components/icon-button";
-import { rowPlay } from "@workspace/ui/components/table";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import Image from "next/image";
@@ -74,18 +54,10 @@ export const AppAttachment = ({
   trackId?: number | null;
 }) => {
   const canEdit = useProjectRole()?.can("editor") ?? false;
-  const { playNow, playNext, enqueue } = usePlayerActions();
   const format = useFormat();
   const [deleting, setDeleting] = useState(false);
   const [addingAudio, setAddingAudio] = useState(false);
-  const [downloadOpen, setDownloadOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const {
-    detailsOpen,
-    setDetailsOpen,
-    chooseDetails,
-    onMenuOpenChangeComplete,
-  } = useMenuDetails();
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const [noteAnchor, setNoteAnchor] = useState<HTMLElement | null>(null);
   // Set once the menu has opened or Escape was pressed, so focus coming back
   // to the tile from an overlay does not bring the note back with it; cleared
@@ -96,7 +68,6 @@ export const AppAttachment = ({
   const isImage = IMAGE_EXTENSION.test(asset.name);
   const playable = [{ asset, ownerType: attachTo, ownerId: parentId }];
   const busy = deleting || addingAudio;
-  const overlayOpen = menuOpen || detailsOpen || downloadOpen;
   const note = noteQuiet || overlayOpen || deleting ? null : noteAnchor;
 
   const audioTrackId =
@@ -126,7 +97,6 @@ export const AppAttachment = ({
   const deletion = useDeleteGate("attachment", handleDelete);
 
   const handleMenuOpenChange = (open: boolean) => {
-    setMenuOpen(open);
     if (open) setNoteQuiet(true);
   };
 
@@ -199,73 +169,25 @@ export const AppAttachment = ({
           <span className="whitespace-nowrap">{format.bytes(asset.size)}</span>
         </div>
       </div>
-      <DropdownMenu
-        open={menuOpen}
-        onOpenChange={handleMenuOpenChange}
-        onOpenChangeComplete={onMenuOpenChangeComplete}
-      >
-        <div
-          className={cn("group/play flex items-center", rowPlay)}
-          data-active={menuOpen || detailsOpen || undefined}
-        >
-          {isAudio && (
-            <IconButton
-              variant="play"
-              aria-label={`Play ${asset.name}`}
-              onClick={() => playNow(playable)}
+      <AssetActionsMenu
+        asset={asset}
+        playable={playable}
+        triggerDisabled={deleting}
+        onMenuOpenChange={handleMenuOpenChange}
+        onOverlayOpenChange={setOverlayOpen}
+        audioExtraItems={
+          canEdit && audioTrackId != null ? (
+            <DropdownMenuItem
+              disabled={addingAudio}
+              onSelect={handleAddAsTrackAudio}
             >
-              <PlayFilled />
-            </IconButton>
-          )}
-          <AssetProvenancePopover
-            asset={asset}
-            open={detailsOpen}
-            onOpenChange={setDetailsOpen}
-          >
-            <DropdownMenuTrigger asChild>
-              <IconButton
-                aria-label={`Options for ${asset.name}`}
-                disabled={deleting}
-              >
-                <DotsVertical />
-              </IconButton>
-            </DropdownMenuTrigger>
-          </AssetProvenancePopover>
-        </div>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-            <DownloadIcon />
-            Download
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={chooseDetails}>
-            <InfoCircle />
-            Details
-          </DropdownMenuItem>
-          {(isAudio || canEdit) && <DropdownMenuSeparator />}
-          {isAudio && (
-            <>
-              <DropdownMenuItem onSelect={() => playNow(playable)}>
-                Play
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => playNext(playable)}>
-                Play next
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => enqueue(playable)}>
-                Add to queue
-              </DropdownMenuItem>
-              {canEdit && audioTrackId != null && (
-                <DropdownMenuItem
-                  disabled={addingAudio}
-                  onSelect={handleAddAsTrackAudio}
-                >
-                  <MusicPlus />
-                  Add as track audio
-                </DropdownMenuItem>
-              )}
-              {canEdit && <DropdownMenuSeparator />}
-            </>
-          )}
-          {canEdit && (
+              <MusicPlus />
+              Add as track audio
+            </DropdownMenuItem>
+          ) : null
+        }
+        destructiveItem={
+          canEdit ? (
             <DropdownMenuItem
               variant="destructive"
               disabled={deleting}
@@ -274,18 +196,10 @@ export const AppAttachment = ({
               <Trash />
               Delete
             </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <AssetProvenanceNote asset={asset} anchor={note} />
-      <DownloadAssetDialog
-        assetId={asset.id}
-        assetPath={asset.assetPath}
-        fileName={asset.name}
-        allowConvert={isAudio}
-        open={downloadOpen}
-        onOpenChange={setDownloadOpen}
+          ) : null
+        }
       />
+      <AssetProvenanceNote asset={asset} anchor={note} />
       {canEdit && (
         <ConfirmDeleteDialog
           {...deletion.dialog}

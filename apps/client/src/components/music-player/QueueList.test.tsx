@@ -231,13 +231,54 @@ describe("QueueList accessible reordering", () => {
     ]);
   });
 
-  it("uses 44px touch targets for reorder buttons in full queue mode", () => {
-    const { getByRole } = render(<QueueList size="full" />);
-    expect(getByRole("button", { name: "Move two up" }).className).toContain(
-      "size-11"
+  it("uses 44px touch targets and two-row mobile layout in full queue mode while keeping card mode single-row", () => {
+    const { getByRole, unmount } = render(<QueueList size="full" />);
+    const moveTwoUp = getByRole("button", { name: "Move two up" });
+    const moveTwoDown = getByRole("button", { name: "Move two down" });
+    const dragTwo = getByRole("button", { name: "Drag to reorder two" });
+    const controls = moveTwoUp.closest(
+      '[data-slot="reorder-controls"]'
+    ) as HTMLElement;
+    const row = controls.parentElement as HTMLElement;
+    const removeButtons = row.querySelectorAll(
+      'button[aria-label="Remove from queue"]'
     );
-    expect(getByRole("button", { name: "Move two down" }).className).toContain(
-      "size-11"
+
+    expect(moveTwoUp.className).toContain("size-11");
+    expect(moveTwoDown.className).toContain("size-11");
+    expect(dragTwo.className).toContain("size-11");
+    expect(removeButtons[0]?.className).toContain("size-11");
+
+    // Mobile (< sm) uses a two-row grid with ReorderControls on row 2; sm+ returns to single-row flex.
+    expect(row.className).toContain("grid");
+    expect(row.className).toContain("grid-cols-[auto_minmax(0,1fr)_auto]");
+    expect(row.className).toContain("sm:flex");
+    expect(dragTwo.className).toContain("col-start-1");
+    expect(dragTwo.className).toContain("row-start-1");
+    expect(removeButtons[0]?.className).toContain("col-start-3");
+    expect(removeButtons[0]?.className).toContain("row-start-1");
+    expect(controls.className).toContain("row-start-2");
+    expect(controls.className).toContain("col-start-2");
+    expect(controls.className).toContain("coarse:gap-1");
+
+    // Focus restoration continues to work across moves in full queue mode.
+    moveTwoUp.focus();
+    fireEvent.click(moveTwoUp);
+    expect(move).toHaveBeenCalledWith(2, 1);
+    expect(document.activeElement).toBe(
+      getByRole("button", { name: "Move two down" })
     );
+
+    unmount();
+
+    // Card popover size stays single-row flex without two-row grid classes.
+    const cardRender = render(<QueueList size="card" />);
+    const cardControls = cardRender.container.querySelector(
+      '[data-slot="reorder-controls"]'
+    ) as HTMLElement;
+    const cardRow = cardControls.parentElement as HTMLElement;
+    expect(cardRow.className).toContain("flex");
+    expect(cardRow.className).not.toContain("grid-cols-");
+    expect(cardControls.className).not.toContain("row-start-2");
   });
 });

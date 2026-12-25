@@ -1,14 +1,15 @@
 "use client";
 
+import { InlineLoadError } from "@/components/product-linking/InlineLoadError";
 import type { BulkSelection } from "@/entities/api";
 import { clientGetMyProjects, clientPreviewMove } from "@/lib/client-api";
 import { moveEntity } from "@/entities/mutations";
+import { useDialogLoader } from "@/hooks/use-dialog-loader";
 import { useMutate } from "@/hooks/use-mutate";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type {
   DroppedField,
   MoveReport,
-  MyProject,
   TableEntityKind,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -30,7 +31,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { Spinner } from "@workspace/ui/components/spinner";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { priorityFallbackNote } from "./move-report";
@@ -141,8 +142,15 @@ export function MoveToProjectDialog({
   ) => Promise<{ ok: boolean; count?: number } & Partial<MoveReport>>;
   onMoved: (projectId: number) => void;
 }) {
-  const [projects, setProjects] = useState<MyProject[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    status: projectsStatus,
+    data: projects,
+    error: projectsError,
+    retry: retryProjects,
+  } = useDialogLoader(clientGetMyProjects, {
+    enabled: open,
+    fallbackError: "Could not load projects.",
+  });
   const [targetId, setTargetId] = useState<string>("");
   const [preview, setPreview] = useState<MovePreviewState | null>(null);
   const [moving, setMoving] = useState(false);
@@ -177,25 +185,6 @@ export function MoveToProjectDialog({
   };
   const checking =
     preview?.targetId === targetId && preview.state === "checking";
-
-  useEffect(() => {
-    if (!open || projects !== null) return;
-
-    let cancelled = false;
-    void clientGetMyProjects()
-      .then((result) => {
-        if (cancelled) return;
-        if (isActionError(result)) setLoadError(result.error);
-        else setProjects(result);
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError("Could not load projects");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, projects]);
 
   const targets = useMemo(
     () => movableTargets(projects ?? [], currentProjectId),
@@ -277,7 +266,9 @@ export function MoveToProjectDialog({
           <Select
             value={targetId}
             onValueChange={(next) => chooseTarget(String(next))}
-            disabled={moving || targets.length === 0}
+            disabled={
+              moving || projectsStatus !== "ready" || targets.length === 0
+            }
             items={targets.map((project) => ({
               value: String(project.id),
               label: project.name,
@@ -286,9 +277,11 @@ export function MoveToProjectDialog({
             <SelectTrigger id="move-target-project" className="w-full">
               <SelectValue
                 placeholder={
-                  projects === null && loadError === null
-                    ? "Loading projects…"
-                    : "Choose a project"
+                  projectsStatus === "error"
+                    ? "Could not load projects"
+                    : projectsStatus !== "ready"
+                      ? "Loading projects…"
+                      : "Choose a project"
                 }
               />
             </SelectTrigger>
@@ -300,12 +293,19 @@ export function MoveToProjectDialog({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-small text-ink-soft" aria-live="polite">
-            {loadError ??
-              (projects !== null && targets.length === 0
+          {projectsStatus === "error" ? (
+            <InlineLoadError
+              message={projectsError ?? "Could not load projects."}
+              onRetry={retryProjects}
+              className="mt-1"
+            />
+          ) : (
+            <p className="text-small text-ink-soft" aria-live="polite">
+              {projectsStatus === "ready" && targets.length === 0
                 ? "You are not in another project to move this to."
-                : "")}
-          </p>
+                : ""}
+            </p>
+          )}
         </div>
 
         {preview?.targetId === targetId && (

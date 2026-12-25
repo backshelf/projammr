@@ -17,8 +17,9 @@ import { positiveInt4 } from "../../lib/http.js";
 import { db, type Tx } from "../../db/index.js";
 import { sessionArchived } from "../../db/queries/session-archive.js";
 import {
-  replaceSessionSamples,
   heldSampleObjects,
+  otherSessionCountsForSamples,
+  replaceSessionSamples,
   samplesForSessions,
 } from "../../db/queries/session-samples.js";
 import { recordActivityDiffs } from "../../db/queries/activity.js";
@@ -39,6 +40,7 @@ import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
+  createConcurrencyLimiter,
   deleteSelected,
   facetCounts,
   type Facets,
@@ -57,6 +59,7 @@ import {
   selectionNumber,
   selectionScope,
   selectionString,
+  settleAll,
   sortTerm,
   type TableJoin,
   withJoins,
@@ -484,13 +487,16 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
   openOn: openOnSchema,
   /**
    * The samples the session file references, in the file's order, each with
-   * whether the hub holds its bytes.
+   * whether the hub holds its bytes and how many other sets in the project
+   * reference the same path.
    */
   samples: z.array(
     sessionSampleSchema.extend({
       held: z.boolean(),
       /** The object id `GET /samples/:hash` serves it by, when held. */
       object: z.string().nullable(),
+      /** How many other sessions in this project reference this sample path. */
+      otherSessions: z.number().int().nonnegative(),
     })
   ),
   /** How many saves the session has recorded, independent of `saves`' page size. */
@@ -503,15 +509,30 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
 
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
 
-/** The session's samples, each marked with whether its repo holds the bytes. */
-async function samplesWithHeld(sessionId: number, repoId: number | null) {
+/**
+ * The session's samples, each marked with whether its repo holds the bytes
+ * and how many other sessions in the project reference the same path.
+ */
+async function samplesWithHeld(
+  sessionId: number,
+  projectId: number,
+  repoId: number | null
+) {
   const samples = (await samplesForSessions([sessionId])).get(sessionId) ?? [];
   if (samples.length === 0) return [];
-  const held = await heldSampleObjects(sessionId, repoId);
+  const [held, otherSessions] = await Promise.all([
+    heldSampleObjects(sessionId, repoId),
+    otherSessionCountsForSamples(
+      projectId,
+      sessionId,
+      samples.map((s) => s.path)
+    ),
+  ]);
   return samples.map((sample) => ({
     ...sample,
     held: held.has(sample.path),
     object: held.get(sample.path) ?? null,
+    otherSessions: otherSessions.get(sample.path) ?? 0,
   }));
 }
 
@@ -548,7 +569,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
       openOnFor(sessionId),
       getEntityLabels("session", sessionId),
       artworkForSession(result),
-      samplesWithHeld(sessionId, result.repoId),
+      samplesWithHeld(sessionId, result.projectId, result.repoId),
       getSessionHistory(sessionId),
       activeBranchName(result.currentBranchId),
     ]);
@@ -966,97 +987,123 @@ export async function getSessionsPage(
     return idRows.map((r) => r.id);
   };
 
-  // The total and the id page read the same `where` but neither needs the
-  // other's result, so they go out together.
-  const [ids, countRows] = await Promise.all([
-    pageIds(),
-    db.select({ value: count() }).from(sessions).where(where),
+  // Facet counts and group summaries depend only on the filter predicates and
+  // group spec, so start them alongside page selection under a bounded
+  // concurrency cap while the row pipeline runs in parallel.
+  const limit = createConcurrencyLimiter();
+  const sideQueries = settleAll([
+    limit(() =>
+      facetCounts(
+        sessions.daw,
+        sessions,
+        and(
+          base,
+          qFilter,
+          priorityFilter,
+          trackFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        sessions.priorityId,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          trackFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        sessions.trackId,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          priorityFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        inDitSql,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          priorityFilter,
+          trackFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    group
+      ? limit(() => groupSummaries(sessions, group, where))
+      : Promise.resolve([]),
   ]);
-  const rowCount = countRows[0]?.value ?? 0;
-  // See `listSessionSchema`: the track column links the parent's title and the
-  // collection column links each release it belongs to, so the parent track is
-  // carried as those names rather than as a whole row.
-  const hydrated = await hydratePage(ids, (ids) =>
-    db.query.sessions.findMany({
-      where: { id: { in: ids } },
-      columns: {
-        notes: false,
-        notesText: false,
-        structure: false,
-      },
-      with: {
-        priority: { columns: priorityLevelColumns },
-        track: {
-          columns: { id: true, title: true, archivedAt: true },
-          with: { collections: { columns: { id: true, title: true } } },
-        },
-      },
-    })
-  );
-  const hydratedIds = hydrated.map((r) => r.id);
-  const [labelsBySession, statsBySession] = await Promise.all([
-    getEntityLabelsBatch("session", hydratedIds),
-    sessionSaveStats(hydratedIds),
-  ]);
-  const rows = hydrated.map(({ track, ...row }) => ({
-    ...row,
-    track: track
-      ? { id: track.id, title: track.title, collections: track.collections }
-      : null,
-    labels: labelsBySession.get(row.id) ?? [],
-    archived: track?.archivedAt != null,
-    inDit: row.repoId != null,
-    lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
-    saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
-  }));
 
-  const [daw, priority, track, inDit] = await Promise.all([
-    facetCounts(
-      sessions.daw,
-      sessions,
-      and(
-        base,
-        qFilter,
-        priorityFilter,
-        trackFilter,
-        inDitFilter,
-        unassignedFilter
-      )
-    ),
-    facetCounts(
-      sessions.priorityId,
-      sessions,
-      and(base, qFilter, dawFilter, trackFilter, inDitFilter, unassignedFilter)
-    ),
-    facetCounts(
-      sessions.trackId,
-      sessions,
-      and(
-        base,
-        qFilter,
-        dawFilter,
-        priorityFilter,
-        inDitFilter,
-        unassignedFilter
-      )
-    ),
-    facetCounts(
-      inDitSql,
-      sessions,
-      and(
-        base,
-        qFilter,
-        dawFilter,
-        priorityFilter,
-        trackFilter,
-        unassignedFilter
-      )
-    ),
-  ]);
+  const rowPipeline = (async () => {
+    // The total and the id page read the same `where` but neither needs the
+    // other's result, so they go out together.
+    const [ids, countRows] = await settleAll([
+      pageIds(),
+      db.select({ value: count() }).from(sessions).where(where),
+    ]);
+    const rowCount = countRows[0]?.value ?? 0;
+    // See `listSessionSchema`: the track column links the parent's title and the
+    // collection column links each release it belongs to, so the parent track is
+    // carried as those names rather than as a whole row.
+    const hydrated = await hydratePage(ids, (ids) =>
+      db.query.sessions.findMany({
+        where: { id: { in: ids } },
+        columns: {
+          notes: false,
+          notesText: false,
+          structure: false,
+        },
+        with: {
+          priority: { columns: priorityLevelColumns },
+          track: {
+            columns: { id: true, title: true, archivedAt: true },
+            with: { collections: { columns: { id: true, title: true } } },
+          },
+        },
+      })
+    );
+    const hydratedIds = hydrated.map((r) => r.id);
+    const [labelsBySession, statsBySession] = await settleAll([
+      getEntityLabelsBatch("session", hydratedIds),
+      sessionSaveStats(hydratedIds),
+    ]);
+    const rows = hydrated.map(({ track, ...row }) => ({
+      ...row,
+      track: track
+        ? { id: track.id, title: track.title, collections: track.collections }
+        : null,
+      labels: labelsBySession.get(row.id) ?? [],
+      archived: track?.archivedAt != null,
+      inDit: row.repoId != null,
+      lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
+      saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
+    }));
+    return { rows, rowCount };
+  })();
+
+  const [{ rows, rowCount }, [daw, priority, track, inDit, groups]] =
+    await settleAll([rowPipeline, sideQueries]);
 
   const facets: Facets = { daw, priority, track, inDit };
-
-  const groups = group ? await groupSummaries(sessions, group, where) : [];
 
   return { rows, rowCount, page, pageSize, facets, groups };
 }

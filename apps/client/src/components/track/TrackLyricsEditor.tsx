@@ -41,15 +41,15 @@ export function TrackLyricsEditor({
       }
     >
       <Arrive>
-        <DeferredLyricsGate>
-          <NoteEditor
-            {...source}
-            surface={"track"}
-            layout={({ status, menu, editor }) => (
+        <NoteEditor
+          {...source}
+          surface={"track"}
+          layout={({ status, menu, editAction, editing, editor }) => (
+            <DeferredLyricsGate active={editing}>
               <CollapsibleSection
                 label={"LYRICS"}
                 prominence={"primary"}
-                keepMounted
+                keepMounted={editing}
                 action={
                   <div className={"flex items-center gap-2"}>
                     {author && (
@@ -58,6 +58,7 @@ export function TrackLyricsEditor({
                       </span>
                     )}
                     {!note && <LinkNoteAction trackId={trackId} />}
+                    {editAction}
                     {status}
                     {menu}
                   </div>
@@ -65,9 +66,9 @@ export function TrackLyricsEditor({
               >
                 {editor}
               </CollapsibleSection>
-            )}
-          />
-        </DeferredLyricsGate>
+            </DeferredLyricsGate>
+          )}
+        />
       </Arrive>
     </EmptySection>
   );

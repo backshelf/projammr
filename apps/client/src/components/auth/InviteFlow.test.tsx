@@ -72,6 +72,12 @@ mock.module("next/navigation", () => ({
 mock.module("sonner", () => ({
   toast: Object.assign(mock(), { success: mock(), error: mock() }),
 }));
+mock.module("@/components/dock/TopStrip", () => ({
+  TopStrip: ({ back }: { back?: boolean }) => (
+    <div data-testid="top-strip" data-back={String(Boolean(back))} />
+  ),
+  TopStripFallback: () => <div data-testid="top-strip-fallback" />,
+}));
 
 const { default: InviteFlow } = await import("./InviteFlow");
 const { SignInPrompt } = await import("./SignInPrompt");
@@ -176,12 +182,17 @@ describe("InviteFlow signed out", () => {
 });
 
 describe("InviteFlow signed in", () => {
-  it("renders Accept in place of the forms", () => {
+  it("renders Accept in place of the forms with a Back to projects link", () => {
     renderFlow(true);
 
     expect(
       screen.getByRole("button", { name: "Accept invite" })
     ).not.toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
     expect(screen.queryAllByRole("tab")).toEqual([]);
   });
 
@@ -202,6 +213,11 @@ describe("InviteFlow signed in", () => {
     renderFlow(true, "other@example.com");
 
     expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
     expect(screen.getAllByText("other@example.com").length).toBeGreaterThan(0);
     expect(screen.getAllByText("grace@example.com").length).toBeGreaterThan(0);
 
@@ -318,5 +334,116 @@ describe("the invite page", () => {
     expect(
       screen.getByText("Ada invited you to Night Drive as an editor.")
     ).not.toBeNull();
+    expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(
+      "true"
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
+  });
+
+  it("omits TopStrip and /projects links when signed out on active, invalid, accepted, and expired invites", async () => {
+    await renderPage();
+    expect(screen.queryByTestId("top-strip")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to projects" })).toBeNull();
+    cleanup();
+
+    getInvitePreview.mockResolvedValueOnce({ error: "Not found", status: 404 });
+    await renderPage();
+    expect(screen.queryByTestId("top-strip")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to projects" })).toBeNull();
+    cleanup();
+
+    getInvitePreview.mockResolvedValueOnce({
+      projectName: "Night Drive",
+      invitedByName: "Ada",
+      role: "editor",
+      email: "grace@example.com",
+      accepted: true,
+      expired: false,
+    });
+    await renderPage();
+    expect(screen.queryByTestId("top-strip")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to projects" })).toBeNull();
+    cleanup();
+
+    getInvitePreview.mockResolvedValueOnce({
+      projectName: "Night Drive",
+      invitedByName: "Ada",
+      role: "editor",
+      email: "grace@example.com",
+      accepted: false,
+      expired: true,
+    });
+    await renderPage();
+    expect(screen.queryByTestId("top-strip")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to projects" })).toBeNull();
+  });
+
+  it("shows TopStrip back and a Back to projects link on invalid, accepted, and expired invites when signed in", async () => {
+    currentSession = {
+      kind: "member",
+      user: {
+        id: "user-1",
+        name: "Grace",
+        email: "grace@example.com",
+        isAnonymous: false,
+      } as Extract<SessionState, { kind: "member" }>["user"],
+      session: { id: "sess-2" } as Extract<
+        SessionState,
+        { kind: "member" }
+      >["session"],
+    };
+
+    getInvitePreview.mockResolvedValueOnce({ error: "Not found", status: 404 });
+    await renderPage();
+    expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(
+      "true"
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
+    cleanup();
+
+    getInvitePreview.mockResolvedValueOnce({
+      projectName: "Night Drive",
+      invitedByName: "Ada",
+      role: "editor",
+      email: "grace@example.com",
+      accepted: true,
+      expired: false,
+    });
+    await renderPage();
+    expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(
+      "true"
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
+    cleanup();
+
+    getInvitePreview.mockResolvedValueOnce({
+      projectName: "Night Drive",
+      invitedByName: "Ada",
+      role: "editor",
+      email: "grace@example.com",
+      accepted: false,
+      expired: true,
+    });
+    await renderPage();
+    expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(
+      "true"
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Back to projects" })
+        .getAttribute("href")
+    ).toBe("/projects");
   });
 });

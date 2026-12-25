@@ -16,7 +16,10 @@ import {
  * this container enters the viewport with the Studio drawer closed (`?studio=`
  * absent), or receives focus directly.
  */
-export function DeferredLyricsGate({ children }: PropsWithChildren) {
+export function DeferredLyricsGate({
+  active = false,
+  children,
+}: PropsWithChildren<{ active?: boolean }>) {
   const searchParams = useSearchParams();
   const studioOpen = searchParams?.get("studio") != null;
 
@@ -55,10 +58,10 @@ export function DeferredLyricsGate({ children }: PropsWithChildren) {
   }, [container]);
 
   useEffect(() => {
-    if (inView && !studioOpen) {
+    if (active || (inView && !studioOpen)) {
       deferred?.activate();
     }
-  }, [inView, studioOpen, deferred]);
+  }, [active, inView, studioOpen, deferred]);
 
   const content = (
     <div ref={setContainer} onFocusCapture={() => deferred?.activate()}>
