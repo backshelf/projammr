@@ -71,6 +71,7 @@ export function HubNav({
               <div className="flex items-center justify-between gap-2">
                 <AppLink
                   href={section.href}
+                  prefetch="intent"
                   onClick={onNavigate}
                   aria-current={open && !place.entry ? "page" : undefined}
                   className={cn(
@@ -117,6 +118,7 @@ export function HubNav({
                       <li key={entry.id}>
                         <AppLink
                           href={entry.href}
+                          prefetch="intent"
                           onClick={onNavigate}
                           aria-current={here ? "page" : undefined}
                           className={cn(

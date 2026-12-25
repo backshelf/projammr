@@ -15,6 +15,7 @@ import {
 } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy } from "@/lib/policies/provider";
+import { Skeleton } from "@workspace/ui/components/skeleton";
 import { formatSeconds } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -104,6 +105,7 @@ export function StripRow({
   eyebrow,
   footer,
   hideHeader = false,
+  hoverEnabled = true,
   formatHoverReadout,
   onHoverFrame,
   live = false,
@@ -121,6 +123,8 @@ export function StripRow({
   footer?: ReactNode;
   /** Omit the row's label bar when a single-strip bay header already names it. */
   hideHeader?: boolean;
+  /** Disable hover ghost/readout updates while the strip's data is not ready. */
+  hoverEnabled?: boolean;
   formatHoverReadout?: (hover: TimelineHover) => string;
   onHoverFrame?: (hover: TimelineHover | null) => void;
   /** Used when rendered standalone outside `MeasureStack` (e.g. `CompareChangeStrip`). */
@@ -141,12 +145,13 @@ export function StripRow({
     onSeek,
     surfaceRef: sliderRef,
     onHoverFrame: (hover) => {
+      const activeHover = hoverEnabled ? hover : null;
       applyTimelineHover(
         { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
-        hover,
+        activeHover,
         formatHoverReadout
       );
-      onHoverFrame?.(hover);
+      onHoverFrame?.(activeHover);
     },
   });
 
@@ -232,15 +237,99 @@ export function StripRow({
               />
             )}
           </div>
-          <TimelineHoverGhost
-            ghostRef={hoverGhostRef}
-            pillRef={hoverPillRef}
-            dragPos={dragPos}
-            formatReadout={formatHoverReadout}
-          />
+          {hoverEnabled && (
+            <TimelineHoverGhost
+              ghostRef={hoverGhostRef}
+              pillRef={hoverPillRef}
+              dragPos={dragPos}
+              formatReadout={formatHoverReadout}
+            />
+          )}
         </div>
       </div>
       {footer && <div className={cn("mt-1.5", padX)}>{footer}</div>}
+    </div>
+  );
+}
+
+/**
+ * Reserved-height fallback row for a toggled analysis strip while its data is
+ * loading, unavailable, or failed. Keeps the strip header visible and matches
+ * the rendered strip's height so arriving data causes zero layout shift.
+ */
+export function StripStatusRow({
+  label,
+  status,
+  heightClassName,
+  loadingMessage,
+  unavailableMessage,
+  errorMessage,
+  onRetry,
+  hideHeader = false,
+}: {
+  label: string;
+  status: "loading" | "unavailable" | "error";
+  heightClassName: string;
+  loadingMessage: string;
+  unavailableMessage?: string;
+  errorMessage?: string | null;
+  onRetry?: () => void;
+  hideHeader?: boolean;
+}) {
+  return (
+    <div
+      data-slot="strip-status-row"
+      data-status={status}
+      className="border-t border-rule py-2.5 first:border-t-0"
+    >
+      {!hideHeader && (
+        <div className="mb-1.5 flex h-4 items-center justify-between gap-2 px-3">
+          <span className={cn(LABEL, "min-w-0 truncate text-ink-soft")}>
+            {label}
+          </span>
+        </div>
+      )}
+      <div className="px-3">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy={status === "loading" ? true : undefined}
+          className={cn(
+            "relative flex items-center justify-center overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)]",
+            heightClassName
+          )}
+        >
+          {status === "loading" && (
+            <>
+              <Skeleton className="absolute inset-0 size-full rounded-none" />
+              <span className="relative z-10 font-mono text-micro text-ink-soft">
+                {loadingMessage}
+              </span>
+            </>
+          )}
+          {status === "unavailable" && (
+            <span className="px-3 font-mono text-micro text-ink-faint">
+              {unavailableMessage ?? "Not available for this version"}
+            </span>
+          )}
+          {status === "error" && (
+            <div className="flex items-center gap-3 px-3">
+              <span className="font-mono text-micro text-danger">
+                {errorMessage ?? "Could not load strip"}
+              </span>
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="cursor-pointer rounded-sm border border-rule bg-paper-sunk px-2.5 py-1 font-mono text-micro text-ink-soft motion-ink hover:border-ink-faint hover:text-ink"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

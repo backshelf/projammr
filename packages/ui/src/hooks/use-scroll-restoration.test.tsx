@@ -433,4 +433,37 @@ describe("useScrollRestoration", () => {
     expect(stamp()!.length).toBeGreaterThan(0);
     expect(second).toBeTruthy();
   });
+
+  it("cancels pending restoration in capture phase even when a descendant stops wheel propagation", async () => {
+    await scrollTo(mount(), 500);
+    cleanup();
+
+    page.scrollHeight = 900;
+    const { container } = render(
+      <ScrollRoot>
+        <div data-testid="wrapper">
+          <div data-testid="inner">{"canvas"}</div>
+        </div>
+      </ScrollRoot>
+    );
+    const root = container.firstElementChild as HTMLElement;
+    const wrapper = container.querySelector<HTMLElement>(
+      '[data-testid="wrapper"]'
+    )!;
+    const inner = container.querySelector<HTMLElement>(
+      '[data-testid="inner"]'
+    )!;
+    expect(root.scrollTop).toBe(100);
+
+    wrapper.addEventListener("wheel", (event) => event.stopPropagation(), {
+      capture: true,
+      passive: true,
+    });
+
+    inner.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })
+    );
+    growTo(2000);
+    expect(root.scrollTop).toBe(100);
+  });
 });

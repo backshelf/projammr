@@ -9,7 +9,6 @@ import {
   type PlayerSide,
   type PlayerSlot,
 } from "@/lib/dsp/processor-protocol";
-import { loadProcessor } from "@/lib/dsp/processor-module";
 import type { LoudnessHop } from "@workspace/dsp/analysis";
 import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 
@@ -251,6 +250,12 @@ async function attachMeters(
   events: AudioEngineEvents,
   isActive: () => boolean
 ) {
+  let loadProcessor: typeof import("@/lib/dsp/processor-module").loadProcessor;
+  try {
+    ({ loadProcessor } = await import("@/lib/dsp/processor-module"));
+  } catch {
+    return;
+  }
   const processor = await loadProcessor(graph.ctx);
   if (!processor.ok) return;
   const { module } = processor;

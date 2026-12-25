@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, or } from "drizzle-orm";
+import { and, eq, getColumns, or } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../index.js";
@@ -106,7 +106,7 @@ async function relationRow(
 ): Promise<TrackRelationRow | undefined> {
   const [row] = await db
     .select({
-      ...getTableColumns(trackRelations),
+      ...getColumns(trackRelations),
       relationType: {
         id: trackRelationTypes.id,
         name: trackRelationTypes.name,
