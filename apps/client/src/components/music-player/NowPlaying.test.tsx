@@ -334,6 +334,37 @@ describe("the player pane on a small screen", () => {
   });
 });
 
+describe("the loudness block on a touchscreen", () => {
+  const matchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = matchMedia;
+  });
+
+  it("gives the measured level instead of live readouts that could never move", () => {
+    mockNowPlayingView = "player";
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+
+    const view = render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.queryByText("Peak")).toBeNull();
+    expect(screen.getByText(/^.14\.0$/)).toBeTruthy();
+
+    view.rerender(
+      <Wrapper current={TRACK} routed>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.getByText("Peak")).toBeTruthy();
+  });
+});
+
 describe("showsRoutedNotice", () => {
   it("distinguishes Lab live from analysisOnTouch and stays silent on fine pointers or unrouted playback", () => {
     expect(showsRoutedNotice(false, true, false)).toBeNull();

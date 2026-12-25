@@ -13,7 +13,7 @@ import {
 } from "@/components/music-player/player-store";
 import { labSummary } from "@/lib/dsp/bounce-name";
 import { heardLab, labAlters } from "@/lib/dsp/lab-settings";
-import { useLabPolicy } from "@/lib/policies/provider";
+import { useLabPolicy, usePlaybackPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
 import { artVarsFromAccent, type ArtVars } from "@workspace/ui/lib/art";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -268,6 +268,18 @@ export const useAnalysis = (wanted = true) => {
   useEffect(() => {
     if (wanted) requestAnalysis();
   }, [wanted, requestAnalysis]);
+};
+
+/**
+ * Whether playing audio has live levels to show. On a touchscreen it does only
+ * while the playback policy allows live analysis, or something else (the Lab)
+ * already routes playback; a meter shows what was measured instead.
+ */
+export const useMetered = () => {
+  const coarse = useCoarsePointer();
+  const routed = useRouted();
+  const { analysisOnTouch } = usePlaybackPolicy();
+  return !coarse || routed || analysisOnTouch;
 };
 
 const selectLabLive = (s: PlayerSnapshot) => s.lab.phase === "live";

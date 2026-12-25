@@ -871,7 +871,8 @@ right, the rails leave it uncaptioned with `Peak` pushed right. During an A/B co
 version (`B v1`) lead the figures and the inaudible side draws as an `ink/30` needle. The levels come from an AudioWorklet that
 measures each source before its gain (BS.1770 K-weighting, R 128's 400ms and 3s windows), so a loudness-matched
 comparison still shows the masters' real difference. Measuring means routing playback through Web Audio, and a
-phone will not play with the screen off once it is routed, so the player only starts measuring for a surface the
+phone will not play with the screen off once it is routed, so there the row gives the stored `LUFS` figure unless live
+analysis on touch is on. Elsewhere the player only starts measuring for a surface the
 listener has opened: the now-playing sheet and an A/B comparison. A scale on an entity page, and the room's
 breath, show the live level when the sheet has already asked and rest at the stored figure when it has not. The block opens in height rather than appearing, and under
 reduced motion only the figures move. The now-playing sheet shows the same scale under the identity, in the
