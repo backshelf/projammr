@@ -120,7 +120,7 @@ function VersionOverflowMenu({
             <DotsVertical aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="w-auto">
           {onUpload && (
             <>
               <DropdownMenuItem onSelect={onUpload}>
