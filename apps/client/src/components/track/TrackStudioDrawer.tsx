@@ -586,8 +586,9 @@ export function TrackStudioDrawer({
   // Load history saves and branch commits in parallel with session detail / branches.
   // History loads up to 500 slim saves and commits without `meta` (carrying
   // server-computed summary chips) into separate state so switching back to
-  // Overview keeps full metadata without re-fetching. Failed reads never populate
-  // `loadedHistoryRef`, so retrying or revisiting the tab fetches fresh data.
+  // Overview keeps full metadata without re-fetching. `historyFetch` holds one
+  // result, so `loadedHistoryRef` is cleared as each read starts and set only when
+  // it succeeds: it never names a branch whose result has been replaced.
   useEffect(() => {
     if (!open || activeSessionId == null || !needFullHistory) return;
     const prevLoaded = loadedHistoryRef.current;
@@ -599,6 +600,7 @@ export function TrackStudioDrawer({
     }
 
     let cancelled = false;
+    loadedHistoryRef.current = null;
     const key = `${activeSessionId}:${activeBranchName}`;
     void Promise.all([
       clientGetSessionSaves(activeSessionId, HISTORY_SAVES_LIMIT),
@@ -639,8 +641,8 @@ export function TrackStudioDrawer({
   ]);
 
   // Overview loads 8 saves with full `meta` on the default branch (100 when a
-  // specific branch is requested) for `resolveBranchSessionView`. Failed reads
-  // never populate `loadedOverviewRef`.
+  // specific branch is requested) for `resolveBranchSessionView`.
+  // `loadedOverviewRef` follows `loadedHistoryRef`'s rule.
   useEffect(() => {
     if (!open || activeSessionId == null || needFullHistory) return;
     const prevLoaded = loadedOverviewRef.current;
@@ -652,6 +654,7 @@ export function TrackStudioDrawer({
     }
 
     let cancelled = false;
+    loadedOverviewRef.current = null;
     const key = `${activeSessionId}:${activeBranchName}`;
     const isRequestedBranch = Boolean(requestedBranch?.trim());
     void Promise.all([
@@ -708,6 +711,7 @@ export function TrackStudioDrawer({
     if (loadedAllBranchCommitsForRef.current === activeSessionId) return;
 
     let cancelled = false;
+    loadedAllBranchCommitsForRef.current = null;
     void clientGetSessionCommits(activeSessionId, { limit: MOST_COMMITS })
       .then((allCommitsRes) => {
         if (cancelled) return;

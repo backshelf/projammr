@@ -2057,6 +2057,89 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
+  for (const { tab, errorText, loaded } of [
+    {
+      tab: "history",
+      errorText: "Couldn't load session history.",
+      loaded: "added strings",
+    },
+    {
+      tab: "overview",
+      errorText: "Couldn't load recent saves and commits.",
+      loaded: /2 Strings/,
+    },
+  ]) {
+    it(`reloads ${tab} for a branch that loaded before another branch's read failed`, async () => {
+      const branches = ["main", "alt"].map((name, index) => ({
+        id: index + 1,
+        name,
+        headCommitHash: "deadbeef1234",
+        isCurrent: index === 0,
+        lastCommitAt: "2026-09-14T10:05:00.000Z",
+        lastSaveAt: "2026-09-14T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 3,
+      })) satisfies SessionBranch[];
+      const branchReads: string[] = [];
+      getSessionBranchesMock.mockImplementation(async () => branches);
+      getSessionSavesMock.mockImplementation(async () =>
+        mockSaves.map((save) => ({ ...save, branch: "alt" }))
+      );
+      getSessionCommitsMock.mockImplementation(
+        async (_id?: number, opts?: { branch?: string }) => {
+          if (opts?.branch) branchReads.push(opts.branch);
+          if (opts?.branch === "main") {
+            return {
+              error: "Database unavailable",
+              status: 503,
+            } as unknown as SessionCommit[];
+          }
+          return MOCK_COMMITS;
+        }
+      );
+
+      try {
+        const { rerender } = renderDrawer({
+          search: `studio=${tab}&session=812&branch=alt`,
+        });
+        const showBranch = async (branch: string) => {
+          currentSearch = `studio=${tab}&session=812&branch=${branch}`;
+          await act(async () => {
+            rerender(
+              <TrackStudioDrawer
+                projectId={5}
+                trackId={10}
+                trackTitle="Nightfall"
+                studio={STUDIO_PROP}
+                canEdit={true}
+                viewerId="u1"
+              />
+            );
+          });
+        };
+        await waitFor(() => {
+          expect(screen.getAllByText(loaded).length).toBeGreaterThan(0);
+        });
+
+        await showBranch("main");
+        await waitFor(() => {
+          expect(screen.getByText(errorText)).toBeTruthy();
+        });
+
+        await showBranch("alt");
+        await waitFor(() => {
+          expect(screen.getAllByText(loaded).length).toBeGreaterThan(0);
+        });
+        expect(screen.queryByText(errorText)).toBeNull();
+        expect(branchReads.at(-1)).toBe("alt");
+      } finally {
+        getSessionBranchesMock.mockImplementation(async () => []);
+        getSessionSavesMock.mockImplementation(async () => mockSaves);
+        getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
+      }
+    });
+  }
+
   it("does not cache failed History reads so switching away and returning automatically retries", async () => {
     getSessionSavesMock
       .mockImplementationOnce(
