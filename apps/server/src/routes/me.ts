@@ -152,7 +152,7 @@ const joinedSchema = z.object({ projectId: z.number().int() });
 app.get(
   "/invites",
   describe(
-    "The open invites sent to the signed-in user's address, for projects they are not in. An address nobody has verified counts only while the account has not changed since the invite was sent.",
+    "The open invites sent to the signed-in user's address, for projects they are not in. An address nobody has verified counts only for an account that is in a project with whoever sent the invite and has not changed since.",
     { schema: receivedInvitesSchema, description: "Invites fetched" }
   ),
   async (c) =>

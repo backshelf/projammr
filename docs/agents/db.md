@@ -806,7 +806,8 @@ duplicates`; the removal runs `deleteAssetsInProject`'s delete inside its own tr
   rank-checks the inviter via `assertMayGrant`); `acceptInvite(token, userId)` — existence/expiry/accepted checks run inside a transaction with
   `FOR UPDATE` on the invite row, so a double-accept race 409s instead of double-joining; `deleteInvite`/`listInvites`
   (an admin's reach the whole project, anyone else's their own invites); `listReceivedInvites`/`acceptReceivedInvite`/
-  `declineReceivedInvite`, the invitee's side in the app;
+  `declineReceivedInvite`, the invitee's side in the app, all three over `receivedInvites`, which counts an unverified address only for an
+  account that shares a project with the inviter;
   `hasOpenInviteFor(email, executor?)` — whether an unexpired, unaccepted invite names that address
   (case-insensitive), which is what admits an invitee on a closed instance.
 - **instance-users.ts** — the admin account surface, see **Instance accounts** above. `listInstanceUsers`,

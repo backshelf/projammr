@@ -2,6 +2,7 @@ import { INVITE_ROLES } from "@workspace/settings/groups/project-sharing";
 import {
   and,
   eq,
+  exists,
   getColumns,
   gt,
   gte,
@@ -348,11 +349,23 @@ export const receivedInviteSchema = z.object({
  * The open invites a signed-in user may answer without their link. Holding the
  * link proves an invite was meant for its bearer; here the account's address
  * has to. A verified one does. On an instance that verifies none, anyone can
- * claim an address, so the account must not have changed since the invite was
- * last sent: nobody can take an address in order to find what was sent to it.
+ * claim an address, before an invite to it as well as after. So the account
+ * must already be known to whoever sent the invite, by a project both are in
+ * now, and must not have changed since. Anyone else needs the link.
  */
 async function receivedInvites(userId: string) {
   const invitee = alias(users, "invitee");
+  const theirs = alias(members, "theirs");
+  const inviters = alias(members, "inviters");
+  const sharesProjectWithInviter = exists(
+    db
+      .select({ id: theirs.id })
+      .from(theirs)
+      .innerJoin(inviters, eq(inviters.projectId, theirs.projectId))
+      .where(
+        and(eq(theirs.userId, userId), eq(inviters.userId, invites.invitedBy))
+      )
+  );
   return db
     .select({
       id: invites.id,
@@ -371,7 +384,10 @@ async function receivedInvites(userId: string) {
         sql`lower(${invitee.email}) = lower(${invites.email})`,
         or(
           eq(invitee.emailVerified, true),
-          lte(invitee.updatedAt, invites.updatedAt)
+          and(
+            lte(invitee.updatedAt, invites.updatedAt),
+            sharesProjectWithInviter
+          )
         )
       )
     )
