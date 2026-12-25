@@ -207,6 +207,7 @@ export default async function RootLayout({
                     <SettingsFormatProvider
                       prefs={format.prefs}
                       zone={format.zone}
+                      renderedAt={format.renderedAt}
                     >
                       <SettingsToaster />
                       <KeyboardInsetSync />

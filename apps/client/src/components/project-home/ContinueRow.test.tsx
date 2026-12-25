@@ -15,7 +15,7 @@ afterEach(cleanup);
 type Work = ProjectToday["recentWork"][number];
 const draw = (work: Partial<Work>) =>
   render(
-    <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC">
+    <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC" renderedAt={0}>
       <ContinueRow
         projectId={5}
         work={{

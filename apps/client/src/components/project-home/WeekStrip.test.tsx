@@ -24,7 +24,7 @@ const dayAgo = (days: number, saves: number) =>
 const draw = (lastSave: ProjectToday["lastSave"]) =>
   act(async () => {
     render(
-      <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC">
+      <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC" renderedAt={0}>
         <WeekStrip
           projectId={5}
           today={Promise.resolve({ lastSave } as ProjectToday)}

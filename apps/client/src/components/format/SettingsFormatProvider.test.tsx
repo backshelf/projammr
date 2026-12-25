@@ -20,10 +20,18 @@ describe("SettingsFormatProvider", () => {
   it("scopes formatting to the nested project store and reacts to live updates without affecting outer providers", () => {
     const page = (settings: typeof DEFAULT_EFFECTIVE_SETTINGS) => (
       <SettingsProvider initial={DEFAULT_EFFECTIVE_SETTINGS} userId="u1">
-        <SettingsFormatProvider prefs={DEFAULT_FORMAT_PREFS} zone={"UTC"}>
+        <SettingsFormatProvider
+          prefs={DEFAULT_FORMAT_PREFS}
+          zone={"UTC"}
+          renderedAt={0}
+        >
           <Probe id="outside" />
           <SettingsProvider initial={settings} projectId={7}>
-            <SettingsFormatProvider prefs={DEFAULT_FORMAT_PREFS} zone={"UTC"}>
+            <SettingsFormatProvider
+              prefs={DEFAULT_FORMAT_PREFS}
+              zone={"UTC"}
+              renderedAt={0}
+            >
               <Probe id="inside" />
             </SettingsFormatProvider>
           </SettingsProvider>

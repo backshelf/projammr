@@ -58,7 +58,7 @@ const row = (
   }) as unknown as TodayRender;
 
 const list = (rows: TodayRender[], total: number) => (
-  <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC">
+  <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC" renderedAt={0}>
     <NewVersions
       rows={rows}
       total={total}

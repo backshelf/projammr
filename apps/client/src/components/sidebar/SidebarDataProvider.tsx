@@ -18,6 +18,7 @@ import {
   toActionResult,
   type ActionError,
 } from "@workspace/api/lib/action-result";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useRouter } from "next/navigation";
 import {
@@ -101,7 +102,7 @@ export function SidebarDataProvider({
   renderId: string;
   children: ReactNode;
 }) {
-  const hydrated = useAfterHydration(true, false);
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
   const isDesktop = hydrated && !isMobile;
 

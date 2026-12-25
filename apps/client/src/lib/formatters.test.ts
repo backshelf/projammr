@@ -41,6 +41,7 @@ describe("viewerFormat and cachedFormatters", () => {
     expect(await viewerFormat()).toEqual({
       prefs: DEFAULT_FORMAT_PREFS,
       zone: "Asia/Tokyo",
+      renderedAt: expect.any(Number),
     });
     const format = await cachedFormatters();
     expect(format.timeZone).toBe("Asia/Tokyo");

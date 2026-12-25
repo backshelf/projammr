@@ -91,6 +91,7 @@ describe("relativeDateColumn", () => {
       <FormatProvider
         prefs={{ ...DEFAULT_FORMAT_PREFS, relativeWording: "short" }}
         zone="UTC"
+        renderedAt={0}
       >
         {cell({ getValue: () => at })}
       </FormatProvider>

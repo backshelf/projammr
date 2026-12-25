@@ -24,6 +24,7 @@ import { settingsProjectId } from "@/lib/settings/href";
 import type { Job, JobKind, MemberRole } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import {
   createContext,
   type ReactNode,
@@ -34,7 +35,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
@@ -233,7 +233,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 /** The shared job map, or `null` outside the signed-in shell. */
 export function useJobs(): JobsContextValue | null {
   const context = use(JobsContext);
-  const hydrated = useAfterHydration(true, false);
+  const hydrated = useHydrated();
   return useMemo(
     () =>
       context && !hydrated

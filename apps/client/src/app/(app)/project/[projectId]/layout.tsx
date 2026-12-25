@@ -44,7 +44,11 @@ export default async function ProjectLayout({ params, children }: Props) {
             rebuild from the project's store, so a project's format and
             playback conventions reach everything under it. */}
         <PoliciesProvider policies={policies}>
-          <SettingsFormatProvider prefs={format.prefs} zone={format.zone}>
+          <SettingsFormatProvider
+            prefs={format.prefs}
+            zone={format.zone}
+            renderedAt={format.renderedAt}
+          >
             <JobsRole projectId={project.id} role={project.role} />
             <DockProjectRole projectId={project.id} role={project.role} />
             <CommandProjectRole projectId={project.id} role={project.role} />

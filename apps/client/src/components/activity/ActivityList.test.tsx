@@ -84,7 +84,7 @@ const NAMES = {
 
 function list(feed: ProjectFeed, props: { excerpt?: boolean } = {}) {
   return (
-    <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC">
+    <FormatProvider prefs={DEFAULT_FORMAT_PREFS} zone="UTC" renderedAt={0}>
       <ActivityList
         feed={feed}
         projectId={5}

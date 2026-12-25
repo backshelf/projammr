@@ -16,7 +16,7 @@ import { cache } from "react";
 const formatRead = cache(
   async (
     projectId: number | null
-  ): Promise<{ prefs: FormatPrefs; zone: string }> => {
+  ): Promise<{ prefs: FormatPrefs; zone: string; renderedAt: number }> => {
     const [cookieStore, settings] = await Promise.all([
       cookies(),
       cachedEffectiveSettings(projectId ?? undefined),
@@ -25,6 +25,7 @@ const formatRead = cache(
       prefs: formatPrefsFrom(settings.values),
       zone:
         zoneFromCookie(cookieStore.get(ZONE_COOKIE)?.value) ?? runtimeZone(),
+      renderedAt: Date.now(),
     };
   }
 );
@@ -38,8 +39,9 @@ const formattersRead = cache(async (projectId: number | null) => {
  * The viewer's format preferences for this request, from their effective
  * settings, and the zone "auto" resolves to: the zone cookie the browser
  * keeps, else this server's own zone (a browser's first request, before it
- * has written one). The root layout hands both to `FormatProvider`, so the
- * client hydrates in the zone the server formatted in. A render on a project's
+ * has written one), with the moment this request is rendered at. The root layout
+ * hands them to `FormatProvider`, so the client hydrates in the zone, and at the
+ * age, the server formatted in. A render on a project's
  * route passes the project's id, so the project's layer of the settings applies.
  */
 export const viewerFormat = (projectId?: number) =>

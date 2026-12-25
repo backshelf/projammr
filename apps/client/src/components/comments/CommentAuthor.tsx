@@ -28,7 +28,7 @@ export function CommentAuthor({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full min-w-0 items-baseline gap-1.5",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5",
         className
       )}
     >
@@ -36,7 +36,7 @@ export function CommentAuthor({
         <StatusChip
           flag
           colour="var(--ink-soft)"
-          className="flex-none self-center"
+          className="flex-none"
           title="Not a member: this came through a share link, under a name they chose"
         >
           Guest
