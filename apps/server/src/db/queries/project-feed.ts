@@ -20,7 +20,7 @@ import {
 type Action = (typeof rawActivityActionEnum)[number];
 
 /** What the feed can be narrowed to. `work` is saves and audio versions. */
-export const feedKindSchema = z.enum([
+const feedKindSchema = z.enum([
   "work",
   "created",
   "updated",
@@ -28,7 +28,7 @@ export const feedKindSchema = z.enum([
   "archived",
   "deleted",
 ]);
-export type FeedKind = z.infer<typeof feedKindSchema>;
+type FeedKind = z.infer<typeof feedKindSchema>;
 
 const ACTIONS_OF: Record<Exclude<FeedKind, "work">, Action[]> = {
   created: ["created"],
@@ -60,11 +60,11 @@ const workEntrySchema = z.object({
   addedBy: z.array(z.string()),
 });
 
-export const feedEntrySchema = z.discriminatedUnion("kind", [
+const feedEntrySchema = z.discriminatedUnion("kind", [
   changeEntrySchema,
   workEntrySchema,
 ]);
-export type FeedEntry = z.infer<typeof feedEntrySchema>;
+type FeedEntry = z.infer<typeof feedEntrySchema>;
 
 export const projectFeedSchema = z.object({
   entries: z.array(feedEntrySchema),
