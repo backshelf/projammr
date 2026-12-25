@@ -95,11 +95,36 @@ export async function seedTrackAudio(
 const BLOCKING_IMPACTS = ["serious", "critical"];
 
 /**
+ * Waits until nothing on screen is still fading in: axe reads text mid-fade as
+ * low contrast. Decoration, and what waits below the fold to be scrolled to,
+ * rests below full opacity and is left out.
+ */
+async function fadesSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')].every(
+      (element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return (
+          element.style.opacity === "" ||
+          Number(element.style.opacity) === 1 ||
+          element.closest("[aria-hidden=true]") !== null ||
+          bottom <= 0 ||
+          top >= window.innerHeight
+        );
+      }
+    )
+  );
+}
+
+/**
  * Runs axe over the page as it stands and fails on every serious or critical
  * violation, one line each: the rule, its impact and the elements it hit. Every
  * spec calls it on its final page.
  */
 export async function expectNoSeriousViolations(page: Page): Promise<void> {
+  // A page reached by a link has no title for the moment its own is on the way.
+  await expect(page).toHaveTitle(/./);
+  await fadesSettled(page);
   const { violations } = await new AxeBuilder({ page }).analyze();
   const blocking = violations
     .filter((violation) => BLOCKING_IMPACTS.includes(violation.impact ?? ""))

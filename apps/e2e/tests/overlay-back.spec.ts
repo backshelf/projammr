@@ -14,7 +14,10 @@ test("closing the Track Studio drawer leaves browser Back cleanly navigating to 
 
   // Start on the tracks list so there is a prior history entry before the track page.
   await page.goto(tracksListPath);
-  await page.getByRole("link", { name: "Back Navigation Track" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Back Navigation Track" })
+    .click();
   await expect(page).toHaveURL(new RegExp(`${trackPath}(?:\\?|$)`));
 
   // Open Track Studio drawer, verify it renders and updates the URL.
@@ -40,7 +43,10 @@ test("closing the Track Studio drawer leaves browser Back cleanly navigating to 
       typeof (window as { CloseWatcher?: unknown }).CloseWatcher === "function"
   );
   if (!hasCloseWatcher) {
-    await page.getByRole("link", { name: "Back Navigation Track" }).click();
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: "Back Navigation Track" })
+      .click();
     await expect(page).toHaveURL(new RegExp(`${trackPath}(?:\\?|$)`));
     await page.getByRole("button", { name: "Add Set" }).click();
     await expect(drawer).toBeVisible();

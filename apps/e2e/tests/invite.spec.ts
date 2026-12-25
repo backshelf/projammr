@@ -46,7 +46,9 @@ test("an invited person registers, accepts, and joins the project", async ({
     await invitee.goto(inviteUrl);
     await expect(invitee.getByLabel("Email")).toHaveValue(INVITEE.email);
     await invitee.getByLabel("Name").fill(INVITEE.name);
-    await invitee.getByLabel("Password").fill(INVITEE.password);
+    await invitee
+      .getByRole("textbox", { name: "Password" })
+      .fill(INVITEE.password);
     await invitee.getByRole("button", { name: "Create account" }).click();
     await expect(invitee).toHaveURL(new RegExp(`/project/${projectId}$`));
     await expect(

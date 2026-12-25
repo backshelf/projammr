@@ -27,6 +27,7 @@ test("upload audio to a track and play it", async ({ page, request }) => {
   ).toContainText("tone.wav");
 
   await page
+    .getByRole("main")
     .getByRole("button", { name: "Play Tone track", exact: true })
     .click();
 

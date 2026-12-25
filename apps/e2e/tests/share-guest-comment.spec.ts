@@ -63,7 +63,7 @@ test("a guest opens a share link signed out, comments, and the owner sees it", a
 
   // The owner's own page carries the guest's comment on the audio.
   await page.goto(`/project/${projectId}/track/${trackId}`);
-  await page.getByRole("button", { name: "1 comment on v1" }).click();
+  await page.getByRole("button", { name: "1 comment 1 new on v1" }).click();
   const comments = page.getByRole("dialog", { name: /on v1$/ });
   await expect(comments.getByText("Love the low end")).toBeVisible();
   await expect(comments.getByText("Guest Listener")).toBeVisible();

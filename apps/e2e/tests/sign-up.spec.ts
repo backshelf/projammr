@@ -14,7 +14,7 @@ setup("the first sign-up creates the instance admin", async ({ page }) => {
 
   await page.getByLabel("Name").fill(OWNER.name);
   await page.getByLabel("Email").fill(OWNER.email);
-  await page.getByLabel("Password").fill(OWNER.password);
+  await page.getByRole("textbox", { name: "Password" }).fill(OWNER.password);
   await page.getByRole("button", { name: "Create account" }).click();
 
   // Signed in: the sign-up card is replaced by the app, which answers as the
