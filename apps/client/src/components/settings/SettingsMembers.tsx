@@ -8,6 +8,7 @@ import {
   updateMemberRole,
 } from "@/actions/members";
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { LinkReachNote } from "@/components/sharing/LinkReachNote";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { LeaveProjectDialog } from "@/components/project/LeaveProjectDialog";
 import { copyText as writeClipboardText } from "@/lib/copy-text";
@@ -405,6 +406,7 @@ export default function SettingsMembers({
           <p className="mt-2 text-small text-ink-soft">
             Expires in {pluralizeCount(inviteDays, "day")}
           </p>
+          <LinkReachNote className="mt-1" />
           {recentInvite && (
             <div
               role="status"

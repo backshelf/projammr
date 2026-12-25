@@ -9,7 +9,7 @@ describe("DOCS", () => {
   it("names only pages the docs have", () => {
     for (const url of Object.values(DOCS)) {
       expect(url.startsWith(`${SITE.url}/docs/`)).toBe(true);
-      const path = url.slice(SITE.url.length).replace(/\/$/, "");
+      const path = url.slice(SITE.url.length).replace(/\/(#.*)?$/, "");
       const found = [`${path}.mdx`, `${path}/index.mdx`].some((page) =>
         existsSync(join(CONTENT, page))
       );

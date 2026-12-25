@@ -18,7 +18,7 @@ reference: `docs/agents/web.md`.
   Never edit those by hand; `bun run typegen` rewrites them from the server.
 - Starlight overrides: `src/components/starlight/` (brand, primary links, theme). Starlight's palette is mapped
   onto the spine in `src/styles/docs.css`; marketing pages load `src/styles/site.css`.
-- Site facts (domain, repository, licence, dit's download): `src/site.ts`. Header and footer links: `src/nav.ts`.
+- Site facts (domain, repository, licence, dit's downloads): `@workspace/ui/lib/site`, through `src/site.ts`. Header and footer links: `src/nav.ts`.
 - Screenshots: captured by `scripts/screenshots/` (the list is `manifest.ts`) from the seeded demo catalogue
   (`packages/demo`), never from real data, into `src/assets/screenshots/<id>.<light|dark>.<desktop|phone>.webp`,
   shown with `<Screenshot id alt />` from `@/components/Screenshot.astro`.

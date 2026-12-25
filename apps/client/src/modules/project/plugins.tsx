@@ -3,7 +3,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { PluginRows } from "@/components/inventory/PluginRows";
 import { cachedPluginsGraph, cachedPluginsWeb } from "@/lib/inventory-data";
-import { DocsLink } from "@/components/navigation/DocsLink";
+import { GetDitLink } from "@/components/dit/GetDitLink";
 import { loaded } from "@/lib/loaded";
 import { pluginsPageHref, type PluginOrigin } from "@/lib/plugins-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -16,7 +16,6 @@ import {
 } from "@/modules/route-module";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { DOCS } from "@workspace/ui/lib/site";
 
 const ORIGIN_TABS: { value: "all" | PluginOrigin; label: string }[] = [
   { value: "all", label: "All" },
@@ -66,7 +65,8 @@ export default async function PluginsPage({
     usage.length === 0 ? (
       <>
         No devices yet. Track a project folder with dit to read what its
-        sessions use. <DocsLink href={DOCS.installDit}>Set up dit</DocsLink>
+        sessions use. <GetDitLink />, the desktop app that watches your Ableton
+        folders.
       </>
     ) : (
       "Nothing here."

@@ -6,7 +6,11 @@ import {
   type ReactNode,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ActionError, ProjectCounts } from "@workspace/api/api";
+import type {
+  ActionError,
+  ProjectCounts,
+  ProjectSetup,
+} from "@workspace/api/api";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { effectiveSettings } from "@/lib/settings/effective";
 
@@ -36,6 +40,11 @@ const getCollectionsPageForProject = mock(async () => ({
 }));
 const getProjectHeatmap = mock(async () => []);
 const getProjectPlugins = mock(async () => []);
+const getProjectSetup = mock(async (): Promise<ProjectSetup | ActionError> => ({
+  hasAudio: true,
+  hasSaves: true,
+  hasCompany: true,
+}));
 const getSessionDaws = mock(async () => []);
 const getTracksPageForProject = mock(async () => ({
   rows: [],
@@ -57,6 +66,7 @@ mock.module("@/actions/projects", () => ({
   getCollectionsPageForProject,
   getProjectHeatmap,
   getProjectPlugins,
+  getProjectSetup,
   getSessionDaws,
 }));
 
@@ -359,7 +369,7 @@ describe("ProjectPage summary counts", () => {
     expect(studioHtml).toContain("Repositories");
   });
 
-  it("reserves TodayReadoutFallback on ProjectMastheadReadout and omits ProjectQuickstartSection on populated projects", async () => {
+  it("reserves TodayReadoutFallback on ProjectMastheadReadout and omits ProjectQuickstart once every step is done", async () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 4,
       archivedTracks: 0,
@@ -409,13 +419,119 @@ describe("ProjectPage summary counts", () => {
 
     const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
     const homeBodyEl = await resolveAsyncElement(homeBody!);
-    expect(
-      findElementsByName(homeBodyEl, "ProjectQuickstartSection")
-    ).toHaveLength(0);
+    expect(findElementsByName(homeBodyEl, "ProjectQuickstart")).toHaveLength(0);
     expect(getMyMachines).not.toHaveBeenCalled();
   });
 
-  it("resolves ProjectQuickstartSection atomically inside ProjectHomeBody without a nested Suspense on empty projects", async () => {
+  it("keeps the steps on a project with a track but no dit, and offers a track where there is none", async () => {
+    getProjectSetup.mockResolvedValueOnce({
+      hasAudio: true,
+      hasSaves: false,
+      hasCompany: true,
+    });
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 1,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+    });
+    const bodyOf = async () => {
+      const tree = await ProjectPage({ projectId: 7 });
+      const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+      return resolveAsyncElement(homeBody!);
+    };
+
+    const withTrack = await bodyOf();
+    expect(findElementsByName(withTrack, "ProjectQuickstart")).toHaveLength(1);
+    expect(findElementsByName(withTrack, "AddTrackAction")).toHaveLength(0);
+
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 0,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+    });
+    expect(findElementsByName(await bodyOf(), "AddTrackAction")).toHaveLength(
+      1
+    );
+  });
+
+  it("moves the steps left under what is new once the project is under way", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 9,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+    });
+    const layoutWith = async (worked: number) => {
+      getProjectSetup.mockResolvedValueOnce({
+        hasAudio: true,
+        hasSaves: false,
+        hasCompany: true,
+      });
+      const today = await cachedProjectToday();
+      cachedProjectToday.mockResolvedValueOnce({
+        ...today,
+        recentWork: Array.from({ length: worked }, () => ({})) as never[],
+      });
+      const tree = await ProjectPage({ projectId: 7 });
+      const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+      const body = (await resolveAsyncElement(homeBody!)) as ReactElement<{
+        children: ReactNode[];
+      }>;
+      return body.props.children.flatMap((child) => {
+        if (!isValidElement<{ order?: { id: string }[] }>(child)) return [];
+        if (child.props.order) return child.props.order.map(({ id }) => id);
+        const { type } = child;
+        return typeof type === "function" && type.name === "ProjectQuickstart"
+          ? ["steps"]
+          : [];
+      });
+    };
+
+    expect((await layoutWith(1)).slice(0, 4)).toEqual([
+      "steps",
+      "new",
+      "continue",
+      "activity",
+    ]);
+    expect((await layoutWith(3)).slice(0, 4)).toEqual([
+      "new",
+      "continue",
+      "activity",
+      "steps",
+    ]);
+  });
+
+  it("does not count an empty home as having seen anything", async () => {
+    const readAtOf = async () => {
+      const tree = await ProjectPage({ projectId: 7 });
+      const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+      const body = await resolveAsyncElement(homeBody!);
+      const [visit] = findElementsByName(body, "RecordVisit");
+      return (visit!.props as { readAt: string }).readAt;
+    };
+    const counts = {
+      activeTracks: 0,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+    };
+
+    cachedCollectionSummaries.mockResolvedValue([]);
+    getProjectCounts.mockResolvedValue(counts);
+    expect(await readAtOf()).toBe(defaultProject.createdAt);
+
+    getProjectCounts.mockResolvedValue({ ...counts, activeTracks: 1 });
+    expect(await readAtOf()).toBe("2026-06-10T12:00:00.000Z");
+  });
+
+  it("resolves ProjectQuickstart atomically inside ProjectHomeBody without a nested Suspense on empty projects", async () => {
+    getProjectSetup.mockResolvedValueOnce({
+      hasAudio: false,
+      hasSaves: false,
+      hasCompany: false,
+    });
     cachedCollectionSummaries.mockResolvedValue([]);
     getProjectCounts.mockResolvedValue({
       activeTracks: 0,
@@ -433,11 +549,11 @@ describe("ProjectPage summary counts", () => {
     expect(getMyMachines).toHaveBeenCalledTimes(1);
     const quickstartSections = findElementsByName(
       homeBodyEl,
-      "ProjectQuickstartSection"
+      "ProjectQuickstart"
     );
     expect(quickstartSections).toHaveLength(1);
 
-    // Ensure ProjectQuickstartSection is a direct child of SectionFold, not wrapped in Suspense.
+    // Ensure ProjectQuickstart is a direct child of SectionFold, not wrapped in Suspense.
     const foldChildren = Array.isArray(homeBodyEl.props.children)
       ? homeBodyEl.props.children
       : [homeBodyEl.props.children];
@@ -445,7 +561,7 @@ describe("ProjectPage summary counts", () => {
       (child) =>
         isValidElement(child) &&
         typeof child.type === "function" &&
-        child.type.name === "ProjectQuickstartSection"
+        child.type.name === "ProjectQuickstart"
     );
     expect(quickstartDirectChild).toBeDefined();
   });

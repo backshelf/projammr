@@ -12,7 +12,8 @@ const READ_MS = 5_000;
  * for a few seconds counts: a prefetch never mounts this, and a tab opened in
  * the background waits until it is looked at. Nothing shown changes, here or in
  * another tab: a visit lasts until hours have gone by (`VISIT_GAP_MS` on the
- * server). A failed call is let go, since the next look sends a newer one.
+ * server). An empty project's home passes the time it was created, which leaves
+ * everything that lands in it still new. A failed call is let go, since the next look sends a newer one.
  */
 export function RecordVisit({
   projectId,

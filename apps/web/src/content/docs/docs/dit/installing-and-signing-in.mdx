@@ -10,9 +10,15 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 dit ships as a desktop tray/menu bar app bundled with the `dit` command-line binary across **macOS** (Apple silicon,
 macOS 14+), **Windows** (`x64`) and **Linux** (`x64`).
 
+## Connect from Projammr
+
+**Connect dit** in Projammr (on the first screen, in a new project's **Get started** steps, and under **Settings →
+Devices**) opens a page with everything on it: the installer for the computer you are on, the address to put in dit
+with a button to copy it, and a box for dit's code. The rest of this page is the same steps in more detail.
+
 ## Download and install
 
-Grab the release package for your platform from the [dit page](/dit/) or GitHub Releases:
+Grab the release package for your platform from **Connect dit** in Projammr, the [dit page](/dit/) or GitHub Releases:
 
 ### macOS (`dit-macos-arm64.dmg`)
 
@@ -78,12 +84,13 @@ dit signs in using an OAuth 2.0 device grant (RFC 8628). Your password is never 
 
 <Steps>
 
-1. Click the **dit** icon in the menu bar or system tray and enter your instance's origin (for example
-   `https://projammr.example`, matching your instance's `PUBLIC_HOST`).
+1. Click the **dit** icon in the menu bar or system tray and enter your instance's address in **Instance** (for example
+   `https://projammr.example`, matching your instance's `PUBLIC_HOST`). Projammr's **Connect dit** page shows it, with
+   a button to copy it.
 
 2. Select **Sign in**. dit displays a short verification code and opens the approval page in your default browser.
 
-3. Sign in to Projammr in the browser if needed and approve the device code.
+3. Sign in to Projammr in the browser if needed, check the code matches the one dit shows, and choose **Approve**.
 
 4. dit exchanges the approved code for a session token, stores the token in your OS credential store (service `dit`,
    account set to the instance origin), and registers this computer as a machine on your account.

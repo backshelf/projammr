@@ -475,6 +475,10 @@ export type FeedEntry = ProjectFeed["entries"][number];
 /** An entry of the feed that says what somebody changed, rather than what was saved. */
 export type FeedChange = Extract<FeedEntry, { kind: "change" }>;
 
+/** How far a project has got with its first steps: audio, a save from dit, and company. */
+export type ProjectSetup =
+  operations["getApiProjectsByIdSetup"]["responses"][200]["content"]["application/json"];
+
 /**
  * What a project's home page reads: what landed since the caller was last
  * there, what was worked on last, and the tracks gone quiet with their total.

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import { Pool } from "pg";
 import { redirectLogs } from "../lib/log.js";
-import { withThrowawayDatabase } from "../test/database.js";
+import { migrateUpTo, withThrowawayDatabase } from "../test/database.js";
 import {
   applyMigrations,
   MIGRATIONS_FOLDER,
@@ -169,9 +169,49 @@ describe("applyMigrations", () => {
         restore();
       }
 
-      expect(lines.some((line) => /pg_dump/.test(line))).toBe(true);
+      const warning = lines.find((line) => /pg_dump/.test(line));
+      expect(warning).toContain("No backup was taken");
+      expect(warning).toContain("install the PostgreSQL client tools");
       const names = await appliedMigrationNames(pool);
       expect(names).toHaveLength(FOLDER_COUNT);
+    }, "migrator_test");
+  }, 30_000);
+
+  it("migrates in UTC on a server set to another zone, and puts the zone back", async () => {
+    await withThrowawayDatabase(async (admin) => {
+      stubEnv("MIGRATE_BACKUP", "0");
+      await migrateUpTo(admin, "20260926213759_settings-fold-in");
+      await admin.query(
+        `insert into users (id, name, email, prefs) values
+           ('u', 'u', 'u@example.com', '{"prefixes": {"rhyme": "/"}}')`
+      );
+      const { rows } = await admin.query<{ name: string }>(
+        "select current_database() as name"
+      );
+      await admin.query(
+        `alter database ${rows[0]!.name} set timezone to 'Australia/Sydney'`
+      );
+
+      // One connection, so the zone read afterwards is the migrating session's.
+      const pool = new Pool({
+        connectionString: admin.options.connectionString,
+        max: 1,
+      });
+      try {
+        await applyMigrations(pool);
+
+        // The fold-in stamps its row with the migration's `now()`: Sydney's
+        // clock would put it hours ahead of this one.
+        const { rows: written } = await pool.query<{ ahead: boolean }>(
+          `select updated_at > now() at time zone 'UTC' as ahead
+             from user_settings where user_id = 'u'`
+        );
+        expect(written).toEqual([{ ahead: false }]);
+        const { rows: zone } = await pool.query("show timezone");
+        expect(zone).toEqual([{ TimeZone: "Australia/Sydney" }]);
+      } finally {
+        await pool.end();
+      }
     }, "migrator_test");
   }, 30_000);
 

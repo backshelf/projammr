@@ -41,7 +41,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   redirects to `lib/landing.ts`'s `landingHref(...)` (Settings, below).
 (app)/projects/page.tsx           "/projects": the list, moved out of `/` unchanged; `proxy.ts` gates it like
                                   `/notes`, so it has no session guard of its own. `cachedMyProjects()`: none
-                                  → "No project open" empty state (NEW_PROJECT_HREF); otherwise PageHead "Projects"
+                                  → "Start your first project" (New project, and Connect dit to `DIT_SETUP_HREF`);
+                                  otherwise PageHead "Projects"
                                   (ghost "Create a project" action) + HomeProjectList, a hairline row per project
                                   (cover, track count, relative last-activity date, falling back to `updatedAt`
                                   when `lastActivityAt` is null).
@@ -64,16 +65,24 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (`read` fixed, everything else optional — `lib/consent-scopes.ts`'s
                                   `consentChoices`/`grantedScope`) and posts `authClient.oauth2.consent` on Allow/Deny,
                                   following the redirect URL it returns.
-(app)/device/page.tsx             Where `dit login` sends the person (`?user_code=…`; the server's verification URI).
+(app)/device/page.tsx             The dit setup page, and where signing in from dit sends the person (`?user_code=…`;
+                                  the server's verification URI).
                                   Signed out or a share-page guest → `/sign-in?next=/device?user_code=…`
                                   (`signInUrlFor`), which returns here with the code intact; otherwise
-                                  CenteredPageShell "Connect dit" wrapping `DeviceApproval` (`components/auth/`).
+                                  CenteredPageShell "Connect dit". Without a code it wraps `DitSetup`
+                                  (`components/dit/`), four steps: `DitDownloads` (the installer for this computer
+                                  first, from `DIT_DOWNLOADS` and `useDitPlatform`; no platform leads on a phone or a
+                                  tablet), `InstanceAddress` (`useOrigin()` with a copy button, the address to put in
+                                  dit's Instance field), the code box, and tracking a folder. The "Connect dit" buttons
+                                  and "Get dit" links go here through `DIT_SETUP_HREF` (`lib/dit.ts`). With a code it wraps
+                                  `DeviceApproval` (`components/auth/`; `inline` left-aligns it inside the steps).
                                   `DeviceApproval` looks the code up on arrival through the shared client's
                                   `authClient.device(...)` (the server claims it for the caller there), or asks for
                                   it when the link carries none; then Approve / Deny through `device.approve` /
-                                  `device.deny`. States: checking, review (the code and a "check it matches your
-                                  terminal" line; no machine name, the code row carries none), approved ("dit is
-                                  signed in. You can close this tab."), denied, and the invalid / expired /
+                                  `device.deny`. States: checking, review (the code and a "check it matches the
+                                  code dit shows" line; no machine name, the code row carries none), approved ("dit is
+                                  signed in.", what to do next in dit, and a link to `/`, which reopens the
+                                  remembered project), denied, and the invalid / expired /
                                   other-account / rate-limited errors back on the code field. A code already approved
                                   or denied lands straight in that state. An approve or deny refused as expired,
                                   invalid or other-account looks the code up again and shows what that answers (a
@@ -582,7 +591,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   tables, summaries) either awaited in `<Suspense>`-wrapped async subcomponents or handed to client components
   that `use()` them. The project page starts `getProjectToday` (`GET /api/projects/{id}/today`) once and hands
   the one promise to `TodayReadout` (a client component that `use()`s it under its own `Suspense`, beside an
-  always-mounted `WeekStrip`, whose caption `use()`s it too), `NewSection`, `ContinueSection` and `QuietSection` (async RSCs);
+  `WeekStrip` that mounts once the project has had a save, whose caption `use()`s it too), `NewSection`, `ContinueSection` and `QuietSection` (async RSCs);
   `RecentActivitySection` reads its own eight rows and `JobsSection` reads the jobs stream.
   `CommentSection`, `ActivityFeed`, `SharingRail`, `PluginInventory` are async RSCs behind `Suspense`.
   Page anatomy: DESIGN.md Layout, Entity page anatomy (`CANVAS` grid → `Masthead className={MASTHEAD_AREA}` + `BODY` + `RightSideBlur`).
@@ -1171,8 +1180,8 @@ id="machine-<id>">`, `lib/settings/href.ts`'s `machineAnchor`): the name, a fact
   stay."); removing a rejection asks nothing. Both go through `lib/machine-mutations.ts`
   (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and `/api/machines/rejections/:id`, each
   invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the outcome. A user with no
-  machine sees "No machines yet. Install dit on the Mac you make music on." and the download link
-  (`DIT_PAGE_URL`, the site's `/dit/` page; `DeepLinkFallbackDialog` links to `DESKTOP_APP_DOWNLOAD_URL`).
+  machine sees "No machines yet.", what dit is and a Connect dit button; a list of machines ends in "Connect another
+  computer". Both go to the setup page (`DIT_SETUP_HREF`).
 - **Instance → Machines** (`panes/MachinesPane.tsx`, order 25, `/settings/instance/machines`) — every account's
   machines for the instance admin, read-only: `getAdminMachines(page, 20)` (`GET /api/admin/machines`) into
   `components/admin/AdminMachinesTable` (Owner, Machine, Platform, Version, Last seen; `PageLinks` over `total`).
@@ -1251,7 +1260,7 @@ gesture constraints and stays on `navigator.clipboard` directly.
 `BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
-collection page's hero `PlayAffordance` sits there), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
+collection page's `CollectionPlay` sits there: the hero `PlayAffordance`, or Upload audio while `playableTrackCount` is 0), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
 on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of
 blocks is transparent to it),
@@ -3179,7 +3188,7 @@ as it is shown (the page builds it from its own query), so a compare or a clear 
 native `<details>` folds) draws the rows, each with the time in the set it stands for (`format.timeInSet`; a named row sums its folded checkpoints, `foldedTimeInSet`; nothing, never "0m", when none was counted), and takes `renderCommitActions`/`renderSaveActions`; `SaveLog` draws saves with
 no commit at all ("Every save is here. Name one with dit to make it a commit."). `SessionCommitLog` /
 `SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare = the commit's save as `to` and the previous
-commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` — prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null); otherwise disabled with "Needs dit on this computer.";
+commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` — prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null); otherwise pressing it opens the same "This needs dit" dialog as an unanswered link (`useNeedsDit()`), and its tooltip says why;
 Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with the tooltip "12 of 15 samples included" (`samplesIncluded`, `lib/sample-state.ts`); Copy dit command, with the "Run it in the project
 folder…" tooltip and a "Copied" state). Compare and Download set carry tooltips naming what they act on ("Compare with
 the commit before it on main", "Download the set from main · studio"), as do `SaveRowActions` (Compare with the save
@@ -3213,7 +3222,7 @@ to `new Date()` for a server render, a client caller fixes it at mount so hydrat
 client caller passes `link={AppLink}`, since the default is a plain `<a>`). Controls: `CompareControls` (the
 `From`/`To` pickers and Clear, writing `?from=&to=` through `useParamWriter`),
 `OpenInLiveFlag` (`components/session/`, a server `StatusChip flag` in the art colour in the byline while the detail's `openOn` is set: "Open in Live on Studio Mac"; the byline's "saved … ago" falls back to the newest save's time for a set dit never saw), `TimeInSetRail` (the rail's TIME IN THE SET row, `format.timeInSet` of the detail's `history.timeInSet`, absent at 0), `RepositoryRail` (in `modules/session/page.tsx`: the rail's REPOSITORY row, the repo's name linking to its page; the name is the session detail's `repoName`, so the row costs no fetch; absent for a session with no `repoId`), `MainToggle` (optimistic star, `setSessionMain`, static glyph for viewers), `OpenInDawButton`
-(`projammr://session/:id` or `projammr://session/:id?branch=<name>` for non-`main` branches; `holder` prop, the first machine in the session's presence that tracks the repo, from `holderOfSession` in `components/session/open-in-daw.ts`; disabled with "Needs dit on the computer that has this set." when there is no holder, else tooltip "Opens the file on <name>" or "Opens <branch> on <name>"; the table's rows use `holderOfRepo` over the caller's machines, read once per page by `getMachines()` in the session list's `loadScope` and the track page and carried as the session table's `scope.machines`: an online machine that has pushed the row's repo, by the machine list's `pushedRepos`). The blur/visibility race that detects a missing handler is `useDeepLink()`, and the "Projammr desktop app required" dialog is `DeepLinkFallbackDialog`, both under `components/deep-link/` as the shared mechanics for any `projammr://` sender; its body is the constant "This link needs dit running on this computer." for every sender (no `action` prop). The STRUCTURE section (renamed from SET) hides tempo/time signature/key/tracks/DAW-version
+(`projammr://session/:id` or `projammr://session/:id?branch=<name>` for non-`main` branches; `holder` prop, the first machine in the session's presence that tracks the repo, from `holderOfSession` in `components/session/open-in-daw.ts`; with no holder it is muted, says "Needs dit on the computer that has this set." and opens the "This needs dit" dialog (`useNeedsDit()`), else tooltip "Opens the file on <name>" or "Opens <branch> on <name>"; the table's rows use `holderOfRepo` over the caller's machines, read once per page by `getMachines()` in the session list's `loadScope` and the track page and carried as the session table's `scope.machines`: an online machine that has pushed the row's repo, by the machine list's `pushedRepos`). The blur/visibility race that detects a missing handler is `useDeepLink()`, and the "This needs dit" dialog is `DeepLinkFallbackDialog`, both under `components/deep-link/` as the shared mechanics for any `projammr://` sender; it says what dit is and links to the setup page, the same for every sender (no `action` prop). An empty state only dit can fill ends in `GetDitLink` (`components/dit/`). The STRUCTURE section (renamed from SET) hides tempo/time signature/key/tracks/DAW-version
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
@@ -3248,7 +3257,14 @@ caption `{n} days in the last 3 months · last save {when}` via `streaks().since
 save through `@workspace/ui/lib/day-label` `lastSaveLabel(since)` (`today`/`yesterday`/`{n} days ago`).
 
 **Project home** (`project-home/`, mounted by `modules/project/page.tsx`): everything new is counted from the viewer's last visit (`today.since`, `newSinceLabel`), or on a first one the project's `todayNewHours`. `RecordVisit.tsx` tells the server which read has been looked at (`PUT /me/visits/:projectId` with `today.readAt`) once the page has been visible for five seconds; reading never clears anything by itself.
-`TodayReadout.tsx` (client; the `WeekStrip` above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for versions, comments, saves
+On an empty project it sends the project's `createdAt` instead: there was nothing to see, so everything that lands later is still new.
+`ProjectQuickstart.tsx` (client; the Get started steps: audio, dit, inviting people, from `getProjectSetup`; done steps keep a ticked line,
+the first one left leads, and the invite step needs `project-sharing.whoMayInvite`). `setup.ts` decides whether and where it shows:
+`stepsToShow` keeps it always on an empty project, otherwise until every step is done or the viewer hides it, which writes
+`pages.getStarted`; `stepsLead` puts it first until three tracks or sets have been worked on (`today.recentWork`), after which
+`splitAfterNews` places it under New, Continue and Activity, wherever the viewer's section list has them.
+`AddTrackAction.tsx` (the add line's "+ Track" while the project has no tracks),
+`TodayReadout.tsx` (client; the `WeekStrip`, once the project has had a save, above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for versions, comments, saves
 and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` (the trailing seven days cut from the page's one year read, a "last save" that opens the set it was made in, and the year itself behind "Past year"),
 `NewSection.tsx` (async RSC: `NewVersions.tsx`, a `RenderRow` per track with its versions and who added them, "Show all N" reading `clientGetNewVersions`; `NewComments.tsx`, other people's, each opening on its version and moment; and the saves through `saveEntries` into
 `NewSaves.tsx`, a client leaf that folds raw DAW saves behind a `"N DAW saves across M sets"` collapsible wrapping `SaveTimeline` in `useFormat()`'s zone against the server
@@ -3263,6 +3279,8 @@ the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.
 
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →
+`LinkReachNote` (client; says, in `ShareDialog` and under `SettingsMembers`' invite form, that a link opens on this
+computer or this network only when `lib/link-reach.ts` reads that from `useOrigin()`),
 `ShareLinkRows` (copy, convert connected↔snapshot, edit, delete) → `ShareDialog` (`shareType` connected|snapshot,
 description, expiry, private comments, downloads; a new link's draft starts from the project's `project-sharing.*`
 settings via `useSetting`, editing a link starts from the link) → `ShareVersionPicker` (per-track version + title when freezing

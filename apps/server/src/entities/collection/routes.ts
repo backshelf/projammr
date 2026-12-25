@@ -97,6 +97,8 @@ const collectionStatusSchema = z.object({
   /** Tracks in the collection, and how many have finished. */
   trackCount: z.number(),
   completeTrackCount: z.number(),
+  /** Tracks that Play would queue: the ones holding any version. */
+  playableTrackCount: z.number(),
   /** Loudness spread of the tracks' primary audio, or null until measured. */
   loudness: collectionLoudnessSchema.nullable(),
   /** Spectral envelope of the tracks' primary audio, or null until measured. */
@@ -124,8 +126,9 @@ app.get(
     const { id } = c.req.valid("param");
     // A collection that does not exist never reaches here — `authorizeProject`
     // 404s on an unresolvable id — so there is nothing to null-check.
-    const [tracksInCollection, runtime, audio] = await Promise.all([
+    const [tracksInCollection, playable, runtime, audio] = await Promise.all([
       getTracksInCollection(id),
+      getCollectionPrimaryAudios(id, "primary"),
       getCollectionRuntimeMs(id),
       getCollectionAudioSummary(id),
     ]);
@@ -138,6 +141,7 @@ app.get(
       completeTrackCount: tracksInCollection.filter(
         (track) => track.status?.percentage === 100
       ).length,
+      playableTrackCount: playable.length,
       ...audio,
     });
   }

@@ -44,6 +44,21 @@ const EMPTY_TODAY: ProjectToday = makeToday({
 });
 
 describe("TodayReadout", () => {
+  it("counts no saves for a project dit has never saved to", async () => {
+    await act(async () => {
+      render(
+        <TodayReadout
+          projectId={1}
+          today={Promise.resolve(makeToday())}
+          hasSaves={false}
+        />
+      );
+    });
+
+    expect(screen.queryByTestId("week-strip")).toBeNull();
+    expect(screen.getByText(/2 new versions/i)).toBeTruthy();
+  });
+
   it("renders a height-matched aria-hidden fallback below WeekStrip while today is pending", async () => {
     const pending = new Promise<ProjectToday | ActionError>(() => {});
     let container!: HTMLElement;

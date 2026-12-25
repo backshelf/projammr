@@ -57,7 +57,6 @@ mock.module("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 
-const { DESKTOP_APP_DOWNLOAD_URL } = await import("@workspace/ui/lib/site");
 const { MachinesSection } = await import("./MachinesSection");
 const { MACHINE_POLL_MS } = await import("./machine-poll");
 
@@ -144,16 +143,16 @@ afterEach(() => {
 });
 
 describe("MachinesSection with no machine", () => {
-  it("says none is registered and links to the dit page", () => {
+  it("says none is registered, what dit is, and links to its setup", () => {
     mount(list([]));
 
     expect(screen.getByText("No machines yet.")).toBeTruthy();
     expect(
-      screen.getByText("Install dit on the Mac you make music on.")
+      screen.getByText(/the desktop app that watches your Ableton folders/)
     ).toBeTruthy();
-    const link = screen.getByRole("link", { name: /Download dit for Mac/ });
-    expect(link.getAttribute("href")).toBe(DESKTOP_APP_DOWNLOAD_URL);
-    expect(link.getAttribute("href")).not.toContain(".example");
+    expect(
+      screen.getByRole("link", { name: "Connect dit" }).getAttribute("href")
+    ).toBe("/device");
     expect(screen.queryByRole("listitem")).toBeNull();
   });
 

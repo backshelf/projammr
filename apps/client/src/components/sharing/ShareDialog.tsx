@@ -9,6 +9,7 @@ import {
 import { useSetting } from "@/lib/settings/provider";
 import type { ShareCommentPrivacy } from "@workspace/settings/groups/project-sharing";
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { LinkReachNote } from "@/components/sharing/LinkReachNote";
 import { ShareVersionPicker } from "@/components/sharing/ShareVersionPicker";
 import { useOrigin } from "@/hooks/use-origin";
 import {
@@ -357,6 +358,7 @@ export function ShareDialog({
         <DialogDescription>
           Anyone holding the link can play this {entityType} without an account.
         </DialogDescription>
+        <LinkReachNote />
 
         <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
           {!link && (

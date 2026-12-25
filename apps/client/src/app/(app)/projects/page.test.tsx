@@ -100,7 +100,7 @@ describe("/projects page", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /Projects hold your synced Ableton Live sessions, audio versions, and collections\./
+        "A project is one artist or band. Your songs, EPs and Ableton sets live inside it."
       )
     ).toBeTruthy();
 

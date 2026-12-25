@@ -130,6 +130,19 @@ export const settings = [
     audience: "all",
   }),
   defineSetting({
+    key: "pages.getStarted",
+    group: "pages",
+    label: "Get started steps",
+    description:
+      "A project's home keeps its first steps (audio, dit and inviting people) until each is done. An empty project always shows them.",
+    keywords: ["get started", "onboarding", "checklist", "first", "hide"],
+    scopes: ["user", "instance"],
+    schema: z.boolean(),
+    default: true,
+    control: { kind: "toggle" },
+    audience: "all",
+  }),
+  defineSetting({
     key: "pages.collectionSections",
     group: "pages",
     label: "Collection page",

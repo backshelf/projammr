@@ -110,6 +110,16 @@ describe("what is new since a member was last here", () => {
     expect(await since(at(DAY_MS))).toEqual(at(HOUR_MS));
   });
 
+  it("keeps everything new for someone who had only seen the project empty", async () => {
+    // An empty home notes the time the project was created, however often it is
+    // opened, so the first thing to land is news weeks later too.
+    await visit(T0);
+    await visit(T0);
+    expect(await since(at(20 * DAY_MS))).toEqual(T0);
+    await visit(at(20 * DAY_MS));
+    expect(await since(at(20 * DAY_MS + HOUR_MS))).toEqual(T0);
+  });
+
   it("is not moved by an old read, such as a page the router kept", async () => {
     await visit(at(DAY_MS));
     await visit(T0);
