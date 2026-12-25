@@ -7,6 +7,7 @@ import {
   IMAGE_CACHE,
   IMAGE_CACHE_LIMIT,
   OFFLINE_URL,
+  scriptFreeHtml,
   SHARE_TARGET_CACHE,
   SHARE_TARGET_META_KEY,
   SHARE_TARGET_PATH,
@@ -138,6 +139,71 @@ describe("public/sw.js parity", () => {
       "/_next/static/css/app.css",
       "/_next/static/media/font.woff2",
     ]);
+  });
+
+  it("keeps the offline page without the framework's script files, its inline scripts and headers intact", async () => {
+    const bodyOf =
+      /scriptFreeHtml\(html: string\): string \{\n(.*?)\n\}\n/s.exec(
+        moduleSource
+      )?.[1];
+    expect(bodyOf).toBeTruthy();
+    expect(workerSource).toContain(
+      `function scriptFreeHtml(html) {\n${bodyOf}\n}`
+    );
+
+    const page = [
+      '<link rel="stylesheet" href="/_next/static/css/app.css"/>',
+      '<link rel="preload" as="script" href="/_next/static/chunks/a.js"/>',
+      '<script src="/_next/static/chunks/main.js" async=""></script>',
+      '<script>document.documentElement.classList.add("dark")</script>',
+      "<h1>You're offline</h1>",
+      '<script src="/_next/static/chunks/b.js" id="_R_" async=""></script>',
+    ].join("");
+    const kept = [
+      '<link rel="stylesheet" href="/_next/static/css/app.css"/>',
+      '<script>document.documentElement.classList.add("dark")</script>',
+      "<h1>You're offline</h1>",
+    ].join("");
+    expect(scriptFreeHtml(page)).toBe(kept);
+
+    const stored = new Map<string, Response>();
+    const listeners = new Map<string, (event: unknown) => void>();
+    const cache = {
+      put: async (key: string, response: Response) => {
+        stored.set(key, response);
+      },
+      add: async () => {},
+    };
+    new Function("self", "caches", "fetch", "Request", workerSource)(
+      {
+        location: { origin: ORIGIN },
+        addEventListener: (type: string, fn: (event: unknown) => void) =>
+          listeners.set(type, fn),
+      },
+      { open: async () => cache },
+      async () =>
+        new Response(page, {
+          headers: {
+            "content-security-policy": "script-src 'sha256-x'",
+            "content-encoding": "gzip",
+          },
+        }),
+      class {}
+    );
+    let installed: Promise<unknown> | undefined;
+    listeners.get("install")!({
+      waitUntil: (work: Promise<unknown>) => {
+        installed = work;
+      },
+    });
+    await installed;
+
+    const offline = stored.get(OFFLINE_URL)!;
+    expect(await offline.text()).toBe(kept);
+    expect(offline.headers.get("content-security-policy")).toBe(
+      "script-src 'sha256-x'"
+    );
+    expect(offline.headers.has("content-encoding")).toBe(false);
   });
 
   it("precaches /icon/small and the offline page without cookies", () => {

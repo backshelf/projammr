@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentProps } from "react";
 
@@ -32,6 +39,9 @@ mock.module("next/link", () => ({
 mock.module("next/navigation", () => ({
   useRouter: () => ({ prefetch }),
 }));
+
+const notice = Object.assign(mock(), { dismiss: mock() });
+mock.module("sonner", () => ({ toast: notice }));
 
 const { AppLink } = await import("./AppLink");
 
@@ -136,5 +146,66 @@ describe("AppLink", () => {
     fireEvent.pointerEnter(link, { pointerType: "mouse" });
     expect(prefetch).toHaveBeenCalledTimes(1);
     expect(prefetch).toHaveBeenCalledWith("/settings/personal");
+  });
+});
+
+describe("AppLink with no connection", () => {
+  beforeEach(() => {
+    // The test DOM opens on about:blank, whose links have no origin to share.
+    window.location.href = "https://projammr.test/projects";
+  });
+  afterEach(() => {
+    cleanup();
+    unstubAllGlobals();
+    notice.mockClear();
+    document.body.removeAttribute("data-offline");
+  });
+
+  /** Renders a link and answers a click on it: whether the link followed it. */
+  function follow(onClick: () => void) {
+    render(
+      <AppLink href="/project/1" onClick={onClick}>
+        Project
+      </AppLink>
+    );
+    const link = screen.getByRole("link", { name: "Project" });
+    return () => fireEvent.click(link);
+  }
+
+  it("keeps the page, says so and offers to try again", async () => {
+    let answers = false;
+    stubGlobal("fetch", async () => {
+      if (!answers) throw new TypeError("Failed to fetch");
+      return new Response(null);
+    });
+    document.body.setAttribute("data-offline", "");
+    const onClick = mock();
+
+    // `fireEvent` answers false once the default action is prevented.
+    expect(follow(onClick)()).toBe(false);
+    await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
+    expect(notice.mock.calls[0]![0]).toBe("You're offline");
+    expect(onClick).not.toHaveBeenCalled();
+
+    answers = true;
+    notice.mock.calls[0]![1].action.onClick();
+    await waitFor(() => expect(onClick).toHaveBeenCalledTimes(1));
+    expect(notice).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the click when the server answers after all, and asks nothing while connected", async () => {
+    const probe = mock(async () => new Response(null));
+    stubGlobal("fetch", probe);
+    const onClick = mock();
+    const click = follow(onClick);
+
+    expect(click()).toBe(true);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(probe).not.toHaveBeenCalled();
+
+    document.body.setAttribute("data-offline", "");
+    click();
+    await waitFor(() => expect(onClick).toHaveBeenCalledTimes(2));
+    expect(notice).not.toHaveBeenCalled();
   });
 });
