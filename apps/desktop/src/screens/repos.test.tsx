@@ -75,13 +75,21 @@ describe("Repos", () => {
       /added strings · .*3/
     );
 
+    const filterStatus = screen.getByRole("status");
+    expect(filterStatus.getAttribute("aria-live")).toBe("polite");
+    expect(filterStatus.getAttribute("aria-atomic")).toBe("true");
+    expect(filterStatus.className).toContain("sr-only");
+    expect(filterStatus.textContent).toBe("");
+
     const filter = screen.getByLabelText("Filter repos");
     fireEvent.change(filter, { target: { value: "week" } });
     expect(titles()).toEqual(["last week"]);
+    expect(filterStatus.textContent).toBe("");
 
     fireEvent.change(filter, { target: { value: "nothing like it" } });
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
-    expect(screen.getByText("No repo matches “nothing like it”.")).toBeTruthy();
+    expect(filterStatus.textContent).toBe("No repo matches “nothing like it”.");
+    expect(filterStatus.className).not.toContain("sr-only");
   });
 
   test("shows unreachable/busy warnings and opens web links from a sibling button", async () => {

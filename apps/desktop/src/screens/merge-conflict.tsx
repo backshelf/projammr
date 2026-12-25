@@ -122,7 +122,12 @@ export function MergeConflictScreen({
 
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-small text-ink tabular-nums">
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-small text-ink tabular-nums"
+          >
             {resolvedCount} / {totalCount} resolved
           </p>
           {isRebase && merge.step !== null && (
