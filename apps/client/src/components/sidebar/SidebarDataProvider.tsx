@@ -9,7 +9,7 @@ import type {
   CollectionSummary,
   NoteSummary,
   Project,
-  ProjectToday,
+  ProjectCounts,
   Status,
   TrackSummary,
 } from "@workspace/api/api";
@@ -176,26 +176,26 @@ export function SidebarDataProvider({
         }),
         "Failed to load statuses"
       );
-      const todayPromise = projectPromise.then((proj) =>
+      const countsPromise = projectPromise.then((proj) =>
         !isActionError(proj) && roleSatisfies(proj.role, "editor")
-          ? safeGet<ProjectToday>(
-              browserApi.GET("/api/projects/{id}/today", {
+          ? safeGet<ProjectCounts>(
+              browserApi.GET("/api/projects/{id}/counts", {
                 params: { path },
                 signal,
               }),
-              "Failed to load today"
+              "Failed to load project counts"
             )
           : null
       );
 
-      const [project, collections, allTracks, allNotes, statuses, today] =
+      const [project, collections, allTracks, allNotes, statuses, counts] =
         await Promise.all([
           projectPromise,
           collectionsPromise,
           tracksPromise,
           notesPromise,
           statusesPromise,
-          todayPromise,
+          countsPromise,
         ]);
 
       if (signal.aborted) return;
@@ -235,10 +235,10 @@ export function SidebarDataProvider({
         notes: allNotes,
         statuses: isActionError(statuses) ? [] : statuses,
         unassignedCount:
-          today && !isActionError(today) ? today.unassignedSets.total : 0,
+          counts && !isActionError(counts) ? counts.unassignedSets : 0,
         missingSampleCount:
-          today && !isActionError(today) ? today.missingSamples : 0,
-        hasSets: today != null && !isActionError(today) && today.hasSets,
+          counts && !isActionError(counts) ? counts.missingSamples : 0,
+        hasSets: counts != null && !isActionError(counts) && counts.hasSets,
       });
     }
 

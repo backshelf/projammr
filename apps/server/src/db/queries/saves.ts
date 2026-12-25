@@ -24,6 +24,7 @@ import { entityLabels } from "../schema/labels.js";
 import { members } from "../schema/projects.js";
 import { branches } from "../schema/repos.js";
 import {
+  diffChipSchema,
   historySaveSchema,
   saveMetaSchema,
   saveSchema,
@@ -388,29 +389,33 @@ export async function getSaveHeatmap(
 
 /**
  * A save as a project's feed reports it: the save itself, the session it
- * belongs to, and the save before it on that same session — flattened onto
- * one object so a client can word the change (`diffSaves(previousMeta,
- * meta)`) without a second round trip.
+ * belongs to, server-computed summary diff chips, and optionally the full
+ * `meta` and `previousMeta` blobs (omitted when `includeMeta` is false).
  */
-export type ProjectSave = Save & {
+export type ProjectSave = Omit<Save, "meta"> & {
+  meta?: SaveMeta | null;
   session: {
     id: number;
     name: string;
     trackId: number | null;
     trackTitle: string | null;
   };
-  /** The save before this one on the same session; `null` for the first save seen. */
-  previousMeta: SaveMeta | null;
+  /** The save before this one on the same session; `null` for the first save seen. Omitted when `includeMeta` is false. */
+  previousMeta?: SaveMeta | null;
+  /** Server-computed summary diff chips against `previousMeta`. */
+  chips: DiffChip[];
 };
 
 export const projectSaveSchema = saveSchema.extend({
+  meta: saveMetaSchema.nullable().optional(),
   session: z.object({
     id: z.number(),
     name: z.string(),
     trackId: z.number().nullable(),
     trackTitle: z.string().nullable(),
   }),
-  previousMeta: saveMetaSchema.nullable(),
+  previousMeta: saveMetaSchema.nullable().optional(),
+  chips: z.array(diffChipSchema).optional(),
 });
 
 export type ProjectSavesOptions = HeatmapFilters & {
@@ -422,6 +427,8 @@ export type ProjectSavesOptions = HeatmapFilters & {
   since?: Date;
   /** Leaves out saves of sessions on an archived track; track-less sessions stay. */
   liveTracksOnly?: boolean;
+  /** Include full `meta` and `previousMeta` JSONB blobs; defaults to `true`. */
+  includeMeta?: boolean;
 };
 
 /**
@@ -434,6 +441,10 @@ export type ProjectSavesOptions = HeatmapFilters & {
  * round trip per row: it runs once per returned row (at most `limit` of
  * them), on the `save_session_time` index, which is cheaper than
  * shipping every session's whole history to compute it client-side.
+ *
+ * Summary diff chips are computed on the server from `previousMeta` and `meta`
+ * using `defaultDiffFormat()`. When `includeMeta` is false, both JSONB blobs
+ * are omitted from the returned rows.
  */
 export async function getProjectSaves(
   projectId: number,
@@ -445,6 +456,7 @@ export async function getProjectSaves(
     tz,
     since,
     liveTracksOnly,
+    includeMeta = true,
     ...filters
   } = options;
 
@@ -502,11 +514,20 @@ export async function getProjectSaves(
 
   const named = await withCurrentMachineNames(rows.map(({ save }) => save));
   return {
-    saves: rows.map(({ session, previousMeta }, index) => ({
-      ...named[index]!,
-      session,
-      previousMeta,
-    })),
+    saves: rows.map(({ session, previousMeta }, index) => {
+      const save = named[index]!;
+      const chips = save.meta ? diffSaves(previousMeta, save.meta) : [];
+      const projected: ProjectSave = {
+        ...save,
+        session,
+        chips,
+        ...(includeMeta ? { previousMeta } : {}),
+      };
+      if (!includeMeta) {
+        delete projected.meta;
+      }
+      return projected;
+    }),
     total: rows[0]?.total ?? 0,
   };
 }

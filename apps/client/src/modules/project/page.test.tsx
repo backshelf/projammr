@@ -221,6 +221,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 3,
       archivedCollections: 0,
       activeSessions: 5,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -335,6 +338,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 2,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -378,6 +384,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 2,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -437,6 +446,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     });
     const bodyOf = async () => {
       const tree = await ProjectPage({ projectId: 7 });
@@ -453,6 +465,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     });
     expect(findElementsByName(await bodyOf(), "AddTrackAction")).toHaveLength(
       1
@@ -465,6 +480,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     });
     const layoutWith = async (worked: number) => {
       getProjectSetup.mockResolvedValueOnce({
@@ -521,6 +539,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     };
 
     cachedCollectionSummaries.mockResolvedValue([]);
@@ -543,6 +564,9 @@ describe("ProjectPage summary counts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     });
 
     const tree = await ProjectPage({ projectId: 7 });

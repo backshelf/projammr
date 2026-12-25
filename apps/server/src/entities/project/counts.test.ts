@@ -4,6 +4,8 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { db } from "../../db/index.js";
 import { withDefaultLevel } from "../../db/queries/priority-levels.js";
 import { collections } from "../../db/schema/collections.js";
+import { sessionSamples } from "../../db/schema/session-samples.js";
+import { sessions } from "../../db/schema/sessions.js";
 import { tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 import { getSessionsPage, sessionQuerySchema } from "../session/queries.js";
@@ -68,6 +70,9 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
           archivedTracks: expect.any(Number),
           archivedCollections: expect.any(Number),
           activeSessions: expect.any(Number),
+          unassignedSets: expect.any(Number),
+          missingSamples: expect.any(Number),
+          hasSets: expect.any(Boolean),
         });
       }
     );
@@ -89,10 +94,14 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       archivedTracks: 0,
       archivedCollections: 0,
       activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
     });
 
-    // Seed active tracks, an archived track, unassigned session, active-track session,
-    // and sessions attached to the archived track.
+    // Seed active tracks, an archived track, unassigned session, dismissed
+    // unassigned session, active-track session, and sessions attached to the
+    // archived track.
     const activeTrack1 = await createTrackIn(
       target.id,
       target.owner,
@@ -109,10 +118,17 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       .set({ archivedAt: new Date() })
       .where(eq(tracks.id, archivedTrack));
 
-    await createSessionIn(target.id, target.owner, {
+    const unassignedSessionId = await createSessionIn(target.id, target.owner, {
       name: "Unassigned Session",
     });
-    await createSessionIn(target.id, target.owner, {
+    const dismissedSessionId = await createSessionIn(target.id, target.owner, {
+      name: "Dismissed Unassigned Session",
+    });
+    await db
+      .update(sessions)
+      .set({ inboxDismissedAt: new Date() })
+      .where(eq(sessions.id, dismissedSessionId));
+    const activeSessionId = await createSessionIn(target.id, target.owner, {
       name: "Active Track Session",
       trackId: activeTrack1,
     });
@@ -125,6 +141,43 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       trackId: archivedTrack,
     });
 
+    // Seed missing and present samples (duplicate missing path across two
+    // sessions should count once, matching countMissingProjectSamples).
+    await db.insert(sessionSamples).values([
+      {
+        projectId: target.id,
+        sessionId: unassignedSessionId,
+        path: "/samples/kick.wav",
+        kind: "project",
+        status: "missing",
+        position: 0,
+      },
+      {
+        projectId: target.id,
+        sessionId: activeSessionId,
+        path: "/samples/kick.wav",
+        kind: "project",
+        status: "missing",
+        position: 0,
+      },
+      {
+        projectId: target.id,
+        sessionId: activeSessionId,
+        path: "/samples/snare.wav",
+        kind: "project",
+        status: "missing",
+        position: 1,
+      },
+      {
+        projectId: target.id,
+        sessionId: activeSessionId,
+        path: "/samples/hat.wav",
+        kind: "project",
+        status: "present",
+        position: 2,
+      },
+    ]);
+
     // Seed another project to confirm strict project scoping.
     const otherArchivedTrack = await createTrackIn(
       other.id,
@@ -136,7 +189,17 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       .set({ archivedAt: new Date() })
       .where(eq(tracks.id, otherArchivedTrack));
     await createTrackIn(other.id, other.owner, "Other Active");
-    await createSessionIn(other.id, other.owner, { name: "Other Session" });
+    const otherSessionId = await createSessionIn(other.id, other.owner, {
+      name: "Other Session",
+    });
+    await db.insert(sessionSamples).values({
+      projectId: other.id,
+      sessionId: otherSessionId,
+      path: "/samples/other-missing.wav",
+      kind: "project",
+      status: "missing",
+      position: 0,
+    });
 
     const [shelved] = await db
       .insert(collections)
@@ -181,19 +244,25 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       archivedTracks: archivedTracksPage.rowCount,
       archivedCollections: 1,
       activeSessions: activeSessionsPage.rowCount,
+      unassignedSets: 1,
+      missingSamples: 2,
+      hasSets: true,
     };
 
     expect(expected).toEqual({
       activeTracks: 2,
       archivedTracks: 1,
       archivedCollections: 1,
-      activeSessions: 2,
+      activeSessions: 3,
+      unassignedSets: 1,
+      missingSamples: 2,
+      hasSets: true,
     });
     expect(helperCounts).toEqual(expected);
     expect(routeCounts).toEqual(expected);
   });
 
-  it("executes at most two SQL COUNT(*) statements and zero facet or hydration queries", async () => {
+  it("executes at most three lightweight COUNT queries and zero facet, hydration, or saves queries", async () => {
     requireProject();
 
     const target = await throwawayProject("Counts Query Budget");
@@ -217,19 +286,23 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
         archivedTracks: 0,
         archivedCollections: 0,
         activeSessions: 1,
+        unassignedSets: 0,
+        missingSamples: 0,
+        hasSets: true,
       });
 
       const sqls = executedSql(querySpy.mock.calls);
-      expect(sqls.length).toBeLessThanOrEqual(2);
+      expect(sqls.length).toBeLessThanOrEqual(3);
       expect(sqls.length).toBeGreaterThanOrEqual(1);
       for (const statement of sqls) {
         const lower = statement.toLowerCase();
-        expect(lower).toContain("count(*)");
+        expect(lower).toContain("count(");
         expect(lower).not.toContain("group by");
         expect(lower).not.toContain("entity_labels");
         expect(lower).not.toContain("collection_tracks");
         expect(lower).not.toContain("track_relations");
         expect(lower).not.toContain("custom_field_values");
+        expect(lower).not.toContain('from "saves"');
       }
     } finally {
       querySpy.mockRestore();
