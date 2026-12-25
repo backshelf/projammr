@@ -56,6 +56,7 @@ import dynamic from "next/dynamic";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -202,16 +203,25 @@ function NoteEditorSession({
   // draft's first save turns the actions on without a navigation, and a
   // refresh after a link or unlink brings the new rights in.
   const [row, setRow] = useState<NoteDetail | null>(note ?? null);
+  const [confirmedRow, setConfirmedRow] = useState<NoteDetail | null>(
+    note ?? null
+  );
+  const latestConfirmedRow = useLatestRef(confirmedRow);
+  const pinSeqRef = useRef(0);
   const [seenNote, setSeenNote] = useState(note);
   if (note !== seenNote) {
     setSeenNote(note);
-    if (note) setRow(note);
+    if (note) {
+      setRow(note);
+      setConfirmedRow(note);
+    }
   }
 
   // The queue outlives the render that built it, so its callbacks read the
   // current ones through a ref rather than the ones captured at mount.
   const onSaved = useLatestRef((saved: NoteDetail, created: boolean) => {
     onIdentity({ id: saved.id, version: saved.version });
+    setConfirmedRow(saved);
     setRow(saved);
     notebook?.upsert(saved);
     if (!created) return;
@@ -313,10 +323,32 @@ function NoteEditorSession({
   }
 
   const pin = async () => {
-    if (!noteId) return;
-    queue.queue({ pinned: !row?.pinned }, 0);
+    if (!noteId || !row) return;
+    const seq = ++pinSeqRef.current;
+    const current = row;
+    const nextPinned = !current.pinned;
+    const optimistic: NoteDetail = { ...current, pinned: nextPinned };
+    setRow(optimistic);
+    notebook?.upsert(optimistic);
+    queue.queue({ pinned: nextPinned }, 0);
     await queue.settle();
-    router.refresh();
+    if (seq !== pinSeqRef.current) return;
+    if (queue.state === "error" || queue.state === "conflict") {
+      const fallback = latestConfirmedRow.current ?? current;
+      setRow(fallback);
+      notebook?.upsert(fallback);
+      toast.error(
+        queue.state === "conflict"
+          ? "This note changed elsewhere"
+          : nextPinned
+            ? "Couldn’t pin note"
+            : "Couldn’t unpin note"
+      );
+      return;
+    }
+    startTransition(() => {
+      router.refresh();
+    });
   };
 
   const copy = () => {
