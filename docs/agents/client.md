@@ -447,6 +447,9 @@ track title cell carries `ArchivedFlag` when `archivedAt` is set, and the sessio
 `relativeDateColumn`'s cell reads `tables.dateColumns` (`useSetting`) and renders `dateTimeColumn`'s absolute
 form, same formatter, when it is `"absolute"`; a column already built with `dateTimeColumn` is unaffected. Sorting
 stays on the underlying value either way.
+`tables/search-match.tsx`'s `TableSearchMatches` wraps the table's parts: `Highlight` marks the searched words in
+the title, artists and `textColumn` cells and on the cards, and `titleColumn` and `RowCard` add "in notes" or "in
+ISRC" when a word is in nothing on show. A kind lists what its server `q` reads as `searchedFields`, the notes aside.
 `titleColumn`'s `TitleCell` reads `tables.thumbnails` (`useSetting`) and drops the `TrackCell` image wrapper
 when it is off, even where the column config passes an `image`; the link and title are unchanged.
 

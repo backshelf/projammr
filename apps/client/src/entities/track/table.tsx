@@ -190,6 +190,12 @@ export const trackTable = {
   href: (row, projectId, scope) =>
     trackHref(row, projectId, scope?.collectionId),
   toPeekRow: trackToPeekRow,
+  searchedFields: (row) => [
+    { column: "title", label: "title", text: row.title },
+    { column: "artists", label: "artists", text: row.artists?.join(", ") },
+    { column: "isrc", label: "ISRC", text: row.isrc },
+    { column: "iswc", label: "ISWC", text: row.iswc },
+  ],
   pageQuery: pageQueryOf,
   board: {
     fetchPage: async (

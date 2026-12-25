@@ -223,6 +223,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       hrefInProject: (row: EntityTableRow[K], targetProjectId: number) =>
         definition.href(row, targetProjectId),
     },
+    searchedFields: definition.searchedFields,
     rowActions: {
       copyHref: href,
       label: labelOf,

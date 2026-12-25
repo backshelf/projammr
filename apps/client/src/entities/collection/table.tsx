@@ -109,6 +109,10 @@ export const collectionTable = {
   identityField: "title",
   href: collectionHref,
   toPeekRow: collectionToPeekRow,
+  searchedFields: (row) => [
+    { column: "title", label: "title", text: row.title },
+    { column: "upc", label: "UPC", text: row.upc },
+  ],
   pageQuery: pageQueryOf,
   board: {
     fetchPage: async (projectId, { page, pageSize, status, filters }) => {

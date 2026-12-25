@@ -8,6 +8,8 @@ import { CollapsibleChevron } from "@workspace/ui/components/collapsible";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { ReorderControls } from "@workspace/ui/components/reorder-controls";
 import { StatusChip } from "@workspace/ui/components/status-chip";
+import { Highlight } from "@/components/search/Highlight";
+import { MatchNote } from "@/components/tables/search-match";
 import { TrackCell } from "@workspace/ui/components/table";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -33,7 +35,11 @@ import type { RowCardChild, RowCardModel } from "./row-card-model";
 function MetaText({ row }: { row: RowCardModel }) {
   // Keyed by what each part is: the subtitle, or a field by its label.
   const parts: { key: string; value: ReactNode }[] = [];
-  if (row.subtitle) parts.push({ key: "subtitle", value: row.subtitle });
+  if (row.subtitle)
+    parts.push({
+      key: "subtitle",
+      value: <Highlight>{row.subtitle}</Highlight>,
+    });
   for (const field of row.fields)
     parts.push({ key: `field:${field.id}`, value: field.value });
   if (parts.length === 0) return null;
@@ -88,8 +94,9 @@ function Identity({ row }: { row: RowCardModel }) {
           </span>
         ) : null}
         <span className="truncate text-body font-medium text-ink">
-          {row.title}
+          <Highlight>{row.title}</Highlight>
         </span>
+        {row.matchedIn ? <MatchNote where={row.matchedIn} /> : null}
         {row.flag ? (
           <StatusChip flag colour="var(--ink-soft)" className="flex-none">
             {row.flag}

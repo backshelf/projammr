@@ -5,6 +5,7 @@ import {
   inverseRelationLabel,
   relationLabel,
 } from "@/components/product-linking/RelationSelector";
+import { Highlight } from "@/components/search/Highlight";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   countColumn,
@@ -113,7 +114,7 @@ export function trackColumns(
         id: "artists",
         header: "Artists",
         enableSorting: false,
-        cell: (info) => info.getValue().join(", "),
+        cell: (info) => <Highlight>{info.getValue().join(", ")}</Highlight>,
       }
     ),
     priorityColumn(columnHelper),

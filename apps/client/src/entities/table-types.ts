@@ -2,6 +2,7 @@ import type { BoardCardData } from "@/components/tables/board/board-types";
 import type { QueryOf } from "@/entities/api";
 import type { DataTableProps } from "@/components/tables/DataTable";
 import type { PeekRow } from "@/components/tables/PeekPanel";
+import type { SearchedField } from "@/components/tables/search-match";
 import type { useEntityMutations } from "@/hooks/use-entity-mutations";
 import type { TableSearchParams } from "@/lib/table-params";
 import type { RowData } from "@tanstack/react-table";
@@ -153,6 +154,8 @@ export type EntityTableDefinition<K extends TableEntityKind> = {
     scope?: EntityTableScope[K]
   ) => string;
   toPeekRow: (row: EntityTableRow[K]) => PeekRow;
+  /** What the server's `q` reads on this kind, the notes aside. */
+  searchedFields: (row: EntityTableRow[K]) => readonly SearchedField[];
   /**
    * The kind's paginated route query for one view, dropped of `page` (which
    * `serverPage.load` adds beside it) — each kind's own `pageQueryOf`

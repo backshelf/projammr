@@ -48,6 +48,13 @@ export const sessionTable = {
   href: (row, projectId, scope) =>
     sessionHref(row, projectId, scope?.collectionId),
   pageQuery: pageQueryOf,
+  searchedFields: (row) => [
+    { column: "name", label: "name", text: row.name },
+    { column: "daw", label: "DAW", text: row.dawName ?? row.daw },
+    // Read by the search beside the name it goes by.
+    { label: "DAW", text: row.daw },
+    { label: "file path", text: row.localFilepath },
+  ],
   toPeekRow: (row) => {
     const fields: (PeekField & { id: SessionPeekFieldId })[] = [
       { id: "daw", label: "DAW", value: row.dawName ?? row.daw },
