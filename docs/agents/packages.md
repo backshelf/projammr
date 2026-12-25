@@ -784,6 +784,10 @@ reconciliation.
   (`formattingToolbar/linkToolbar/filePanel/sideMenu/tableHandles={false}`), `slashMenu?: boolean`
   (`false` for a variant that mounts its own slash-menu controller), renders `EditorAccessoryBar` on mobile when focused, and `children` for variant-mounted
   suggestion-menu controllers.
+- `lyrics/toolbar.tsx` — `LyricsToolbar`: the line above a lyric while `LyricsContext` is present: Rhymes and Synonyms
+  buttons with their prefix keys (fine pointers only; `lyrics/open-lookup.ts` `openLookup` is shared with the accessory
+  bar) and the `syllables rhyme` heading of the gutter, whose words hide with `data-lyrics-syllables|rhymes="off"`.
+  `autoFocus` on any variant puts the caret after the last line on mount.
 - `accessory-bar.tsx` — `EditorAccessoryBar`: fixed mobile `role="toolbar"` portaled to `document.body` while the editor has focus, positioned above the soft keyboard (`useKeyboardInset`) or `var(--dock, 0px)`, offering `+ Section`, `Rhymes`, `Synonyms` (when `LyricsContext` is present), `Checklist`, `Bold`, `Italic`, `Undo`, and `Redo` without stealing `.ProseMirror` focus (`onMouseDown` `preventDefault`).
 - `lib/block-document.ts` (pure, server-safe) — `parseInitialValue(raw)`: accepts a block array or
   single-encoded JSON array string and falls back to an empty paragraph block for invalid or empty inputs;
@@ -1427,6 +1431,10 @@ descending, then lossless), `"smallest"` (size ascending, then lossless) and `"l
 descending), each ending on the path as a plain string comparison. `isLosslessName` and `LOSSLESS_EXTENSIONS` name
 the formats that count as lossless. The server's `bounceGroups` (the
 duplicate audit) is its caller; the api image copies its source to `/app/packages/media`.
+
+**Block text** (`./block-text`): `inlineText`, `blockLines` and `readBlockLines(doc)` (`{ text, section }` per block, a
+`section` block or a `[Verse 1]` line counting as a section name). The server titles and exports notes with it, and the
+client copies and exports the text an open editor holds.
 
 ## packages/session-diff (`@workspace/session-diff`)
 
