@@ -275,6 +275,8 @@ export const projectTodaySchema = z.object({
     total: z.number(),
   }),
   missingSamples: z.number(),
+  /** Whether the project has any set at all, on a track or not. */
+  hasSets: z.boolean(),
 });
 
 async function getUnassignedSets(projectId: number) {
@@ -353,6 +355,7 @@ export async function getProjectToday(
     quiet,
     unassignedSets,
     missingSamples,
+    [anySet],
   ] = await Promise.all([
     getNewVersions(projectId, since, TODAY_RENDER_LIMIT),
     getProjectSaves(projectId, {
@@ -372,6 +375,11 @@ export async function getProjectToday(
       : { tracks: [], total: 0 },
     getUnassignedSets(projectId),
     countMissingProjectSamples(projectId),
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.projectId, projectId))
+      .limit(1),
   ]);
 
   return {
@@ -392,6 +400,7 @@ export async function getProjectToday(
     quiet,
     unassignedSets,
     missingSamples,
+    hasSets: anySet !== undefined,
   };
 }
 

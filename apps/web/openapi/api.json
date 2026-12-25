@@ -5016,6 +5016,9 @@
                     },
                     "missingSamples": {
                       "type": "number"
+                    },
+                    "hasSets": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -5030,7 +5033,8 @@
                     "lastSave",
                     "quiet",
                     "unassignedSets",
-                    "missingSamples"
+                    "missingSamples",
+                    "hasSets"
                   ],
                   "additionalProperties": false
                 }
@@ -12151,6 +12155,9 @@
                       },
                       "subjectLabel": {
                         "type": ["string", "null"]
+                      },
+                      "trackId": {
+                        "type": ["number", "null"]
                       }
                     },
                     "required": [
@@ -12174,7 +12181,8 @@
                       "startedAt",
                       "finishedAt",
                       "label",
-                      "subjectLabel"
+                      "subjectLabel",
+                      "trackId"
                     ],
                     "additionalProperties": false
                   }
@@ -51442,7 +51450,7 @@
                                 "type": "boolean"
                               },
                               "collapsed": {
-                                "type": "boolean"
+                                "type": ["boolean", "null"]
                               }
                             },
                             "required": ["id", "shown", "collapsed"],
@@ -64330,7 +64338,7 @@
                                 "type": "boolean"
                               },
                               "collapsed": {
-                                "type": "boolean"
+                                "type": ["boolean", "null"]
                               }
                             },
                             "required": ["id", "shown", "collapsed"],
@@ -64403,7 +64411,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -64429,7 +64437,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -64455,7 +64463,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -91188,7 +91196,7 @@
                                 "type": "boolean"
                               },
                               "collapsed": {
-                                "type": "boolean"
+                                "type": ["boolean", "null"]
                               }
                             },
                             "required": ["id", "shown", "collapsed"],
@@ -91261,7 +91269,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -91287,7 +91295,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -91313,7 +91321,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -106384,7 +106392,7 @@
                           "type": "boolean"
                         },
                         "collapsed": {
-                          "type": "boolean"
+                          "type": ["boolean", "null"]
                         }
                       },
                       "required": ["id", "shown", "collapsed"]
@@ -122070,7 +122078,7 @@
                                 "type": "boolean"
                               },
                               "collapsed": {
-                                "type": "boolean"
+                                "type": ["boolean", "null"]
                               }
                             },
                             "required": ["id", "shown", "collapsed"],
@@ -122143,7 +122151,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -122169,7 +122177,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -122195,7 +122203,7 @@
                                     "type": "boolean"
                                   },
                                   "collapsed": {
-                                    "type": "boolean"
+                                    "type": ["boolean", "null"]
                                   }
                                 },
                                 "required": ["id", "shown", "collapsed"],
@@ -142627,6 +142635,9 @@
                     },
                     "subjectLabel": {
                       "type": ["string", "null"]
+                    },
+                    "trackId": {
+                      "type": ["number", "null"]
                     }
                   },
                   "required": [
@@ -142650,7 +142661,8 @@
                     "startedAt",
                     "finishedAt",
                     "label",
-                    "subjectLabel"
+                    "subjectLabel",
+                    "trackId"
                   ],
                   "additionalProperties": false
                 }
@@ -142918,6 +142930,9 @@
                     },
                     "subjectLabel": {
                       "type": ["string", "null"]
+                    },
+                    "trackId": {
+                      "type": ["number", "null"]
                     }
                   },
                   "required": [
@@ -142941,7 +142956,8 @@
                     "startedAt",
                     "finishedAt",
                     "label",
-                    "subjectLabel"
+                    "subjectLabel",
+                    "trackId"
                   ],
                   "additionalProperties": false
                 }
@@ -143239,6 +143255,9 @@
                     },
                     "subjectLabel": {
                       "type": ["string", "null"]
+                    },
+                    "trackId": {
+                      "type": ["number", "null"]
                     }
                   },
                   "required": [
@@ -143262,7 +143281,8 @@
                     "startedAt",
                     "finishedAt",
                     "label",
-                    "subjectLabel"
+                    "subjectLabel",
+                    "trackId"
                   ],
                   "additionalProperties": false
                 }

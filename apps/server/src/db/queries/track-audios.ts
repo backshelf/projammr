@@ -67,9 +67,10 @@ import { artworkForTracks, artworkSchema } from "./artwork.js";
 import { addUsage, scopesOf, subtractUsage } from "./storage-usage.js";
 import type { ProjectResolution } from "./authorization.js";
 import {
-  labelsBySubject,
+  subjectsById,
   registerJobHandler,
   type JobReporter,
+  type JobSubject,
 } from "./jobs.js";
 import { projectPolicy } from "./project-policy.js";
 import { openCommentsByVersion } from "./feedback.js";
@@ -1997,14 +1998,20 @@ async function findOutstandingAudioBackfills() {
     .map((projectId) => ({ subjectId: projectId, projectId }));
 }
 
-/** The name of each track audio's file, by track audio id. */
-async function trackAudioNames(ids: number[]): Promise<Map<number, string>> {
+/** Each track audio's file name and track, by track audio id. */
+async function trackAudioSubjects(
+  ids: number[]
+): Promise<Map<number, JobSubject>> {
   const rows = await db
-    .select({ id: trackAudios.id, name: assets.name })
+    .select({
+      id: trackAudios.id,
+      label: assets.name,
+      trackId: trackAudios.trackId,
+    })
     .from(trackAudios)
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
     .where(inArray(trackAudios.id, ids));
-  return new Map(rows.map((row) => [row.id, row.name]));
+  return new Map(rows.map(({ id, ...subject }) => [id, subject]));
 }
 
 // A boot pass covers this project by project, through `audio_backfill`'s own
@@ -2033,7 +2040,7 @@ registerJobHandler(
     label: "Analysing audio",
     maxAttempts: 3,
     steps: ANALYSIS_STEPS,
-    subjectLabels: labelsBySubject(trackAudioNames),
+    subjects: subjectsById(trackAudioSubjects),
   }
 );
 
@@ -2100,14 +2107,14 @@ registerJobHandler(
     outstanding: findOutstandingAudioBackfills,
     // A backfill is about its whole project; what sets one apart is how many
     // files it went through, which is known once it has finished.
-    subjectLabels: async (rows) =>
+    subjects: async (rows) =>
       new Map(
         rows.map((row) => {
           const analysed = row.result?.analysed;
           return [
             row.id,
             typeof analysed === "number"
-              ? `${analysed} ${analysed === 1 ? "file" : "files"}`
+              ? { label: `${analysed} ${analysed === 1 ? "file" : "files"}` }
               : null,
           ];
         })

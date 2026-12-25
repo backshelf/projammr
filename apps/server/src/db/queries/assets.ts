@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  min,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -76,9 +77,10 @@ import {
 import {
   enqueueJob,
   findJob,
-  labelsBySubject,
+  subjectsById,
   registerJobHandler,
   type JobReporter,
+  type JobSubject,
 } from "./jobs.js";
 import {
   closeVersionGaps,
@@ -1126,12 +1128,24 @@ export async function enqueueAssetConversion(
   });
 }
 
-async function assetNames(ids: number[]): Promise<Map<number, string>> {
+/** Each asset's name, and the track it is a version of, by asset id. */
+async function assetSubjects(ids: number[]): Promise<Map<number, JobSubject>> {
   const rows = await db
-    .select({ id: assets.id, name: assets.name })
+    .select({
+      id: assets.id,
+      label: assets.name,
+      trackId: min(trackAudios.trackId),
+    })
     .from(assets)
-    .where(inArray(assets.id, ids));
-  return new Map(rows.map((asset) => [asset.id, asset.name]));
+    .leftJoin(trackAudios, eq(trackAudios.assetId, assets.id))
+    .where(inArray(assets.id, ids))
+    .groupBy(assets.id, assets.name);
+  return new Map(
+    rows.map(({ id, label, trackId }) => [
+      id,
+      { label, trackId: trackId ?? undefined },
+    ])
+  );
 }
 
 // A conversion is only ever requested on demand — there is no persistent
@@ -1160,6 +1174,6 @@ registerJobHandler(
   {
     label: "Converting",
     steps: [{ key: "encode", label: "Converting", weight: 1 }],
-    subjectLabels: labelsBySubject(assetNames),
+    subjects: subjectsById(assetSubjects),
   }
 );

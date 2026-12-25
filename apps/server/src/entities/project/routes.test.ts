@@ -3584,6 +3584,7 @@ describe("project today", () => {
       total: number;
     };
     missingSamples: number;
+    hasSets: boolean;
   };
 
   async function readToday(caller: "viewer" | "owner" = "viewer") {
@@ -3644,7 +3645,10 @@ describe("project today", () => {
       quiet: { tracks: [], total: 0 },
       unassignedSets: { sessions: [], total: 0 },
       missingSamples: 0,
+      hasSets: false,
     });
+    await today.mkSession({ trackId: await today.mkTrack("Holds a set") });
+    expect((await readToday()).hasSets).toBe(true);
   });
 
   it("lists unassigned undismissed DAW sets newest-saved first, capped at 5 with total", async () => {
