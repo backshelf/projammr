@@ -24,11 +24,15 @@ import {
   type LogCommit,
 } from "@workspace/ui/lib/commit-log";
 import { offersSamplesZip, samplesIncluded } from "@/lib/sample-state";
-import { useOpenDeepLink } from "@/components/deep-link/DeepLinkProvider";
+import {
+  useNeedsDit,
+  useOpenDeepLink,
+} from "@/components/deep-link/DeepLinkProvider";
 import { restoreHref } from "@/components/session/open-in-daw";
 
-/** What Restore says: it is disabled until a dit on this user's machines can answer that one is online. */
-const RESTORE_UNAVAILABLE = "Needs dit on this computer.";
+/** What Restore says until one of this user's machines is online with dit. */
+const RESTORE_UNAVAILABLE =
+  "Needs dit on this computer. Press to see how to get it.";
 
 /** The command's tooltip: where the copied line is meant to run. */
 const COPY_HINT =
@@ -50,20 +54,22 @@ function commitDownloadTip(commit: LogCommit): string {
 }
 
 /**
- * Restore on this computer: disabled, saying why. It would open
- * `projammr://dit/checkout/<id>` only once a dit on this user's machines can
- * answer that one is online, and none can. Hidden from a viewer, who cannot
- * restore.
+ * Restore on this computer with no dit online to answer
+ * `projammr://dit/checkout/<id>`: pressing it says what dit is and where to get
+ * it. Hidden from a viewer, who cannot restore.
  */
 function RestoreButton() {
+  const needsDit = useNeedsDit();
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="xs"
-          aria-disabled="true"
-          onClick={(e) => e.preventDefault()}
+          aria-haspopup="dialog"
+          className="text-ink-soft"
+          onClick={needsDit}
         >
           Restore on this computer
         </Button>

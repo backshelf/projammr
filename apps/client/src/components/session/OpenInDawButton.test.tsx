@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
+import { DeepLinkProvider } from "@/components/deep-link/DeepLinkProvider";
 import { OpenInDawButton } from "./OpenInDawButton";
 
 afterEach(cleanup);
@@ -29,13 +30,21 @@ describe("OpenInDawButton", () => {
     );
   });
 
-  it("is aria-disabled when no machine holds the set so keyboard focus reaches its tooltip", () => {
-    render(<OpenInDawButton sessionId={9} holder={null} />);
-    const button = screen.getByRole("button", {
-      name: "Open in DAW",
-    }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+  it("says what dit is and links to its setup when no machine holds the set", () => {
+    render(
+      <DeepLinkProvider>
+        <OpenInDawButton sessionId={9} holder={null} />
+      </DeepLinkProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in DAW" }));
+
+    expect(
+      screen.getByText(/the desktop app that watches your Ableton folders/)
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Get dit" }).getAttribute("href")
+    ).toBe("/device");
   });
 
   it("renders nothing on coarse touch pointers where desktop deep-links cannot run", () => {
