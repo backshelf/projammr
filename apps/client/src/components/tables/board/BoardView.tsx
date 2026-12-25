@@ -22,9 +22,10 @@ import type { ActionError, Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { LayoutGroup } from "@workspace/ui/lib/motion";
+import { LayoutGroup, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   type FocusEvent,
@@ -78,6 +79,47 @@ const EMPTY_COLUMN = {
   error: null,
   hasLoaded: false,
 };
+
+const EMPTY_CARDS: BoardCardData[] = [];
+const NOOP = () => {};
+const MOVE_LAYOUT_SETTLE_MS =
+  Math.ceil(SPRING.surface.visualDuration * 1000) + 100;
+
+const columnCardsByMapper = new WeakMap<
+  object,
+  WeakMap<readonly unknown[], BoardCardData[]>
+>();
+const rowCardsByMapper = new WeakMap<object, WeakMap<object, BoardCardData>>();
+
+function projectColumnCards<TRow extends { id: number }>(
+  rows: readonly TRow[] | undefined,
+  toCard: (row: TRow) => BoardCardData
+): BoardCardData[] {
+  if (!rows || rows.length === 0) return EMPTY_CARDS;
+  let columnCache = columnCardsByMapper.get(toCard);
+  if (!columnCache) {
+    columnCache = new WeakMap();
+    columnCardsByMapper.set(toCard, columnCache);
+  }
+  let cards = columnCache.get(rows);
+  if (cards) return cards;
+
+  let rowCache = rowCardsByMapper.get(toCard);
+  if (!rowCache) {
+    rowCache = new WeakMap();
+    rowCardsByMapper.set(toCard, rowCache);
+  }
+  cards = rows.map((row) => {
+    let card = rowCache.get(row);
+    if (!card) {
+      card = toCard(row);
+      rowCache.set(row, card);
+    }
+    return card;
+  });
+  columnCache.set(rows, cards);
+  return cards;
+}
 
 function findActiveCardLocation<TRow extends { id: number }>(
   focusedCardId: number | null,
@@ -218,7 +260,7 @@ function BoardStatusTab({
       onClick={onSelect}
       onKeyDown={onKeyDown}
       className={cn(
-        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-medium motion-ink",
+        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-medium motion-ink focus-visible:focus-ring",
         isOver
           ? "scale-[1.03] border-art bg-art/15 text-ink ring-2 ring-art"
           : selected
@@ -419,15 +461,44 @@ export function BoardView<TRow extends { id: number }>({
 
   const baseId = useId();
   const isMobile = useIsMobile();
+  const coarsePointer = useCoarsePointer();
+  const columnsRef = useLatestRef(columns);
   const tabMapRef = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const boardRef = useRef<HTMLDivElement | null>(null);
   const cardMapRef = useRef<Map<number, HTMLDivElement | null>>(new Map());
   const pendingFocusCardIdRef = useRef<number | null>(null);
   const focusInBoardRef = useRef(false);
+  const moveLayoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [focusInBoard, setFocusInBoard] = useState(false);
   const [focusedCardId, setFocusedCardId] = useState<number | null>(null);
   const [openMenuCardId, setOpenMenuCardId] = useState<number | null>(null);
+  const [activeMove, setActiveMove] = useState<{
+    sourceStatusId: number;
+    targetStatusId: number;
+  } | null>(null);
   const sensors = useDragSensors();
+
+  useEffect(() => {
+    return () => {
+      if (moveLayoutTimerRef.current !== null) {
+        clearTimeout(moveLayoutTimerRef.current);
+      }
+    };
+  }, []);
+
+  const armMoveLayout = useCallback(
+    (sourceStatusId: number, targetStatusId: number) => {
+      if (moveLayoutTimerRef.current !== null) {
+        clearTimeout(moveLayoutTimerRef.current);
+      }
+      setActiveMove({ sourceStatusId, targetStatusId });
+      moveLayoutTimerRef.current = setTimeout(() => {
+        moveLayoutTimerRef.current = null;
+        setActiveMove(null);
+      }, MOVE_LAYOUT_SETTLE_MS);
+    },
+    []
+  );
 
   const registerCardRef = useCallback(
     (cardId: number, node: HTMLDivElement | null) => {
@@ -475,12 +546,13 @@ export function BoardView<TRow extends { id: number }>({
         return false;
       }
 
-      const movedRow = columns[sourceStatusId]?.rows.find(
+      const movedRow = columnsRef.current[sourceStatusId]?.rows.find(
         (r) => r.id === rowId
       );
       if (!movedRow) return false;
 
       setOpenMenuCardId((current) => (current === rowId ? null : current));
+      armMoveLayout(sourceStatusId, targetStatusId);
 
       const hadBoardFocus =
         focusInBoardRef.current ||
@@ -540,6 +612,7 @@ export function BoardView<TRow extends { id: number }>({
         pendingFocusCardIdRef.current = rowId;
         setFocusedCardId(rowId);
       }
+      armMoveLayout(sourceStatusId, targetStatusId);
       setColumns((prev) => ({
         ...prev,
         [sourceStatusId]: {
@@ -560,7 +633,33 @@ export function BoardView<TRow extends { id: number }>({
       }));
       return false;
     },
-    [columns, realStatuses, onMoveCard, entityLabel]
+    [columnsRef, realStatuses, onMoveCard, entityLabel, armMoveLayout]
+  );
+
+  const handleLoadMore = useCallback(
+    (statusId: number) => {
+      const column = columnsRef.current[statusId];
+      loadColumn(statusId, (column?.page ?? 1) + 1);
+    },
+    [columnsRef, loadColumn]
+  );
+
+  const handleRetry = useCallback(
+    (statusId: number) => {
+      const column = columnsRef.current[statusId];
+      loadColumn(
+        statusId,
+        (column?.rows.length ?? 0) > 0 ? (column?.page ?? 1) + 1 : 1
+      );
+    },
+    [columnsRef, loadColumn]
+  );
+
+  const handleMoveTo = useCallback(
+    (rowId: number, sourceStatusId: number, targetStatusId: number) => {
+      void moveCardBetweenColumns(rowId, sourceStatusId, targetStatusId);
+    },
+    [moveCardBetweenColumns]
   );
 
   const handleDragStart = useCallback(
@@ -568,14 +667,19 @@ export function BoardView<TRow extends { id: number }>({
       const rowId = Number(event.active.id);
       const sourceStatusId = event.active.data.current?.statusId as
         number | undefined;
+      const currentColumns = columnsRef.current;
       const row =
         sourceStatusId != null
-          ? columns[sourceStatusId]?.rows.find((r) => r.id === rowId)
-          : allRows.find((r) => r.id === rowId);
+          ? currentColumns[sourceStatusId]?.rows.find((r) => r.id === rowId)
+          : Object.values(currentColumns)
+              .flatMap((c) => c.rows)
+              .find((r) => r.id === rowId);
       setActiveCard(row ? toCard(row) : null);
     },
-    [columns, allRows, toCard]
+    [columnsRef, toCard]
   );
+
+  const handleDragCancel = useCallback(() => setActiveCard(null), []);
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -775,6 +879,25 @@ export function BoardView<TRow extends { id: number }>({
     setFocusInBoard(true);
   }, []);
 
+  const cardsByStatus = useMemo(() => {
+    const map = new Map<number, BoardCardData[]>();
+    for (const status of orderedStatuses) {
+      map.set(status.id, projectColumnCards(columns[status.id]?.rows, toCard));
+    }
+    return map;
+  }, [orderedStatuses, columns, toCard]);
+
+  const moveTargetsByStatus = useMemo(() => {
+    const map = new Map<number, Status[]>();
+    for (const status of orderedStatuses) {
+      map.set(
+        status.id,
+        realStatuses.filter((target) => target.id !== status.id)
+      );
+    }
+    return map;
+  }, [orderedStatuses, realStatuses]);
+
   const handleBoardBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
     if (
       pendingFocusCardIdRef.current === null &&
@@ -814,7 +937,7 @@ export function BoardView<TRow extends { id: number }>({
         collisionDetection={boardCollisionDetection}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => setActiveCard(null)}
+        onDragCancel={handleDragCancel}
       >
         <div
           role="tablist"
@@ -858,45 +981,42 @@ export function BoardView<TRow extends { id: number }>({
           >
             {visibleStatuses.map((status) => {
               const column = columns[status.id];
-              const moveTargets = realStatuses.filter(
-                (target) => target.id !== status.id
-              );
+              const layoutEnabled =
+                activeMove != null &&
+                (activeMove.sourceStatusId === status.id ||
+                  activeMove.targetStatusId === status.id);
               return (
                 <BoardColumn
                   key={status.id}
                   status={status}
-                  cards={(column?.rows ?? []).map(toCard)}
+                  cards={cardsByStatus.get(status.id) ?? EMPTY_CARDS}
                   rowCount={column?.rowCount ?? 0}
                   loading={column?.loading ?? true}
                   error={column?.error ?? null}
                   hasMore={(column?.rows.length ?? 0) < (column?.rowCount ?? 0)}
-                  onLoadMore={() =>
-                    loadColumn(status.id, (column?.page ?? 1) + 1)
-                  }
-                  onRetry={() =>
-                    loadColumn(
-                      status.id,
-                      (column?.rows.length ?? 0) > 0
-                        ? (column?.page ?? 1) + 1
-                        : 1
-                    )
-                  }
+                  onLoadMore={handleLoadMore}
+                  onRetry={handleRetry}
                   onOpen={setPeekId}
                   entityLabel={entityLabel}
-                  moveTargets={moveTargets}
-                  onMoveTo={(rowId, targetId) =>
-                    void moveCardBetweenColumns(rowId, status.id, targetId)
-                  }
+                  moveTargets={moveTargetsByStatus.get(status.id)}
+                  onMoveTo={handleMoveTo}
                   canEdit={canEdit}
+                  isMobile={isMobile}
+                  coarsePointer={coarsePointer}
+                  layoutEnabled={layoutEnabled}
                   panelId={`${baseId}-panel-${status.id}`}
                   tabId={`${baseId}-tab-${status.id}`}
-                  activeCardId={activeCardId}
+                  activeCardId={
+                    activeCardLocation?.statusId === status.id
+                      ? activeCardLocation.cardId
+                      : null
+                  }
                   onCardFocus={setFocusedCardId}
                   registerCardRef={registerCardRef}
                   onMenuOpenChange={handleMenuOpenChange}
-                  className={cn(
-                    status.id !== activeMobileId && "hidden md:flex"
-                  )}
+                  className={
+                    status.id !== activeMobileId ? "hidden md:flex" : undefined
+                  }
                 />
               );
             })}
@@ -907,7 +1027,9 @@ export function BoardView<TRow extends { id: number }>({
             <BoardCard
               card={activeCard}
               columnId={0}
-              onOpen={() => {}}
+              onOpen={NOOP}
+              isMobile={isMobile}
+              coarsePointer={coarsePointer}
               overlay
             />
           ) : null}

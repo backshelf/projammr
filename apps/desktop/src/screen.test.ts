@@ -34,7 +34,7 @@ const pendingRestore: PendingRestore = {
 };
 
 describe("screen routing", () => {
-  test("screenOf enforces blocking precedence: sign-in > machine-name > restore > merge > nav > adopting > adopt > set > repos", () => {
+  test("screenOf enforces precedence: sign-in > machine-name > restore > nav > merge > adopting > adopt > set > repos", () => {
     for (const state of [
       "signed-out",
       "signing-in",
@@ -85,11 +85,16 @@ describe("screen routing", () => {
       ).toEqual({ kind: "restore", pending: pendingRestore });
     }
 
-    for (const nav of ["home", "repos", "settings"] as const) {
-      expect(
-        screenOf(signedIn({ merge, adoptOffer: offer, open }), nav)
-      ).toEqual({ kind: "merge", merge });
-    }
+    // Settings and Repos remain reachable even when snapshot.merge is active.
+    expect(
+      screenOf(signedIn({ merge, adoptOffer: offer, open }), "settings").kind
+    ).toBe("settings");
+    expect(
+      screenOf(signedIn({ merge, adoptOffer: offer, open }), "repos").kind
+    ).toBe("repos");
+    expect(
+      screenOf(signedIn({ merge, adoptOffer: offer, open }), "home")
+    ).toEqual({ kind: "merge", merge });
 
     expect(
       screenOf(signedIn({ adopting, adoptOffer: offer, open }), "settings").kind

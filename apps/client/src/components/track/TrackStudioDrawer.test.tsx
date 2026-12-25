@@ -26,7 +26,6 @@ import type {
   GetTrack,
   MachinePresence,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -204,6 +203,7 @@ const SESSION_DETAIL: GetSession = {
       status: "present",
       held: true,
       object: "obj-1",
+      otherSessions: 2,
     },
   ],
   saveCount: 3,
@@ -325,15 +325,6 @@ const MOCK_REPOS: Repo[] = [
   } as unknown as Repo,
 ];
 
-const MOCK_SAMPLES: SampleUsage[] = [
-  {
-    path: "/Samples/kick.wav",
-    kind: "project",
-    sessionsCount: 1,
-    trackIds: [10],
-  } as unknown as SampleUsage,
-];
-
 const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
 const getSessionMock = mock<() => Promise<GetSession | ActionError>>(
@@ -347,7 +338,6 @@ const getSessionPresenceMock = mock<() => Promise<MachinePresence[]>>(
 );
 const getSessionSavesMock = mock(async () => mockSaves);
 const getSessionCommitsMock = mock(async () => MOCK_COMMITS);
-const getProjectSamplesMock = mock(async () => MOCK_SAMPLES);
 const getSessionDeepDiffMock = mock<
   (
     sessionId: number,
@@ -415,7 +405,6 @@ mock.module("@/lib/client-api", () => ({
   clientGetSessionPresence: getSessionPresenceMock,
   clientGetSessionSaves: getSessionSavesMock,
   clientGetSessionCommits: getSessionCommitsMock,
-  clientGetProjectSamples: getProjectSamplesMock,
   clientGetSessionDiff: getSessionDiffMock,
   getSessionDeepDiff: getSessionDeepDiffMock,
 }));
@@ -518,7 +507,6 @@ afterEach(() => {
   getSessionPresenceMock.mockClear();
   getSessionSavesMock.mockClear();
   getSessionCommitsMock.mockClear();
-  getProjectSamplesMock.mockClear();
   getSessionDiffMock.mockClear();
   getSessionDeepDiffMock.mockClear();
   buildCommitsSpy.mockClear();
@@ -544,7 +532,6 @@ describe("TrackStudioDrawer", () => {
     expect(getSessionPresenceMock).not.toHaveBeenCalled();
     expect(getSessionSavesMock).not.toHaveBeenCalled();
     expect(getSessionCommitsMock).not.toHaveBeenCalled();
-    expect(getProjectSamplesMock).not.toHaveBeenCalled();
   });
 
   it("toggles Track Studio with the w command outside editable inputs without triggering router.replace", async () => {
@@ -765,14 +752,16 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("lazy-loads project samples on Gear & Samples tab", async () => {
+  it("renders embedded per-sample reuse counts on Gear & Samples tab without fetching project samples", async () => {
     renderDrawer({ search: "studio=gear&session=812" });
 
     await waitFor(() => {
-      expect(getProjectSamplesMock).toHaveBeenCalledWith(5);
+      expect(screen.getByText("Serum 2")).toBeTruthy();
     });
-    expect(screen.getByText("Serum 2")).toBeTruthy();
     expect(screen.getByText("1 built-in device")).toBeTruthy();
+    expect(screen.getByText("kick.wav")).toBeTruthy();
+    expect(screen.getByText(/in 2 other sets/)).toBeTruthy();
+    expect("clientGetProjectSamples" in clientApi).toBe(false);
   });
 
   it("gates editing actions for viewers while keeping standalone navigation", async () => {
@@ -1812,5 +1801,47 @@ describe("TrackStudioDrawer", () => {
     });
     expect(buildCommitsSpy).not.toHaveBeenCalled();
     expect(diffSavesSpy).not.toHaveBeenCalled();
+  });
+
+  it("truncates eyebrow trackTitle, bounds session SelectTrigger, and enables horizontal scroll on the tab bar", async () => {
+    const secondSession: Session = {
+      ...BASE_SESSION_ROW,
+      id: 813,
+      name: "Alternate_Very_Long_Live_Performance_Arrangement_Master_Final.als",
+      main: false,
+    };
+    getTrackSessionsMock.mockResolvedValueOnce([
+      BASE_SESSION_ROW,
+      secondSession,
+    ]);
+
+    renderDrawer({ search: "studio=overview&session=812" });
+
+    const eyebrowLabel = await screen.findByText("STUDIO / DAW");
+    expect(eyebrowLabel.className).toContain("shrink-0");
+
+    const eyebrowTrackTitle = screen.getByText("· Nightfall");
+    expect(eyebrowTrackTitle.className).toContain("min-w-0");
+    expect(eyebrowTrackTitle.className).toContain("truncate");
+
+    await waitFor(() => {
+      const trigger = document.querySelector<HTMLElement>(
+        '[data-slot="select-trigger"]'
+      );
+      expect(trigger).not.toBeNull();
+      expect(trigger!.className).toContain("max-w-[min(100%,18rem)]");
+      expect(trigger!.className).toContain("min-w-0");
+    });
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:max-w-full"
+    );
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:overflow-x-auto"
+    );
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:overflow-y-hidden"
+    );
   });
 });

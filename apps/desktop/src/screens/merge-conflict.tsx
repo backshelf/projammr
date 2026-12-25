@@ -5,6 +5,7 @@ import {
   useState,
   type JSX,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 import { AlertTriangle, Check } from "@backshelf/icons";
 import {
@@ -26,43 +27,53 @@ import type {
   TrackPick,
   TrackSideSummary,
 } from "../ipc";
+import { usePanelActions } from "../panel-actions";
 import { PanelHead } from "../panel-head";
 import { DeepTrackDetails } from "../set/deep-diff-details";
 import { useCommand } from "../use-command";
 
 const ARROW = "\u2192";
 
+type VersionOption = {
+  roleLabel: "Your current version" | "Incoming version";
+  branch: string;
+  pick: TrackPick;
+  side: TrackSideSummary;
+  diff?: DeepTrackDiff;
+};
+
 /**
- * Track conflict resolution screen for paused merges (`.dit/MERGE_STATE`) and rebases (`.dit/REBASE_STATE`).
+ * Track version picker screen for paused merges (`.dit/MERGE_STATE`) and rebases (`.dit/REBASE_STATE`).
  *
- * Renders each conflicting track side-by-side with both branches' track name, kind, device chain, and
- * `@workspace/session-diff` deep diff details, a keyboard-accessible "Keep ours" / "Keep theirs" radiogroup, a
- * live-updating waiting banner whenever Ableton Live holds the target file open, and "Complete merge" / "Continue
- * rebase" + "Abort" actions.
+ * Renders each conflicting track as two full-width stacked selectable version cards with plain-language labels,
+ * normalized rebase branch roles so "Your current version" always reflects the producer's active branch,
+ * `@workspace/session-diff` deep diff details, a live-updating Ableton Live notice banner, and "Apply choices" +
+ * "Cancel update" actions.
  */
 export function MergeConflictScreen({
   merge,
 }: {
   merge: MergeConflictSnapshot;
 }): JSX.Element {
+  const { go } = usePanelActions();
   const focusTarget = useFocusTarget();
   const pickCmd = useCommand();
   const continueCmd = useCommand();
   const abortCmd = useCommand();
-  const [confirmAbort, setConfirmAbort] = useState(false);
-  const abortBtnRef = useRef<HTMLButtonElement>(null);
-  const cancelAbortBtnRef = useRef<HTMLButtonElement>(null);
-  const prevConfirmAbortRef = useRef(confirmAbort);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const cancelUpdateBtnRef = useRef<HTMLButtonElement>(null);
+  const keepChoosingBtnRef = useRef<HTMLButtonElement>(null);
+  const prevConfirmCancelRef = useRef(confirmCancel);
 
   useEffect(() => {
-    if (prevConfirmAbortRef.current === confirmAbort) return;
-    prevConfirmAbortRef.current = confirmAbort;
-    if (confirmAbort) {
-      cancelAbortBtnRef.current?.focus();
+    if (prevConfirmCancelRef.current === confirmCancel) return;
+    prevConfirmCancelRef.current = confirmCancel;
+    if (confirmCancel) {
+      keepChoosingBtnRef.current?.focus();
     } else {
-      abortBtnRef.current?.focus();
+      cancelUpdateBtnRef.current?.focus();
     }
-  }, [confirmAbort]);
+  }, [confirmCancel]);
 
   const totalCount = merge.conflicts.length;
   const resolvedCount = merge.conflicts.filter(
@@ -73,19 +84,34 @@ export function MergeConflictScreen({
     totalCount === 0 ? 100 : Math.round((resolvedCount / totalCount) * 100);
 
   const isRebase = merge.mode === "rebase";
-  const title = isRebase
-    ? "Resolve rebase conflicts"
-    : "Resolve merge conflicts";
   const stepText =
     isRebase && merge.step !== null
-      ? ` \u00b7 Commit ${merge.step.current} of ${merge.step.total}`
+      ? ` \u00b7 Save ${merge.step.current} of ${merge.step.total}`
       : "";
-  const lede = isRebase
-    ? `Rebasing ${merge.targetBranch} onto ${merge.sourceBranch} in ${merge.set}${stepText}.`
-    : `Merging ${merge.sourceBranch} into ${merge.targetBranch} in ${merge.set}.`;
+  const lede = isRebase ? (
+    <>
+      Updating <span className="font-mono text-ink">{merge.targetBranch}</span>{" "}
+      with changes from{" "}
+      <span className="font-mono text-ink">{merge.sourceBranch}</span> in{" "}
+      <span className="font-medium text-ink">{merge.set}</span>
+      {stepText}.
+    </>
+  ) : (
+    <>
+      Combining changes from{" "}
+      <span className="font-mono text-ink">{merge.sourceBranch}</span> into{" "}
+      <span className="font-mono text-ink">{merge.targetBranch}</span> in{" "}
+      <span className="font-medium text-ink">{merge.set}</span>.
+    </>
+  );
 
   const anyPending = pickCmd.pending || continueCmd.pending || abortCmd.pending;
   const error = continueCmd.error ?? abortCmd.error ?? pickCmd.error;
+
+  function leaveConflict(): void {
+    void call("close_merge_conflict");
+    go("repos");
+  }
 
   function pickTrack(key: string, pick: TrackPick): void {
     if (merge.picks[key] === pick || anyPending) return;
@@ -100,43 +126,49 @@ export function MergeConflictScreen({
     void continueCmd.run(() => call("continue_merge"));
   }
 
-  async function abort(): Promise<void> {
+  async function cancelUpdate(): Promise<void> {
     pickCmd.clear();
     continueCmd.clear();
     if (await abortCmd.run(() => call("abort_merge"))) {
-      setConfirmAbort(false);
+      setConfirmCancel(false);
     }
   }
 
-  const primaryLabel = continueCmd.pending
-    ? isRebase
-      ? "Continuing\u2026"
-      : "Completing\u2026"
-    : isRebase
-      ? "Continue rebase"
-      : "Complete merge";
+  const primaryLabel = continueCmd.pending ? "Applying\u2026" : "Apply choices";
 
   return (
     <div className="flex flex-col gap-4">
-      <PanelHead title={title} lede={lede} blocking />
+      <PanelHead
+        title="Choose track versions"
+        lede={lede}
+        back
+        onBack={leaveConflict}
+        blocking={false}
+      />
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="text-small text-ink tabular-nums">
+      <div className="flex flex-col gap-1.5 border-b border-rule pb-3">
+        <div className="flex items-center gap-2">
+          <Progress
+            className="flex-1"
+            value={progressPercent}
+            aria-label="Conflict resolution progress"
+            aria-valuenow={progressPercent}
+            indicatorClassName="bg-ink"
+          />
+          <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="shrink-0 font-mono text-micro text-ink-soft tabular-nums"
+          >
             {resolvedCount} / {totalCount} resolved
-          </p>
-          {isRebase && merge.step !== null && (
-            <span className={cn(LABEL, "text-ink-soft tabular-nums")}>
-              Step {merge.step.current}/{merge.step.total}
-            </span>
-          )}
+          </span>
         </div>
-        <Progress
-          value={progressPercent}
-          aria-label="Conflict resolution progress"
-          aria-valuenow={progressPercent}
-          indicatorClassName="bg-art"
-        />
+        {isRebase && merge.step !== null && (
+          <span className={cn(LABEL, "text-ink-soft tabular-nums")}>
+            Step {merge.step.current}/{merge.step.total}
+          </span>
+        )}
       </div>
 
       {merge.targetOpenInLive && (
@@ -151,7 +183,7 @@ export function MergeConflictScreen({
           />
           <p>
             Close <span className="font-medium">{merge.set}</span> in Ableton
-            Live to complete — updates automatically
+            Live to apply choices.
           </p>
         </div>
       )}
@@ -161,8 +193,9 @@ export function MergeConflictScreen({
           <ConflictCard
             key={conflict.key}
             conflict={conflict}
-            oursBranch={isRebase ? merge.sourceBranch : merge.targetBranch}
-            theirsBranch={isRebase ? merge.targetBranch : merge.sourceBranch}
+            isRebase={isRebase}
+            currentBranch={merge.targetBranch}
+            incomingBranch={merge.sourceBranch}
             pick={merge.picks[conflict.key] ?? null}
             disabled={anyPending}
             onFirstMount={index === 0 ? focusTarget : undefined}
@@ -173,45 +206,52 @@ export function MergeConflictScreen({
 
       <ErrorLine error={error} />
 
-      <div className="flex items-center gap-2 border-t border-rule pt-3">
-        {confirmAbort ? (
+      <div className="flex items-center justify-between gap-2 border-t border-rule pt-3">
+        {confirmCancel ? (
           <div
             role="group"
-            aria-label={`Confirm abort ${merge.mode}`}
+            aria-label="Confirm cancel update"
             className="flex flex-1 flex-wrap items-center justify-between gap-2"
           >
             <span className="text-small text-ink">
-              Discard picks and abort {merge.mode}?
+              Discard choices and cancel update?
             </span>
             <div className="flex items-center gap-2">
               <Button
-                ref={cancelAbortBtnRef}
+                ref={keepChoosingBtnRef}
                 type="button"
                 size="lg"
                 variant="ghost"
                 disabled={anyPending}
-                onClick={() => setConfirmAbort(false)}
+                onClick={() => setConfirmCancel(false)}
               >
-                Cancel
+                Keep choosing
               </Button>
               <Button
                 type="button"
                 size="lg"
                 variant="outline"
                 disabled={anyPending}
-                onClick={() => void abort()}
+                onClick={() => void cancelUpdate()}
                 className="text-danger hover:text-danger"
               >
-                {abortCmd.pending
-                  ? "Aborting\u2026"
-                  : isRebase
-                    ? "Abort rebase"
-                    : "Abort merge"}
+                {abortCmd.pending ? "Canceling\u2026" : "Yes, cancel update"}
               </Button>
             </div>
           </div>
         ) : (
           <>
+            <Button
+              ref={cancelUpdateBtnRef}
+              type="button"
+              size="lg"
+              variant="outline"
+              disabled={anyPending}
+              onClick={() => setConfirmCancel(true)}
+              className="text-danger hover:text-danger"
+            >
+              Cancel update
+            </Button>
             <Button
               type="button"
               size="lg"
@@ -219,17 +259,6 @@ export function MergeConflictScreen({
               onClick={complete}
             >
               {primaryLabel}
-            </Button>
-            <Button
-              ref={abortBtnRef}
-              type="button"
-              size="lg"
-              variant="outline"
-              disabled={anyPending}
-              onClick={() => setConfirmAbort(true)}
-              className="text-danger hover:text-danger"
-            >
-              Abort
             </Button>
           </>
         )}
@@ -240,34 +269,80 @@ export function MergeConflictScreen({
 
 function ConflictCard({
   conflict,
-  oursBranch,
-  theirsBranch,
+  isRebase,
+  currentBranch,
+  incomingBranch,
   pick,
   disabled,
   onFirstMount,
   onPick,
 }: {
   conflict: TrackConflict;
-  oursBranch: string;
-  theirsBranch: string;
+  isRebase: boolean;
+  currentBranch: string;
+  incomingBranch: string;
   pick: TrackPick | null;
   disabled: boolean;
   onFirstMount?: (node: HTMLElement | null) => void;
   onPick: (pick: TrackPick) => void;
 }): JSX.Element {
   const headingId = useId();
-  const oursBtnRef = useRef<HTMLButtonElement>(null);
-  const theirsBtnRef = useRef<HTMLButtonElement>(null);
+  const currentBtnRef = useRef<HTMLButtonElement>(null);
+  const incomingBtnRef = useRef<HTMLButtonElement>(null);
 
-  const swatchColor = conflict.ours.color ?? conflict.theirs.color;
+  // Normalize rebase branch roles: during a rebase, `dit-core`'s `theirs` holds the producer's
+  // active branch commit being replayed and `ours` holds the incoming `onto` branch.
+  const currentOption: VersionOption = isRebase
+    ? {
+        roleLabel: "Your current version",
+        branch: currentBranch,
+        pick: "theirs",
+        side: conflict.theirs,
+        diff: conflict.theirsDiff,
+      }
+    : {
+        roleLabel: "Your current version",
+        branch: currentBranch,
+        pick: "ours",
+        side: conflict.ours,
+        diff: conflict.oursDiff,
+      };
 
-  function assignOursRef(node: HTMLButtonElement | null): void {
-    oursBtnRef.current = node;
+  const incomingOption: VersionOption = isRebase
+    ? {
+        roleLabel: "Incoming version",
+        branch: incomingBranch,
+        pick: "ours",
+        side: conflict.ours,
+        diff: conflict.oursDiff,
+      }
+    : {
+        roleLabel: "Incoming version",
+        branch: incomingBranch,
+        pick: "theirs",
+        side: conflict.theirs,
+        diff: conflict.theirsDiff,
+      };
+
+  const options: [VersionOption, VersionOption] = [
+    currentOption,
+    incomingOption,
+  ];
+  const selectedOption =
+    pick === currentOption.pick
+      ? currentOption
+      : pick === incomingOption.pick
+        ? incomingOption
+        : null;
+  const swatchColor = currentOption.side.color ?? incomingOption.side.color;
+
+  function assignCurrentRef(node: HTMLButtonElement | null): void {
+    currentBtnRef.current = node;
     onFirstMount?.(node);
   }
 
   function onRadioKeyDown(
-    side: TrackPick,
+    index: 0 | 1,
     event: KeyboardEvent<HTMLButtonElement>
   ): void {
     if (
@@ -277,14 +352,15 @@ function ConflictCard({
       event.key === "ArrowUp"
     ) {
       event.preventDefault();
-      const next: TrackPick = side === "ours" ? "theirs" : "ours";
-      onPick(next);
-      (next === "ours" ? oursBtnRef : theirsBtnRef).current?.focus();
+      const nextIndex: 0 | 1 = index === 0 ? 1 : 0;
+      const nextOption = options[nextIndex];
+      onPick(nextOption.pick);
+      (nextIndex === 0 ? currentBtnRef : incomingBtnRef).current?.focus();
     }
   }
 
-  const oursTabIndex = pick === "theirs" ? -1 : 0;
-  const theirsTabIndex = pick === "theirs" ? 0 : -1;
+  const currentTabIndex = pick === incomingOption.pick ? -1 : 0;
+  const incomingTabIndex = pick === incomingOption.pick ? 0 : -1;
 
   return (
     <li
@@ -303,158 +379,153 @@ function ConflictCard({
           >
             {conflict.name}
           </h2>
-          <span className={cn(LABEL, "shrink-0 text-ink-faint")}>
+          <span
+            className={cn(
+              LABEL,
+              "shrink-0 rounded bg-paper-sunk px-1.5 py-0.5 text-ink-soft"
+            )}
+          >
             {conflict.kind}
           </span>
         </div>
-        <span
-          className={cn(
-            "inline-flex shrink-0 items-center gap-1 text-micro",
-            pick !== null ? "text-art" : "text-ink-faint"
-          )}
-        >
-          {pick !== null ? (
-            <>
-              <Check aria-hidden className="size-3" />
-              <span>{pick === "ours" ? "Ours" : "Theirs"}</span>
-            </>
-          ) : (
-            <span className={LABEL}>Unresolved</span>
-          )}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-2 divide-x divide-rule">
-        <ConflictSide
-          roleLabel="Ours"
-          branch={oursBranch}
-          side={conflict.ours}
-          diff={conflict.oursDiff}
-          selected={pick === "ours"}
-        />
-        <ConflictSide
-          roleLabel="Theirs"
-          branch={theirsBranch}
-          side={conflict.theirs}
-          diff={conflict.theirsDiff}
-          selected={pick === "theirs"}
-        />
+        {selectedOption !== null ? (
+          <span className="shrink-0 font-mono text-micro text-ink-soft">
+            Selected: {selectedOption.branch}
+          </span>
+        ) : (
+          <span className={cn(LABEL, "shrink-0 text-warn")}>Unresolved</span>
+        )}
       </div>
 
       <div
         role="radiogroup"
         aria-label={`Choose version for ${conflict.name}`}
-        className="grid grid-cols-2 divide-x divide-rule border-t border-rule"
+        className="flex flex-col divide-y divide-rule"
       >
-        <button
-          ref={assignOursRef}
-          type="button"
-          role="radio"
-          aria-checked={pick === "ours"}
-          tabIndex={oursTabIndex}
+        <VersionOptionRow
+          buttonRef={assignCurrentRef}
+          trackName={conflict.name}
+          option={currentOption}
+          selected={pick === currentOption.pick}
+          tabIndex={currentTabIndex}
           disabled={disabled}
-          onClick={() => onPick("ours")}
-          onKeyDown={(event) => onRadioKeyDown("ours", event)}
-          className={cn(
-            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-art disabled:opacity-50",
-            pick === "ours"
-              ? "bg-ink text-paper"
-              : "bg-paper text-ink hover:bg-ink/6"
-          )}
-        >
-          {pick === "ours" && <Check aria-hidden className="size-3.5" />}
-          <span>Keep ours</span>
-        </button>
-        <button
-          ref={theirsBtnRef}
-          type="button"
-          role="radio"
-          aria-checked={pick === "theirs"}
-          tabIndex={theirsTabIndex}
+          onClick={() => onPick(currentOption.pick)}
+          onKeyDown={(event) => onRadioKeyDown(0, event)}
+        />
+        <VersionOptionRow
+          buttonRef={incomingBtnRef}
+          trackName={conflict.name}
+          option={incomingOption}
+          selected={pick === incomingOption.pick}
+          tabIndex={incomingTabIndex}
           disabled={disabled}
-          onClick={() => onPick("theirs")}
-          onKeyDown={(event) => onRadioKeyDown("theirs", event)}
-          className={cn(
-            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-art disabled:opacity-50",
-            pick === "theirs"
-              ? "bg-ink text-paper"
-              : "bg-paper text-ink hover:bg-ink/6"
-          )}
-        >
-          {pick === "theirs" && <Check aria-hidden className="size-3.5" />}
-          <span>Keep theirs</span>
-        </button>
+          onClick={() => onPick(incomingOption.pick)}
+          onKeyDown={(event) => onRadioKeyDown(1, event)}
+        />
       </div>
     </li>
   );
 }
 
-function ConflictSide({
-  roleLabel,
-  branch,
-  side,
-  diff,
+function VersionOptionRow({
+  buttonRef,
+  trackName,
+  option,
   selected,
+  tabIndex,
+  disabled,
+  onClick,
+  onKeyDown,
 }: {
-  roleLabel: "Ours" | "Theirs";
-  branch: string;
-  side: TrackSideSummary;
-  diff?: DeepTrackDiff;
+  buttonRef:
+    | ((node: HTMLButtonElement | null) => void)
+    | RefObject<HTMLButtonElement | null>;
+  trackName: string;
+  option: VersionOption;
   selected: boolean;
+  tabIndex: number;
+  disabled: boolean;
+  onClick: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }): JSX.Element {
-  const summary = diff ? summarizeTrackDeepDiff(diff).label : "";
+  const summary = option.diff ? summarizeTrackDeepDiff(option.diff).label : "";
+  const renamed = !option.side.deleted && option.side.name !== trackName;
 
   return (
-    <div
+    <button
+      ref={buttonRef}
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      tabIndex={tabIndex}
+      disabled={disabled}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
       className={cn(
-        "flex min-w-0 flex-col gap-2 p-2.5 transition-colors",
-        selected && "bg-art/[0.06]"
+        "flex w-full items-start justify-between gap-2.5 border-l-2 px-3 py-2.5 text-left transition-colors focus-visible:focus-ring-inset disabled:opacity-50",
+        selected
+          ? "border-l-ink bg-paper-sunk/70"
+          : "border-l-transparent bg-paper hover:bg-paper-sunk/40"
       )}
     >
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex items-baseline justify-between gap-1">
-          <span className={cn(LABEL, "text-ink-faint")}>{roleLabel}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className={cn(LABEL, "shrink-0 text-ink-soft")}>
+            {option.roleLabel}
+          </span>
+          <span aria-hidden className="text-ink-faint">
+            {"\u00b7"}
+          </span>
           <span
-            title={branch}
-            className="min-w-0 truncate text-micro text-ink-soft"
+            title={option.branch}
+            className="min-w-0 truncate font-mono text-micro text-ink"
           >
-            {branch}
+            {option.branch}
           </span>
         </div>
 
-        {side.deleted ? (
+        {option.side.deleted ? (
           <p className="text-micro text-ink-faint line-through">
-            Deleted on this branch
+            Removed in this version
           </p>
         ) : (
           <>
-            <div className="flex min-w-0 items-baseline justify-between gap-1.5">
-              <span className="min-w-0 truncate text-small text-ink">
-                {side.name}
-              </span>
-              <span className={cn(LABEL, "shrink-0 text-ink-faint")}>
-                {side.kind}
-              </span>
-            </div>
-            <p className="text-micro [overflow-wrap:anywhere] text-ink-soft">
-              {side.devices.length > 0
-                ? side.devices.join(` ${ARROW} `)
+            {renamed && (
+              <p className="text-small [overflow-wrap:anywhere] text-ink">
+                {option.side.name}
+              </p>
+            )}
+            <p className="font-mono text-micro [overflow-wrap:anywhere] text-ink">
+              {option.side.devices.length > 0
+                ? option.side.devices.join(` ${ARROW} `)
                 : "No devices"}
             </p>
           </>
         )}
+
+        {option.diff !== undefined && (
+          <div className="mt-1 flex flex-col gap-1.5 border-t border-rule/60 pt-2">
+            {summary !== "" && (
+              <p className="text-micro [overflow-wrap:anywhere] text-ink-soft">
+                {summary}
+              </p>
+            )}
+            <DeepTrackDetails track={option.diff} />
+          </div>
+        )}
       </div>
 
-      {diff !== undefined && (
-        <div className="flex flex-col gap-1.5 border-t border-rule/60 pt-2">
-          {summary !== "" && (
-            <p className="text-micro [overflow-wrap:anywhere] text-ink">
-              {summary}
-            </p>
-          )}
-          <DeepTrackDetails track={diff} />
-        </div>
-      )}
-    </div>
+      <span
+        aria-hidden
+        className={cn(
+          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
+          selected
+            ? "border-ink bg-ink text-paper"
+            : "border-rule-strong bg-paper"
+        )}
+      >
+        {selected && <Check className="size-2.5" />}
+      </span>
+    </button>
   );
 }

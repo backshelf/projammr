@@ -5,6 +5,14 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 
+const POINTER_SENSOR_OPTIONS = {
+  activationConstraint: { distance: 5 },
+};
+
+const TOUCH_SENSOR_OPTIONS = {
+  activationConstraint: { delay: 200, tolerance: 6 },
+};
+
 /**
  * Pointer + touch sensors shared by every dnd-kit drag surface, with room for
  * a surface's own extra sensors (e.g. keyboard reordering). The pointer
@@ -14,10 +22,8 @@ import {
  */
 export function useDragSensors(...extra: Parameters<typeof useSensors>) {
   return useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 200, tolerance: 6 },
-    }),
+    useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
+    useSensor(TouchSensor, TOUCH_SENSOR_OPTIONS),
     ...extra
   );
 }

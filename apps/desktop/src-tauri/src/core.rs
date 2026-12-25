@@ -641,6 +641,23 @@ impl Core {
         });
     }
 
+    /// Restarts the running daemon so its watcher set reflects an updated `repos.toml`.
+    pub(super) fn restart_daemon(self: &Arc<Self>) {
+        let had_live = {
+            let live = lock(&self.live).take();
+            if let Some(live) = live {
+                live.halt();
+                true
+            } else {
+                false
+            }
+        };
+        if had_live {
+            let hub = self.connect();
+            self.start_daemon(hub);
+        }
+    }
+
     /// Hands the daemon's events to the reducer and runs the jobs commands left for it, until told to stop; reads
     /// the open set again each minute. Owns the daemon, which stops when this returns.
     fn fold(self: &Arc<Self>, running: Running, requests: &Receiver<Job>, stop: &AtomicBool) {

@@ -116,7 +116,14 @@ export function Adopt({
             </div>
           </div>
         ) : projectsLoading ? (
-          <p className="text-small text-ink-soft">Loading projects…</p>
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-small text-ink-soft"
+          >
+            Loading projects…
+          </p>
         ) : projectsFailed ? (
           <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
             <p role="alert" className="text-small text-pretty text-danger">

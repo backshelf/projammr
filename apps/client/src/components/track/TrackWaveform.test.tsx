@@ -1,11 +1,14 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { RESIZE_SETTLE_MS } from "@workspace/ui/lib/resize-observer";
+import { afterEach, describe, expect, it, jest, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
   PlayerActions,
@@ -78,6 +81,8 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 
 afterEach(() => {
+  jest.useRealTimers();
+  unstubAllGlobals();
   cleanup();
   currentAssetId = null;
   currentProgress = 0;
@@ -536,5 +541,67 @@ describe("TrackWaveform", () => {
     expect(pill.className).toContain("top-1");
     expect(pill.className).toContain("hidden");
     expect(pill.className).toContain("fine:block");
+  });
+
+  it("coalesces rapid ResizeObserver width changes into one settled waveform resampling render", () => {
+    jest.useFakeTimers();
+    const roCallbacks: ResizeObserverCallback[] = [];
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          roCallbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+
+    const notifyResize = (width: number) => {
+      for (const cb of roCallbacks) {
+        cb(
+          [
+            {
+              contentRect: { width, height: 80 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver
+        );
+      }
+    };
+
+    const onRender = mock();
+    render(
+      <Profiler id="waveform-resize" onRender={onRender}>
+        <TrackWaveform
+          assetId={10}
+          playerTrack={TRACK}
+          peaks={[0.2, 0.5, 0.8, 0.4, 0.6, 0.3, 0.9, 0.1]}
+          durationSeconds={120}
+        />
+      </Profiler>,
+      { wrapper: Wrapper }
+    );
+
+    // First non-zero resize commits immediately.
+    act(() => {
+      notifyResize(320);
+    });
+    const rendersAfterInitial = onRender.mock.calls.length;
+
+    // Rapid resize updates coalesce until settle.
+    act(() => {
+      for (const width of [360, 420, 480, 560, 640]) {
+        notifyResize(width);
+        jest.advanceTimersByTime(30);
+      }
+    });
+    expect(onRender).toHaveBeenCalledTimes(rendersAfterInitial);
+
+    act(() => {
+      jest.advanceTimersByTime(RESIZE_SETTLE_MS);
+    });
+    expect(onRender).toHaveBeenCalledTimes(rendersAfterInitial + 1);
   });
 });

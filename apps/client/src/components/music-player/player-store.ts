@@ -1270,7 +1270,12 @@ export function createPlayerStore({
       loadCurrent({ autoplay: false });
     },
     play() {
-      if (queue.pos >= 0) engine.play();
+      if (queue.pos < 0) return;
+      if (loadError && loadError.assetId === Q.current(queue)?.asset.id) {
+        actions.retry();
+        return;
+      }
+      engine.play();
     },
     pause: () => engine.pause(),
     retry() {
@@ -1297,7 +1302,7 @@ export function createPlayerStore({
     togglePlay() {
       if (queue.pos < 0) return;
       if (isPlaying) engine.pause();
-      else engine.play();
+      else actions.play();
     },
     toggleShuffle() {
       const shuffle = !prefs.shuffle;
@@ -1458,6 +1463,7 @@ export function createPlayerStore({
       publish();
     },
     bounce() {
+      if (lab.bypass) return;
       const current = Q.current(queue);
       if (!current) return;
       bounceAbort?.abort();

@@ -51,10 +51,10 @@ export function screenOf(snapshot: Snapshot, nav: Nav): Screen {
   if (snapshot.pendingRestore) {
     return { kind: "restore", pending: snapshot.pendingRestore };
   }
+  if (nav !== "home") return { kind: nav };
   if (snapshot.merge) {
     return { kind: "merge", merge: snapshot.merge };
   }
-  if (nav !== "home") return { kind: nav };
   if (snapshot.adopting) {
     return { kind: "adopting", adopting: snapshot.adopting };
   }

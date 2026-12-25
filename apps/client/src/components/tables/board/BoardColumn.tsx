@@ -8,6 +8,7 @@ import { Button } from "@workspace/ui/components/button";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { cn } from "@workspace/ui/lib/utils";
+import { memo, useCallback } from "react";
 
 import { LoadMoreRetry } from "../parts/LoadMoreRetry";
 import { BoardCard } from "./BoardCard";
@@ -42,7 +43,7 @@ function BoardCardSkeleton({
   );
 }
 
-export function BoardColumn({
+export const BoardColumn = memo(function BoardColumn({
   status,
   cards,
   rowCount,
@@ -56,6 +57,9 @@ export function BoardColumn({
   moveTargets,
   onMoveTo,
   canEdit = true,
+  isMobile = false,
+  coarsePointer = false,
+  layoutEnabled = false,
   panelId,
   tabId,
   className,
@@ -70,13 +74,20 @@ export function BoardColumn({
   loading: boolean;
   error?: string | null;
   hasMore: boolean;
-  onLoadMore: () => void;
-  onRetry: () => void;
+  onLoadMore: (statusId: number) => void;
+  onRetry: (statusId: number) => void;
   onOpen: (id: number) => void;
   entityLabel?: string;
   moveTargets?: Status[];
-  onMoveTo?: (rowId: number, statusId: number) => void;
+  onMoveTo?: (
+    rowId: number,
+    sourceStatusId: number,
+    targetStatusId: number
+  ) => void;
   canEdit?: boolean;
+  isMobile?: boolean;
+  coarsePointer?: boolean;
+  layoutEnabled?: boolean;
   panelId?: string;
   tabId?: string;
   className?: string;
@@ -92,6 +103,15 @@ export function BoardColumn({
     data: { statusId: status.id },
     disabled: status.id === 0 || !canEdit,
   });
+
+  const handleLoadMore = useCallback(
+    () => onLoadMore(status.id),
+    [onLoadMore, status.id]
+  );
+  const handleRetry = useCallback(
+    () => onRetry(status.id),
+    [onRetry, status.id]
+  );
 
   const isInitialLoading = loading && cards.length === 0;
   const isInitialError = error != null && cards.length === 0;
@@ -165,7 +185,7 @@ export function BoardColumn({
               variant="outline"
               size="sm"
               className="mt-1 coarse:min-h-11"
-              onClick={onRetry}
+              onClick={handleRetry}
             >
               Retry
             </Button>
@@ -181,20 +201,13 @@ export function BoardColumn({
                 moveTargets={moveTargets}
                 onMoveTo={onMoveTo}
                 canEdit={canEdit}
+                isMobile={isMobile}
+                coarsePointer={coarsePointer}
+                layoutEnabled={layoutEnabled}
                 tabIndex={activeCardId === card.id ? 0 : -1}
-                onCardFocus={
-                  onCardFocus ? () => onCardFocus(card.id) : undefined
-                }
-                cardRef={
-                  registerCardRef
-                    ? (node) => registerCardRef(card.id, node)
-                    : undefined
-                }
-                onMenuOpenChange={
-                  onMenuOpenChange
-                    ? (open) => onMenuOpenChange(card.id, open)
-                    : undefined
-                }
+                onCardFocus={onCardFocus}
+                registerCardRef={registerCardRef}
+                onMenuOpenChange={onMenuOpenChange}
               />
             ))}
             {cards.length === 0 && (
@@ -209,14 +222,14 @@ export function BoardColumn({
       </div>
       {cards.length > 0 && error != null ? (
         <div role="alert" className="flex justify-center text-micro">
-          <LoadMoreRetry onRetry={onRetry} />
+          <LoadMoreRetry onRetry={handleRetry} />
         </div>
       ) : (
         hasMore && (
           <Button
             variant="ghost"
             size="sm"
-            onClick={onLoadMore}
+            onClick={handleLoadMore}
             disabled={loading}
           >
             {loading ? "Loading…" : "Load more"}
@@ -225,4 +238,4 @@ export function BoardColumn({
       )}
     </div>
   );
-}
+});

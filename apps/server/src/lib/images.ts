@@ -3,7 +3,6 @@ import sharp from "sharp";
 import { addVariantUsage } from "../db/queries/storage-usage.js";
 import {
   readStoredBytes,
-  removeStoredFiles,
   storageBackend,
   storeBytes,
   storedFileStat,
@@ -182,14 +181,4 @@ export async function ensureVariantKey(
   format: VariantFormat = "webp"
 ): Promise<string> {
   return (await ensureVariantStat(key, width, format)).key;
-}
-
-/**
- * Drops every variant of a stored image, called wherever the original is
- * removed. The widths are a fixed set, so the keys are derived rather than
- * discovered — a directory holding one entry per image per width is not worth
- * scanning to delete three files.
- */
-export async function removeVariants(key: string): Promise<void> {
-  await removeStoredFiles(variantKeys(key));
 }

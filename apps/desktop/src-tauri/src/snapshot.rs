@@ -282,6 +282,26 @@ pub struct ScriptState {
     pub path: Option<String>,
 }
 
+/// Summary of a paused merge or rebase conflict on a tracked repo, shown on [`RepoRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PausedConflict {
+    pub mode: MergeMode,
+    pub set: String,
+    pub target_branch: String,
+    pub source_branch: String,
+    pub resolved: usize,
+    pub total: usize,
+}
+
+/// A failed project bind recorded for a tracked repo so the panel can offer one-click retry or another project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedBind {
+    pub project: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRow {
@@ -292,6 +312,11 @@ pub struct RepoRow {
     pub last_commit: Option<LastCommit>,
     pub last_active_at: Option<i64>,
     pub web_path: Option<String>,
+    pub paused_conflict: Option<PausedConflict>,
+    /// True when the repo is bound to a hub repo on the currently signed-in instance.
+    pub bound: bool,
+    /// Set when the last attempt to bind this repo to a hub project failed.
+    pub failed_bind: Option<FailedBind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -5,17 +5,15 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   ensureVariantKey,
-  removeVariants,
   renderVariant,
   type VariantFormat,
   variantKey,
   variantKeys,
   type VariantWidth,
-  VARIANT_FORMATS,
-  VARIANT_WIDTHS,
 } from "./images.js";
 import {
   LocalStorageBackend,
+  removeStoredFiles,
   setStorageBackend,
   type StorageBackend,
   storedFilePath,
@@ -121,7 +119,7 @@ describe("sharp resource caps and storage reading", () => {
   });
 });
 
-describe("ensureVariant and removeVariants", () => {
+describe("ensureVariant", () => {
   const original = imageKey();
 
   beforeAll(async () => {
@@ -141,7 +139,7 @@ describe("ensureVariant and removeVariants", () => {
   });
 
   afterAll(async () => {
-    await removeVariants(original);
+    await removeStoredFiles(variantKeys(original));
     await rm(storedFilePath(original), { force: true });
   });
 
@@ -171,7 +169,7 @@ describe("ensureVariant and removeVariants", () => {
       const meta = await sharp(await ensureVariant(small, 1024)).metadata();
       expect(meta.width).toBe(40);
     } finally {
-      await removeVariants(small);
+      await removeStoredFiles(variantKeys(small));
       await rm(storedFilePath(small), { force: true });
     }
   });
@@ -190,37 +188,6 @@ describe("ensureVariant and removeVariants", () => {
     await ensureVariant(original, 64);
     expect((await stat(path)).mtimeMs).toBe(mtimeMs);
     expect(await readFile(path)).toEqual(bytes);
-  });
-
-  it("removes every generated variant format/width and tolerates missing ones", async () => {
-    const temp = imageKey();
-    await writeFile(
-      storedFilePath(temp),
-      await sharp({
-        create: {
-          width: 300,
-          height: 300,
-          channels: 3,
-          background: { r: 255, g: 255, b: 255 },
-        },
-      })
-        .png()
-        .toBuffer()
-    );
-
-    try {
-      await ensureVariant(temp, 64);
-      await ensureVariant(temp, 256, "jpeg");
-
-      await removeVariants(temp);
-      for (const width of VARIANT_WIDTHS) {
-        await expect(stat(variantPath(temp, width))).rejects.toThrow();
-        await expect(stat(variantPath(temp, width, "jpeg"))).rejects.toThrow();
-      }
-      await expect(removeVariants(temp)).resolves.toBeUndefined();
-    } finally {
-      await rm(storedFilePath(temp), { force: true });
-    }
   });
 
   it("auto-orients images using EXIF orientation before resizing variants", async () => {
@@ -246,66 +213,8 @@ describe("ensureVariant and removeVariants", () => {
       expect(meta.width).toBe(64);
       expect(meta.height).toBe(128);
     } finally {
-      await removeVariants(key);
+      await removeStoredFiles(variantKeys(key));
       await rm(storedFilePath(key), { force: true });
-    }
-  });
-
-  it("derives all 9 variant keys and deletes them concurrently in removeVariants", async () => {
-    const key = "images/parallel-check.png";
-    const expectedKeys = variantKeys(key);
-    expect(expectedKeys).toHaveLength(
-      VARIANT_WIDTHS.length * VARIANT_FORMATS.length
-    );
-
-    let inFlight = 0;
-    let peakInFlight = 0;
-    const removedKeys: string[] = [];
-    const pending: Array<() => void> = [];
-
-    const mockBackend: StorageBackend = {
-      kind: "s3",
-      exists: async () => false,
-      stat: async () => null,
-      readBytes: async () => new Uint8Array(),
-      readStream: () => {
-        throw new Error("unused");
-      },
-      putBytes: async () => {},
-      putFromFile: async () => {},
-      putObjects: async () => {},
-      remove: (targetKey) => {
-        removedKeys.push(targetKey);
-        inFlight++;
-        peakInFlight = Math.max(peakInFlight, inFlight);
-        return new Promise<boolean>((resolve) => {
-          pending.push(() => {
-            inFlight--;
-            resolve(true);
-          });
-        });
-      },
-      listEntries: async () => [],
-      withLocalFile: () => {
-        throw new Error("unused");
-      },
-    };
-
-    setStorageBackend(mockBackend);
-    try {
-      const done = removeVariants(key);
-      await Promise.resolve();
-
-      expect(peakInFlight).toBe(expectedKeys.length);
-      expect(peakInFlight).toBeGreaterThan(1);
-
-      for (const release of pending.splice(0)) release();
-      await done;
-
-      expect(new Set(removedKeys)).toEqual(new Set(expectedKeys));
-    } finally {
-      for (const release of pending) release();
-      setStorageBackend(null);
     }
   });
 });

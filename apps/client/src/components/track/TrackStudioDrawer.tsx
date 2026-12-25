@@ -51,7 +51,6 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
 import { onInvalidated } from "@/lib/mutation";
 import {
-  clientGetProjectSamples,
   clientGetSession,
   clientGetSessionBranches,
   clientGetSessionCommits,
@@ -83,7 +82,6 @@ import type {
   GetTrack,
   MachinePresence,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -272,9 +270,6 @@ export function TrackStudioDrawer({
     commits: SessionCommit[];
   } | null>(null);
   const [repos, setRepos] = useState<Repo[] | null>(null);
-  const [projectSamples, setProjectSamples] = useState<
-    SampleUsage[] | undefined
-  >(undefined);
   const [loadedOverview, setLoadedOverview] = useState<{
     sessionId: number;
     branch: string;
@@ -291,7 +286,6 @@ export function TrackStudioDrawer({
     sessionId: number;
     branch: string;
   } | null>(null);
-  const [loadedGearFor, setLoadedGearFor] = useState<number | null>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -587,27 +581,6 @@ export function TrackStudioDrawer({
       cancelled = true;
     };
   }, [needAllBranches, activeSessionId, allBranchCommitsState?.sessionId]);
-
-  // Lazy load project samples when Gear & Samples tab opens.
-  useEffect(() => {
-    if (
-      !open ||
-      activeTab !== "gear" ||
-      activeSessionId == null ||
-      loadedGearFor === projectId
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void clientGetProjectSamples(projectId).then((res) => {
-      if (cancelled) return;
-      if (!isActionError(res)) setProjectSamples(res);
-      setLoadedGearFor(projectId);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, activeTab, activeSessionId, projectId, loadedGearFor]);
 
   const currentHref = useMemo(() => {
     const qs = new URLSearchParams(searchParams.toString());
@@ -918,21 +891,28 @@ export function TrackStudioDrawer({
         >
           <TrackStudioScope open={open} />
           <SheetHeader className="border-b border-rule px-6 py-4 pr-12">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               {studio.openOn != null && (
                 <span
                   aria-hidden
                   className="size-1.5 shrink-0 rounded-full bg-art ring-2 ring-art/25"
                 />
               )}
-              <span className={cn(LABEL, "text-ink-soft")}>STUDIO / DAW</span>
-              <span className="text-micro text-ink-faint">· {trackTitle}</span>
+              <span className={cn(LABEL, "shrink-0 text-ink-soft")}>
+                STUDIO / DAW
+              </span>
+              <span
+                className="min-w-0 truncate text-micro text-ink-faint"
+                title={trackTitle}
+              >
+                · {trackTitle}
+              </span>
             </div>
 
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 {sessionsForPicker.length >= 2 && activeSessionId != null ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Select
                       value={String(activeSessionId)}
                       onValueChange={(val) =>
@@ -948,7 +928,7 @@ export function TrackStudioDrawer({
                         label: s.main ? `${s.name} (Main)` : s.name,
                       }))}
                     >
-                      <SelectTrigger className="max-w-72 text-body font-medium">
+                      <SelectTrigger className="max-w-[min(100%,18rem)] text-body font-medium">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1636,7 +1616,6 @@ export function TrackStudioDrawer({
                         (session.samples?.length ?? 0) > 0 && (
                           <SessionSamples
                             session={session}
-                            usage={projectSamples}
                             defaults={shell.inventoryDefaults.samples}
                           />
                         )}
