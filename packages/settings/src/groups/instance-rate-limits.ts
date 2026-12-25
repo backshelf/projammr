@@ -97,6 +97,18 @@ export const RATE_BUCKETS = {
     perMinute: 10,
     floor: { burst: 1, perMinute: 1 },
   },
+  /**
+   * Passwords tried on share links. Metered per address and again per link, so
+   * neither one visitor nor many together can guess their way in; the floor
+   * leaves someone a few mistakes.
+   */
+  "share-unlock": {
+    label: "Share link passwords",
+    meters: "Passwords tried on a share link, per visitor and per link",
+    burst: 20,
+    perMinute: 10,
+    floor: { burst: 3, perMinute: 1 },
+  },
   "email-change": {
     label: "Email changes",
     meters: "Changing an account's email address",

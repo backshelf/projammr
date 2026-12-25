@@ -18,6 +18,10 @@ import {
   listInvites,
 } from "../../db/queries/invites.js";
 import {
+  listProjectSharelinks,
+  managedSharelinkSchema,
+} from "../../db/queries/sharelinks.js";
+import {
   describer,
   idParam,
   idValue,
@@ -42,6 +46,7 @@ const inviteResultSchema = inviteWithInviterSchema
     renewed: z.boolean(),
   })
   .partial();
+const sharelinksSchema = z.array(managedSharelinkSchema);
 
 /** A member is keyed by the better-auth user id, which is not an integer. */
 const memberParams = params({ id: idValue, userId: z.string().min(1) });
@@ -209,6 +214,24 @@ app.post(
       201
     );
   }
+);
+
+app.get(
+  "/:id/sharelinks",
+  describe(
+    "List every share link in a project, whichever track or collection it is on, turned off and expired ones included. Requires editor.",
+    { schema: sharelinksSchema, description: "Share links fetched" },
+    400,
+    403
+  ),
+  idParam(),
+  requireRole("editor"),
+  async (c) =>
+    respond(
+      c,
+      sharelinksSchema,
+      await listProjectSharelinks(c.req.valid("param").id)
+    )
 );
 
 export default app;
