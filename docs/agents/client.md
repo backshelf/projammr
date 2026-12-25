@@ -1856,7 +1856,9 @@ paste's start index) writes nothing; a server with no more rows writes what exis
 wrapper, because cells stick to the nearest scroll container and a shared wrapper would be it. The head's wrapper is
 `sticky` under the sticky toolbar (`--table-toolbar-h`, measured on `[data-slot=data-table]`), `useSidewaysScroll`
 keeps the two offsets equal and sets `data-more-columns` for the right-edge fade, and the body's widths come from
-its own `<colgroup>`.
+its own `<colgroup>`. Nothing pinned paints over the page's artwork at rest: `usePinnedHead` sets
+`data-head-pinned` on `[data-slot=data-table]` while the toolbar is held at the top, which gives the toolbar and head
+their `bg-paper`, and `data-scrolled-columns` on the grid gives it to the pinned title cells (`pinned-cell.ts`).
 
 **Cell affordance and ARIA.** `role="grid"` is on the `div` holding both tables, which are `role="presentation"`, so
 assistive tech reads one grid; rows carry `role="row"`, head cells `columnheader` and every body cell
