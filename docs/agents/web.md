@@ -16,8 +16,8 @@ the rules for writing docs and the package's commands are in `apps/web/CLAUDE.md
   a `client:` directive, so nothing hydrates and no React runtime ships.
 - **Tailwind v4** through `@tailwindcss/vite`, with two stylesheets:
   - `src/styles/site.css` (imported by `SiteLayout.astro`): all of Tailwind, preflight included,
-    `@workspace/ui/fonts.css`, and three of the token layer's four parts: `@workspace/ui/styles/foundation.css`,
-    `atmosphere.css` and `motion.css`. Never `globals.css`, which adds `doc.css` (the note editor's output) and
+    `@workspace/ui/fonts.css`, and the token layer's `foundation.css`,
+    `atmosphere.css` and `motion.css`. Never `globals.css`, which
     `@source`s every file in the UI package. Its own `@source` lines name the site's files and each
     `@workspace/ui` file a page renders.
   - `src/styles/docs.css` (Starlight's `customCss`): Tailwind's theme and utilities only, layered under

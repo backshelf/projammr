@@ -1,5 +1,6 @@
 "use client";
 
+import "@workspace/ui/styles/doc-prose.css";
 import {
   fieldKindResolver,
   unwrapStatuses,
@@ -292,7 +293,7 @@ function BlockNoteFieldRow<T extends FieldValues>({
           {description && <FieldDescription>{description}</FieldDescription>}
           <div
             className={cn(
-              "doc rounded-md border border-input bg-input/20 px-3 py-2 motion-ink focus-within:border-ring focus-within:focus-ring aria-invalid:border-destructive dark:bg-input/30 [&_.bn-editor]:px-0",
+              "doc rounded-md border border-input bg-input/20 px-3 py-2 motion-ink focus-within:border-ring focus-within:focus-ring aria-invalid:border-destructive dark:bg-input/30",
               className
             )}
           >

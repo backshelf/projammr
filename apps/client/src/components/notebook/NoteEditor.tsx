@@ -1,5 +1,6 @@
 "use client";
 
+import "@workspace/ui/styles/doc-prose.css";
 import { deleteNote, unlinkNote } from "@/actions/notes";
 import {
   BottomSheet,
