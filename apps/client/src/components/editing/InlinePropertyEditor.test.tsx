@@ -94,3 +94,27 @@ describe("InlinePropertyEditor number", () => {
     expect(patchField).toHaveBeenCalledWith("track", 12, "cf_2", 128);
   });
 });
+
+describe("InlinePropertyEditor empty", () => {
+  it.each([
+    ["ISRC", "Add ISRC"],
+    ["RELEASE DATE", "Add release date"],
+  ])("invites a value for %s as %s", (label, invitation) => {
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <InlinePropertyEditor
+            label={label}
+            value={undefined}
+            type="text"
+            entityType="track"
+            entityId={12}
+            fieldName="isrc"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    expect(screen.getByText(invitation)).toBeTruthy();
+  });
+});

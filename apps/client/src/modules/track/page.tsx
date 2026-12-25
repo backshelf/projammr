@@ -1,5 +1,6 @@
 import { roleSatisfies } from "@/lib/roles";
 import { releasePhrase } from "@/lib/release";
+import { isReleaseCode, releaseCodeWarning } from "@/lib/release-codes";
 import { cn } from "@workspace/ui/lib/utils";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import { getProjectArtists } from "@/actions/projects";
@@ -213,7 +214,7 @@ export default async function TrackPage({
               />
             }
             barcode={
-              track.isrc
+              isReleaseCode("isrc", track.isrc)
                 ? { value: track.isrc, kind: "ISRC" }
                 : {
                     value: `TRK-${String(track.id).padStart(4, "0")}`,
@@ -462,6 +463,7 @@ export default async function TrackPage({
                     entityId={trackId}
                     fieldName="isrc"
                     placeholder="e.g. US-ABC-12-34567"
+                    hint={releaseCodeWarning("isrc", track.isrc)}
                   />
                   <InlinePropertyEditor
                     label="ISWC"
@@ -470,7 +472,8 @@ export default async function TrackPage({
                     entityType="track"
                     entityId={trackId}
                     fieldName="iswc"
-                    placeholder="e.g. T-12345678900"
+                    placeholder="e.g. T-034.524.680-1"
+                    hint={releaseCodeWarning("iswc", track.iswc)}
                   />
                 </RailBlock>
                 <CustomFieldsBlock

@@ -141,6 +141,9 @@ function LinkValue({
   );
 }
 
+/** Labels that stay in capitals in a sentence, unlike "RELEASE DATE". */
+const ACRONYMS = new Set(["ISRC", "ISWC", "UPC", "BPM", "DAW"]);
+
 /** What a stored value reads as when not being edited: the caller's readable
  *  form, else a select's option label, else the value itself. */
 function readableText({
@@ -290,7 +293,7 @@ function DraftPropertyEditor({
   // A select's value is an option's; it reads as that option's label, or as
   // itself once the option is gone.
   const displayValue = isEmpty
-    ? `Add ${label.toLowerCase()}`
+    ? `Add ${ACRONYMS.has(label) ? label : label.toLowerCase()}`
     : readableText({
         value: effectiveValue,
         options,

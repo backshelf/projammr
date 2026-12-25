@@ -514,7 +514,7 @@ export function TrackAudioSection({
             </span>
             <span className="min-w-0">
               <span className="block text-small font-medium text-ink">
-                Add a track audio
+                Add a version
               </span>
               <span className="block truncate font-mono text-micro text-ink-soft">
                 WAV · FLAC · MP3 · AIFF — loudness, key, BPM &amp; spectrogram

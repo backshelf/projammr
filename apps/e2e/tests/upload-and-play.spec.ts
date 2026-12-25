@@ -8,7 +8,7 @@ test("upload audio to a track and play it", async ({ page, request }) => {
   });
   await page.goto(`/project/${projectId}/track/${trackId}`);
 
-  await page.getByRole("button", { name: "Add a track audio" }).click();
+  await page.getByRole("button", { name: "Add a version" }).click();
   const dialog = page.getByRole("dialog", { name: "Track audios" });
   // The drop zone's file input is hidden; the drop zone around it is the
   // control a person uses.

@@ -69,6 +69,7 @@ import {
 import { createBreadcrumbs } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { releasePhrase } from "@/lib/release";
+import { isReleaseCode, releaseCodeWarning } from "@/lib/release-codes";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -229,7 +230,7 @@ export default async function CollectionPage({
           <Breadcrumbs crumbs={createBreadcrumbs(project, { collection })} />
         }
         barcode={
-          collection.upc
+          isReleaseCode("upc", collection.upc)
             ? { value: collection.upc, kind: "UPC" }
             : {
                 value: `COL-${String(collection.id).padStart(4, "0")}`,
@@ -448,7 +449,8 @@ export default async function CollectionPage({
                 entityType="collection"
                 entityId={collectionId}
                 fieldName="upc"
-                placeholder="e.g. 123456789012"
+                placeholder="e.g. 036000291452"
+                hint={releaseCodeWarning("upc", collection.upc)}
               />
             </RailBlock>
             <CustomFieldsBlock
