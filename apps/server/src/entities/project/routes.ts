@@ -61,6 +61,15 @@ import {
   sessionDawSchema,
 } from "../session/queries.js";
 import { entityTag } from "../shared.js";
+import { getPlayableVersions } from "../../db/queries/track-audios.js";
+import {
+  getPlayableTracks,
+  MAX_PLAYABLE,
+  playableTracksQuerySchema,
+  playableTracksSchema,
+  playableVersionsQuerySchema,
+  playableVersionsSchema,
+} from "../track/playable.js";
 import { getProjectArtists } from "../track/queries.js";
 import { project } from "./index.js";
 import jobsRoutes from "./jobs-routes.js";
@@ -291,6 +300,54 @@ app.get(
       c,
       projectArtistsSchema,
       await getProjectArtists(c.req.valid("param").id)
+    )
+);
+
+app.get(
+  "/:id/tracks/playable",
+  describe(
+    "One audio per track to play, in a listing's order. Takes the " +
+      "paginated list's filters, sort and grouping, or `ids` for the tracks " +
+      "named, in the order given. Tracks with no audio are left out. A long " +
+      `listing answers ${MAX_PLAYABLE} tracks around \`from\`, the track to ` +
+      "start at.",
+    {
+      schema: playableTracksSchema,
+      description: "Playable audios fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", playableTracksQuerySchema),
+  async (c) =>
+    respond(
+      c,
+      playableTracksSchema,
+      await getPlayableTracks(c.req.valid("param").id, c.req.valid("query"))
+    )
+);
+
+app.get(
+  "/:id/audios/playable",
+  describe(
+    "Versions of the project's tracks by id, to play. One that has been " +
+      "removed is left out, which is how a kept queue learns it is gone.",
+    {
+      schema: playableVersionsSchema,
+      description: "Playable versions fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", playableVersionsQuerySchema),
+  async (c) =>
+    respond(
+      c,
+      playableVersionsSchema,
+      await getPlayableVersions(
+        c.req.valid("param").id,
+        c.req.valid("query").ids
+      )
     )
 );
 

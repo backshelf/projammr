@@ -1034,11 +1034,12 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
   );
 }
 
-export async function getTracksPage(
-  projectId: number,
-  query: TrackQuery
-): Promise<Paginated<ListTrack>> {
-  const { page, pageSize } = query;
+/**
+ * What a track listing reads before it reads any row: the filters the query
+ * names, and its rows' ids in the order it lists them. The page and the play
+ * queue made from it share this, so what plays is what is shown.
+ */
+async function trackListing(projectId: number, query: TrackQuery) {
   const fields = await fieldListing("track", projectId, query);
   const sort = parseSort(query.sort, [...trackSortKeys, ...fields.sortKeys]);
 
@@ -1140,7 +1141,11 @@ export async function getTracksPage(
     newestFirst ? desc(tracks.id) : asc(tracks.id),
   ];
 
-  const pageIds = async (): Promise<number[]> => {
+  /** The ids in order, `window` of them; a grouped listing is never paged. */
+  const listIds = async (window?: {
+    limit: number;
+    offset: number;
+  }): Promise<number[]> => {
     if (expandedGroup) {
       const pairs = await expandedGroupedIdRows(
         tracks,
@@ -1155,16 +1160,40 @@ export async function getTracksPage(
     if (group) {
       return groupedIdRows(tracks, tracks.id, group, where, sortSql, sortJoins);
     }
-    const idRows = await withJoins(
+    const ordered = withJoins(
       db.select({ id: tracks.id }).from(tracks).$dynamic(),
       sortJoins
     )
       .where(where)
-      .orderBy(...sortSql)
-      .limit(pageSize)
-      .offset(offsetOf(page, pageSize));
+      .orderBy(...sortSql);
+    const idRows = await (window
+      ? ordered.limit(window.limit).offset(window.offset)
+      : ordered);
     return idRows.map((r) => r.id);
   };
+
+  return { fields, whereExcept, where, group, expandedGroup, listIds };
+}
+
+/**
+ * Every track of a listing by id, in the order the listing shows them, each
+ * once however many groups it is under.
+ */
+export async function getTrackListIds(
+  projectId: number,
+  query: TrackQuery
+): Promise<number[]> {
+  const { listIds } = await trackListing(projectId, query);
+  return listIds();
+}
+
+export async function getTracksPage(
+  projectId: number,
+  query: TrackQuery
+): Promise<Paginated<ListTrack>> {
+  const { page, pageSize } = query;
+  const { fields, whereExcept, where, group, expandedGroup, listIds } =
+    await trackListing(projectId, query);
 
   // Facet counts and group summaries depend only on the filter predicates and
   // group spec, so start them alongside page selection under a bounded
@@ -1249,7 +1278,7 @@ export async function getTracksPage(
     // The total and the id page read the same `where` but neither needs the
     // other's result, so they go out together.
     const [ids, countRows] = await settleAll([
-      pageIds(),
+      listIds({ limit: pageSize, offset: offsetOf(page, pageSize) }),
       db.select({ value: count() }).from(tracks).where(where),
     ]);
     const rowCount = countRows[0]?.value ?? 0;

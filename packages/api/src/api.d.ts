@@ -522,6 +522,13 @@ export type LinkTrackAudiosRequest =
 export type LinkTrackAudiosResult =
   operations["postApiTracksByIdAudios"]["responses"][201]["content"]["application/json"];
 
+/** A track listing as a play queue, and where in it to start. */
+export type PlayableTracks =
+  operations["getApiProjectsByIdTracksPlayable"]["responses"][200]["content"]["application/json"];
+
+/** One track's audio as a play queue holds it. */
+export type PlayableAudio = PlayableTracks["audios"][number];
+
 export type CollectionPrimaryAudios =
   operations["getApiCollectionsByIdAudiosPrimary"]["responses"][200]["content"]["application/json"];
 

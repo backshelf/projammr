@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  getColumns,
   gte,
   inArray,
   isNull,
@@ -9,6 +10,8 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { VersionToPlay } from "@workspace/settings/groups/playback";
 import {
   ANALYSIS_LOUDNESS,
   ANALYSIS_PEAKS,
@@ -229,6 +232,86 @@ export async function audioOwnersForTracks(trackIds: number[]) {
 
   return owners;
 }
+
+/** One track's audio as a play queue holds it: the file, the version, and whose it is. */
+export const playableAudioSchema = assetSchema.extend({
+  trackId: z.number(),
+  trackAudio: z.object({
+    id: z.number(),
+    version: z.number(),
+    isPrimary: z.boolean(),
+    lufs: z.number().nullable(),
+  }),
+  owner: audioOwnerSchema.nullable(),
+});
+
+export type PlayableAudio = z.infer<typeof playableAudioSchema>;
+
+/** The versions `where` admits, each with its file and its track's metadata. */
+async function playableAudios(where: SQL): Promise<PlayableAudio[]> {
+  const rows = await db
+    .select({
+      asset: { ...getColumns(assets) },
+      trackId: trackAudios.trackId,
+      trackAudio: {
+        id: trackAudios.id,
+        version: trackAudios.version,
+        isPrimary: trackAudios.isPrimary,
+        lufs: trackAudios.lufs,
+      },
+    })
+    .from(trackAudios)
+    .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
+    .innerJoin(assets, eq(assets.id, trackAudios.assetId))
+    .where(where);
+  const owners = await audioOwnersForTracks(rows.map((row) => row.trackId));
+  return rows.map(({ asset, ...row }) => ({
+    ...asset,
+    ...row,
+    owner: owners.get(row.trackId) ?? null,
+  }));
+}
+
+/**
+ * One audio for each of `trackIds`, in that order: the version `version`
+ * picks, where `"primary"` falls back to the highest-numbered version for a
+ * track with no primary. A track with no audio is left out.
+ */
+export async function getPlayableAudios(
+  trackIds: number[],
+  version: VersionToPlay
+): Promise<PlayableAudio[]> {
+  if (trackIds.length === 0) return [];
+  const candidate = alias(trackAudios, "candidate_audio");
+  const picked = db
+    .select({ id: candidate.id })
+    .from(candidate)
+    .where(eq(candidate.trackId, tracks.id))
+    .orderBy(
+      ...(version === "primary" ? [desc(candidate.isPrimary)] : []),
+      desc(candidate.version)
+    )
+    .limit(1);
+  const audios = await playableAudios(
+    and(inArray(tracks.id, trackIds), eq(trackAudios.id, picked))!
+  );
+  const byTrack = new Map(audios.map((audio) => [audio.trackId, audio]));
+  return trackIds.flatMap((id) => byTrack.get(id) ?? []);
+}
+
+/**
+ * The versions `audioIds` name on the project's own tracks, archived tracks
+ * included. One that has been removed, or is another project's, is left out.
+ */
+export const getPlayableVersions = async (
+  projectId: number,
+  audioIds: number[]
+): Promise<PlayableAudio[]> =>
+  audioIds.length === 0
+    ? []
+    : playableAudios(
+        and(eq(tracks.projectId, projectId), inArray(trackAudios.id, audioIds))!
+      );
 
 export const trackAudioWithOwnerSchema = trackAudioWithAssetSchema.extend({
   owner: audioOwnerSchema.nullable(),

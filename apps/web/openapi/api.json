@@ -2290,6 +2290,838 @@
         ]
       }
     },
+    "/api/projects/{id}/tracks/playable": {
+      "get": {
+        "operationId": "getApiProjectsByIdTracksPlayable",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "One audio per track to play, in a listing's order",
+        "description": "One audio per track to play, in a listing's order. Takes the paginated list's filters, sort and grouping, or `ids` for the tracks named, in the order given. Tracks with no audio are left out. A long listing answers 500 tracks around `from`, the track to start at.",
+        "responses": {
+          "200": {
+            "description": "Playable audios fetched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "audios": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "assetPath": {
+                            "type": "string"
+                          },
+                          "createdByUser": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "projectId": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          "localFilepath": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "localFileCreatedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "localFileUpdatedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "localFileMachineName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "fingerprint": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "trackId": {
+                            "type": "number"
+                          },
+                          "trackAudio": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "number"
+                              },
+                              "version": {
+                                "type": "number"
+                              },
+                              "isPrimary": {
+                                "type": "boolean"
+                              },
+                              "lufs": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "version",
+                              "isPrimary",
+                              "lufs"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "owner": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "trackId": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "artists": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "album": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "collectionId": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "projectId": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "artwork": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "assetPath": {
+                                            "type": "string"
+                                          },
+                                          "accentHue": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          },
+                                          "accentChroma": {
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "assetPath",
+                                          "accentHue",
+                                          "accentChroma"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "trackId",
+                                  "title",
+                                  "artists",
+                                  "album",
+                                  "collectionId",
+                                  "projectId",
+                                  "artwork"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "createdAt",
+                          "updatedAt",
+                          "name",
+                          "type",
+                          "size",
+                          "assetPath",
+                          "createdByUser",
+                          "projectId",
+                          "localFilepath",
+                          "localFileCreatedAt",
+                          "localFileUpdatedAt",
+                          "localFileMachineName",
+                          "fingerprint",
+                          "trackId",
+                          "trackAudio",
+                          "owner"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Where in `audios` to start: `from`, or the first track after it with audio"
+                    }
+                  },
+                  "required": [
+                    "audios",
+                    "start"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "groupBy",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "collection",
+            "schema": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "relation",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "artist",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "explicit",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The key, as the listing spells it (\"C Minor\"): the track's own, else the detected one."
+          },
+          {
+            "in": "query",
+            "name": "bpm",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The tempo, the track's own, else the detected one, as <from>..<to> with either end left empty."
+          },
+          {
+            "in": "query",
+            "name": "lufs",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The primary audio's integrated loudness, as <from>..<to> with either end left empty."
+          },
+          {
+            "in": "query",
+            "name": "releaseDate",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Release date, as <from>..<to> in YYYY-MM-DD with either end left empty."
+          },
+          {
+            "in": "query",
+            "name": "hasAudio",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with at least one audio version; when false, tracks with none."
+          },
+          {
+            "in": "query",
+            "name": "unlabeled",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with zero labels; when false, tracks with at least one label."
+          },
+          {
+            "in": "query",
+            "name": "uncollected",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks in no collection; when false, tracks in at least one collection."
+          },
+          {
+            "in": "query",
+            "name": "hasNotes",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with a non-empty notes document; when false, null or empty notes."
+          },
+          {
+            "in": "query",
+            "name": "hasLyrics",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with a linked lyrics note; when false, tracks without one."
+          },
+          {
+            "in": "query",
+            "name": "hasImage",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with their own cover artwork; when false, tracks without one."
+          },
+          {
+            "in": "query",
+            "name": "hasSessions",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with at least one linked DAW session; when false, tracks with none."
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "only",
+                "include"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "default": "primary",
+              "type": "string",
+              "enum": [
+                "primary",
+                "latest"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/audios/playable": {
+      "get": {
+        "operationId": "getApiProjectsByIdAudiosPlayable",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Versions of the project's tracks by id, to play",
+        "description": "Versions of the project's tracks by id, to play. One that has been removed is left out, which is how a kept queue learns it is gone.",
+        "responses": {
+          "200": {
+            "description": "Playable versions fetched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "assetPath": {
+                        "type": "string"
+                      },
+                      "createdByUser": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "projectId": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "localFilepath": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "localFileCreatedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "localFileUpdatedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "localFileMachineName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "fingerprint": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "trackId": {
+                        "type": "number"
+                      },
+                      "trackAudio": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "version": {
+                            "type": "number"
+                          },
+                          "isPrimary": {
+                            "type": "boolean"
+                          },
+                          "lufs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "isPrimary",
+                          "lufs"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "owner": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "trackId": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "artists": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "album": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "collectionId": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "projectId": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "artwork": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "assetPath": {
+                                        "type": "string"
+                                      },
+                                      "accentHue": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "accentChroma": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "assetPath",
+                                      "accentHue",
+                                      "accentChroma"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "trackId",
+                              "title",
+                              "artists",
+                              "album",
+                              "collectionId",
+                              "projectId",
+                              "artwork"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "createdAt",
+                      "updatedAt",
+                      "name",
+                      "type",
+                      "size",
+                      "assetPath",
+                      "createdByUser",
+                      "projectId",
+                      "localFilepath",
+                      "localFileCreatedAt",
+                      "localFileUpdatedAt",
+                      "localFileMachineName",
+                      "fingerprint",
+                      "trackId",
+                      "trackAudio",
+                      "owner"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/projects/{id}/archive": {
       "post": {
         "operationId": "postApiProjectsByIdArchive",
@@ -17070,12 +17902,6 @@
                       "trackId": {
                         "type": "number"
                       },
-                      "trackNumber": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
                       "trackAudio": {
                         "type": "object",
                         "properties": {
@@ -17087,12 +17913,19 @@
                           },
                           "isPrimary": {
                             "type": "boolean"
+                          },
+                          "lufs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
                           "id",
                           "version",
-                          "isPrimary"
+                          "isPrimary",
+                          "lufs"
                         ],
                         "additionalProperties": false
                       },
@@ -17180,6 +18013,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "trackNumber": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -17198,9 +18037,9 @@
                       "localFileMachineName",
                       "fingerprint",
                       "trackId",
-                      "trackNumber",
                       "trackAudio",
-                      "owner"
+                      "owner",
+                      "trackNumber"
                     ],
                     "additionalProperties": false
                   }

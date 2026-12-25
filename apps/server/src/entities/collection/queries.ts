@@ -90,8 +90,8 @@ import {
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
-  audioOwnersForTracks,
-  audioOwnerSchema,
+  getPlayableAudios,
+  playableAudioSchema,
 } from "../../db/queries/track-audios.js";
 import {
   assets,
@@ -256,16 +256,7 @@ export async function getTracksInCollection(
     .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
 }
 export const collectionPrimaryAudiosSchema = z.array(
-  assetSchema.extend({
-    trackId: z.number(),
-    trackNumber: z.number().nullable(),
-    trackAudio: z.object({
-      id: z.number(),
-      version: z.number(),
-      isPrimary: z.boolean(),
-    }),
-    owner: audioOwnerSchema.nullable(),
-  })
+  playableAudioSchema.extend({ trackNumber: z.number().nullable() })
 );
 
 export const collectionPrimaryAudiosQuerySchema = z.object({
@@ -287,43 +278,25 @@ export async function getCollectionPrimaryAudios(
   collectionId: number,
   version: VersionToPlay
 ): Promise<CollectionPrimaryAudio[]> {
-  const candidate = alias(trackAudios, "candidate_audio");
-  const pickedAudioId = db
-    .select({ id: candidate.id })
-    .from(candidate)
-    .where(eq(candidate.trackId, tracks.id))
-    .orderBy(
-      ...(version === "primary" ? [desc(candidate.isPrimary)] : []),
-      desc(candidate.version)
-    )
-    .limit(1);
-
-  const rows = await db
+  const members = await db
     .select({
-      asset: { ...getColumns(assets) },
-      trackId: tracks.id,
+      trackId: collectionTracks.trackId,
       trackNumber: collectionTracks.trackNumber,
-      trackAudio: {
-        id: trackAudios.id,
-        version: trackAudios.version,
-        isPrimary: trackAudios.isPrimary,
-      },
     })
     .from(collectionTracks)
-    .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
-    .innerJoin(trackAudios, eq(trackAudios.id, pickedAudioId))
-    .innerJoin(assets, eq(assets.id, trackAudios.assetId))
     .where(eq(collectionTracks.collectionId, collectionId))
-    .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
-
-  const owners = await audioOwnersForTracks(rows.map((r) => r.trackId));
-
-  return rows.map((r) => ({
-    ...r.asset,
-    trackId: r.trackId,
-    trackNumber: r.trackNumber,
-    trackAudio: r.trackAudio,
-    owner: owners.get(r.trackId) ?? null,
+    .orderBy(
+      sql`${collectionTracks.trackNumber} NULLS LAST`,
+      collectionTracks.trackId
+    );
+  const numbers = new Map(members.map((m) => [m.trackId, m.trackNumber]));
+  const audios = await getPlayableAudios(
+    members.map((m) => m.trackId),
+    version
+  );
+  return audios.map((audio) => ({
+    ...audio,
+    trackNumber: numbers.get(audio.trackId) ?? null,
   }));
 }
 
