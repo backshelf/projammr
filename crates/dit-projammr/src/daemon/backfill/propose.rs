@@ -118,18 +118,54 @@ pub fn track_name(folder: &Path) -> String {
     }
 }
 
-/// Where each session of `hub` last recorded its set, as recorded and as it resolves now, each path resolved once.
-fn recorded_paths(hub: &Hub) -> Vec<Option<(PathBuf, Option<PathBuf>)>> {
-    hub.sessions
-        .iter()
-        .map(|session| {
-            session.local_filepath.as_deref().map(|recorded| {
-                let recorded = PathBuf::from(recorded);
-                let real = recorded.canonicalize().ok();
-                (recorded, real)
-            })
-        })
-        .collect()
+/// Compares two candidate session indices in Pass 2 preference order: newest `last_save_at` wins,
+/// then lowest `id`, then highest index in `sessions` (matching `Iterator::max_by`).
+fn compare_fingerprint_candidates(
+    sessions: &[Candidate],
+    a: usize,
+    b: usize,
+) -> std::cmp::Ordering {
+    let sa = &sessions[a];
+    let sb = &sessions[b];
+    sa.last_save_at
+        .cmp(&sb.last_save_at)
+        .then_with(|| sb.id.cmp(&sa.id))
+        .then_with(|| a.cmp(&b))
+}
+
+type PathIndex = HashMap<PathBuf, Vec<usize>>;
+type FingerprintIndex<'a> = HashMap<&'a str, Vec<usize>>;
+
+/// Builds the path and fingerprint lookup indexes for `hub` once per hub read.
+fn build_indexes(hub: &Hub) -> (PathIndex, FingerprintIndex<'_>) {
+    let mut by_path: PathIndex = HashMap::new();
+    let mut by_fingerprint: FingerprintIndex<'_> = HashMap::new();
+
+    for (index, session) in hub.sessions.iter().enumerate() {
+        if let Some(recorded) = session.local_filepath.as_deref() {
+            let recorded = PathBuf::from(recorded);
+            let real = recorded
+                .canonicalize()
+                .ok()
+                .filter(|real| real != &recorded);
+            by_path.entry(recorded).or_default().push(index);
+            if let Some(real) = real {
+                by_path.entry(real).or_default().push(index);
+            }
+        }
+        for print in &session.fingerprints {
+            let bucket = by_fingerprint.entry(print.as_str()).or_default();
+            if bucket.last() != Some(&index) {
+                bucket.push(index);
+            }
+        }
+    }
+
+    for indices in by_fingerprint.values_mut() {
+        indices.sort_unstable_by(|&a, &b| compare_fingerprint_candidates(&hub.sessions, b, a));
+    }
+
+    (by_path, by_fingerprint)
 }
 
 /// How unmatched sets choose an existing track vs creating a fresh one.
@@ -149,11 +185,12 @@ impl Default for TrackMatchPolicy {
     }
 }
 
-/// Pre-resolved candidate paths for a [`Hub`], so proposing across many folders
-/// canonicalizes each hub session's recorded path once rather than once per folder.
+/// Pre-indexed candidate paths and fingerprints for a [`Hub`], so proposing across many folders
+/// canonicalizes each hub session's recorded path once and resolves lookups without scanning every session.
 pub struct Proposer<'a> {
     hub: &'a Hub,
-    paths: Vec<Option<(PathBuf, Option<PathBuf>)>>,
+    by_path: HashMap<PathBuf, Vec<usize>>,
+    by_fingerprint: HashMap<&'a str, Vec<usize>>,
     policy: TrackMatchPolicy,
 }
 
@@ -163,15 +200,24 @@ impl<'a> Proposer<'a> {
     }
 
     pub fn with_policy(hub: &'a Hub, policy: TrackMatchPolicy) -> Self {
+        let (by_path, by_fingerprint) = build_indexes(hub);
         Self {
             hub,
-            paths: recorded_paths(hub),
+            by_path,
+            by_fingerprint,
             policy,
         }
     }
 
     pub fn propose(&self, checked: &Checked, taken: &mut HashSet<i64>) -> Vec<Proposal> {
-        propose_with_paths(self.hub, &self.paths, self.policy, checked, taken)
+        propose_with_paths(
+            self.hub,
+            &self.by_path,
+            &self.by_fingerprint,
+            self.policy,
+            checked,
+            taken,
+        )
     }
 }
 
@@ -187,7 +233,8 @@ pub fn propose(hub: &Hub, checked: &Checked, taken: &mut HashSet<i64>) -> Vec<Pr
 
 fn propose_with_paths(
     hub: &Hub,
-    paths: &[Option<(PathBuf, Option<PathBuf>)>],
+    by_path: &HashMap<PathBuf, Vec<usize>>,
+    by_fingerprint: &HashMap<&str, Vec<usize>>,
     policy: TrackMatchPolicy,
     checked: &Checked,
     taken: &mut HashSet<i64>,
@@ -200,14 +247,14 @@ fn propose_with_paths(
     let mut matches: Vec<Option<(usize, MatchedBy)>> = vec![None; sets.len()];
 
     for (at, set) in sets.iter().enumerate() {
-        let found = hub.sessions.iter().enumerate().find(|(index, session)| {
-            !taken.contains(&session.id)
-                && paths[*index].as_ref().is_some_and(|(recorded, real)| {
-                    recorded == &set.file || real.as_ref() == Some(&set.file)
-                })
+        let found = by_path.get(&set.file).and_then(|indices| {
+            indices
+                .iter()
+                .copied()
+                .find(|&index| !taken.contains(&hub.sessions[index].id))
         });
-        if let Some((index, session)) = found {
-            taken.insert(session.id);
+        if let Some(index) = found {
+            taken.insert(hub.sessions[index].id);
             matches[at] = Some((index, MatchedBy::Path));
         }
     }
@@ -216,24 +263,25 @@ fn propose_with_paths(
             continue;
         }
         // The session saved most recently wins among several that recorded the same file; then the lowest id.
-        let found = hub
-            .sessions
-            .iter()
-            .enumerate()
-            .filter(|(_, session)| {
-                !taken.contains(&session.id)
-                    && session
-                        .fingerprints
-                        .iter()
-                        .any(|print| set.fingerprints.contains(print))
-            })
-            .max_by(|(_, a), (_, b)| {
-                a.last_save_at
-                    .cmp(&b.last_save_at)
-                    .then_with(|| b.id.cmp(&a.id))
-            });
-        if let Some((index, session)) = found {
-            taken.insert(session.id);
+        let mut best: Option<usize> = None;
+        for print in &set.fingerprints {
+            let Some(indices) = by_fingerprint.get(print.as_str()) else {
+                continue;
+            };
+            let Some(&candidate) = indices
+                .iter()
+                .find(|&&index| !taken.contains(&hub.sessions[index].id))
+            else {
+                continue;
+            };
+            if best.is_none_or(|current| {
+                compare_fingerprint_candidates(&hub.sessions, candidate, current).is_gt()
+            }) {
+                best = Some(candidate);
+            }
+        }
+        if let Some(index) = best {
+            taken.insert(hub.sessions[index].id);
             matches[at] = Some((index, MatchedBy::Fingerprint));
         }
     }
@@ -720,5 +768,290 @@ mod tests {
             targets(&strict.propose(&canopy, &mut HashSet::new())),
             [SetTarget::Track(3)]
         );
+    }
+
+    /// Reference implementation of the original linear two-pass matching semantics for equivalence testing.
+    fn reference_propose(
+        hub: &Hub,
+        policy: TrackMatchPolicy,
+        checked: &Checked,
+        taken: &mut HashSet<i64>,
+    ) -> Vec<Proposal> {
+        let paths: Vec<Option<(PathBuf, Option<PathBuf>)>> = hub
+            .sessions
+            .iter()
+            .map(|session| {
+                session.local_filepath.as_deref().map(|recorded| {
+                    let recorded = PathBuf::from(recorded);
+                    let real = recorded.canonicalize().ok();
+                    (recorded, real)
+                })
+            })
+            .collect();
+        let sets: Vec<_> = checked
+            .sets
+            .iter()
+            .filter(|set| set.set_id.is_some())
+            .collect();
+        let mut matches: Vec<Option<(usize, MatchedBy)>> = vec![None; sets.len()];
+
+        for (at, set) in sets.iter().enumerate() {
+            let found = hub.sessions.iter().enumerate().find(|(index, session)| {
+                !taken.contains(&session.id)
+                    && paths[*index].as_ref().is_some_and(|(recorded, real)| {
+                        recorded == &set.file || real.as_ref() == Some(&set.file)
+                    })
+            });
+            if let Some((index, session)) = found {
+                taken.insert(session.id);
+                matches[at] = Some((index, MatchedBy::Path));
+            }
+        }
+        for (at, set) in sets.iter().enumerate() {
+            if matches[at].is_some() {
+                continue;
+            }
+            let found = hub
+                .sessions
+                .iter()
+                .enumerate()
+                .filter(|(_, session)| {
+                    !taken.contains(&session.id)
+                        && session
+                            .fingerprints
+                            .iter()
+                            .any(|print| set.fingerprints.contains(print))
+                })
+                .max_by(|(_, a), (_, b)| {
+                    a.last_save_at
+                        .cmp(&b.last_save_at)
+                        .then_with(|| b.id.cmp(&a.id))
+                });
+            if let Some((index, session)) = found {
+                taken.insert(session.id);
+                matches[at] = Some((index, MatchedBy::Fingerprint));
+            }
+        }
+
+        let new_track = new_session_track_with_policy(
+            &hub.tracks,
+            &checked.path,
+            matches
+                .iter()
+                .flatten()
+                .filter_map(|(index, _)| hub.sessions[*index].track_id),
+            policy,
+        );
+        sets.iter()
+            .zip(matches)
+            .map(|(set, found)| {
+                let set_id = set.set_id.clone().expect("filtered to recorded sets");
+                match found {
+                    Some((index, by)) => {
+                        let session = &hub.sessions[index];
+                        Proposal {
+                            set_id,
+                            target: SetTarget::Session(session.id),
+                            matched: Some(Matched {
+                                session_id: session.id,
+                                name: session.name.clone(),
+                                track_title: session.track_title.clone(),
+                                by,
+                            }),
+                        }
+                    }
+                    None => Proposal {
+                        set_id,
+                        target: new_track.clone(),
+                        matched: None,
+                    },
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn indexed_proposer_matches_reference_semantics_across_edge_cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_file = dir.path().join("real.als");
+        std::fs::write(&real_file, b"set").unwrap();
+        let canonical_real = real_file.canonicalize().unwrap();
+        let canonical_str = canonical_real.to_string_lossy().into_owned();
+
+        #[cfg(unix)]
+        let symlink_path = {
+            let link = dir.path().join("alias.als");
+            std::os::unix::fs::symlink(&canonical_real, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let symlink_path = canonical_real.clone();
+        let symlink_str = symlink_path.to_string_lossy().into_owned();
+
+        let hub = Hub {
+            sessions: vec![
+                // Pass 1 tie-breaking: index 0 vs index 1 share the same non-existent path.
+                Candidate {
+                    local_filepath: Some("/music/tie/same.als".into()),
+                    track_id: Some(1),
+                    ..candidate(20, "path-first")
+                },
+                Candidate {
+                    local_filepath: Some("/music/tie/same.als".into()),
+                    track_id: Some(2),
+                    ..candidate(10, "path-second")
+                },
+                // Equal raw and canonical path on disk.
+                Candidate {
+                    local_filepath: Some(canonical_str.clone()),
+                    fingerprints: vec!["fp-canonical".into(), "fp-canonical".into()],
+                    track_id: Some(3),
+                    ..candidate(30, "canonical-on-disk")
+                },
+                // Symlinked path pointing to `canonical_real`, plus duplicate fingerprints.
+                Candidate {
+                    local_filepath: Some(symlink_str.clone()),
+                    fingerprints: vec!["fp-dup".into(), "fp-other".into(), "fp-dup".into()],
+                    last_save_at: Some("2023-05-01T00:00:00.000Z".into()),
+                    ..candidate(40, "symlink-and-dup")
+                },
+                // Pass 2 tie-breaking: same `last_save_at`, lower `id` (50) beats higher `id` (60).
+                Candidate {
+                    fingerprints: vec!["fp-id-tie".into()],
+                    last_save_at: Some("2024-01-01T00:00:00.000Z".into()),
+                    ..candidate(60, "higher-id")
+                },
+                Candidate {
+                    fingerprints: vec!["fp-id-tie".into()],
+                    last_save_at: Some("2024-01-01T00:00:00.000Z".into()),
+                    ..candidate(50, "lower-id")
+                },
+                // Pass 2 `max_by` tie-breaking: identical `last_save_at` and `id`, highest index wins.
+                Candidate {
+                    fingerprints: vec!["fp-index-tie".into()],
+                    last_save_at: Some("2024-02-01T00:00:00.000Z".into()),
+                    ..candidate(70, "earlier-index")
+                },
+                Candidate {
+                    fingerprints: vec!["fp-index-tie".into()],
+                    last_save_at: Some("2024-02-01T00:00:00.000Z".into()),
+                    ..candidate(70, "later-index")
+                },
+                // Pass 1 claims before Pass 2 within a single folder.
+                Candidate {
+                    local_filepath: Some("/music/pass/claimed-by-path.als".into()),
+                    fingerprints: vec!["fp-pass-order".into()],
+                    last_save_at: Some("2025-01-01T00:00:00.000Z".into()),
+                    ..candidate(80, "claimed-by-path")
+                },
+                Candidate {
+                    fingerprints: vec!["fp-pass-order".into()],
+                    last_save_at: Some("2024-01-01T00:00:00.000Z".into()),
+                    ..candidate(81, "fallback-by-fp")
+                },
+            ],
+            tracks: vec![
+                Track {
+                    id: 1,
+                    title: "One".into(),
+                },
+                Track {
+                    id: 2,
+                    title: "Two".into(),
+                },
+            ],
+        };
+
+        let folders = vec![
+            // Folder 1: exercises Pass 1 lowest-index tie, Pass 1 before Pass 2, and Pass 2 ties.
+            Checked {
+                path: PathBuf::from("/music/folder1 Project"),
+                ..checked(vec![
+                    set("s1", "/music/tie/same.als", &[]),
+                    set("s2", "/music/tie/same.als", &[]),
+                    set("s3", "/music/pass/other.als", &["fp-pass-order"]),
+                    set("s4", "/music/pass/claimed-by-path.als", &[]),
+                    set("s5", "/music/fp/id-tie.als", &["fp-id-tie"]),
+                    set("s6", "/music/fp/idx-tie.als", &["fp-index-tie"]),
+                ])
+            },
+            // Folder 2: exercises canonical path match, symlink path match, and cross-folder taken exclusivity.
+            Checked {
+                path: PathBuf::from("/music/folder2 Project"),
+                ..checked(vec![
+                    set("s7", &canonical_str, &[]),
+                    set("s8", &canonical_str, &[]),
+                    set("s9", "/music/fp/id-tie-second.als", &["fp-id-tie"]),
+                    set("s10", "/music/fp/dup.als", &["fp-dup", "fp-dup"]),
+                ])
+            },
+        ];
+
+        let proposer = Proposer::new(&hub);
+        let mut indexed_taken = HashSet::new();
+        let mut reference_taken = HashSet::new();
+
+        for folder in &folders {
+            let actual = proposer.propose(folder, &mut indexed_taken);
+            let expected = reference_propose(
+                &hub,
+                TrackMatchPolicy::default(),
+                folder,
+                &mut reference_taken,
+            );
+            assert_eq!(actual, expected);
+            assert_eq!(indexed_taken, reference_taken);
+        }
+
+        // Spot-check key tie-breaking invariants explicitly.
+        assert_eq!(
+            Proposer::new(&hub).propose(
+                &checked(vec![set("t1", "/music/fp/idx-tie.als", &["fp-index-tie"])]),
+                &mut HashSet::new(),
+            )[0]
+            .matched
+            .as_ref()
+            .unwrap()
+            .name,
+            "later-index"
+        );
+    }
+
+    #[test]
+    fn proposer_builds_deduplicated_sorted_path_and_fingerprint_indexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("song.als");
+        std::fs::write(&file, b"set").unwrap();
+        let canonical = file.canonicalize().unwrap();
+
+        let hub = Hub {
+            sessions: vec![
+                Candidate {
+                    local_filepath: Some(canonical.to_string_lossy().into_owned()),
+                    fingerprints: vec!["fp-a".into(), "fp-a".into()],
+                    last_save_at: Some("2022-01-01T00:00:00.000Z".into()),
+                    ..candidate(10, "older")
+                },
+                Candidate {
+                    local_filepath: Some(canonical.to_string_lossy().into_owned()),
+                    fingerprints: vec!["fp-a".into()],
+                    last_save_at: Some("2024-01-01T00:00:00.000Z".into()),
+                    ..candidate(30, "newest-high-id")
+                },
+                Candidate {
+                    fingerprints: vec!["fp-a".into()],
+                    last_save_at: Some("2024-01-01T00:00:00.000Z".into()),
+                    ..candidate(20, "newest-low-id")
+                },
+            ],
+            tracks: Vec::new(),
+        };
+
+        let proposer = Proposer::new(&hub);
+
+        // Equal raw and canonical paths are deduplicated per session and kept in ascending index order.
+        assert_eq!(proposer.by_path.get(&canonical), Some(&vec![0, 1]));
+        // Duplicate candidate fingerprints are deduplicated and sorted in Pass 2 precedence order.
+        assert_eq!(proposer.by_fingerprint.get("fp-a"), Some(&vec![2, 1, 0]));
     }
 }
