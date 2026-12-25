@@ -548,6 +548,35 @@ describe("appearance stylesheet invariants", () => {
     expect(factor("spacious")).toBeGreaterThan(1);
   });
 
+  it("computes desktop --dock from the taller active floating player or bulk bar", () => {
+    expect(token("foundation.css", ":root", "--floating-player")).toBe("0px");
+    expect(token("foundation.css", ":root", "--bulk-bar")).toBe("0px");
+    expect(
+      token("foundation.css", ":root", "--floating-player-height")
+    ).toBeDefined();
+    expect(token("foundation.css", ":root", "--bulk-bar-height")).toBeDefined();
+
+    const desktopRule = (prelude: string) =>
+      files["foundation.css"]!.find(
+        (b) =>
+          b.prelude === prelude &&
+          b.context.join() === "@media (width >= 768px)"
+      );
+
+    expect(desktopRule("body")?.declarations["--dock"]).toBe(
+      "max(var(--floating-player), var(--bulk-bar))"
+    );
+    expect(
+      desktopRule('body:has([data-slot="music-player"][data-floating])')
+        ?.declarations["--floating-player"]
+    ).toBe("var(--floating-player-height)");
+    expect(
+      desktopRule('body:has([data-slot="bulk-bar-desktop"])')?.declarations[
+        "--bulk-bar"
+      ]
+    ).toBe("var(--bulk-bar-height)");
+  });
+
   it("routes html and .doc through --font-body so data-font switches chrome and prose together", () => {
     const htmlRule = files["foundation.css"]!.find(
       (b) => b.prelude === "html" && b.context.join() === "@layer base"

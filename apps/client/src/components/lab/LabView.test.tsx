@@ -80,6 +80,7 @@ import type { KeymapOverrides } from "@workspace/ui/lib/keymap";
 
 const setLabBypass = mock();
 const resetLab = mock();
+const endCompare = mock();
 
 function makeStore(
   settings: LabSettings = DEFAULT_LAB,
@@ -123,6 +124,7 @@ function makeStore(
     actions: {
       setLabBypass,
       resetLab,
+      endCompare,
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
@@ -182,6 +184,7 @@ const track = {
 beforeEach(() => {
   setLabBypass.mockClear();
   resetLab.mockClear();
+  endCompare.mockClear();
 });
 
 afterEach(cleanup);
@@ -406,5 +409,51 @@ describe("LabView", () => {
       container.querySelector('[data-slot="lab-bypass-banner"]')
     ).toBeNull();
     expect(sectionRenders).toEqual(before);
+  });
+
+  it("keeps Bounce outside the bypassed frame that marks the rack sections", () => {
+    renderLabView({ store: makeStore(DEFAULT_LAB, true) });
+
+    const speedPitch = screen.getByTestId("speed-pitch");
+    const rackEq = screen.getByTestId("rack-eq");
+    const auditions = screen.getByTestId("auditions");
+    const bounce = screen.getByTestId("bounce");
+
+    expect(speedPitch.closest("[data-bypassed]")).not.toBeNull();
+    expect(rackEq.closest("[data-bypassed]")).not.toBeNull();
+    expect(auditions.closest("[data-bypassed]")).not.toBeNull();
+    expect(bounce.closest("[data-bypassed]")).toBeNull();
+  });
+
+  it("shows active compared side and an End comparison button during unmatched compare", () => {
+    const trackB = {
+      ...track,
+      asset: { id: 2, name: "demo-v2.wav", assetPath: "/media/2" },
+      trackAudio: { id: 11, version: 2, isPrimary: false, lufs: -11 },
+    } as MusicPlayerTrack;
+
+    renderLabView({
+      store: makeStore(DEFAULT_LAB, false, {
+        b: trackB,
+        active: "b",
+        matched: false,
+        unmatched: true,
+        phase: "ready",
+        reason: null,
+        retryable: false,
+        diff: null,
+      }),
+    });
+
+    expect(
+      screen.getByText(/The Lab is paused while comparing on this device/i)
+    ).toBeDefined();
+    expect(screen.getByText(/B \(v2\)/i)).toBeDefined();
+
+    const endButton = screen.getByRole("button", { name: "End comparison" });
+    expect(endButton.className).toContain("coarse:min-h-11");
+
+    fireEvent.click(endButton);
+    expect(endCompare).toHaveBeenCalledTimes(1);
   });
 });

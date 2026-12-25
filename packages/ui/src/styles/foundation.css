@@ -187,21 +187,40 @@
   --sidebar-border: var(--rule);
   --sidebar-ring: var(--art);
 
-  /* Chrome docked to the bottom edge on phones. Both the tab bar and the
-     mini-player row are only there some of the time — the tab bar is absent
-     outside a project, the mini-player row only while a track is loaded —
-     which the dock flags on <body> because it is a sibling of the scroll
-     containers and a custom property only cascades downward. --dock is the
-     single number every scroll container pads by, so nothing has to know
-     which of the two is present, or that neither is. The `-height` pair is
-     what each row is sized with: it never depends on the flag, so a bar is
-     never zero-height on the frame before the effect has run. */
+  /* Chrome docked to the bottom edge. On phones, the tab bar and mini-player
+     stack; on desktop, the floating player and bulk actions bar sit side by
+     side. Each overlay is present only some of the time, and --dock is the
+     single number every scroll container pads by so nothing has to know which
+     overlay is mounted. The `-height` tokens provide fallback dimensions
+     independent of presence flags so reservations apply from first paint. */
   --tabbar-height: 3.5rem;
   --miniplayer-height: 4rem;
+  --floating-player-height: 10rem;
+  --bulk-bar-height: 5rem;
   --tabbar: 0px;
   --miniplayer: 0px;
+  --floating-player: 0px;
+  --bulk-bar: 0px;
   --dock: 0px;
   --keyboard: 0px;
+}
+
+@media (width >= 768px) {
+  /* Declared on body, not :root, so var() reads the overlay flags toggled
+     below (and any measured --bulk-bar-height set on body). The floating
+     player sits bottom-left and the bulk bar offsets beside it, so max()
+     clears whichever is taller without double-counting. */
+  body {
+    --dock: max(var(--floating-player), var(--bulk-bar));
+  }
+
+  body:has([data-slot="music-player"][data-floating]) {
+    --floating-player: var(--floating-player-height);
+  }
+
+  body:has([data-slot="bulk-bar-desktop"]) {
+    --bulk-bar: var(--bulk-bar-height);
+  }
 }
 
 @media (width < 768px) {

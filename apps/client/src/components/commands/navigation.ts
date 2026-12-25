@@ -8,6 +8,7 @@ import {
   Disc,
   FileMusic,
   FileText,
+  GitBranch,
   Music,
   Notebook as NotebookIcon,
   Plug,
@@ -90,6 +91,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     when: inProject,
     run: goTo({ kind: "plugins" }),
     palette: { icon: Plug },
+  },
+  {
+    id: "go-to-repositories",
+    label: "Repositories",
+    group: "Go to",
+    keys: ["g r"],
+    when: inProject,
+    run: goTo({ kind: "repos" }),
+    palette: { icon: GitBranch },
   },
   {
     id: "go-to-settings",

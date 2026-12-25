@@ -483,4 +483,56 @@ describe("Settings", () => {
     await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
     expect(sentSettings(calls)).toHaveLength(1);
   });
+
+  test("toggles Ambient motion, mirrors data-ambient='off' onto <html>, and handles blocked localStorage", async () => {
+    const originalStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+      },
+    });
+    try {
+      document.documentElement.removeAttribute("data-ambient");
+      mockApp(base);
+      show(settingsOf(), "general");
+
+      const toggle = screen.getByRole("switch", { name: "Ambient motion" });
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(document.documentElement.getAttribute("data-ambient")).toBeNull();
+
+      fireEvent.click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("false")
+      );
+      expect(document.documentElement.getAttribute("data-ambient")).toBe("off");
+      expect(store.get("projammr-ambient")).toBe("off");
+
+      // Blocked localStorage still toggles in-memory without throwing.
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: {
+          getItem: () => {
+            throw new Error("denied");
+          },
+          setItem: () => {
+            throw new Error("denied");
+          },
+        },
+      });
+      fireEvent.click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("true")
+      );
+      expect(document.documentElement.getAttribute("data-ambient")).toBeNull();
+    } finally {
+      document.documentElement.removeAttribute("data-ambient");
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
+  });
 });

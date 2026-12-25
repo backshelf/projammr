@@ -41,4 +41,36 @@ describe("Tabs", () => {
     expect(indicator("A")).toBeNull();
     expect(indicator("B")).not.toBeNull();
   });
+
+  it("bounds horizontal TabsList with overflow-x scrolling and keeps line indicator inside list padding", () => {
+    render(
+      <Tabs value="a">
+        <TabsList variant="line">
+          <TabsTrigger value="a">Overview</TabsTrigger>
+          <TabsTrigger value="b">History</TabsTrigger>
+          <TabsTrigger value="c">Gear &amp; Samples</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+      { wrapper: MotionProvider }
+    );
+
+    const list = screen.getByRole("tablist");
+    expect(list.className).toContain("group-data-horizontal/tabs:max-w-full");
+    expect(list.className).toContain(
+      "group-data-horizontal/tabs:justify-start"
+    );
+    expect(list.className).toContain(
+      "group-data-horizontal/tabs:overflow-x-auto"
+    );
+    expect(list.className).toContain(
+      "group-data-horizontal/tabs:overflow-y-hidden"
+    );
+
+    const activeIndicator = indicator("Overview");
+    expect(activeIndicator).not.toBeNull();
+    expect(activeIndicator?.className).toContain(
+      "group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:-bottom-[2px]"
+    );
+    expect(activeIndicator?.className).not.toContain("-bottom-[5px]");
+  });
 });

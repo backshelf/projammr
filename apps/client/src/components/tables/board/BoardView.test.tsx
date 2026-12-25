@@ -22,12 +22,133 @@ mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("view=board"),
 }));
 
+const actualDndKit = await import("@dnd-kit/core");
+const {
+  DndContext: RealDndContext,
+  useDroppable: realUseDroppable,
+  useDraggable: realUseDraggable,
+} = actualDndKit;
+const actualMobileHook = await import("@workspace/ui/hooks/use-mobile");
+const { useIsMobile: realUseIsMobile } = actualMobileHook;
+const actualCoarseHook = await import("@workspace/ui/hooks/use-coarse-pointer");
+const { useCoarsePointer: realUseCoarsePointer } = actualCoarseHook;
+const actualMotion = await import("@workspace/ui/lib/motion");
+const RealMotionDiv = actualMotion.m.div;
+const realMotionExports = { ...actualMotion };
+const realMotionM = { ...actualMotion.m };
+const realDndKitExports = { ...actualDndKit };
+const realMobileExports = { ...actualMobileHook };
+const realCoarseExports = { ...actualCoarseHook };
+
+const columnRenders: number[] = [];
+const cardRenders: number[] = [];
+const setNodeRefCalls: Array<{
+  id: string | number;
+  node: HTMLElement | null;
+}> = [];
+const cardLayoutProps = new Map<
+  number,
+  { layout: unknown; layoutId: unknown }
+>();
+let isMobileHookCalls = 0;
+let coarsePointerHookCalls = 0;
+let latestDndHandlers: {
+  onDragStart?: (event: unknown) => void;
+  onDragEnd?: (event: unknown) => void;
+  onDragCancel?: (event: unknown) => void;
+} = {};
+
+const wrappedSetNodeRefs = new WeakMap<
+  (element: HTMLElement | null) => void,
+  (element: HTMLElement | null) => void
+>();
+
+function resetRenderTelemetry() {
+  columnRenders.length = 0;
+  cardRenders.length = 0;
+  setNodeRefCalls.length = 0;
+  cardLayoutProps.clear();
+  isMobileHookCalls = 0;
+  coarsePointerHookCalls = 0;
+}
+
+mock.module("@dnd-kit/core", () => ({
+  ...realDndKitExports,
+  DndContext: (props: Parameters<typeof RealDndContext>[0]) => {
+    latestDndHandlers = {
+      onDragStart: props.onDragStart as ((event: unknown) => void) | undefined,
+      onDragEnd: props.onDragEnd as ((event: unknown) => void) | undefined,
+      onDragCancel: props.onDragCancel as
+        ((event: unknown) => void) | undefined,
+    };
+    return <RealDndContext {...props} />;
+  },
+  useDroppable: (args: Parameters<typeof realUseDroppable>[0]) => {
+    if (typeof args.id === "number") {
+      columnRenders.push(args.id);
+    }
+    return realUseDroppable(args);
+  },
+  useDraggable: (args: Parameters<typeof realUseDraggable>[0]) => {
+    cardRenders.push(Number(args.id));
+    const result = realUseDraggable(args);
+    let wrapped = wrappedSetNodeRefs.get(result.setNodeRef);
+    if (!wrapped) {
+      const original = result.setNodeRef;
+      const id = args.id;
+      wrapped = (node: HTMLElement | null) => {
+        setNodeRefCalls.push({ id, node });
+        original(node);
+      };
+      wrappedSetNodeRefs.set(original, wrapped);
+    }
+    return { ...result, setNodeRef: wrapped };
+  },
+}));
+
+mock.module("@workspace/ui/hooks/use-mobile", () => ({
+  ...realMobileExports,
+  useIsMobile: () => {
+    isMobileHookCalls += 1;
+    return realUseIsMobile();
+  },
+}));
+
+mock.module("@workspace/ui/hooks/use-coarse-pointer", () => ({
+  ...realCoarseExports,
+  useCoarsePointer: () => {
+    coarsePointerHookCalls += 1;
+    return realUseCoarsePointer();
+  },
+}));
+
+const TrackedMotionDiv = ((props: Record<string, unknown>) => {
+  const cardId = props["data-board-card-id"];
+  if (typeof cardId === "number") {
+    cardLayoutProps.set(cardId, {
+      layout: props.layout,
+      layoutId: props.layoutId,
+    });
+  }
+  return <RealMotionDiv {...props} />;
+}) as unknown as typeof RealMotionDiv;
+
+mock.module("@workspace/ui/lib/motion", () => ({
+  ...realMotionExports,
+  m: {
+    ...realMotionM,
+    div: TrackedMotionDiv,
+  },
+}));
+
 const { BoardView, boardCollisionDetection, resolveBoardDropStatusId } =
   await import("./BoardView");
 
 afterEach(() => {
   cleanup();
   unstubAllGlobals();
+  resetRenderTelemetry();
+  latestDndHandlers = {};
 });
 
 type Row = { id: number; title: string; status?: Status | null };
@@ -1028,5 +1149,240 @@ describe("BoardView", () => {
       pressOnActive("ArrowRight", true);
     });
     expect(onMoveCard).not.toHaveBeenCalled();
+  });
+
+  it("isolates column and card renders across focus navigation, PeekPanel, dropdown menus, and drag start while hoisting viewport hooks", async () => {
+    const { CommandRegistry } = await import("@/components/commands/provider");
+    const { BOARD_COMMANDS } = await import("@/components/commands/board");
+    const { PEEK_COMMANDS } = await import("@/components/commands/peek");
+
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 0) {
+        return {
+          rows: [{ id: 1, title: "Unset One" }],
+          rowCount: 1,
+        };
+      }
+      if (statusId === 1) {
+        return {
+          rows: [
+            { id: 11, title: "Idea One" },
+            { id: 12, title: "Idea Two" },
+            { id: 13, title: "Idea Three" },
+          ],
+          rowCount: 3,
+        };
+      }
+      return {
+        rows: [
+          { id: 21, title: "Mixing One" },
+          { id: 22, title: "Mixing Two" },
+        ],
+        rowCount: 2,
+      };
+    });
+
+    const toCard = (row: Row) => ({ id: row.id, title: row.title });
+    const toPeekRow = (row: Row) => ({ id: row.id, title: row.title });
+    const href = (row: Row) => `/project/1/track/${row.id}`;
+    const onMoveCard = mock(async () => true);
+
+    render(
+      <CommandRegistry
+        commands={[...BOARD_COMMANDS, ...PEEK_COMMANDS]}
+        context={{} as never}
+      >
+        <MotionProvider>
+          <BoardView<Row>
+            statuses={STATUSES}
+            fetchColumn={fetchColumn}
+            toCard={toCard}
+            toPeekRow={toPeekRow}
+            href={href}
+            onMoveCard={onMoveCard}
+            entityLabel="track"
+          />
+        </MotionProvider>
+      </CommandRegistry>
+    );
+
+    await Promise.all([
+      screen.findByText("Unset One"),
+      screen.findByText("Idea Three"),
+      screen.findByText("Mixing Two"),
+    ]);
+
+    // Layout projection starts disabled on all mounted cards.
+    for (const cardId of [1, 11, 12, 13, 21, 22]) {
+      expect(cardLayoutProps.get(cardId)).toEqual({
+        layout: false,
+        layoutId: undefined,
+      });
+    }
+
+    const pressOnActive = (key: string) => {
+      const target = document.activeElement ?? window;
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true })
+      );
+    };
+
+    const unsetOne = screen.getByRole("article", { name: "Unset One" });
+    await act(async () => {
+      unsetOne.focus();
+    });
+
+    // Moving focus across columns re-renders at most 2 columns and 2 cards,
+    // and never detaches/re-attaches draggable refs.
+    resetRenderTelemetry();
+    await act(async () => {
+      pressOnActive("ArrowRight");
+    });
+    expect(new Set(columnRenders).size).toBeLessThanOrEqual(2);
+    expect(columnRenders).toHaveLength(2);
+    expect(new Set(cardRenders).size).toBeLessThanOrEqual(2);
+    expect(cardRenders).toHaveLength(2);
+    expect(setNodeRefCalls).toHaveLength(0);
+    // Viewport/pointer hooks are hoisted to BoardView (1 call per BoardView render, not per card).
+    expect(isMobileHookCalls).toBe(1);
+    expect(coarsePointerHookCalls).toBe(1);
+
+    // Moving focus within a single column re-renders only 1 column and 2 cards.
+    resetRenderTelemetry();
+    await act(async () => {
+      pressOnActive("ArrowDown");
+    });
+    expect(columnRenders).toEqual([1]);
+    expect(cardRenders.sort((a, b) => a - b)).toEqual([11, 12]);
+    expect(setNodeRefCalls).toHaveLength(0);
+
+    // Opening and closing PeekPanel triggers zero BoardCard renders and zero setNodeRef calls.
+    resetRenderTelemetry();
+    await act(async () => {
+      pressOnActive("Enter");
+    });
+    expect(screen.getByRole("link", { name: "Open full page" })).toBeTruthy();
+    expect(columnRenders).toHaveLength(0);
+    expect(cardRenders).toHaveLength(0);
+    expect(setNodeRefCalls).toHaveLength(0);
+
+    resetRenderTelemetry();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    });
+    expect(columnRenders).toHaveLength(0);
+    expect(cardRenders).toHaveLength(0);
+    expect(setNodeRefCalls).toHaveLength(0);
+
+    // Opening and closing a card dropdown menu triggers zero BoardCard renders and zero setNodeRef calls.
+    resetRenderTelemetry();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Idea Two" })
+      );
+    });
+    expect(columnRenders).toHaveLength(0);
+    expect(cardRenders).toHaveLength(0);
+    expect(setNodeRefCalls).toHaveLength(0);
+
+    resetRenderTelemetry();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Idea Two" })
+      );
+    });
+    expect(columnRenders).toHaveLength(0);
+    expect(cardRenders).toHaveLength(0);
+    expect(setNodeRefCalls).toHaveLength(0);
+
+    // Starting a drag does not re-render stationary cards, does not re-attach setNodeRef,
+    // and keeps layout={false} on stationary cards.
+    resetRenderTelemetry();
+    await act(async () => {
+      latestDndHandlers.onDragStart?.({
+        active: { id: 11, data: { current: { statusId: 1 } } },
+      });
+    });
+    expect(columnRenders).toHaveLength(0);
+    expect(cardRenders).toHaveLength(0);
+    expect(setNodeRefCalls).toHaveLength(0);
+    expect(cardLayoutProps.size).toBe(0);
+
+    await act(async () => {
+      latestDndHandlers.onDragCancel?.({});
+    });
+  });
+
+  it("scopes Framer Motion layout projection to columns involved in a cross-column card move", async () => {
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 0) {
+        return { rows: [{ id: 1, title: "Unset One" }], rowCount: 1 };
+      }
+      if (statusId === 1) {
+        return {
+          rows: [
+            { id: 11, title: "Idea One" },
+            { id: 12, title: "Idea Two" },
+          ],
+          rowCount: 2,
+        };
+      }
+      return { rows: [{ id: 21, title: "Mixing One" }], rowCount: 1 };
+    });
+    const onMoveCard = mock(async () => true);
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={onMoveCard}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await Promise.all([
+      screen.findByText("Unset One"),
+      screen.findByText("Idea One"),
+      screen.findByText("Mixing One"),
+    ]);
+    resetRenderTelemetry();
+
+    // Move card 11 from Idea (1) to Mixing (2) via drag-and-drop end handler.
+    await act(async () => {
+      latestDndHandlers.onDragEnd?.({
+        active: { id: 11, data: { current: { statusId: 1 } } },
+        over: { id: 2, data: { current: { statusId: 2 } } },
+      });
+    });
+
+    expect(onMoveCard).toHaveBeenCalledWith(11, 2);
+    // Uninvolved column (No status = 0) did not re-render.
+    expect(columnRenders).not.toContain(0);
+    expect(cardRenders).not.toContain(1);
+    // Source (1) and target (2) column cards enabled layout projection for the move.
+    expect(cardLayoutProps.get(11)).toEqual({
+      layout: true,
+      layoutId: "board-card-11",
+    });
+    expect(cardLayoutProps.get(12)).toEqual({
+      layout: true,
+      layoutId: "board-card-12",
+    });
+    expect(cardLayoutProps.get(21)).toEqual({
+      layout: true,
+      layoutId: "board-card-21",
+    });
+    // Counts updated accurately.
+    expect(screen.getByRole("tab", { name: /idea/i }).textContent).toContain(
+      "1"
+    );
+    expect(screen.getByRole("tab", { name: /mixing/i }).textContent).toContain(
+      "2"
+    );
   });
 });
