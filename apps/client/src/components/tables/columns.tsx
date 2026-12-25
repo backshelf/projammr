@@ -88,6 +88,8 @@ export function titleColumn<T extends RowData>(
     title: (row: T) => string;
     href: (row: T) => string;
     image?: (row: T) => string | null | undefined;
+    /** What stands in the cover's place in a row that has none. */
+    coverText?: (row: T) => string;
     leading?: (row: T) => ReactNode;
     trailing?: (row: T) => ReactNode;
     /** A quieter second line, for rows whose titles alone do not tell them apart. */
@@ -138,6 +140,7 @@ export function TitleCell<T>({
   config: {
     href: (row: T) => string;
     image?: (row: T) => string | null | undefined;
+    coverText?: (row: T) => string;
     leading?: (row: T) => ReactNode;
     trailing?: (row: T) => ReactNode;
     detail?: (row: T) => { text: string; title?: string } | null;
@@ -154,7 +157,12 @@ export function TitleCell<T>({
   const link = (
     <AppLink href={config.href(row)} className={TITLE_LINK}>
       {config.image && thumbnails ? (
-        <TrackCell image={config.image(row)}>{text}</TrackCell>
+        <TrackCell
+          image={config.image(row)}
+          placeholder={config.coverText?.(row)}
+        >
+          {text}
+        </TrackCell>
       ) : (
         text
       )}

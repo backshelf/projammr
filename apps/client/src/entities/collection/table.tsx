@@ -208,6 +208,7 @@ export const collectionTable = {
     priorityLevels,
     customFields,
     rows,
+    embedded,
   }) => {
     const mutate = useMutate();
     const router = useRouter();
@@ -273,9 +274,14 @@ export const collectionTable = {
         "upc",
         "updatedAt",
         "createdAt",
+        // Beside a page's other sections there is room for what tells the
+        // collections apart: the cover, title, status, tracks and last save.
+        ...(embedded
+          ? ["finishedTrackCount", "lastActivityAt", "releaseDate", "labels"]
+          : []),
         ...customFieldKeys(customFields),
       ],
-      [customFields]
+      [customFields, embedded]
     );
 
     const defaultStatusId = useSetting("project-defaults.collectionStatusId");
