@@ -256,7 +256,9 @@ describe("AppSidebarGroup", () => {
       expect(screen.getByText("Low Tide")).toBeTruthy();
       expect(screen.getByText("Verse 1")).toBeTruthy();
       expect(screen.getByText("4 unassigned")).toBeTruthy();
-      expect(screen.getByLabelText("2 missing samples")).toBeTruthy();
+      expect(
+        screen.getByText("2 missing").closest("a")?.getAttribute("href")
+      ).toBe("/project/7/samples?show=missing&library=1");
     });
   });
 

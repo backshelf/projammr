@@ -12,6 +12,8 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
+import { useShellPolicy } from "@/lib/policies/provider";
+import { samplesPageHref } from "@/lib/samples-graph";
 import { distinctArtwork } from "@/lib/art";
 import {
   hrefFromParsedRoute,
@@ -71,6 +73,7 @@ export function AppSidebarGroup() {
     loaded: state,
     retry: handleRetry,
   } = useSidebarData();
+  const samplesDefaults = useShellPolicy().inventoryDefaults.samples;
 
   if (!state) {
     return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;
@@ -112,6 +115,7 @@ export function AppSidebarGroup() {
                     projectId
                   ),
                   newLabel: "New collection",
+                  newCommand: "new-collection",
                 }
               : {}),
             hrefAll: hrefFromParsedRoute({ kind: "collection-all" }, projectId),
@@ -140,6 +144,7 @@ export function AppSidebarGroup() {
                     projectId
                   ),
                   newLabel: "New track",
+                  newCommand: "new-track",
                 }
               : {}),
             hrefAll: hrefFromParsedRoute({ kind: "track-all" }, projectId),
@@ -203,19 +208,22 @@ export function AppSidebarGroup() {
                       </SidebarMenuItem>
                       <SidebarMenuItem>
                         <SidebarNavLink
-                          href={hrefFromParsedRoute(
-                            { kind: "samples" },
-                            projectId
+                          href={samplesPageHref(
+                            projectId,
+                            // The count takes in library samples, so the page
+                            // it opens has to show them.
+                            missingSampleCount > 0
+                              ? { show: "missing", library: true }
+                              : {},
+                            samplesDefaults
                           )}
                           className="flex items-center gap-2"
                         >
                           <span>Samples</span>
                           {missingSampleCount > 0 && (
-                            <span
-                              role="img"
-                              aria-label={`${missingSampleCount} missing samples`}
-                              className="ml-auto size-1.5 shrink-0 rounded-full bg-warn"
-                            />
+                            <span className="ml-auto shrink-0 text-micro text-warn tabular-nums">
+                              {missingSampleCount} missing
+                            </span>
                           )}
                         </SidebarNavLink>
                       </SidebarMenuItem>
@@ -251,6 +259,7 @@ function notebookSection(
     hint: "Personal",
     hrefNew: NEW_NOTE_HREF,
     newLabel: "New note",
+    newCommand: "new-note",
     hrefAll: NOTES_HREF,
     children: isActionError(notes) ? (
       <ReadErrorState
