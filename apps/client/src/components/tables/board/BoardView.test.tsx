@@ -1350,6 +1350,9 @@ describe("BoardView", () => {
       screen.findByText("Idea One"),
       screen.findByText("Mixing One"),
     ]);
+    // The cards are in the document before the board's passive effects have run,
+    // and the drag handler reads the columns through a ref one of them sets.
+    await act(async () => {});
     resetRenderTelemetry();
 
     // Move card 11 from Idea (1) to Mixing (2) via drag-and-drop end handler.
