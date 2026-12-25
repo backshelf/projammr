@@ -70,9 +70,7 @@ function RegistryBypassToggle({
     >
       <span>Bypass</span>
       {primary !== undefined && (
-        <Kbd variant="bare" className="text-current opacity-65">
-          {formatCombo(primary, apple)}
-        </Kbd>
+        <Kbd variant="bare">{formatCombo(primary, apple)}</Kbd>
       )}
     </TogglePill>
   );
@@ -126,13 +124,27 @@ function LabHeader() {
   );
 }
 
-/** Dims the rack sections while bypassed without re-rendering its children. */
+/** Marks the rack sections while bypassed without re-rendering its children or dimming active text. */
 function LabBypassDimmer({ children }: { children: ReactNode }) {
   const bypass = useLabBypass();
   return (
     <div
-      className={cn("flex flex-col gap-5 motion-ink", bypass && "opacity-60")}
+      data-slot="lab-bypass-frame"
+      data-bypassed={bypass ? "" : undefined}
+      className={cn(
+        "flex flex-col gap-5 motion-ink",
+        bypass &&
+          "border-l-2 border-dashed border-rule-strong pl-3 [&_[data-slot=eq-curve-fill]]:fill-rule/40 [&_[data-slot=eq-curve-stroke]]:stroke-rule-strong"
+      )}
     >
+      {bypass && (
+        <p
+          data-slot="lab-bypass-banner"
+          className="rounded-xs border border-dashed border-rule-strong bg-paper-sunk px-2.5 py-1.5 font-mono text-micro text-ink-soft"
+        >
+          Bypassed — hearing dry audio; controls remain editable.
+        </p>
+      )}
       {children}
     </div>
   );
@@ -144,8 +156,8 @@ function LabBypassDimmer({ children }: { children: ReactNode }) {
  * Settings stay editable whatever the Lab's phase is; only the download and
  * failure copy live inside TIME & PITCH, where the engagement they are about
  * shows up first. An unmatched comparison (a coarse pointer's A/B, played on
- * the elements) never touches the Lab, so every affordance here — which all
- * need it — is hidden rather than left inert while one runs.
+ * the elements) never touches the Lab, so the pane pauses with a recovery
+ * action to end the comparison and return to Lab controls in place.
  */
 export function LabView({
   current,
@@ -155,6 +167,7 @@ export function LabView({
   audios: TrackAudioWithAsset[] | null;
 }) {
   const compare = useCompare();
+  const { endCompare } = usePlayerActions();
 
   useCommandScope(
     LAB_VIEW_SCOPE,
@@ -167,10 +180,29 @@ export function LabView({
   }
 
   if (compare?.unmatched) {
+    const side = compare.active === "b" ? "b" : "a";
+    const activeTrack = side === "b" ? compare.b : current;
+    const version = activeTrack?.trackAudio?.version;
+    const sideLabel =
+      version != null
+        ? `${side.toUpperCase()} (v${version})`
+        : side.toUpperCase();
+
     return (
-      <p className="shrink-0 text-lead text-ink-soft">
-        Not available while comparing on this device
-      </p>
+      <div className="flex flex-col items-start gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="text-lead text-ink">
+            The Lab is paused while comparing on this device
+          </p>
+          <p className="text-small text-ink-soft">
+            Listening to {sideLabel}. End the comparison to return to Lab
+            controls.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={endCompare}>
+          End comparison
+        </Button>
+      </div>
     );
   }
 
@@ -201,11 +233,11 @@ export function LabView({
             <Auditions lufs={current.trackAudio?.lufs ?? null} />
             <MatchEq current={current} audios={audios} />
           </LabSection>
-
-          <LabSection title="Bounce">
-            <Bounce current={current} />
-          </LabSection>
         </LabBypassDimmer>
+
+        <LabSection title="Bounce">
+          <Bounce current={current} />
+        </LabSection>
       </div>
     </div>
   );

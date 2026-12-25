@@ -1,6 +1,7 @@
 import {
   isEditableElement,
   keyboardInset,
+  useKeyboardBottomOffset,
   useKeyboardInset,
 } from "@workspace/ui/hooks/use-keyboard-inset";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
@@ -19,6 +20,7 @@ const makeViewport = (height = 844) => {
   const vp = {
     height,
     offsetTop: 0,
+    scale: 1,
     addEventListener: (type: string, listener: () => void) => {
       listeners.set(type, listener);
     },
@@ -202,5 +204,87 @@ describe("useKeyboardInset", () => {
 
     second.unmount();
     expect(first.result.current).toBe(344);
+  });
+
+  it("keeps inset active during iOS visualViewport scroll and reports 0 bottom offset without snapping to null", () => {
+    const { vp, listeners } = makeViewport(844);
+    stubGlobal("visualViewport", vp);
+    stubGlobal("innerWidth", 390);
+    stubGlobal("innerHeight", 844);
+
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.appendChild(editable);
+
+    const inset = renderHook(() => useKeyboardInset());
+    const offset = renderHook(() => useKeyboardBottomOffset());
+    expect(inset.result.current).toBe(0);
+    expect(offset.result.current).toBeNull();
+
+    // Keyboard opens on iOS: visualViewport shrinks while innerHeight stays 844
+    act(() => {
+      editable.focus();
+      editable.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      vp.height = 544;
+      vp.offsetTop = 0;
+      listeners.get("resize")?.();
+    });
+    expect(inset.result.current).toBe(300);
+    expect(offset.result.current).toBe(300);
+
+    // Scrolling visualViewport so height + offsetTop === innerHeight keeps keyboard active at 0px bottom
+    act(() => {
+      vp.offsetTop = 300;
+      listeners.get("scroll")?.();
+    });
+    expect(inset.result.current).toBe(300);
+    expect(offset.result.current).toBe(0);
+
+    // Pinch-zoom does not falsely keep keyboard active
+    act(() => {
+      vp.scale = 1.5;
+      listeners.get("resize")?.();
+    });
+    expect(inset.result.current).toBe(0);
+    expect(offset.result.current).toBeNull();
+
+    // Restore scale and dismiss keyboard
+    act(() => {
+      vp.scale = 1;
+      vp.height = 844;
+      vp.offsetTop = 0;
+      listeners.get("resize")?.();
+    });
+    expect(inset.result.current).toBe(0);
+    expect(offset.result.current).toBeNull();
+  });
+
+  it("reports 0 bottom offset on Android resizes-content while keyboard is open and null when dismissed", () => {
+    const { vp } = makeViewport(844);
+    stubGlobal("visualViewport", vp);
+    stubGlobal("innerWidth", 390);
+    stubGlobal("innerHeight", 844);
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+
+    const offset = renderHook(() => useKeyboardBottomOffset());
+    expect(offset.result.current).toBeNull();
+
+    act(() => {
+      input.focus();
+      input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      stubGlobal("innerHeight", 520);
+      vp.height = 520;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(offset.result.current).toBe(0);
+
+    act(() => {
+      stubGlobal("innerHeight", 844);
+      vp.height = 844;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(offset.result.current).toBeNull();
   });
 });

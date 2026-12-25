@@ -20,10 +20,8 @@ import {
   ListCheck,
   Plus,
 } from "@backshelf/icons";
-import {
-  keyboardInset,
-  useKeyboardInset,
-} from "@workspace/ui/hooks/use-keyboard-inset";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
+import { useKeyboardBottomOffset } from "@workspace/ui/hooks/use-keyboard-inset";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -71,10 +69,11 @@ const BAR_BUTTON = cn(
 );
 
 /**
- * Mobile keyboard accessory bar for block/lyrics editors: `+ Section`,
- * `Rhymes`, `Synonyms`, `Checklist`, `B/I`, and `Undo/Redo`, pinned directly
- * above the soft keyboard on iOS (`visualViewport` inset) and Android
- * (`resizes-content` + `--dock: 0px`), or above `Dock` during touch emulation.
+ * Touch keyboard accessory bar for block/lyrics editors on phones and
+ * coarse-pointer tablets: `+ Section`, `Rhymes`, `Synonyms`, `Checklist`,
+ * `B/I`, and `Undo/Redo`, pinned directly above the soft keyboard on iOS
+ * (`visualViewport` geometry) and Android (`resizes-content`), or above `Dock`
+ * when no soft keyboard is open.
  */
 export function EditorAccessoryBar<
   B extends BlockSchema,
@@ -90,14 +89,15 @@ export function EditorAccessoryBar<
   lyricsPrefixes?: LyricsPrefixes | null;
 }) {
   const isMobile = useIsMobile();
-  // Subscribe to visualViewport updates so `vvInset` tracks iOS keyboard motion.
-  useKeyboardInset();
+  const isCoarsePointer = useCoarsePointer();
+  const keyboardBottomOffset = useKeyboardBottomOffset();
   const editorFocused = useEditorFocus({ includeEditorUI: true }, editor);
   const [barFocused, setBarFocused] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
-  const visible = isMobile && editable && (editorFocused || barFocused);
+  const visible =
+    (isMobile || isCoarsePointer) && editable && (editorFocused || barFocused);
 
   const syncScrollHint = useCallback(() => {
     const el = scrollerRef.current;
@@ -151,11 +151,6 @@ export function EditorAccessoryBar<
     return null;
   }
   if (typeof document === "undefined") return null;
-
-  const vvInset =
-    typeof window !== "undefined" && window.visualViewport
-      ? keyboardInset(window.innerHeight, window.visualViewport)
-      : 0;
 
   const hasSection = "section" in editor.schema.blockSpecs;
   const hasChecklist = "checkListItem" in editor.schema.blockSpecs;
@@ -234,9 +229,12 @@ export function EditorAccessoryBar<
         }
       }}
       style={{
-        bottom: vvInset > 0 ? `${vvInset}px` : "var(--dock, 0px)",
+        bottom:
+          keyboardBottomOffset !== null
+            ? `${keyboardBottomOffset}px`
+            : "var(--dock, 0px)",
       }}
-      className="fixed inset-x-0 z-40 border-t border-rule bg-paper/95 backdrop-blur-sm md:hidden"
+      className="fixed inset-x-0 z-40 hidden border-t border-rule bg-paper/95 backdrop-blur-sm phone:block coarse:block"
     >
       <div
         ref={scrollerRef}

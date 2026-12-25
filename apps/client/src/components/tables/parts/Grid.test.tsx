@@ -1,6 +1,8 @@
 import { press, renderGrid } from "@/components/tables/test-support";
-import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "bun:test";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { RESIZE_SETTLE_MS } from "@workspace/ui/lib/resize-observer";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 
 const titles = (container: HTMLElement) =>
   Array.from(container.querySelectorAll('tbody [data-cell$="::title"]')).map(
@@ -8,6 +10,11 @@ const titles = (container: HTMLElement) =>
   );
 
 describe("Grid", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    unstubAllGlobals();
+  });
+
   it("reorders rows on sortable header clicks and renders unsortable headers as plain headings", () => {
     const { container, unmount } = renderGrid();
     expect(titles(container)).toEqual(["One", "Two"]);
@@ -276,5 +283,75 @@ describe("Grid", () => {
     expect(
       await screen.findByRole("button", { name: "Widen Title column" })
     ).toBeTruthy();
+  });
+
+  it("coalesces rapid ResizeObserver container width changes into one settled table width update", () => {
+    jest.useFakeTimers();
+    let roCallback: ResizeObserverCallback | null = null;
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          roCallback = cb;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+
+    const { container } = renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          size: 280,
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "genre",
+          header: "Genre",
+          size: 150,
+          accessorFn: (row) => row.genre,
+        },
+      ],
+    });
+
+    const table = container.querySelector("table") as HTMLTableElement;
+    // Initial non-zero observation applies immediately.
+    act(() => {
+      roCallback!(
+        [
+          {
+            contentRect: { width: 600, height: 300 } as DOMRectReadOnly,
+          } as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver
+      );
+    });
+    expect(table.style.width).toBe("600px");
+
+    // Rapid resize updates do not recalculate table width on intermediate frames.
+    act(() => {
+      for (const width of [660, 720, 780, 900]) {
+        roCallback!(
+          [
+            {
+              contentRect: { width, height: 300 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver
+        );
+        jest.advanceTimersByTime(30);
+      }
+    });
+    expect(table.style.width).toBe("600px");
+
+    // Once resize settles, table width updates once to the final width.
+    act(() => {
+      jest.advanceTimersByTime(RESIZE_SETTLE_MS);
+    });
+    expect(table.style.width).toBe("900px");
+    expect(table.style.getPropertyValue("--col-0-size")).toBe("750px");
   });
 });

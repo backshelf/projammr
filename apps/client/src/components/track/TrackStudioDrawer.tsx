@@ -1099,21 +1099,28 @@ export function TrackStudioDrawer({
         >
           <TrackStudioScope open={open} />
           <SheetHeader className="border-b border-rule px-6 py-4 pr-12">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               {studio.openOn != null && (
                 <span
                   aria-hidden
                   className="size-1.5 shrink-0 rounded-full bg-art ring-2 ring-art/25"
                 />
               )}
-              <span className={cn(LABEL, "text-ink-soft")}>STUDIO / DAW</span>
-              <span className="text-micro text-ink-faint">· {trackTitle}</span>
+              <span className={cn(LABEL, "shrink-0 text-ink-soft")}>
+                STUDIO / DAW
+              </span>
+              <span
+                className="min-w-0 truncate text-micro text-ink-faint"
+                title={trackTitle}
+              >
+                · {trackTitle}
+              </span>
             </div>
 
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 {sessionsForPicker.length >= 2 && activeSessionId != null ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Select
                       value={String(activeSessionId)}
                       onValueChange={(val) =>
@@ -1129,7 +1136,7 @@ export function TrackStudioDrawer({
                         label: s.main ? `${s.name} (Main)` : s.name,
                       }))}
                     >
-                      <SelectTrigger className="max-w-72 text-body font-medium">
+                      <SelectTrigger className="max-w-[min(100%,18rem)] text-body font-medium">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

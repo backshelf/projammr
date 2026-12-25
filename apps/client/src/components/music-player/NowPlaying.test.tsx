@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 import {
   act,
   cleanup,
@@ -71,12 +72,18 @@ mock.module("@/components/music-player/now-playing-context", () => ({
   useNowPlayingOpen: () => true,
   useCloseNowPlaying: () => mockSetOpen,
 }));
+let mockVersionSwitch: {
+  audios: { id: number; version: number; isPrimary: boolean }[] | null;
+  select: ReturnType<typeof mock>;
+  available: boolean;
+} = {
+  audios: null,
+  select: mock(),
+  available: false,
+};
+
 mock.module("@/components/track-audio/use-version-switch", () => ({
-  useVersionSwitch: () => ({
-    audios: null,
-    select: mock(),
-    available: false,
-  }),
+  useVersionSwitch: () => mockVersionSwitch,
 }));
 
 const { CommentBackendProvider } =
@@ -556,6 +563,39 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
+  });
+
+  it("preserves visible version text in the Versions trigger accessible name", async () => {
+    mockIsMobile = false;
+    mockNowPlayingView = "player";
+    mockVersionSwitch = {
+      audios: [
+        { id: 1, version: 1, isPrimary: false },
+        { id: 2, version: 2, isPrimary: true },
+      ],
+      select: mock(),
+      available: true,
+    };
+    try {
+      render(
+        <Wrapper
+          current={{
+            ...TRACK,
+            trackAudio: { id: 2, version: 2, isPrimary: true, lufs: -12 },
+          }}
+          duration={228}
+        >
+          <NowPlaying />
+        </Wrapper>
+      );
+
+      const trigger = await screen.findByRole("button", {
+        name: "v2 Versions",
+      });
+      expectLabelInName(trigger);
+    } finally {
+      mockVersionSwitch = { audios: null, select: mock(), available: false };
+    }
   });
 });
 

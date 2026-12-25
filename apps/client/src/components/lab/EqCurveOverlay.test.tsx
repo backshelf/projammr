@@ -21,6 +21,10 @@ describe("EqCurveOverlay", () => {
       expect(handle.className).toContain("hit-target-24");
       expect(handle.className).toContain("coarse:after:-inset-3.5");
     }
+
+    const dbLabel = screen.getByText("+12");
+    expect(dbLabel.className).toContain("text-ink-faint");
+    expect(dbLabel.className).not.toContain("text-ink-faint/");
   });
 
   it("adjusts Q on wheel over a handle", () => {

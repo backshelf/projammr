@@ -273,9 +273,23 @@ const read = () => {
   const vvInset = vv ? keyboardInset(window.innerHeight, vv) : 0;
   if (vvInset > 0) return vvInset;
 
-  if (!currentEditable() || baselineHeight === 0) return 0;
+  if (!currentEditable()) return 0;
+
+  if (vv && (vv.scale ?? 1) <= 1.01) {
+    const vvDrop = Math.round(window.innerHeight - vv.height);
+    if (vvDrop >= MIN_KEYBOARD_DROP_PX) return vvDrop;
+  }
+
+  if (baselineHeight === 0) return 0;
   const drop = Math.round(baselineHeight - window.innerHeight);
   return drop >= MIN_KEYBOARD_DROP_PX ? drop : 0;
+};
+
+const readBottomOffset = (): number | null => {
+  const vv = window.visualViewport;
+  const vvInset = vv ? keyboardInset(window.innerHeight, vv) : 0;
+  if (vvInset > 0) return vvInset;
+  return read() > 0 ? 0 : null;
 };
 
 /**
@@ -286,4 +300,15 @@ const read = () => {
  */
 export function useKeyboardInset(): number {
   return React.useSyncExternalStore(subscribe, read, () => 0);
+}
+
+/**
+ * Bottom offset in pixels for fixed chrome pinned directly above the soft
+ * keyboard, or `null` when no soft keyboard is open. Returns `vvInset` while
+ * the iOS visual viewport sits above the layout bottom, and `0` both when iOS
+ * scrolls `vvInset` to `0` with the keyboard still open and on Android
+ * `interactive-widget=resizes-content` where the layout viewport itself shrinks.
+ */
+export function useKeyboardBottomOffset(): number | null {
+  return React.useSyncExternalStore(subscribe, readBottomOffset, () => null);
 }

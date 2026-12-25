@@ -48,4 +48,19 @@ describe("NotebookShell", () => {
       "hidden"
     );
   });
+
+  it("reserves reactive --accessory-bar scroll clearance on the note pane without hardcoded 3.5rem", () => {
+    pathname = "/notes/42";
+    render(
+      <NotebookShell summaries={[]} list={<div>List</div>}>
+        <div data-testid="note-editor">Editor</div>
+      </NotebookShell>
+    );
+
+    const notePane = screen.getByTestId("note-editor").parentElement!;
+    expect(notePane.className).toContain(
+      "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]"
+    );
+    expect(notePane.className).not.toContain("+3.5rem");
+  });
 });

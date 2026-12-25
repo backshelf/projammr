@@ -1,8 +1,6 @@
 "use client";
 
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "@workspace/ui/components/button";
-import { useCanvasRoot } from "@workspace/ui/components/layout/scroll-root";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -11,8 +9,6 @@ import dynamic from "next/dynamic";
 import {
   Fragment,
   useCallback,
-  useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +18,7 @@ import {
 import type { RowActionsConfig, RowActionsTarget } from "../RowActions";
 import type { LoadedStatus } from "../use-loaded-window";
 import { LoadMoreRetry } from "../parts/LoadMoreRetry";
+import { useVirtualizedTableRows } from "../parts/use-virtualized-table-rows";
 import { RowActionSheet } from "./RowActionSheet";
 import { RowCard } from "./RowCard";
 import type { RowCardModel } from "./row-card-model";
@@ -60,10 +57,6 @@ export type RowCardExpansion = {
   onToggle: (id: number) => void;
 };
 
-/** How many items past the viewport the virtualiser keeps mounted, each side;
- *  also the sentinel's trigger distance — the same rule `GridSections` uses. */
-const OVERSCAN = 10;
-
 /** A first-paint guess for a card's height; `measureElement` corrects it once
  *  it is in the DOM, so this only has to be roughly right. */
 const ESTIMATED_ITEM_HEIGHT = 76;
@@ -78,6 +71,9 @@ type CardItem =
       /** Unique across the flattened list: grouped, one row can sit in several sections. */
       key: string;
     };
+
+const getCardItemRowIndex = (item: CardItem) =>
+  item.kind === "row" ? item.row.rowIndex : null;
 
 function SectionHeading({ section }: { section: RowCardSection }) {
   return (
@@ -206,11 +202,6 @@ export function RowCardList({
     />
   );
 
-  // `undefined` where nothing published a scroll root (a test, an embedded
-  // list with no page scroller); the fallback below renders unwindowed.
-  const canvasRoot = useCanvasRoot();
-  const windowed = canvasRoot !== undefined;
-
   // The flattened list the virtualiser indexes: a section's heading (only
   // where it has a label — the ungrouped list's one section has none),
   // followed by its own cards.
@@ -225,80 +216,18 @@ export function RowCardList({
     return flattened;
   }, [sections]);
 
-  // The scroll handle takes a row's position in the table's page rows; a
-  // section heading has no row index, so it never claims a slot here.
-  const flatIndexByRowIndex = useMemo(() => {
-    const map = new Map<number, number>();
-    items.forEach((item, flatIndex) => {
-      if (item.kind === "row") map.set(item.row.rowIndex, flatIndex);
-    });
-    return map;
-  }, [items]);
-
   const listRef = useRef<HTMLDivElement>(null);
-
-  // `canvasRoot` is a ref, attached during the same commit's layout phase as
-  // this component's own layout effects — an ancestor's ref can still be
-  // unattached the first time this runs, so the very first render can find no
-  // scroll element. One extra render once mount has fully settled lets both
-  // the margin below and the virtualiser see it — the same fix `GridSections`
-  // uses.
-  const [refsSettled, setRefsSettled] = useState(0);
-  useEffect(() => {
-    // eslint-disable-next-line @eslint-react/set-state-in-effect -- the state exists only to force this one extra render; see the comment above
-    setRefsSettled((n) => n + 1);
-  }, []);
-
-  // The list's own offset inside the scroll root: content above it (the
-  // toolbar, the select-mode bar) is real height the virtualiser's coordinate
-  // system otherwise knows nothing about.
-  const [scrollMargin, setScrollMargin] = useState(0);
-  useLayoutEffect(() => {
-    const root = canvasRoot?.current;
-    const list = listRef.current;
-    if (!root || !list) return;
-    setScrollMargin(
-      list.getBoundingClientRect().top -
-        root.getBoundingClientRect().top +
-        root.scrollTop
-    );
-  }, [canvasRoot, refsSettled]);
-
-  const virtualizer = useVirtualizer({
-    count: items.length,
-    getScrollElement: () => canvasRoot?.current ?? null,
-    estimateSize: () => ESTIMATED_ITEM_HEIGHT,
-    overscan: OVERSCAN,
-    scrollMargin,
-  });
-
-  // Later tasks walk past the loaded window through this ref instead of
-  // reaching for the virtualiser themselves, which only this part holds —
-  // the same handoff `GridSections` makes while it is the mounted view.
-  useEffect(() => {
-    if (!windowed) return;
-    scrollToIndex.current = (rowIndex) => {
-      const flatIndex = flatIndexByRowIndex.get(rowIndex);
-      if (flatIndex == null) return;
-      virtualizer.scrollToIndex(flatIndex, { align: "auto" });
-    };
-    return () => {
-      scrollToIndex.current = null;
-    };
-  }, [windowed, virtualizer, scrollToIndex, flatIndexByRowIndex]);
-
-  const virtualItems = virtualizer.getVirtualItems();
-  const lastVirtualItem = virtualItems.at(-1);
-
-  const nearEnd =
-    windowed &&
-    !grouped &&
-    lastVirtualItem !== undefined &&
-    items.length - 1 - lastVirtualItem.index <= OVERSCAN;
-  useEffect(() => {
-    if (!nearEnd || !loaded.hasMore || loaded.state !== "idle") return;
-    void loadMore();
-  }, [nearEnd, loaded.hasMore, loaded.state, loadMore]);
+  const { windowed, virtualizer, virtualItems, scrollMargin } =
+    useVirtualizedTableRows({
+      items,
+      getRowIndex: getCardItemRowIndex,
+      containerRef: listRef,
+      estimateSize: () => ESTIMATED_ITEM_HEIGHT,
+      grouped,
+      loaded,
+      loadMore,
+      scrollToIndex,
+    });
 
   return (
     <div

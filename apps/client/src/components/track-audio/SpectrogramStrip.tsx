@@ -15,6 +15,7 @@ import { mediaProxyUrl } from "@/lib/utils";
 import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { SPECTROGRAM_FLOOR_DB } from "@workspace/dsp/offline";
 import { Skeleton } from "@workspace/ui/components/skeleton";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
@@ -311,17 +312,13 @@ export function SpectrogramStrip({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
+    return observeDebouncedResize(canvas, ({ width, height }) => {
       setBoxSize((prev) =>
         prev.width === width && prev.height === height
           ? prev
           : { width, height }
       );
     });
-    observer.observe(canvas);
-    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {

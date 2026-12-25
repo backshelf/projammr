@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   formatLufs,
   formatSignedDecimal,
-  formatTruePeak,
+  formatTruePeakValue,
   loudnessMeasuredLabel,
 } from "./loudness";
 
@@ -14,8 +14,8 @@ describe("loudness formatting", () => {
     expect(formatSignedDecimal(-0.04)).toBe("0.0");
     expect(formatLufs(-12.3)).toBe("−12.3");
     expect(formatLufs(0.5)).toBe("0.5");
-    expect(formatTruePeak(1.2)).toBe("TP +1.2 dB");
-    expect(formatTruePeak(-3.04)).toBe("TP −3.0 dB");
+    expect(formatTruePeakValue(1.2)).toBe("+1.2 dB");
+    expect(formatTruePeakValue(-3.04)).toBe("−3.0 dB");
   });
 
   it("formats measured counts for complete and in-progress collections", () => {

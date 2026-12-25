@@ -631,7 +631,7 @@ raw|integer|one-decimal, suffix}`), `keyNotation`,
   document on the first client render too, as Motion's own reduced-motion hook does) and `useDensity()`
   (`--density` as a number, read from the stylesheet once per change of `data-density`; the grid's row
   estimate uses it). Nothing in the package sets an attribute; the settings layer does.
-- `lib/loudness.ts` — `formatLufs`, `formatTruePeak`/`formatTruePeakValue`, `formatSignedDecimal`,
+- `lib/loudness.ts` — `formatLufs`, `formatTruePeakValue`, `formatSignedDecimal`,
   `loudnessMeasuredLabel(measured, total)`. `formatLufs` is the default spelling the formatter set's `lufs`
   localises, and what `apps/web` and `loudnessRuler` write with.
 - `lib/ruler-scale.ts` — `positionOf(value, min, max)` (clamped percentage), `markTitle(config, mark)`:
@@ -643,7 +643,7 @@ raw|integer|one-decimal, suffix}`), `keyNotation`,
   diff's tempo readout) live in `@workspace/session-diff/ruler`.
 - `lib/waveform-bars.ts` — `MAX_BARS` (160, the grid the strips share), `BAR_PITCH` (4 px a bar by default),
   `barCountFor(width, pitch?)` (`clamp(24, width/pitch, 160)`; the client's track page passes the visuals policy's
-  `waveformDetail`), `bucketOf(seconds, duration, count?)`, `peakCeiling(...series)`,
+  `waveformDetail`), `peakCeiling(...series)`,
   `toBars(peaks, count, scale?)` (bucket-max resampling against a shared ceiling).
 - `lib/sample-path.ts` — `sampleFileName(path)` and `sampleFolder(path)`: a sample's display name and folder,
   split on either separator (the stored path is the saving machine's). Every surface that names a sample uses
@@ -814,7 +814,7 @@ reconciliation.
   `LyricsContext` (`{ dictionary, prefixes }` from the app's provider, `null` without one — the editor still
   edits, the gutter stays empty, prefix menus don't claim their trigger characters). The prefixes have no
   default here: the settings registry's `editor.rhymePrefix`/`editor.synonymPrefix` are their one home.
-  `lyrics/text.ts` — `WORD` regex, `words()` (curly apostrophes folded straight), `lastWord()`.
+  `lyrics/text.ts` — `WORD` regex, `words()` (curly apostrophes folded straight).
 - `lyrics/analysis.ts` — `readLines`, `holdCounts` (keeps a line's last-resolved syllable count while a
   word mid-edit is unknown to the cache, so the figure doesn't flicker on every keystroke),
   `groups`/`sectionStats`/`scheme` (rhyme-scheme letters: perfect rhymes cluster first by shared rhyme
