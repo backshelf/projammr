@@ -31151,6 +31151,25 @@
                     },
                     "archived": {
                       "type": "boolean"
+                    },
+                    "trackVersions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "assetId": {
+                            "type": "number"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "assetId",
+                          "version"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -31197,7 +31216,8 @@
                     "samples",
                     "saveCount",
                     "history",
-                    "archived"
+                    "archived",
+                    "trackVersions"
                   ],
                   "additionalProperties": false
                 }

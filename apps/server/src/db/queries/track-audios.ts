@@ -793,6 +793,22 @@ export async function unpinPrimaryTrackAudio(id: number) {
 }
 
 /** A candidate audio asset, extended with the `track_audios` row it is already linked as, or null. */
+export const versionedAssetSchema = z.object({
+  assetId: z.number(),
+  version: z.number(),
+});
+
+/** Which files are versions of a track, and which version each one is. */
+export function versionedAssets(
+  trackId: number
+): Promise<z.infer<typeof versionedAssetSchema>[]> {
+  return db
+    .select({ assetId: trackAudios.assetId, version: trackAudios.version })
+    .from(trackAudios)
+    .where(eq(trackAudios.trackId, trackId))
+    .orderBy(trackAudios.version);
+}
+
 export const candidateAudioSchema = assetSchema.extend({
   trackAudio: z
     .object({

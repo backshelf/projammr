@@ -459,6 +459,7 @@ export default async function SessionPage({
                       attachTo={"session"}
                       parentId={sessionId}
                       trackId={session.trackId}
+                      trackVersions={session.trackVersions}
                     />
                   </section>
                 </EmptySection>
