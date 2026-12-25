@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
+import { assets } from "../db/schema/assets.js";
 import { sharelinks } from "../db/schema/sharelinks.js";
 import { trackAudios, tracks } from "../db/schema/tracks.js";
 import {
@@ -12,6 +13,7 @@ import {
 import {
   baseUrl,
   cookieHeaders,
+  distinctCallerEnv,
   setupSuite,
   signInAsGuest,
 } from "../test/fixtures.js";
@@ -31,6 +33,7 @@ beforeEach(() => {
       "share-stream": ROOM,
       "share-comment": ROOM,
       "share-unlock": ROOM,
+      "share-unlock-link": ROOM,
     },
   });
 });
@@ -429,6 +432,92 @@ describe("a share link's password", () => {
     }
     expect(statuses).toContain(429);
     expect((await unlock(token, "open sesame")).status).toBe(429);
+  });
+
+  it("does not let one stranger's guesses shut out the people who know it", async () => {
+    requireProject();
+    const { trackId } = await mkShared("Besieged");
+    const { token } = await mkShare(trackId, { password: "open sesame" });
+    restoreInstancePolicy();
+    const tryFrom = async (caller: object, password: string) =>
+      (
+        await app.request(
+          `${baseUrl}/share/${token}/unlock`,
+          {
+            method: "POST",
+            headers: cookieHeaders(""),
+            body: JSON.stringify({ password }),
+          },
+          caller
+        )
+      ).status;
+
+    const address = { address: crypto.randomUUID(), family: "IPv4" };
+    const stranger = { requestIP: () => address };
+    const statuses: number[] = [];
+    for (let i = 0; i < 25; i++) {
+      statuses.push(await tryFrom(stranger, `guess ${i}`));
+    }
+    expect(statuses.at(-1)).toBe(429);
+    expect(await tryFrom(distinctCallerEnv(), "open sesame")).toBe(204);
+  });
+
+  it("limits how often everyone together can try one link", async () => {
+    requireProject();
+    const { trackId } = await mkShared("Mobbed");
+    const { token } = await mkShare(trackId, { password: "open sesame" });
+    stubInstancePolicy({
+      rateLimits: {
+        "share-unlock": ROOM,
+        "share-unlock-link": { burst: 30, perMinute: 10 },
+      },
+    });
+    // The checks take long enough for a try or two to come back meanwhile.
+    for (let i = 0; i < 35; i++) await unlock(token, `guess ${i}`);
+    expect((await unlock(token, "open sesame")).status).toBe(429);
+  });
+});
+
+describe("what a share says about its files", () => {
+  it("names neither the uploaded file nor where it is stored, live or frozen", async () => {
+    requireProject();
+    const { trackId, trackAudioId } = await mkShared("Public Title");
+    const live = await mkShare(trackId);
+    const frozen = await request("editor", "/share/snapshot", {
+      method: "POST",
+      body: JSON.stringify({ entityType: "track", entityId: trackId }),
+    });
+    expect(frozen.status).toBe(201);
+    await db
+      .update(assets)
+      .set({ name: "secret working title.jpeg" })
+      .where(
+        eq(
+          assets.id,
+          db
+            .select({ id: trackAudios.assetId })
+            .from(trackAudios)
+            .where(eq(trackAudios.id, trackAudioId))
+        )
+      );
+
+    for (const { token } of [
+      live,
+      (await frozen.json()) as { token: string },
+    ]) {
+      const body = (await (await visit(`/share/${token}`)).json()) as {
+        tracks: { title: string; trackAudio: Record<string, unknown> }[];
+      };
+      expect(body.tracks[0]!.title).toBe("Public Title");
+      expect(body.tracks[0]!.trackAudio).not.toHaveProperty("name");
+      expect(body.tracks[0]!.trackAudio).not.toHaveProperty("assetPath");
+
+      const played = await visit(`/share/${token}/stream?id=${trackAudioId}`);
+      expect(played.status).toBe(200);
+      expect(played.headers.get("content-disposition") ?? "").not.toContain(
+        "secret"
+      );
+    }
   });
 });
 

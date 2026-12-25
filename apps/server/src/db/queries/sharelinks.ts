@@ -221,18 +221,30 @@ const sharelinkTrackSchema = z.object({
   artwork: artworkSchema.nullable(),
 });
 
-/** The response for `GET /share/:token`: the row, plus a resolved display
- * title, whose music it is, and the tracks it currently grants access to. */
-export const sharelinkWithTracksSchema = sharelinkSchema.extend({
+const readableSharelinkSchema = sharelinkSchema.extend({
   title: z.string().optional(),
   /** The artists everything shared is credited to, or else the project's name. */
   by: z.string(),
   tracks: z.array(sharelinkTrackSchema),
 });
 
+/** The response for `GET /share/:token`: the row, plus a resolved display
+ * title, whose music it is, and the tracks it currently grants access to. What
+ * a file was uploaded as and where it is stored are left out. */
+export const sharelinkWithTracksSchema = readableSharelinkSchema.extend({
+  tracks: z.array(
+    sharelinkTrackSchema.extend({
+      trackAudio: sharelinkTrackAudioSchema.omit({
+        name: true,
+        assetPath: true,
+      }),
+    })
+  ),
+});
+
 /** A link as the people managing it read it: what a guest reads, and what is
  * the team's alone. The password itself is never among it. */
-export const managedSharelinkSchema = sharelinkWithTracksSchema.extend({
+export const managedSharelinkSchema = readableSharelinkSchema.extend({
   /** What the shared track or collection is called in the project. */
   entityTitle: z.string(),
   label: z.string().nullable(),
@@ -453,24 +465,21 @@ async function readableSharelink(
 }
 
 /**
- * What a guest reads. A snapshot drops the uploaded filename from every track:
- * it is the live name of the file on disk, which the frozen titles exist to
- * stand in for, and it would otherwise travel in the response and in the name
- * a download is saved under. The editor-facing reads keep it.
+ * What a guest reads. A track's file goes without the name it was uploaded
+ * under, which can say what the title does not, and its stored key, which only
+ * the team can use. The editor-facing reads keep both.
  */
 export async function getSharelink(token: string, visitor: ShareVisitor = {}) {
   const sharelink = await getSharelinkRow(token, visitor);
   const response = await readableSharelink(sharelink, {
     includeAudioPeaks: true,
   });
-  if (sharelink.shareType !== "snapshot") return response;
-
   return {
     ...response,
-    tracks: response.tracks.map((track) => ({
-      ...track,
-      trackAudio: { ...track.trackAudio, name: undefined },
-    })),
+    tracks: response.tracks.map(({ trackAudio, ...track }) => {
+      const { name: _name, assetPath: _assetPath, ...audio } = trackAudio;
+      return { ...track, trackAudio: audio };
+    }),
   };
 }
 

@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { basename, extname } from "node:path";
+import { extname } from "node:path";
 import { z } from "zod";
 import type { AuthType } from "../auth.js";
 import {
@@ -83,20 +83,12 @@ const safeFilename = (value: string) =>
   value.replace(/["\\\r\n]/g, "").replace(/[/\\]/g, "-");
 
 /**
- * What a download is saved as. A snapshot names the file after the title it
- * froze, keeping the real extension, so the name the file was uploaded under
- * never reaches a guest; every other share keeps the uploaded name.
+ * What a download is saved as: the track's title with the file's real
+ * extension. The name it was uploaded under is the team's, and never reaches
+ * a guest.
  */
-function downloadFilename(
-  shareType: "snapshot" | "connected",
-  title: string | undefined,
-  name: string | undefined
-) {
-  if (shareType === "snapshot" && title?.trim()) {
-    return safeFilename(`${title.trim()}${extname(name ?? "")}`);
-  }
-  return safeFilename(basename(name ?? "audio"));
-}
+const downloadFilename = (title: string | undefined, name = "") =>
+  safeFilename(`${title?.trim() || "Untitled"}${extname(name)}`);
 
 app.get(
   "/:token",
@@ -135,10 +127,11 @@ app.post(
   async (c) => {
     const token = c.req.param("token");
     // Metered per address, never per user: a guest account costs nothing to
-    // make, so keying on one would hand out fresh attempts. And per link, so
-    // many addresses together get no further than one.
+    // make, so keying on one would hand out fresh attempts. And per link, for
+    // many addresses together. The address comes first: a try it refuses takes
+    // nothing from the link's allowance, which everyone shares.
     spendToken("share-unlock", clientAddress(c));
-    spendToken("share-unlock", `link:${token}`);
+    spendToken("share-unlock-link", token);
 
     const unlock = await unlockSharelink(token, c.req.valid("json").password);
     if (unlock !== null) {
@@ -209,7 +202,7 @@ app.get(
 
     return fileResponse(c, assetPath, {
       type,
-      filename: downloadFilename(sharelink.shareType, track.title, name),
+      filename: downloadFilename(track.title, name),
       attachment: wantsDownload,
     });
   }

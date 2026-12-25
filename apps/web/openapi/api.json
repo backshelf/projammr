@@ -52902,6 +52902,16 @@
                           "minimum": 1,
                           "maximum": 9007199254740991
                         },
+                        "instance-rate-limits.share-unlock-link.burst": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "instance-rate-limits.share-unlock-link.perMinute": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
                         "instance-rate-limits.email-change.burst": {
                           "type": "integer",
                           "minimum": 1,
@@ -77266,6 +77276,222 @@
                             "instance": {
                               "type": "integer",
                               "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
                               "maximum": 9007199254740991
                             }
                           },
@@ -105511,6 +105737,222 @@
                       ],
                       "additionalProperties": false
                     },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "instance-rate-limits.email-change.burst": {
                       "type": "object",
                       "properties": {
@@ -110703,6 +111145,16 @@
                     "minimum": 1,
                     "maximum": 9007199254740991
                   },
+                  "instance-rate-limits.share-unlock-link.burst": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 9007199254740991
+                  },
+                  "instance-rate-limits.share-unlock-link.perMinute": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 9007199254740991
+                  },
                   "instance-rate-limits.email-change.burst": {
                     "type": "integer",
                     "minimum": 1,
@@ -111068,6 +111520,8 @@
                         "instance-rate-limits.share-comment.perMinute",
                         "instance-rate-limits.share-unlock.burst",
                         "instance-rate-limits.share-unlock.perMinute",
+                        "instance-rate-limits.share-unlock-link.burst",
+                        "instance-rate-limits.share-unlock-link.perMinute",
                         "instance-rate-limits.email-change.burst",
                         "instance-rate-limits.email-change.perMinute",
                         "instance-rate-limits.notes-save.burst",
@@ -113495,6 +113949,30 @@
                         ]
                       },
                       "instance-rate-limits.share-unlock.perMinute": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock-link.burst": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock-link.perMinute": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -137890,6 +138368,222 @@
                       ],
                       "additionalProperties": false
                     },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "instance-rate-limits.email-change.burst": {
                       "type": "object",
                       "properties": {
@@ -159249,17 +159943,11 @@
                               "analysisOutstanding": {
                                 "type": "boolean"
                               },
-                              "name": {
-                                "type": "string"
-                              },
                               "type": {
                                 "type": "string"
                               },
                               "size": {
                                 "type": "number"
-                              },
-                              "assetPath": {
-                                "type": "string"
                               },
                               "audioPeaks": {
                                 "anyOf": [

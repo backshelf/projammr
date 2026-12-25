@@ -56,7 +56,7 @@ export function shareEntries(
     const audio = track.trackAudio;
     if (audio.id == null || audio.assetId == null) return [];
 
-    const title = track.title ?? audio.name ?? "Untitled";
+    const title = track.title ?? "Untitled";
 
     return [
       {
@@ -77,7 +77,7 @@ export function shareEntries(
           ownerId: audio.trackId ?? track.id,
           asset: {
             id: audio.assetId,
-            name: audio.name ?? title,
+            name: title,
             assetPath: shareStreamUrl(token, audio.id),
           },
           trackAudio: {
