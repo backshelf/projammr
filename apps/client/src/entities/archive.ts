@@ -15,7 +15,7 @@ import {
 } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
 
-export type ArchiveInput = {
+type ArchiveInput = {
   projectId: number;
   selection: BulkSelection;
   /** Names the row in the message when exactly one changed. */
