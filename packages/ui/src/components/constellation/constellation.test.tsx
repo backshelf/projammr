@@ -648,4 +648,52 @@ describe("Constellation", () => {
     fireEvent.pointerLeave(note2);
     await waitFor(() => expect(floatingNote()).toBeNull());
   });
+
+  it("gates wheel zoom behind Ctrl or Cmd while letting plain wheel scroll the page", () => {
+    const { canvas } = renderWeb();
+    const sigmaContainer =
+      canvas.querySelector<HTMLElement>(".sigma-container")!;
+    expect(sigmaContainer).not.toBeNull();
+
+    const received: { ctrlKey: boolean; metaKey: boolean }[] = [];
+    sigmaContainer.addEventListener("wheel", (event) => {
+      received.push({ ctrlKey: event.ctrlKey, metaKey: event.metaKey });
+    });
+
+    const wheelEvent = (init: WheelEventInit) => {
+      const event = new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      // happy-dom's WheelEvent constructor drops MouseEvent modifier flags.
+      if (event.ctrlKey !== Boolean(init.ctrlKey)) {
+        Object.defineProperty(event, "ctrlKey", {
+          value: Boolean(init.ctrlKey),
+        });
+      }
+      if (event.metaKey !== Boolean(init.metaKey)) {
+        Object.defineProperty(event, "metaKey", {
+          value: Boolean(init.metaKey),
+        });
+      }
+      return event;
+    };
+
+    const plain = wheelEvent({ deltaY: 120 });
+    sigmaContainer.dispatchEvent(plain);
+    expect(received).toHaveLength(0);
+    expect(plain.defaultPrevented).toBe(false);
+
+    const withCtrl = wheelEvent({ deltaY: -120, ctrlKey: true });
+    sigmaContainer.dispatchEvent(withCtrl);
+    expect(received).toEqual([{ ctrlKey: true, metaKey: false }]);
+
+    const withMeta = wheelEvent({ deltaY: -120, metaKey: true });
+    sigmaContainer.dispatchEvent(withMeta);
+    expect(received).toEqual([
+      { ctrlKey: true, metaKey: false },
+      { ctrlKey: false, metaKey: true },
+    ]);
+  });
 });

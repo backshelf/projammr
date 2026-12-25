@@ -125,3 +125,62 @@ describe("EntityPicker singleSelect and resetKey", () => {
     ).toBe(false);
   });
 });
+
+describe("EntityPicker load errors and retry", () => {
+  it("renders InlineLoadError instead of emptyLabel on ActionError and recovers on Try again", async () => {
+    const load = mock<() => Promise<{ items: Row[] } | ActionError>>()
+      .mockResolvedValueOnce({ error: "Failed to load tracks." })
+      .mockResolvedValueOnce({ items: [row] });
+
+    render(
+      <EntityPicker
+        load={load}
+        matches={(item, q) => item.title.toLowerCase().includes(q)}
+        renderRow={(item) => <span>{item.title}</span>}
+        placeholder="Search…"
+        emptyLabel="No tracks yet. Create one first."
+        onPick={async () => true}
+      />
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Failed to load tracks.");
+    expect(screen.queryByText("No tracks yet. Create one first.")).toBeNull();
+    expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("button", { name: row.title })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders InlineLoadError instead of an endless spinner when load rejects and recovers on Try again", async () => {
+    const load = mock<() => Promise<{ items: Row[] } | ActionError>>()
+      .mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValueOnce({ items: [row] });
+
+    render(
+      <EntityPicker
+        load={load}
+        matches={(item, q) => item.title.toLowerCase().includes(q)}
+        renderRow={(item) => <span>{item.title}</span>}
+        placeholder="Search…"
+        emptyLabel="Nothing here."
+        onPick={async () => true}
+      />
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Connection lost");
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+    expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    const searchInput = await screen.findByPlaceholderText("Search…");
+    expect(searchInput).toBeTruthy();
+    expect(screen.getByRole("button", { name: row.title })).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
