@@ -17,6 +17,8 @@ import { uploadMultipart } from "@workspace/api/lib/authed-client";
 
 export type UploadProgress = (fraction: number) => void;
 
+/** Uploads a file to a project, with the date it was last changed on disk: an
+ *  old bounce imported today is still an old bounce. */
 export function uploadAsset(
   file: File,
   projectId: number,
@@ -25,7 +27,7 @@ export function uploadAsset(
   return uploadMultipart<Asset>(
     "/api/assets/upload",
     file,
-    { projectId },
+    { projectId, localFileUpdatedAt: file.lastModified },
     onProgress
   );
 }
