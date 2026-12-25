@@ -1,3 +1,4 @@
+import { CommandKeys } from "@/components/hotkeys/CommandKeys";
 import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { AppLink } from "@/components/navigation/AppLink";
 import { AccountHelpItems } from "@/components/sidebar/AccountHelpItems";
@@ -5,6 +6,7 @@ import { AppSidebarGroup } from "@/components/sidebar/AppSidebarGroup";
 import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
 import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
 import { SidebarDataProvider } from "@/components/sidebar/SidebarDataProvider";
+import { HideSidebarButton } from "@/components/sidebar/SidebarReveal";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
 import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
@@ -30,7 +32,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
 } from "@workspace/ui/components/sidebar";
 import {
   Tooltip,
@@ -88,12 +89,12 @@ export const AppSidebar = ({
                   <SettingsIcon className={"size-4"} aria-hidden />
                 </AppLink>
               </TooltipTrigger>
-              <TooltipContent>Settings</TooltipContent>
+              <TooltipContent>
+                Settings
+                <CommandKeys id="go-to-settings" />
+              </TooltipContent>
             </Tooltip>
-            <SidebarTrigger
-              className={"shrink-0 text-ink-soft hover:text-ink"}
-              aria-label={"Hide sidebar"}
-            />
+            <HideSidebarButton />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

@@ -580,6 +580,22 @@ export function useCommands(): readonly ListedCommand[] {
   return useSyncExternalStore(core.subscribe, core.commands, core.commands);
 }
 
+const NO_COMMANDS: readonly ListedCommand[] = [];
+const subscribeToNothing = () => () => {};
+const noCommands = () => NO_COMMANDS;
+
+/** The key that runs a command now, for a hint beside its control; `undefined`
+ *  when it has none, and on a page with no registry, such as `/share`. */
+export function useCommandKey(id: string): string | undefined {
+  const core = use(RegistryContext);
+  const commands = useSyncExternalStore(
+    core?.subscribe ?? subscribeToNothing,
+    core?.commands ?? noCommands,
+    core?.commands ?? noCommands
+  );
+  return commands.find((command) => command.id === id)?.keys[0];
+}
+
 /** Runs a command by id with the current context, as its key would. */
 export function useRunCommand(): (id: string) => void {
   return useRegistry("useRunCommand").run;

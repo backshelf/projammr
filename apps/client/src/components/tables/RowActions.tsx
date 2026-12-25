@@ -39,6 +39,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import { CommandKeys } from "@/components/hotkeys/CommandKeys";
 import {
   type PlaybackSubject,
   usePlayback,
@@ -197,6 +198,23 @@ function PlaybackMenuItems({
   );
 }
 
+/** A submenu's label with its key before the arrow the trigger ends in. */
+function SubTriggerLabel({
+  keysOf,
+  children,
+}: {
+  keysOf: string | undefined;
+  children: ReactNode;
+}) {
+  if (keysOf === undefined) return children;
+  return (
+    <span className="flex flex-1 items-center">
+      {children}
+      <CommandKeys id={keysOf} />
+    </span>
+  );
+}
+
 /**
  * The action list, rendered with whichever primitives are hosting it. Every
  * surface offers the same operations so the right-click menu, the `⋯` overflow
@@ -207,10 +225,13 @@ export function ActionItems({
   target,
   primitives,
   collectionSub,
+  keys = false,
 }: {
   config: RowActionsConfig;
   target: RowActionsTarget;
   primitives: ActionPrimitives;
+  /** Shows each action's row-cursor key, on a table that answers to them. */
+  keys?: boolean;
   /** Holds the "Add to collection" submenu's open state, when the host does. */
   collectionSub?: ControlledSub;
 }) {
@@ -273,19 +294,23 @@ export function ActionItems({
         <Item onSelect={() => onOpen()}>
           <PanelRightOpen />
           Open
+          {keys && <CommandKeys id="peek-row" />}
         </Item>
       )}
       {onOpenPage && single && (
         <Item onSelect={() => onOpenPage()}>
           <ArrowUpRight />
           Open page
+          {keys && <CommandKeys id="open-row" />}
         </Item>
       )}
       {hasStatus && onSetStatus && statuses && (
         <Sub>
           <SubTrigger>
             <CircleDashed />
-            Set status
+            <SubTriggerLabel keysOf={keys ? "set-row-status" : undefined}>
+              Set status
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent>
             {statuses.map((status) => (
@@ -300,7 +325,9 @@ export function ActionItems({
         <Sub>
           <SubTrigger>
             <Flag />
-            Set priority
+            <SubTriggerLabel keysOf={keys ? "set-row-priority" : undefined}>
+              Set priority
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent>
             {priorityLevels.map((level) => (
@@ -330,7 +357,11 @@ export function ActionItems({
         >
           <SubTrigger>
             <LibraryPlus />
-            Add to collection
+            <SubTriggerLabel
+              keysOf={keys ? "add-row-to-collection" : undefined}
+            >
+              Add to collection
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent className="max-h-72 overflow-y-auto">
             {collections.map((collection) => (
@@ -348,6 +379,7 @@ export function ActionItems({
         <Item onSelect={() => onRename()}>
           <Pencil />
           Rename
+          {keys && <CommandKeys id="rename-row" />}
         </Item>
       )}
       {onCopyLink && single && (
@@ -366,6 +398,9 @@ export function ActionItems({
         <Item key={id} onSelect={() => void onSelect()}>
           {ActionIcon && <ActionIcon />}
           {label}
+          {keys && single && id === "archive" && (
+            <CommandKeys id="archive-row" />
+          )}
         </Item>
       ))}
       {(hasPlayback || hasMiddle) && hasBottom && <Separator />}
@@ -389,14 +424,17 @@ export function ActionItems({
 export function RowContextMenuItems({
   config,
   target,
+  keys,
 }: {
   config: RowActionsConfig;
   target: RowActionsTarget;
+  keys?: boolean;
 }) {
   return (
     <ActionItems
       config={config}
       target={target}
+      keys={keys}
       primitives={{
         Item: ContextMenuItem,
         Separator: ContextMenuSeparator,
@@ -531,6 +569,7 @@ export function RowActionsBar({
           <ActionItems
             config={config}
             target={target}
+            keys
             collectionSub={{
               open: collectionOpen,
               onOpenChange: setCollectionOpen,
