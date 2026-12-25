@@ -26,11 +26,11 @@ const renderOpenCell = (repoId: number | null) => {
 
 describe("session table columns", () => {
   it("enables Open in DAW only for rows whose repo a machine tracks", () => {
-    expect(renderOpenCell(3).getAttribute("aria-disabled")).toBeNull();
+    expect(renderOpenCell(3).getAttribute("aria-haspopup")).toBeNull();
     cleanup();
-    expect(renderOpenCell(4).getAttribute("aria-disabled")).toBe("true");
+    expect(renderOpenCell(4).getAttribute("aria-haspopup")).toBe("dialog");
     cleanup();
-    expect(renderOpenCell(null).getAttribute("aria-disabled")).toBe("true");
+    expect(renderOpenCell(null).getAttribute("aria-haspopup")).toBe("dialog");
   });
 
   it("hides Assign to a track for viewers and shows it for editors", () => {
