@@ -1,9 +1,13 @@
 "use client";
 
-import { linkTrackAudios } from "@/actions/track-audios";
-import { createTrack } from "@/actions/tracks";
+import {
+  type AudioImportProgress,
+  createTrackFromAudio,
+  noProgress,
+} from "@/components/audio-import/create-track-from-audio";
+import { titleFromFilename } from "@/components/audio-import/group-files";
 import { AppLink } from "@/components/navigation/AppLink";
-import { uploadAsset } from "@/components/uploads/upload-client";
+import { useMutate } from "@/hooks/use-mutate";
 import { clientGetTrackSummaries } from "@/lib/client-api";
 import { createNoteClient } from "@/lib/notes-client";
 import { hrefFromParsedRoute, noteHref, PROJECTS_HREF } from "@/lib/utils";
@@ -32,10 +36,6 @@ export type ShareTargetProject = {
 };
 
 type ShareActionMode = "new-track" | "existing-track" | "note";
-
-function titleFromFilename(name: string): string {
-  return name.replace(/\.[^/.]+$/, "").trim() || "Untitled track";
-}
 
 function buildNoteBody(
   title: string,
@@ -72,6 +72,7 @@ export function ShareTargetClient({
   initialUrl?: string;
 }) {
   const router = useRouter();
+  const mutate = useMutate();
   const format = useFormat();
   const [loading, setLoading] = useState(true);
   const [payload, setPayload] = useState<SharedPayload | null>(null);
@@ -89,10 +90,11 @@ export function ShareTargetClient({
   const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const uploadedByProjectRef = useRef<{
+  // What a failed try got done, for the next one to carry on from. Files up in
+  // one project are no use to another.
+  const progressRef = useRef<{
     projectId: number;
-    assetIds: number[];
-    createdTrackId: number | null;
+    done: AudioImportProgress;
   } | null>(null);
 
   const tracks = tracksState?.projectId === projectId ? tracksState.items : [];
@@ -196,67 +198,31 @@ export function ShareTargetClient({
         return;
       }
 
-      // Upload assets before creating a new track so a failed upload never
-      // leaves an orphan track behind; reuse already-uploaded assets/track on retry.
-      const prev =
-        uploadedByProjectRef.current?.projectId === projectId
-          ? uploadedByProjectRef.current
-          : null;
-      const uploadedIds = prev ? [...prev.assetIds] : [];
-      for (let i = uploadedIds.length; i < payload.files.length; i += 1) {
-        const file = payload.files[i]!;
-        const uploaded = await uploadAsset(file, projectId, (fraction) => {
-          setProgress((i + fraction) / payload.files.length);
-        });
-        if (isActionError(uploaded)) {
-          uploadedByProjectRef.current = {
+      if (progressRef.current?.projectId !== projectId) {
+        progressRef.current = { projectId, done: noProgress() };
+      }
+      const result = await mutate(
+        createTrackFromAudio(
+          {
             projectId,
-            assetIds: uploadedIds,
-            createdTrackId: prev?.createdTrackId ?? null,
-          };
-          toast.error(uploaded.error);
-          return;
-        }
-        uploadedIds.push(uploaded.id);
-      }
-
-      let targetTrackId = selectedTrackId;
-      if (mode === "new-track") {
-        targetTrackId = prev?.createdTrackId ?? null;
-        if (targetTrackId === null) {
-          const title =
-            trackTitle.trim() || titleFromFilename(payload.files[0]!.name);
-          const created = await createTrack({ projectId, title });
-          if (isActionError(created)) {
-            uploadedByProjectRef.current = {
-              projectId,
-              assetIds: uploadedIds,
-              createdTrackId: null,
-            };
-            toast.error(created.error);
-            return;
-          }
-          targetTrackId = created.id;
-        }
-      }
-
-      if (targetTrackId === null) {
-        toast.error("Choose a track first");
+            files: payload.files,
+            title:
+              trackTitle.trim() || titleFromFilename(payload.files[0]!.name),
+            trackId:
+              mode === "existing-track"
+                ? (selectedTrackId ?? undefined)
+                : undefined,
+          },
+          progressRef.current.done,
+          setProgress
+        )
+      );
+      if (isActionError(result)) {
+        toast.error(result.error);
         return;
       }
 
-      const linked = await linkTrackAudios(targetTrackId, uploadedIds);
-      if (isActionError(linked)) {
-        uploadedByProjectRef.current = {
-          projectId,
-          assetIds: uploadedIds,
-          createdTrackId: mode === "new-track" ? targetTrackId : null,
-        };
-        toast.error(linked.error);
-        return;
-      }
-
-      uploadedByProjectRef.current = null;
+      progressRef.current = null;
       await clearSharedPayload();
       toast.success(
         mode === "new-track"
@@ -265,7 +231,7 @@ export function ShareTargetClient({
       );
       router.push(
         hrefFromParsedRoute(
-          { kind: "track", trackId: targetTrackId },
+          { kind: "track", trackId: result.trackId },
           projectId
         )
       );

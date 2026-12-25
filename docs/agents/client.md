@@ -2003,7 +2003,17 @@ a picker reusing `trackMatches`/`TrackRow`; exports `relationVerb`/`inverseRelat
 tabs, `defaultTab`, `linkedCollectionIds`) or `"session"` (`currentTrackId`). `LinkPickerDialog<T>({ title,
 description, scope?, load, matches, renderRow, link, linkedLabel })` — the generic close-on-pick "pick a record and
 link it" shell behind `track/LinkNoteAction` and `notebook/LinkNoteDialog`. `track/AddTrackMenu` (collection "+")
-= New track (`TrackForm` dialog) | Existing track (`TrackPicker`).
+= New track (`TrackForm` dialog) | Existing track (`TrackPicker`) | Import audio (inside an `AudioImportProvider`).
+
+**Tracks from audio files** (`audio-import/`): `AudioImportProvider({ projectId, collectionId?, trackId?, canImport?,
+pageDrop? })` around a page takes audio dropped anywhere on it and gives `ImportAudioButton` and `useAudioImport()` →
+`{ openPicker, importFiles }` (null for a viewer). Files open `AudioImportDialog` first: `group-files.ts`'s
+`draftTracks(files, { together })` is the pure part (titles from filenames, "Song v1"/"Song v2" as one track), the
+rest is a collection and, for a single file, an existing track to add it to. `createTrackFromAudio(track, progress,
+onProgress)` is the one `Mutation` that makes a track from files, uploads first so a failure leaves no empty track;
+hand the same `progress` back to resume. Used by the tracks list, the collection page, the project home and its
+quickstart, the phone `QuickCreateSheet` (`pageDrop={false}`, outside the sheet so it outlives it) and
+`ShareTargetClient`.
 
 **Uploads and attachments** (`uploads/`, `attachments/`): `use-upload-queue.tsx`'s `useUploadQueue(projectId)` →
 `{ uploads, upload(files, plan), retry, dismiss }` sends files one after another; an `UploadPlan` says what happens
@@ -2317,7 +2327,7 @@ neither row has anything to show. `tabs.ts`: `TabContext = { projectId: number
 however few. A link tab whose `href` is null is skipped; no tab lights in the settings hub.
 `hooks/use-tab-context.ts` widens `hooks/use-current-route.ts` (`{ projectId, route } | null`, `/project/:id` only) to
 `/notes` using the cookie project, and to `/settings` using the project its Project section names, else the cookie's. `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
-with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
+with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
 onOpenChange? })` + `SHEET_ROW` (48 px
 rows) back both sheets and `RowActionSheet`.
 
