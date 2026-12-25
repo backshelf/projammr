@@ -402,15 +402,17 @@ export default async function TrackPage({
                   )}
                 </RailBlock>
                 <DetectedMeta
+                  trackId={trackId}
                   ownKey={{ tonic: track.keyTonic, scale: track.keyScale }}
                   ownBpm={track.bpm}
+                  typed={{
+                    key: track.rootNote !== null || track.scale !== null,
+                    bpm: track.tempo !== null,
+                  }}
                   detectedKey={track.primaryAudio?.musicalKey ?? null}
                   keyConfidence={track.primaryAudio?.keyConfidence ?? null}
                   detectedBpm={track.primaryAudio?.bpm ?? null}
                   bpmConfidence={track.primaryAudio?.bpmConfidence ?? null}
-                  mainSessionId={
-                    track.sessions.find((session) => session.main)?.id ?? null
-                  }
                 />
                 <RailBlock>
                   <TrackLabelsSection
