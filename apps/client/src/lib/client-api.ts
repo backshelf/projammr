@@ -30,7 +30,9 @@ import {
   MachineList,
   MachinePresence,
   MyProject,
+  PlayableAudio,
   PlayableTrackAudio,
+  PlayableTracks,
   ProjectSave,
   Repo,
   Session,
@@ -175,6 +177,42 @@ export const clientGetCollectionPrimaryAudios = async (
   });
 
   return toActionResult(res, "Failed to load collection audio");
+};
+
+/**
+ * One audio per track to play, in order: the listing `query` describes, or the
+ * tracks `ids` names. `from` is the track to start at.
+ */
+export const clientGetPlayableTracks = async (
+  projectId: number,
+  query: Record<string, string | number | undefined> & {
+    version: VersionToPlay;
+    ids?: string;
+    from?: number;
+  }
+): Promise<PlayableTracks | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/tracks/playable", {
+    params: { path: { id: String(projectId) }, query },
+  });
+
+  return toActionResult(res, "Failed to load the tracks to play");
+};
+
+/**
+ * Versions of a project's tracks by id, for a kept queue. One that has been
+ * removed is left out, and a project that is gone answers none.
+ */
+export const clientGetPlayableVersions = async (
+  projectId: number,
+  ids: readonly number[]
+): Promise<PlayableAudio[] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/audios/playable", {
+    params: { path: { id: String(projectId) }, query: { ids: ids.join(",") } },
+  });
+
+  if (res.response.status === 404) return [];
+
+  return toActionResult(res, "Failed to load the kept queue");
 };
 
 /**

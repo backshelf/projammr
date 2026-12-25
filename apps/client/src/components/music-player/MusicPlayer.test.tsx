@@ -73,6 +73,7 @@ function makeStore(
   const snapshot: PlayerSnapshot = {
     current,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError,
@@ -104,6 +105,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       seek: mock(),
       clear: mock(),
@@ -120,6 +122,7 @@ function makeStore(
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };

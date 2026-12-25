@@ -2,6 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { StrictMode } from "react";
 import { DEFAULT_PLAYER_INITIAL } from "./player-initial";
+import type { PlaybackPolicy } from "@/lib/policies/playback";
 import type { PlayerStore } from "./player-store";
 
 const releaseMediaSession = mock();
@@ -9,6 +10,7 @@ const pause = mock();
 const destroy = mock();
 const setPolicy = mock();
 const restoreQueue = mock();
+const keepNow = mock();
 
 function makeFakeStore(): PlayerStore {
   return {
@@ -21,11 +23,13 @@ function makeFakeStore(): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       pause,
     } as unknown as PlayerStore["actions"],
     setPolicy,
     restoreQueue,
+    keepNow,
     bindMediaSession: () => releaseMediaSession,
     destroy,
   };
@@ -47,7 +51,7 @@ mock.module("@/components/lab/MatchEqSyncHost", () => ({
 
 mock.module("@/lib/policies/provider", () => ({
   usePlaybackPolicy: () => ({
-    persistQueue: false,
+    persistQueue: true,
     crossfadeSeconds: 0,
     seekSmallSeconds: 5,
     seekLargeSeconds: 15,
@@ -58,6 +62,7 @@ mock.module("@/lib/policies/provider", () => ({
     releaseDelayMs: 3000,
     rememberAuditions: true,
   }),
+  useFeedbackPolicy: () => ({ undoWindowMs: 8000 }),
 }));
 
 const { MusicPlayerProvider } = await import("./MusicPlayerProvider");
@@ -91,6 +96,28 @@ describe("MusicPlayerProvider lifecycle", () => {
     expect(releaseMediaSession).toHaveBeenCalledTimes(1);
     expect(pause).toHaveBeenCalledTimes(1);
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the place in the track when the page goes, and keeps no queue without a listener", () => {
+    const lastPolicy = () =>
+      setPolicy.mock.calls.at(-1)?.[0] as { playback: PlaybackPolicy };
+    const { unmount } = render(
+      <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL} listener={"u1"}>
+        <div>child</div>
+      </MusicPlayerProvider>
+    );
+    expect(lastPolicy().playback.persistQueue).toBe(true);
+    expect(keepNow).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(keepNow).toHaveBeenCalledTimes(1);
+    unmount();
+
+    render(
+      <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL}>
+        <div>child</div>
+      </MusicPlayerProvider>
+    );
+    expect(lastPolicy().playback.persistQueue).toBe(false);
   });
 
   it("keeps the player store alive across StrictMode remount and destroys it only on real unmount", async () => {

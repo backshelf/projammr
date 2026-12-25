@@ -27,6 +27,7 @@ import {
   RepeatOnce,
   Volume as IconVolume,
   VolumeOff,
+  X,
 } from "@backshelf/icons";
 import {
   Popover,
@@ -248,7 +249,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
   const speed = useLabSpeed();
   const auditions = useLabAuditions();
   const current = useCurrentTrack();
-  const { toggleShuffle, cycleRepeat, setAudition, setSpeed } =
+  const { toggleShuffle, cycleRepeat, setAudition, setSpeed, close } =
     usePlayerActions();
   const { setOpen, setView } = useNowPlaying();
 
@@ -369,6 +370,20 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
             </button>
           </>
         )}
+        <div role={"separator"} className={"-mx-1 my-1 h-px bg-rule"} />
+        <button
+          type={"button"}
+          disabled={!current}
+          onClick={() => {
+            setPopoverOpen(false);
+            setOpen(false);
+            close();
+          }}
+          className={POPOVER_ROW}
+        >
+          <X className={"size-3.5"} aria-hidden />
+          <span className={"flex-1"}>Stop and close player</span>
+        </button>
       </PopoverContent>
     </Popover>
   );

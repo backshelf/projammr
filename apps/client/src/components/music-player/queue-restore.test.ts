@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { waitFor } from "@testing-library/react";
 import { partial } from "@workspace/test/fixture";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
-import type { Asset, PlayableTrackAudio } from "@workspace/api/api";
+import type {
+  Asset,
+  PlayableAudio,
+  PlayableTrackAudio,
+} from "@workspace/api/api";
 import { createAudioOutput } from "@/lib/dsp/audio-output";
 import { createAudioEngine, silentEngine } from "./player-engine";
 import { DEFAULT_PLAYER_INITIAL } from "./player-initial";
@@ -37,6 +41,7 @@ function catalogue(): QueueReads & {
   );
   return {
     trackAudios,
+    versions: async () => [],
     asset: async (assetId) =>
       assetId === 30
         ? { id: 30, name: "memo.m4a", assetPath: "./memo.m4a", projectId: 4 }
@@ -67,7 +72,7 @@ describe("resolveStoredQueue", () => {
     });
   });
 
-  it("resolves a deleted version, a deleted file and a failed read to null", async () => {
+  it("resolves a deleted version and a deleted file to null, and rejects when a read fails", async () => {
     const reads = catalogue();
     const entries: StoredQueueEntry[] = [
       { kind: "version", trackId: 1, trackAudioId: 99 },
@@ -81,15 +86,51 @@ describe("resolveStoredQueue", () => {
       null,
     ]);
 
+    // Offline is not deleted: the store keeps what it had for the next load.
     const failing: QueueReads = {
-      trackAudios: () => Promise.reject(new Error("offline")),
+      ...reads,
       asset: () => Promise.reject(new Error("offline")),
     };
-    expect(await resolveStoredQueue(entries, failing)).toEqual([
-      null,
-      null,
-      null,
-    ]);
+    const settled = await resolveStoredQueue(entries, failing).then(
+      () => "resolved",
+      () => "rejected"
+    );
+    expect(settled).toBe("rejected");
+  });
+
+  it("reads a project's versions together, and looks for a missing one on its track", async () => {
+    const reads = catalogue();
+    const versions = mock(async (projectId: number, ids: number[]) =>
+      ids
+        .filter((id) => projectId === 7 && id !== 12)
+        .map((id) =>
+          partial<PlayableAudio>({
+            id: 1000 + id,
+            name: `v${id}.wav`,
+            assetPath: `./v${id}.wav`,
+            trackId: 5,
+            trackAudio: { id, version: 1, isPrimary: true, lufs: -9 },
+            owner: null,
+          })
+        )
+    );
+    const entry = (trackAudioId: number, trackId: number) => ({
+      kind: "version" as const,
+      trackId,
+      trackAudioId,
+      projectId: 7,
+    });
+
+    const resolved = await resolveStoredQueue(
+      // Version 12's track has moved out of project 7 since.
+      [entry(51, 5), entry(12, 1), entry(52, 5)],
+      { ...reads, versions }
+    );
+
+    expect(resolved.map((item) => item?.trackAudio?.id)).toEqual([51, 12, 52]);
+    expect(resolved[0]?.trackAudio?.lufs).toBe(-9);
+    expect(versions.mock.calls).toEqual([[7, [51, 12, 52]]]);
+    expect(reads.trackAudios.mock.calls).toEqual([[1]]);
   });
 
   it("reads a track's versions once however many of them are queued", async () => {

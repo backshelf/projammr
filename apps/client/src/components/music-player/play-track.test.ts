@@ -97,7 +97,7 @@ describe("collectionToPlayable", () => {
     ...partial<Asset>({ id: 100 + audioId, name: `v${n}.wav` }),
     trackId,
     trackNumber: trackId,
-    trackAudio: { id: audioId, version: n, isPrimary: n === 1 },
+    trackAudio: { id: audioId, version: n, isPrimary: n === 1, lufs: null },
     owner: null,
   });
 

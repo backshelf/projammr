@@ -78,6 +78,24 @@ export const fromAudioOwner = (owner: AudioOwner | null | undefined) =>
 
 export type MusicPlayerMetadata = Omit<MusicPlayerTrack, "asset">;
 
+/**
+ * The collection a queue was played from, where one was. A track knows a
+ * collection it belongs to whichever way it was queued, so only this says
+ * whether the rest of that collection follows it.
+ */
+export type QueueOrigin = { collectionId: number; name: string | null };
+
+/**
+ * Whether `a` and `b` are the same music: one file, or two versions of one
+ * track. Switching between them keeps the queue they play in.
+ */
+export const sameMusic = (a: MusicPlayerTrack, b: MusicPlayerTrack) =>
+  a.asset.id === b.asset.id ||
+  (a.trackAudio != null &&
+    b.trackAudio != null &&
+    a.ownerType === b.ownerType &&
+    a.ownerId === b.ownerId);
+
 export type RepeatMode = "off" | "one" | "all";
 
 export const trackLabel = (track: MusicPlayerTrack) =>

@@ -19,6 +19,7 @@ import {
   useLoadError,
   usePlayerActions,
   usePlayerPrefs,
+  useQueueOrigin,
   useRouted,
   useRoutedNotice,
   useUpcoming,
@@ -27,6 +28,7 @@ import {
 } from "@/components/music-player/player-hooks";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
 import { KeyboardMiniBar } from "@/components/music-player/KeyboardMiniBar";
+import { QueueEmpty } from "@/components/music-player/QueueEmpty";
 import { useKeyboardOpen } from "@/components/music-player/use-keyboard-open";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
@@ -357,7 +359,7 @@ function PlayerPane({
 
 function QueueView({ current }: { current: MusicPlayerTrack | null }) {
   const upcoming = useUpcoming();
-  const { clear } = usePlayerActions();
+  const { clearUpcoming } = usePlayerActions();
 
   return (
     <div
@@ -372,8 +374,8 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
         <Button
           variant={"ghost"}
           size={"sm"}
-          onClick={clear}
-          disabled={!current && upcoming.length === 0}
+          onClick={clearUpcoming}
+          disabled={upcoming.length === 0}
         >
           Clear
         </Button>
@@ -392,11 +394,7 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
               <QueueList size={"full"} />
             </div>
           ) : (
-            <p
-              className={"py-8 text-center font-mono text-micro text-ink-faint"}
-            >
-              {current ? "Nothing queued after this track" : "Nothing queued"}
-            </p>
+            <QueueEmpty className={"px-3 py-8"} />
           )}
         </div>
       </div>
@@ -597,6 +595,7 @@ const VIEW_SUFFIX: Partial<
 export default function NowPlaying() {
   const { open, setOpen, view, fromCover } = useNowPlaying();
   const current = useCurrentTrack();
+  const origin = useQueueOrigin();
   const art = useCurrentArt();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
@@ -614,10 +613,9 @@ export default function NowPlaying() {
     current !== null &&
     loadError.assetId === current.asset.id;
 
-  const heading =
-    current?.collectionId != null && current.album
-      ? `Playing from ${current.album}`
-      : "Now playing";
+  // Only a queue played from a collection carries on through it, so only that
+  // says so: a track played on its own just knows which one it is on.
+  const heading = origin?.name ? `Playing from ${origin.name}` : "Now playing";
   const viewSuffix = VIEW_SUFFIX[view];
 
   const commentsAvailable =

@@ -48,6 +48,7 @@ function makeStore(compare: CompareState): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: null,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError: null,
@@ -79,6 +80,7 @@ function makeStore(compare: CompareState): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       retryCompare,
       swapCompare: mock(),
@@ -89,6 +91,7 @@ function makeStore(compare: CompareState): PlayerStore {
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };

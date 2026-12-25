@@ -9,6 +9,7 @@ import {
 } from "@/lib/client-api";
 import type { PlaybackPolicy, VersionToPlay } from "@/lib/policies/playback";
 import type {
+  PlayableAudio,
   PlayableTrackAudio,
   TrackAudioWithAsset,
 } from "@workspace/api/api";
@@ -157,11 +158,19 @@ export async function collectionToPlayable(
     return null;
   }
 
-  return audios.map(({ trackId, trackAudio, owner, ...asset }) => ({
-    asset,
-    ownerType: "track" as const,
-    ownerId: trackId,
-    trackAudio,
-    ...fromAudioOwner(owner),
-  }));
+  return audios.map(playableFromAudio);
 }
+
+/** The player's track for one audio of a queue the server put together. */
+export const playableFromAudio = ({
+  trackId,
+  trackAudio,
+  owner,
+  ...asset
+}: PlayableAudio): MusicPlayerTrack => ({
+  asset: { id: asset.id, name: asset.name, assetPath: asset.assetPath },
+  ownerType: "track",
+  ownerId: trackId,
+  trackAudio,
+  ...fromAudioOwner(owner),
+});

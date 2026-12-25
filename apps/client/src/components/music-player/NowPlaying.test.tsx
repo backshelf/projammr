@@ -114,6 +114,7 @@ function makeStore(
   const snapshot: PlayerSnapshot = {
     current: overrides.current ?? null,
     upcoming: [],
+    origin: null,
     isPlaying: overrides.isPlaying ?? true,
     duration,
     loadError: null,
@@ -145,6 +146,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       seek,
       togglePlay,
@@ -162,6 +164,7 @@ function makeStore(
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };

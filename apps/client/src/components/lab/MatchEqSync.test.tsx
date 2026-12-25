@@ -68,6 +68,7 @@ function buildSnapshot(): PlayerSnapshot {
   return {
     current: currentTrack,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError: null,
@@ -103,12 +104,14 @@ function makeFakeStore(): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       pause: mock(),
       setEqCurve,
     } as unknown as PlayerStore["actions"],
     setPolicy: mock(),
     restoreQueue: mock(),
+    keepNow: () => {},
     bindMediaSession: () => mock(),
     destroy: mock(),
   };

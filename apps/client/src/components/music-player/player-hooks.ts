@@ -46,6 +46,7 @@ const usePlayer = <T>(select: (snapshot: PlayerSnapshot) => T): T => {
 const selectCurrent = (s: PlayerSnapshot) => s.current;
 const selectCurrentAssetId = (s: PlayerSnapshot) => s.current?.asset.id ?? null;
 const selectUpcoming = (s: PlayerSnapshot) => s.upcoming;
+const selectOrigin = (s: PlayerSnapshot) => s.origin;
 const selectIsPlaying = (s: PlayerSnapshot) => s.isPlaying;
 const selectDuration = (s: PlayerSnapshot) => s.duration;
 const selectLoadError = (s: PlayerSnapshot) => s.loadError;
@@ -79,6 +80,8 @@ const selectComparedSide = (s: PlayerSnapshot) => comparedSide(s.compare);
 export const useCurrentTrack = () => usePlayer(selectCurrent);
 export const useCurrentAssetId = () => usePlayer(selectCurrentAssetId);
 export const useUpcoming = () => usePlayer(selectUpcoming);
+/** The collection the queue was played from, or null for any other queue. */
+export const useQueueOrigin = () => usePlayer(selectOrigin);
 export const useIsPlaying = () => usePlayer(selectIsPlaying);
 export const useDuration = () => usePlayer(selectDuration);
 /** The current asset's audio load failure, or null; `usePlayerActions().retry` reloads it. */
@@ -148,8 +151,10 @@ export const useVolumeControllable = () => usePlayer(selectVolumeControllable);
 
 /**
  * Whether the loaded item is this owner (and, for a track, this asset). A
- * boolean selector, so a row's play control re-renders only when its own
- * answer changes rather than on every queue change.
+ * collection is loaded when the queue was played from it: one of its tracks
+ * playing on its own is not the collection playing. A boolean selector, so a
+ * row's play control re-renders only when its own answer changes rather than
+ * on every queue change.
  */
 export const useIsCurrent = (
   kind: "track" | "collection",
@@ -161,7 +166,7 @@ export const useIsCurrent = (
       (s: PlayerSnapshot) => {
         const current = s.current;
         if (!current) return false;
-        if (kind === "collection") return current.collectionId === id;
+        if (kind === "collection") return s.origin?.collectionId === id;
         return (
           current.ownerType === "track" &&
           current.ownerId === id &&

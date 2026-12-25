@@ -2522,11 +2522,15 @@ speed and pitch sliders in `SpeedPitch` and `SpeedSlider`; the normalise pill's 
 `loudnessRuler(reference)`); the meters' ballistics; `NowPlaying`'s lava field; `PlayingLight`'s breath; the
 store for everything else below.
 
-**Music player** (`music-player/`): `MusicPlayerProvider({ initial, perProjectTarget? })` builds the store once in a
+**Music player** (`music-player/`): `MusicPlayerProvider({ initial, listener?, perProjectTarget? })` builds the store once in a
 lazy `useState` from `initial` (with `resolveProjectTarget` unless `perProjectTarget` is `false`, as on the share
 page), binds Media Session, keeps the store's rules on the policies provider's (`store.setPolicy` from
-`usePlaybackPolicy()`/`useLabPolicy()`) and calls `store.restoreQueue()` → `PlayerStoreContext` >
-`NowPlayingProvider` > `NowPlayingHost` + children. `player-initial.ts` `PlayerInitial = { prefs, lab, policy:
+`usePlaybackPolicy()`/`useLabPolicy()`), calls `store.restoreQueue()`, and `store.keepNow()` on `pagehide` and when
+the page is hidden → `PlayerStoreContext` > `NowPlayingProvider` > `QueueNotices` + `NowPlayingHost` + children.
+`listener` is the signed-in user's id: every key below is kept as `<key>:<listener>` (`player-storage.ts`
+`scopedStorage`, which also deletes the unscoped keys an older build wrote), so nothing one account played or set
+reaches the next on the same browser. Without one (the share page, scope `visitor`) no queue is kept.
+`player-initial.ts` `PlayerInitial = { prefs, lab, policy:
 { playback, lab } }`, `playerInitial(policies)` and `DEFAULT_PLAYER_INITIAL` (plain data, built by the server
 layout): `prefs` and `lab` are what a browser with nothing stored starts with; the browser's stored live state
 (`music_player_prefs`, `music_player_lab`) overlays them field by field at construction, so the hub's defaults reach
@@ -2555,13 +2559,23 @@ runs `queueEnd` (`stop` pauses on the last track, `rewind` loads the first stopp
 `clear` empties); queueing into an idle player plays only with `queueingStarts`; `requestAnalysis()` passes
 `analysisOnTouch` to the engine. **Keeping the queue** (`persistQueue`): once `restoreQueue` has read the kept
 queue, every queue change writes `music_player_queue` (`player-storage.ts` `queueToStored`: entries in play order
-as `{ kind: "version", trackId, trackAudioId }` or `{ kind: "asset", ownerType, ownerId, assetId }`, and the
-position) on the 300 ms debounce; `restoreQueue` reads it (`readStoredQueue` drops entries that do not parse),
-resolves every entry afresh through `queue-restore.ts` `resolveStoredQueue` (a version through the track's
-`clientGetTrackAudios` read and `play-track.ts` `audioToPlayable`, one read per track; any other file through
-`clientGetAsset`, `GET /assets/:id`), drops what no longer resolves, holds the position on its entry or the next
-one left (`keptPosition`), and loads it stopped — unless the listener started a queue meanwhile. Turning the policy
-off forgets the kept queue. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
+as `{ kind: "version", trackId, trackAudioId, projectId? }` or `{ kind: "asset", ownerType, ownerId, assetId }`, the
+position, and `byHand`/`origin` where set) on the 300 ms debounce, and `music_player_position` keeps `{ assetId,
+seconds }` every 5 s of movement, on pause, on a seek and in `keepNow`; `restoreQueue` reads them (`readStoredQueue`
+drops entries that do not parse), resolves every entry afresh through `queue-restore.ts` `resolveStoredQueue` (one
+`GET /projects/:id/audios/playable?ids=` per project; a version missing from it, or kept without a project, through
+its track's `clientGetTrackAudios`, since a track can move; any other file through `clientGetAsset`), drops what is
+gone (null), holds the position on its entry or the next one left (`keptPosition`), and loads it **paused** as far in
+as it had got — never playing by itself, and not at all if the listener started a queue meanwhile (a kept hand-built
+one is then offered back). A read that fails rejects, and what is kept stays kept. Turning the policy off forgets it.
+**Not losing the queue**: `byHand` is set by `enqueue`, `playNext` and `move` and cleared by `playNow`. When
+`playNow`, `playAt` or `playRest` replaces a hand-built queue with tracks still to come, or `clearUpcoming`/`close`
+runs, the store sends a `PlayerNotice` (`subscribeNotices`) whose `undo` puts the queue, the place and the play state
+back; queueing sends `kind: "queued"`. `QueueNotices` turns them into toasts (Undo through `toastActionResult`, or
+"Up next"). Another version of the playing track (`types.ts` `sameMusic`) takes its slot rather than replacing the
+queue. `origin: QueueOrigin | null` is the collection the queue was played from (`playNow`'s third argument): the
+sheet is headed "Playing from X", and a collection counts as loaded, only by it; `QueueEmpty` offers "Play the rest
+of X" (`playRest`) for a track played on its own. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
 (`syncCrossfade`) — the engine is told the next source (`prepareNext`) only when a crossfade is set and only on a
 change, and a timer is armed while playing on the crossfade point: the crossfade's length before the end at the
 heard rate (the Lab's speed while live, the element's rate otherwise), never before halfway through the track.
@@ -2581,7 +2595,8 @@ currently runs through Web Audio: the Lab is live or the elements' graph is buil
 LabState` (`settings: LabSettings`, `phase: "off"|"preparing"|"live"|"unavailable"`, `fraction` rounded to
 hundredths, `reason`, `source: "original"|"copy"`, `pinned`; `useLab()` for the whole slice, `useLabSettings()` for
 settings alone, steady while the Lab prepares). `PlayerActions`: `playNow(items, start?)`,
-`playAt(item, position)`, `enqueue`, `playNext`, `next`, `prev`, `seek`, `jump`, `remove`, `move`, `clear`,
+`playRest(items, origin)`, `playAt(item, position)`, `enqueue`, `playNext`, `next`, `prev`, `seek`, `jump`, `remove`,
+`move`, `clearUpcoming` (keeps the playing track), `close` (unloads everything),
 `play`, `pause`, `togglePlay`, `retry()` (a no-op without a `loadError`; otherwise drops `loadedSrc` so
 `loadCurrent` reloads the same source, and plays it from the start), `toggleShuffle`, `cycleRepeat`, `setVolume`, `toggleMute`, the Lab's `setLabMode`,
 `setSpeed`, `setPitch`, `setEqBand(i, patch)`, `setEqOn`, `setEqCurve(gains|null)` (engine only, not persisted),
