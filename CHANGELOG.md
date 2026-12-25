@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- dit for Windows and Linux beside macOS, as a system tray app with its own installers and updates.
+- Branches of a set in dit and on the web: create, switch, rename and delete them, clone a set to another computer,
+  and fetch and pull its saves.
+- Merging and rebasing branches of an Ableton Live set, with a screen for choosing between conflicting tracks.
+- Track-by-track differences between two saves, in dit and in session history.
+- Commit messages suggested by a language model you choose, in dit.
+- Search across tracks, lyrics, sessions, commits, plugins, samples, comments and files, with a reworked command
+  palette.
+- On phones: card views for tables, pull to refresh, sharing files into the installed app, and redesigned compact and
+  full-screen players.
+
+### Changed
+
+- An invited person joins the project as soon as they sign in or register, with no separate step to accept.
+- A guest on a share link only gives a name to comment.
+
 ## [1.0.0] - 2026-11-27
 
 ### Added
