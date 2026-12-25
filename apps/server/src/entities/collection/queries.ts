@@ -90,6 +90,10 @@ import {
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
+  collectionHasPlayableAudio,
+  trackHasPlayableAudio,
+} from "../../db/queries/playable.js";
+import {
   getPlayableAudios,
   playableAudioSchema,
 } from "../../db/queries/track-audios.js";
@@ -131,6 +135,8 @@ const getCollectionSchema = withFieldValues(
     tracks: z.array(tracklistTrackSchema),
     comments: z.array(commentSchema),
     labels: z.array(labelSchema),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
   })
 );
 
@@ -140,7 +146,11 @@ const getCollectionSchema = withFieldValues(
  */
 const listCollectionTrackSchema = trackSchema
   .pick({ id: true, title: true, image: true })
-  .extend({ priority: priorityLevelSchema });
+  .extend({
+    priority: priorityLevelSchema,
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
+  });
 
 /**
  * A collection as a listing returns it. The notes document, the comment
@@ -153,6 +163,8 @@ export const listCollectionSchema = withFieldValues(
     priority: priorityLevelSchema,
     tracks: z.array(listCollectionTrackSchema),
     labels: z.array(labelSchema),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
     /** How many of the collection's tracks have a finished status. */
     finishedTrackCount: z.number(),
     /** The newest save across the collection's tracks, null with none. */
@@ -176,6 +188,7 @@ export async function getCollection(
     where: {
       id: collectionId,
     },
+    extras: { hasPlayableAudio: (c) => collectionHasPlayableAudio(c.id) },
     with: {
       attachments: attachmentsWithUploadedBy,
       status: true,
@@ -1026,6 +1039,8 @@ export const collectionTrackSummarySchema = z.array(
     image: z.string().nullable(),
     archivedAt: z.date().nullable(),
     artwork: artworkSchema.nullable(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   })
 );
 
@@ -1054,6 +1069,7 @@ export async function getCollectionTrackSummaries(
       archivedAt: tracks.archivedAt,
       projectId: tracks.projectId,
       collectionImage: collections.image,
+      hasPlayableAudio: trackHasPlayableAudio(tracks.id),
     })
     .from(collectionTracks)
     .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
@@ -1075,6 +1091,7 @@ export async function getCollectionTrackSummaries(
     image: row.image,
     archivedAt: row.archivedAt,
     artwork: artwork[i] ?? null,
+    hasPlayableAudio: row.hasPlayableAudio,
   }));
 }
 
@@ -1313,11 +1330,13 @@ export async function getCollectionsPage(
       db.query.collections.findMany({
         where: { id: { in: ids } },
         columns: { notes: false, notesText: false },
+        extras: { hasPlayableAudio: (c) => collectionHasPlayableAudio(c.id) },
         with: {
           status: true,
           priority: { columns: priorityLevelColumns },
           tracks: {
             columns: { id: true, title: true, image: true },
+            extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
             with: { priority: { columns: priorityLevelColumns } },
           },
         },
@@ -1506,7 +1525,12 @@ export const collectionSummarySchema = collectionSchema
     updatedAt: true,
     archivedAt: true,
   })
-  .extend({ trackCount: z.number(), artwork: artworkSchema.nullable() });
+  .extend({
+    trackCount: z.number(),
+    artwork: artworkSchema.nullable(),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
+  });
 
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
@@ -1528,6 +1552,7 @@ export async function getCollectionSummaries(
       updatedAt: collections.updatedAt,
       archivedAt: collections.archivedAt,
       trackCount: sql<number>`count(${collectionTracks.trackId})::int`,
+      hasPlayableAudio: collectionHasPlayableAudio(collections.id),
     })
     .from(collections)
     .leftJoin(

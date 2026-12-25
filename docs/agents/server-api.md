@@ -840,7 +840,7 @@ true`, gated at `module.deleteRole ?? "editor"` — `project` sets `"owner"`, th
   which appends converted markdown blocks onto an entity's existing `BlockDocument` without disturbing existing or
   non-markdown blocks. `list_tracks` accepts boolean audit filters (`unlabeled`, `uncollected`, `hasNotes`, `hasLyrics`,
   `hasImage`, `hasSessions` via `trackAuditFilterSchema`, `hasAudio` via `trackFilterSchema`) and `compact: true` for slim rows, plus
-  `hasNotes`/`hasLyrics`/`audioCount` on `listTrackSchema`; `list_track_sessions` omits `structure` unless
+  `hasNotes`/`hasLyrics`/`audioCount`/`hasPlayableAudio` on `listTrackSchema`; `list_track_sessions` omits `structure` unless
   `includeStructure: true`; `list_repos` includes `setCount` and omits `sets` unless `includeSets: true`.
   `create_*`, `update_*`, and `bulk_update` accept inline `labels` / `addLabels` / `removeLabels` for label-capable
   kinds.

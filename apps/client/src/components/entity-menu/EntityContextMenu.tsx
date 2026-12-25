@@ -25,12 +25,14 @@ export type MenuEntity = {
   href: string;
   /** The collection the row lists the track under, which "Play from here" plays on through. */
   collectionId?: number;
+  /** Set when there is nothing in it to play. */
+  noAudio?: boolean;
   /** The project's statuses, given only for someone who may set one. */
   statuses?: readonly Status[];
 };
 
 function EntityMenuItems({ entity }: { entity: MenuEntity }) {
-  const { kind, id, title, href, collectionId, statuses } = entity;
+  const { kind, id, title, href, collectionId, noAudio, statuses } = entity;
   const router = useRouter();
   const mutate = useMutate();
   const copyText = useCopyText();
@@ -47,7 +49,7 @@ function EntityMenuItems({ entity }: { entity: MenuEntity }) {
     <RowContextMenuItems
       target={{ count: 1, label: kind }}
       config={{
-        playback: { kind, id, title, collectionId },
+        playback: { kind, id, title, collectionId, noAudio },
         onOpenPage: () => router.push(href),
         statuses: statuses && inStatusOrder(statuses),
         onSetStatus: statuses && ((statusId) => void setStatus(statusId)),

@@ -83,6 +83,7 @@ import {
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
+import { trackHasPlayableAudio } from "../../db/queries/playable.js";
 import {
   latestDate,
   trackLastActivityAt,
@@ -284,6 +285,8 @@ export const listTrackSchema = withFieldValues(
     hasLyrics: z.boolean(),
     /** How many audio versions are linked to the track. */
     audioCount: z.number(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   })
 );
 
@@ -1294,6 +1297,7 @@ export async function getTracksPage(
           notes: false,
           notesText: false,
         },
+        extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
         with: {
           status: true,
           priority: { columns: priorityLevelColumns },
@@ -1706,6 +1710,8 @@ export const trackSummarySchema = trackSchema
     lastSaveAt: z.date().nullable(),
     /** Whether a note is linked as its lyrics; a track takes only one. */
     hasLyrics: z.boolean(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
@@ -1742,6 +1748,7 @@ export async function getTrackSummaries(
       extras: {
         hasLyrics: (t, { sql }) =>
           sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${t.id})`,
+        hasPlayableAudio: (t) => trackHasPlayableAudio(t.id),
       },
     }),
     db
@@ -1780,6 +1787,7 @@ export async function getTrackSummaries(
     lastTouchedAt: row.lastTouchedAt,
     lastSaveAt: row.lastSaveAt,
     hasLyrics: row.hasLyrics,
+    hasPlayableAudio: row.hasPlayableAudio,
     ...deriveTrackMusicMeta(row, row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
@@ -1798,6 +1806,8 @@ export const quietTrackSchema = trackSchema
       .nullable(),
     /** See `trackLastActivityAt`. */
     lastTouchedAt: z.date(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type QuietTrack = z.infer<typeof quietTrackSchema>;
@@ -1823,6 +1833,7 @@ export async function getQuietTracks(
       statusColourHex: statuses.colourHex,
       statusPercentage: statuses.percentage,
       lastTouchedAt: trackLastActivityAt,
+      hasPlayableAudio: trackHasPlayableAudio(tracks.id),
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(tracks)
@@ -1874,6 +1885,7 @@ export async function getQuietTracks(
               percentage: row.statusPercentage,
             },
       lastTouchedAt: row.lastTouchedAt,
+      hasPlayableAudio: row.hasPlayableAudio,
     })),
     total: rows[0]?.total ?? 0,
   };

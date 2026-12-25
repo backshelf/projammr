@@ -22,7 +22,7 @@ export function SidebarPlay({
   track,
   className,
 }: {
-  track: Pick<MenuEntity, "id" | "title" | "collectionId">;
+  track: Pick<MenuEntity, "id" | "title" | "collectionId" | "noAudio">;
   className?: string;
 }) {
   return (
@@ -31,6 +31,7 @@ export function SidebarPlay({
       id={track.id}
       title={track.title}
       collectionId={track.collectionId}
+      noAudio={track.noAudio}
       hideMenu
       className={cn(
         "absolute top-1/2 right-0 -translate-y-1/2 data-active:opacity-100 fine:opacity-0 fine:motion-reveal [&_button]:size-7 [&_button_svg]:size-4.5",

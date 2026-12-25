@@ -2821,7 +2821,9 @@ and marks the slider `data-seeking`
 for the frames a tap on the bar or a keyboard seek glides over — a deadline in a ref, never state, because dropping
 the transition property mid-flight would cancel it). `ArtField` cross-fades the cover layers through
 `AnimatePresence` keyed by cover id, linear both ways, with no CSS keyframes behind it. `PlayAffordance` (play/pause + Play from here / Play next / Add to queue /
-Download; right-click opens the menu; `data-active` keeps hover-revealed row controls visible).
+Download; right-click opens the menu; `data-active` keeps hover-revealed row controls visible). With `noAudio`, set from the
+listings' `hasPlayableAudio`, it is a disabled mark with the tooltip "No audio yet"; menus, action sheets and cards given a
+`noAudio` subject leave their playback entries out.
 
 **The Lab view** (`components/lab/`): `LabView` renders while `view === "lab"`, toggled by an `IconButton` in
 `SecondaryRow` (headed by a sticky `Bypass` (`b`) + `Reset all` bar, dimming controls at 60% opacity when bypassed). Reads `useCompare()` itself and, while

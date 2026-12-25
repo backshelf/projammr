@@ -810,6 +810,7 @@ export const trackTable = {
           kind: "track" as const,
           id: row.id,
           title: row.title,
+          noAudio: !row.hasPlayableAudio,
         }),
         childCard: (session: SessionRow) => ({
           id: session.id,

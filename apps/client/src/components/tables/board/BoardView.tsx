@@ -329,6 +329,7 @@ export function BoardView<TRow extends { id: number }>({
     kind: "track" | "collection";
     id: number;
     title?: string;
+    noAudio?: boolean;
   } | null;
   /** Serialized filter/scope key; changes invalidate in-flight responses and refetch page 1 of every column. */
   queryKey?: string;

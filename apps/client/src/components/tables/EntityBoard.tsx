@@ -268,8 +268,17 @@ export function EntityBoard<K extends TableEntityKind>({
   const toPlay = useCallback(
     (row: EntityTableRow[K]) => {
       if (kind !== "track") return null;
-      const track = row as { id: number; title?: string };
-      return { kind: "track" as const, id: track.id, title: track.title };
+      const track = row as {
+        id: number;
+        title?: string;
+        hasPlayableAudio?: boolean;
+      };
+      return {
+        kind: "track" as const,
+        id: track.id,
+        title: track.title,
+        noAudio: track.hasPlayableAudio === false,
+      };
     },
     [kind]
   );

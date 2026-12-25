@@ -5033,6 +5033,9 @@
                               "lastTouchedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "hasPlayableAudio": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -5041,7 +5044,8 @@
                               "artists",
                               "artwork",
                               "status",
-                              "lastTouchedAt"
+                              "lastTouchedAt",
+                              "hasPlayableAudio"
                             ],
                             "additionalProperties": false
                           }
@@ -16297,6 +16301,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "hasPlayableAudio": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -16305,7 +16312,8 @@
                       "trackNumber",
                       "image",
                       "archivedAt",
-                      "artwork"
+                      "artwork",
+                      "hasPlayableAudio"
                     ],
                     "additionalProperties": false
                   }
@@ -19089,6 +19097,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "hasPlayableAudio": {
+                      "type": "boolean"
+                    },
                     "fields": {
                       "type": "object",
                       "propertyNames": {
@@ -19158,6 +19169,7 @@
                     "tracks",
                     "comments",
                     "labels",
+                    "hasPlayableAudio",
                     "fields",
                     "artwork"
                   ],
@@ -37552,13 +37564,17 @@
                                 },
                                 "priority": {
                                   "$ref": "#/components/schemas/PriorityLevel"
+                                },
+                                "hasPlayableAudio": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
                                 "id",
                                 "title",
                                 "image",
-                                "priority"
+                                "priority",
+                                "hasPlayableAudio"
                               ],
                               "additionalProperties": false
                             }
@@ -37605,6 +37621,9 @@
                               ],
                               "additionalProperties": false
                             }
+                          },
+                          "hasPlayableAudio": {
+                            "type": "boolean"
                           },
                           "finishedTrackCount": {
                             "type": "number"
@@ -37656,6 +37675,7 @@
                           "priority",
                           "tracks",
                           "labels",
+                          "hasPlayableAudio",
                           "finishedTrackCount",
                           "lastSaveAt",
                           "lastActivityAt",
@@ -37944,6 +37964,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "hasPlayableAudio": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -37956,7 +37979,8 @@
                       "updatedAt",
                       "archivedAt",
                       "trackCount",
-                      "artwork"
+                      "artwork",
+                      "hasPlayableAudio"
                     ],
                     "additionalProperties": false
                   }
@@ -38501,6 +38525,9 @@
                           "audioCount": {
                             "type": "number"
                           },
+                          "hasPlayableAudio": {
+                            "type": "boolean"
+                          },
                           "fields": {
                             "type": "object",
                             "propertyNames": {
@@ -38555,6 +38582,7 @@
                           "hasNotes",
                           "hasLyrics",
                           "audioCount",
+                          "hasPlayableAudio",
                           "fields"
                         ],
                         "additionalProperties": false
@@ -39028,6 +39056,9 @@
                       },
                       "hasLyrics": {
                         "type": "boolean"
+                      },
+                      "hasPlayableAudio": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -39045,7 +39076,8 @@
                       "artwork",
                       "lastTouchedAt",
                       "lastSaveAt",
-                      "hasLyrics"
+                      "hasLyrics",
+                      "hasPlayableAudio"
                     ],
                     "additionalProperties": false
                   }

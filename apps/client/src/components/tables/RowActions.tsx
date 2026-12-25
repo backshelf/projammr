@@ -263,7 +263,7 @@ export function ActionItems({
 
   // A bulk target has no single row to play, open, rename or link to.
   const single = target.count === 1;
-  const hasPlayback = Boolean(playback && single);
+  const hasPlayback = Boolean(playback && !playback.noAudio && single);
   const hasStatus = Boolean(onSetStatus && statuses && statuses.length > 0);
   const hasPriority = Boolean(
     onSetPriority && priorityLevels && priorityLevels.length > 0

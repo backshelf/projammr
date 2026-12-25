@@ -45,6 +45,7 @@ export function collectionColumns(
           kind="collection"
           id={info.row.original.id}
           title={info.row.original.title}
+          noAudio={!info.row.original.hasPlayableAudio}
         />
       ),
     }),

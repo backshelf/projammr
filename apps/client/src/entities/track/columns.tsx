@@ -131,6 +131,7 @@ export function trackColumns(
           id={info.row.original.id}
           title={info.row.original.title}
           collectionId={collectionId}
+          noAudio={!info.row.original.hasPlayableAudio}
         />
       ),
     }),

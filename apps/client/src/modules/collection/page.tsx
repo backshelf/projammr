@@ -306,6 +306,7 @@ export default async function CollectionPage({
               kind={"collection"}
               id={collectionId}
               title={collection.title}
+              noAudio={!collection.hasPlayableAudio}
               hero
             />
           </div>

@@ -65,6 +65,7 @@ const track = (id: number, archived = false) => ({
   artwork: null,
   lastSaveAt: null,
   archivedAt: archived ? "2026-09-01T00:00:00.000Z" : null,
+  hasPlayableAudio: true,
 });
 const tracks = [track(1), track(2, true), track(3), track(4)];
 

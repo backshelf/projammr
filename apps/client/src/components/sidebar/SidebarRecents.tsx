@@ -24,26 +24,32 @@ import { SidebarMenu } from "@workspace/ui/components/sidebar";
 
 type RecentTrack = Pick<
   TrackSummary,
-  "id" | "title" | "artwork" | "archivedAt" | "lastSaveAt"
+  "id" | "title" | "artwork" | "archivedAt" | "lastSaveAt" | "hasPlayableAudio"
 >;
 
 const trackEntity = (
-  { id, title }: Pick<TrackSummary, "id" | "title">,
+  {
+    id,
+    title,
+    hasPlayableAudio,
+  }: Pick<TrackSummary, "id" | "title" | "hasPlayableAudio">,
   projectId: number
 ): MenuEntity => ({
   kind: "track",
   id,
   title,
+  noAudio: !hasPlayableAudio,
   href: hrefFromParsedRoute({ kind: "track", trackId: id }, projectId),
 });
 
 const collectionEntity = (
-  { id, title }: CollectionSummary,
+  { id, title, hasPlayableAudio }: CollectionSummary,
   projectId: number
 ): MenuEntity => ({
   kind: "collection",
   id,
   title,
+  noAudio: !hasPlayableAudio,
   href: hrefFromParsedRoute(
     { kind: "collection", collectionId: id },
     projectId

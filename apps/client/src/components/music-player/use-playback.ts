@@ -29,6 +29,8 @@ export type PlaybackSubject = {
   collectionId?: number;
   /** An already-resolved version of the track, when the caller holds one. */
   playable?: MusicPlayerTrack;
+  /** Set when there is nothing in it to play, so no surface offers to. */
+  noAudio?: boolean;
 };
 
 /**

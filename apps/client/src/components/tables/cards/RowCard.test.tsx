@@ -213,6 +213,17 @@ describe("RowCard long-press", () => {
     expect(controls.parentElement?.className).toContain("contents");
     expect(controls.parentElement?.className).toContain("sm:flex");
 
+    // Nothing to play yet: the thumb stays, with no control over it.
+    rerender(
+      <div role="list">
+        <RowCard
+          row={{ ...ROW, play: { ...ROW.play, noAudio: true } }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
+
     // Without a thumbnail, Identity starts in column 1 and drag handle in column 2.
     rerender(
       <div role="list">

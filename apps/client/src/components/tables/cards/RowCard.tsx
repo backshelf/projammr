@@ -266,7 +266,7 @@ export const RowCard = memo(function RowCard({
                   onChange={() => onToggleSelect(row.id)}
                 />
               </label>
-            ) : row.play ? (
+            ) : row.play && !row.play.noAudio ? (
               <CardPlayButton play={row.play} entityLabel={entityLabel} />
             ) : null}
           </TrackCell>

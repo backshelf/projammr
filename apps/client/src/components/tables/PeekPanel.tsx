@@ -170,6 +170,7 @@ export type PeekPanelProps = {
     kind: "track" | "collection";
     id: number;
     title?: string;
+    noAudio?: boolean;
   } | null;
   /** Inline status picker configuration when the viewer can edit this row. */
   statusEdit?: {
@@ -439,6 +440,7 @@ export function PeekPanel({
                           kind={play.kind}
                           id={play.id}
                           title={play.title}
+                          noAudio={play.noAudio}
                           hideMenu
                         />
                       )}

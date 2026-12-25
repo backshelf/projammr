@@ -18,12 +18,14 @@ export type RowCardChild = {
 
 /**
  * A row the player can take: what the card's thumb and the action sheet play.
- * Absent on a row with no audio behind it.
+ * Absent on a kind of row that is never played.
  */
 export type RowCardPlay = {
   kind: "track" | "collection";
   id: number;
   title: string;
+  /** Set on a row with nothing to play yet, whose card offers no play. */
+  noAudio?: boolean;
 };
 
 /**
