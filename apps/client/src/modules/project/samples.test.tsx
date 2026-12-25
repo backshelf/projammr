@@ -10,6 +10,9 @@ import type { ComponentProps, ReactElement } from "react";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 mock.module("server-only", () => ({}));
+mock.module("@/lib/inventory-map", () => ({
+  inventoryMapOpen: async () => false,
+}));
 
 let policies = DEFAULT_POLICIES;
 mock.module("@/lib/policies/server", () => ({

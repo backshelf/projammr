@@ -205,7 +205,7 @@ export function sessionColumns(
     // The set's own tracks, which are not the project track it belongs to.
     textColumn(columnHelper, {
       id: "tracks",
-      header: "DAW tracks",
+      header: "Set tracks",
       size: 128,
       value: (row) => row.tracksCount,
     }),

@@ -1,3 +1,4 @@
+import { pluginMeta } from "@/lib/device-meta";
 import type { GetSession } from "@workspace/api/api";
 
 export type StudioTab = "overview" | "history" | "gear";
@@ -25,7 +26,7 @@ export function extractDevices(structure: GetSession["structure"]) {
       thirdParty.push({
         name,
         count,
-        meta: [info.manufacturer, info.host].filter(Boolean).join(" · "),
+        meta: pluginMeta(info),
       });
     } else {
       builtins.push({ name, count });

@@ -1264,7 +1264,7 @@ export function TrackStudioDrawer({
                         {dawCanReport(session, "structure") && (
                           <div>
                             <p className={cn(LABEL, "text-ink-faint")}>
-                              TRACKS
+                              SET TRACKS
                             </p>
                             <MetadataItem>
                               {branchView?.meta.tracksCount ?? "—"}
@@ -1681,8 +1681,10 @@ export function TrackStudioDrawer({
                                       )}
                                     </RowMain>
                                     <span className="text-micro text-ink-soft tabular-nums">
-                                      {plugin.count}{" "}
-                                      {plugin.count === 1 ? "track" : "tracks"}
+                                      {pluralizeCount(
+                                        plugin.count,
+                                        "set track"
+                                      )}
                                     </span>
                                   </Row>
                                 ))}
@@ -1724,8 +1726,10 @@ export function TrackStudioDrawer({
                                           </RowTitle>
                                         </RowMain>
                                         <span className="text-micro text-ink-soft tabular-nums">
-                                          {dev.count}{" "}
-                                          {dev.count === 1 ? "track" : "tracks"}
+                                          {pluralizeCount(
+                                            dev.count,
+                                            "set track"
+                                          )}
                                         </span>
                                       </Row>
                                     ))}

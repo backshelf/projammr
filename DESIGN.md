@@ -926,8 +926,10 @@ ring leaves.
 
 The plugins and samples pages draw the sets and what they use as one node-link web (`Constellation`,
 `packages/ui/src/components/constellation/`), full width of the column between the head and the rows, a hairline
-above and below and nothing else around it: no card, no border, no legend, the grain showing through. It is
-`min(70vh, 720px)` tall on desktop and 60vh on a phone, so the rows below always show. The web is furniture: ink dots
+above and below and nothing else around it: no card, no border, the grain showing through. It sits in a fold headed
+MAP, closed until the viewer opens it and then as they last left it, so the list is what the page opens on; a search
+folds it away until the box is empty. One line under the head says what joins what and what the marks stand for; a
+project with a single set has no map. It is `min(70vh, 720px)` tall on desktop and 60vh on a phone. The web is furniture: ink dots
 on paper. A set is a small filled circle in faint ink; a device or sample is a filled square in soft ink, larger
 with the square root of how many sets use it within a narrow band, so a hub reads as larger and never as a slab. A
 sample Live cannot find is a `--warn` square, the one place the amber belongs here (dit calls it "Can't
@@ -936,7 +938,7 @@ ink and rising in alpha with the item's rarity, so gear few sets share draws bri
 chain (anything in more than 40 % of the page's sets, and at least five) is not drawn: it sits under the web as a
 wrapping row of `TOGGLE_PILL` chips ("Echo · 476 sets") after a `LABEL` "Stock chain", with "Show stock chain" /
 "Hide stock chain" at the end. Labels are the body mono at label size in soft ink with a paper halo; the hubs name
-themselves at the fitted zoom and more names come in as the camera closes. The focal moment is the hover: one node,
+themselves at the fitted zoom and more names come in as the camera closes; a web of up to 24 nodes names them all. The focal moment is the hover: one node,
 its edges and its neighbours light in `--art` while the rest of the room drops to 22 %; a neighbourhood of up to 40
 names every neighbour. The held node's name, meta and count sit in a `FloatingNote` beside it, and a click pins it
 into a popover that adds the link out ("Open set", "Show row"); the node itself never navigates. Hue appears only

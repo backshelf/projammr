@@ -80,7 +80,7 @@ export const sessionTable = {
         ),
       },
       { id: "timeSignature", label: "Time", value: row.timeSignature },
-      { id: "tracksCount", label: "DAW tracks", value: row.tracksCount },
+      { id: "tracksCount", label: "Set tracks", value: row.tracksCount },
       { id: "scenesCount", label: "Scenes", value: row.scenesCount },
       { id: "dawVersion", label: "Version", value: row.dawVersion },
       {

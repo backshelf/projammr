@@ -5,6 +5,7 @@ import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { SampleRows } from "@/components/inventory/SampleRows";
 import { cachedSamplesGraph, cachedSamplesWeb } from "@/lib/inventory-data";
 import { GetDitLink } from "@/components/dit/GetDitLink";
+import { inventoryMapOpen } from "@/lib/inventory-map";
 import { loaded } from "@/lib/loaded";
 import { samplesPageHref, type SamplesShow } from "@/lib/samples-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -22,6 +23,13 @@ const SHOW_TABS: { value: SamplesShow; label: string }[] = [
   { value: "all", label: "All" },
   { value: "missing", label: "Missing" },
 ];
+
+/** What the map's marks stand for on this page. */
+const MAP_KEY = {
+  item: "sample",
+  caption: "Sets joined to the samples they share.",
+  note: "Amber: Live can't find it.",
+};
 
 const showParam = (
   value: string | string[] | undefined,
@@ -48,11 +56,13 @@ export default async function SamplesPage({
   // Every read starts together, the open row's sets included, so an expanded
   // row arrives no later than the list it sits under. The web lays itself out
   // from the same reads once the head is on its way.
-  const [projectResult, { usage, graph }, sampleSessions] = await Promise.all([
-    cachedProject(projectId),
-    cachedSamplesGraph(projectId, show, library, stock),
-    sample ? getSampleSessions(projectId, sample) : null,
-  ]);
+  const [projectResult, { usage, graph }, sampleSessions, mapOpen] =
+    await Promise.all([
+      cachedProject(projectId),
+      cachedSamplesGraph(projectId, show, library, stock),
+      sample ? getSampleSessions(projectId, sample) : null,
+      inventoryMapOpen(),
+    ]);
 
   const project = loaded(projectResult);
   const { counts } = graph;
@@ -132,6 +142,8 @@ export default async function SamplesPage({
               layout: () => cachedSamplesWeb(projectId, show, library, stock),
               label: summary,
               stock,
+              open: mapOpen,
+              mapKey: MAP_KEY,
               toggleHref: samplesPageHref(
                 projectId,
                 { show, library, stock: !stock, sample },

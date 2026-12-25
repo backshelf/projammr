@@ -269,7 +269,7 @@ export default async function SessionPage({
       ? [{ label: "KEY", value: musicalKey }]
       : []),
     ...(dawCanReport(session, "structure")
-      ? [{ label: "TRACKS", value: activeMeta.tracksCount }]
+      ? [{ label: "SET TRACKS", value: activeMeta.tracksCount }]
       : []),
     ...(activeMeta.scenesCount == null
       ? []

@@ -3198,7 +3198,7 @@ requests.
 The **inventory recipe** (`components/inventory/`) is the page shape both pages share:
 `InventoryPage({ crumbs, title, lede, filters, web?, rows })` (a server-renderable shell: `ScrollRoot` + `PAGE`, an
 `InventorySearchProvider` around a `PageHead` whose action is `InventoryFilters`, then `InventoryWeb` inside a
-`Suspense` whose fallback is `ConstellationPlaceholder`, then `rows`; it knows nothing of what it lists; with no
+`Suspense` whose fallback is `ConstellationPlaceholder`, or the fold's head alone when it starts folded, then `rows`; it knows nothing of what it lists; with no
 `web`, as on a page with no usage at all, the rows' empty line stands alone). `filters` is `{ tabs: { param, active,
 fallback, items }, searchPlaceholder, library?: { param, on, fallback, label }, expandParam }`: `InventoryFilters`
 (client) writes the tab param and the library param (`1` or `0`), each left out when it equals its `fallback`, the
@@ -3206,10 +3206,12 @@ page's default, with `router.replace`, dropping
 `expandParam` so a filter change closes the open row and keeping every other param (`stock` included); the search
 box (labelled by its placeholder) writes only to `inventory-search-context.tsx` (`useInventorySearch()` → `{ search,
 setSearch, query }`, `query` trimmed and lower-cased). The Library toggle is `TogglePill`, a real button with
-`aria-pressed`. `web` is `InventoryWebProps` `{ layout, label, stock, toggleHref }`: `InventoryWeb` (async server
-component) calls `layout()` when it renders, after the head, awaits it and renders `InventoryConstellation` (when
-there are nodes) and `StockChainStrip` (when there is a stock chain) in a `gap-3` column, or nothing.
-`InventoryConstellation` (client) loads `@workspace/ui`'s `Constellation` through `next/dynamic` with `ssr: false`
+`aria-pressed`. `web` is `InventoryWebProps` `{ layout, label, stock, toggleHref, open, mapKey }`: `InventoryWeb` (async server
+component) calls `layout()` when it renders, after the head, awaits it and renders `InventoryConstellation` and
+`StockChainStrip` (when there is a stock chain) inside `InventoryMap`, or the strip alone when fewer than two sets are
+drawn. `InventoryMap` (client) is a controlled `CollapsibleSection` "MAP" with `mapKey`'s one-line key; it starts at
+`open` (`inventoryMapOpen()` in `lib/inventory-map.ts`, the `inventory_map` cookie, folded when unset), writes the
+cookie on a toggle (`flagCookie`, shared with the rail), and folds while a search is typed without touching the cookie. `InventoryConstellation` (client) loads `@workspace/ui`'s `Constellation` through `next/dynamic` with `ssr: false`
 and `ConstellationPlaceholder` while it loads, and hands it the search as `highlight` and an `AppLink` with
 `scroll={false}` for the note's link out. `StockChainStrip` (client, for `TOGGLE_PILL`) is a `LABEL` "Stock
 chain", one chip per item ("Echo · 476 sets", `tabular-nums`, an `AppLink` to its row, `scroll={false}`) and a text

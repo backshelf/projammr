@@ -22,6 +22,8 @@ export const CollapsibleSection = ({
   action,
   prominence,
   defaultOpen = true,
+  open,
+  onOpenChange,
   keepMounted = false,
 }: PropsWithChildren<{
   label: string;
@@ -29,11 +31,19 @@ export const CollapsibleSection = ({
   action?: ReactNode;
   prominence?: SectionProminence;
   defaultOpen?: boolean;
+  /** Holds the fold open or closed from outside, with `onOpenChange`. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** Hides the content while folded instead of unmounting it — for children
    *  that hold state a remount would lose, an editor's document being one. */
   keepMounted?: boolean;
 }>) => (
-  <Collapsible defaultOpen={defaultOpen} className={"group/section"}>
+  <Collapsible
+    defaultOpen={defaultOpen}
+    open={open}
+    onOpenChange={onOpenChange && ((next) => onOpenChange(next))}
+    className={"group/section"}
+  >
     {/* Folded, the head has nothing below it to bind to, so it gives up the
         margin and the section is one line in the page's rhythm. */}
     <div className={cn(SECTION_HEAD, "group-data-closed/section:mb-0")}>

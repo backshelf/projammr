@@ -166,7 +166,7 @@ function PluginRow({
             ·
           </span>
           <span className="w-16 shrink-0 text-right text-micro text-ink-soft tabular-nums phone:w-auto phone:text-left">
-            {pluralizeCount(plugin.tracks, "track")}
+            {pluralizeCount(plugin.tracks, "set track")}
           </span>
         </span>
       </Row>

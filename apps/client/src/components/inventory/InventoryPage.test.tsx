@@ -110,7 +110,7 @@ const renderPage = ({
           param: "library",
           on: library,
           fallback: DEFAULTS.library,
-          label: "Library",
+          label: "Show library samples",
         },
         expandParam: "sample",
       }}
@@ -172,14 +172,18 @@ describe("InventoryPage head", () => {
 
   test("the Library toggle writes library=1 when turned on, and clears it when turned off", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Library" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show library samples" })
+    );
     expect(replace).toHaveBeenLastCalledWith("/project/7/samples?library=1", {
       scroll: false,
     });
 
     currentQuery = "library=1&sample=x";
     renderPage({ library: true });
-    fireEvent.click(screen.getAllByRole("button", { name: "Library" })[1]!);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Show library samples" })[1]!
+    );
     expect(replace).toHaveBeenLastCalledWith("/project/7/samples", {
       scroll: false,
     });
