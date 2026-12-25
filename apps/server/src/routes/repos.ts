@@ -12,7 +12,9 @@ import {
   listReposForCollection,
   listReposForTrack,
   newRepoSchema,
+  patchRepoSchema,
   repoWithSetsSchema,
+  setProjectPushSamples,
 } from "../db/queries/repos.js";
 import {
   describer,
@@ -75,6 +77,30 @@ export function projectRepoRoutes(): Hono<AuthedEnv> {
     idParam(),
     async (c) =>
       respond(c, repoListSchema, await listRepos(c.req.valid("param").id))
+  );
+
+  app.patch(
+    "/:id/repos",
+    describe(
+      "Switch push-samples on or off for every repo of the project. While " +
+        "the instance forces samples on, turning it off is a 409.",
+      { schema: repoListSchema, description: "The project's repos" },
+      400,
+      403,
+      404,
+      409
+    ),
+    idParam(),
+    validator("json", patchRepoSchema),
+    async (c) =>
+      respond(
+        c,
+        repoListSchema,
+        await setProjectPushSamples(
+          c.req.valid("param").id,
+          c.req.valid("json").pushSamples
+        )
+      )
   );
 
   app.post(

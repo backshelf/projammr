@@ -39379,6 +39379,21 @@
                           "sessionName": {
                             "type": "string"
                           },
+                          "trackId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "trackTitle": {
+                            "type": ["string", "null"]
+                          },
                           "localFilepath": {
                             "type": ["string", "null"]
                           },
@@ -39447,6 +39462,8 @@
                           "ditSetId",
                           "sessionId",
                           "sessionName",
+                          "trackId",
+                          "trackTitle",
                           "localFilepath",
                           "relativePath",
                           "currentBranch",
@@ -39473,6 +39490,19 @@
                       },
                       "required": ["setBytes", "sampleBytes", "sharedBytes"],
                       "additionalProperties": false
+                    },
+                    "unstoredSamples": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "bytes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["count", "bytes"],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -39489,7 +39519,8 @@
                     "localPaths",
                     "sets",
                     "pushSamplesForced",
-                    "storage"
+                    "storage",
+                    "unstoredSamples"
                   ],
                   "additionalProperties": false
                 }
@@ -39614,6 +39645,21 @@
                           "sessionName": {
                             "type": "string"
                           },
+                          "trackId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "trackTitle": {
+                            "type": ["string", "null"]
+                          },
                           "localFilepath": {
                             "type": ["string", "null"]
                           },
@@ -39682,6 +39728,8 @@
                           "ditSetId",
                           "sessionId",
                           "sessionName",
+                          "trackId",
+                          "trackTitle",
                           "localFilepath",
                           "relativePath",
                           "currentBranch",
@@ -39708,6 +39756,19 @@
                       },
                       "required": ["setBytes", "sampleBytes", "sharedBytes"],
                       "additionalProperties": false
+                    },
+                    "unstoredSamples": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "bytes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["count", "bytes"],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -39724,7 +39785,8 @@
                     "localPaths",
                     "sets",
                     "pushSamplesForced",
-                    "storage"
+                    "storage",
+                    "unstoredSamples"
                   ],
                   "additionalProperties": false
                 }
@@ -39983,6 +40045,21 @@
                             "sessionName": {
                               "type": "string"
                             },
+                            "trackId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trackTitle": {
+                              "type": ["string", "null"]
+                            },
                             "localFilepath": {
                               "type": ["string", "null"]
                             },
@@ -40051,6 +40128,8 @@
                             "ditSetId",
                             "sessionId",
                             "sessionName",
+                            "trackId",
+                            "trackTitle",
                             "localFilepath",
                             "relativePath",
                             "currentBranch",
@@ -40077,6 +40156,19 @@
                         },
                         "required": ["setBytes", "sampleBytes", "sharedBytes"],
                         "additionalProperties": false
+                      },
+                      "unstoredSamples": {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "bytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["count", "bytes"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -40093,7 +40185,8 @@
                       "localPaths",
                       "sets",
                       "pushSamplesForced",
-                      "storage"
+                      "storage",
+                      "unstoredSamples"
                     ],
                     "additionalProperties": false
                   }
@@ -40173,6 +40266,430 @@
             "required": true
           }
         ]
+      },
+      "patch": {
+        "operationId": "patchApiProjectsByIdRepos",
+        "tags": ["Repos"],
+        "summary": "Switch push-samples on or off for every repo of the project",
+        "description": "Switch push-samples on or off for every repo of the project. While the instance forces samples on, turning it off is a 409.",
+        "responses": {
+          "200": {
+            "description": "The project's repos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "projectId": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "createdBy": {
+                        "type": ["string", "null"]
+                      },
+                      "lastPushAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pushSamples": {
+                        "type": "boolean"
+                      },
+                      "lastPushMachine": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "userId": {
+                                "type": "string"
+                              },
+                              "removed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": ["id", "name", "userId", "removed"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "localPath": {
+                        "type": ["string", "null"]
+                      },
+                      "localPaths": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "machineId": {
+                              "type": "string"
+                            },
+                            "machineName": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "machineId",
+                            "machineName",
+                            "path",
+                            "updatedAt"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "sets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "ditSetId": {
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "sessionName": {
+                              "type": "string"
+                            },
+                            "trackId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trackTitle": {
+                              "type": ["string", "null"]
+                            },
+                            "localFilepath": {
+                              "type": ["string", "null"]
+                            },
+                            "relativePath": {
+                              "type": "string"
+                            },
+                            "currentBranch": {
+                              "type": ["string", "null"]
+                            },
+                            "branches": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "headCommitHash": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "saveHash": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "tip": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "commitId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "message": {
+                                            "type": "string"
+                                          },
+                                          "committedAt": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                          }
+                                        },
+                                        "required": [
+                                          "commitId",
+                                          "message",
+                                          "committedAt"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "headCommitHash",
+                                  "saveHash",
+                                  "tip"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "ditSetId",
+                            "sessionId",
+                            "sessionName",
+                            "trackId",
+                            "trackTitle",
+                            "localFilepath",
+                            "relativePath",
+                            "currentBranch",
+                            "branches"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "pushSamplesForced": {
+                        "type": "boolean"
+                      },
+                      "storage": {
+                        "type": "object",
+                        "properties": {
+                          "setBytes": {
+                            "type": "number"
+                          },
+                          "sampleBytes": {
+                            "type": "number"
+                          },
+                          "sharedBytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["setBytes", "sampleBytes", "sharedBytes"],
+                        "additionalProperties": false
+                      },
+                      "unstoredSamples": {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "bytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["count", "bytes"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "createdAt",
+                      "updatedAt",
+                      "projectId",
+                      "name",
+                      "createdBy",
+                      "lastPushAt",
+                      "pushSamples",
+                      "lastPushMachine",
+                      "localPath",
+                      "localPaths",
+                      "sets",
+                      "pushSamplesForced",
+                      "storage",
+                      "unstoredSamples"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pushSamples": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["pushSamples"]
+              }
+            }
+          }
+        }
       }
     },
     "/api/projects/{id}/repos/storage-check": {
@@ -40602,6 +41119,21 @@
                             "sessionName": {
                               "type": "string"
                             },
+                            "trackId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trackTitle": {
+                              "type": ["string", "null"]
+                            },
                             "localFilepath": {
                               "type": ["string", "null"]
                             },
@@ -40670,6 +41202,8 @@
                             "ditSetId",
                             "sessionId",
                             "sessionName",
+                            "trackId",
+                            "trackTitle",
                             "localFilepath",
                             "relativePath",
                             "currentBranch",
@@ -40696,6 +41230,19 @@
                         },
                         "required": ["setBytes", "sampleBytes", "sharedBytes"],
                         "additionalProperties": false
+                      },
+                      "unstoredSamples": {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "bytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["count", "bytes"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -40712,7 +41259,8 @@
                       "localPaths",
                       "sets",
                       "pushSamplesForced",
-                      "storage"
+                      "storage",
+                      "unstoredSamples"
                     ],
                     "additionalProperties": false
                   }
@@ -40921,6 +41469,21 @@
                             "sessionName": {
                               "type": "string"
                             },
+                            "trackId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trackTitle": {
+                              "type": ["string", "null"]
+                            },
                             "localFilepath": {
                               "type": ["string", "null"]
                             },
@@ -40989,6 +41552,8 @@
                             "ditSetId",
                             "sessionId",
                             "sessionName",
+                            "trackId",
+                            "trackTitle",
                             "localFilepath",
                             "relativePath",
                             "currentBranch",
@@ -41015,6 +41580,19 @@
                         },
                         "required": ["setBytes", "sampleBytes", "sharedBytes"],
                         "additionalProperties": false
+                      },
+                      "unstoredSamples": {
+                        "type": "object",
+                        "properties": {
+                          "count": {
+                            "type": "number"
+                          },
+                          "bytes": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["count", "bytes"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -41031,7 +41609,8 @@
                       "localPaths",
                       "sets",
                       "pushSamplesForced",
-                      "storage"
+                      "storage",
+                      "unstoredSamples"
                     ],
                     "additionalProperties": false
                   }
@@ -143666,6 +144245,21 @@
                           "sessionName": {
                             "type": "string"
                           },
+                          "trackId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "trackTitle": {
+                            "type": ["string", "null"]
+                          },
                           "localFilepath": {
                             "type": ["string", "null"]
                           },
@@ -143734,6 +144328,8 @@
                           "ditSetId",
                           "sessionId",
                           "sessionName",
+                          "trackId",
+                          "trackTitle",
                           "localFilepath",
                           "relativePath",
                           "currentBranch",
@@ -143761,6 +144357,19 @@
                       "required": ["setBytes", "sampleBytes", "sharedBytes"],
                       "additionalProperties": false
                     },
+                    "unstoredSamples": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "bytes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["count", "bytes"],
+                      "additionalProperties": false
+                    },
                     "protocolVersion": {
                       "type": "number",
                       "const": 1
@@ -143781,6 +144390,7 @@
                     "sets",
                     "pushSamplesForced",
                     "storage",
+                    "unstoredSamples",
                     "protocolVersion"
                   ],
                   "additionalProperties": false
@@ -144045,6 +144655,21 @@
                           "sessionName": {
                             "type": "string"
                           },
+                          "trackId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "trackTitle": {
+                            "type": ["string", "null"]
+                          },
                           "localFilepath": {
                             "type": ["string", "null"]
                           },
@@ -144113,6 +144738,8 @@
                           "ditSetId",
                           "sessionId",
                           "sessionName",
+                          "trackId",
+                          "trackTitle",
                           "localFilepath",
                           "relativePath",
                           "currentBranch",
@@ -144140,6 +144767,19 @@
                       "required": ["setBytes", "sampleBytes", "sharedBytes"],
                       "additionalProperties": false
                     },
+                    "unstoredSamples": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "number"
+                        },
+                        "bytes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["count", "bytes"],
+                      "additionalProperties": false
+                    },
                     "protocolVersion": {
                       "type": "number",
                       "const": 1
@@ -144160,6 +144800,7 @@
                     "sets",
                     "pushSamplesForced",
                     "storage",
+                    "unstoredSamples",
                     "protocolVersion"
                   ],
                   "additionalProperties": false
