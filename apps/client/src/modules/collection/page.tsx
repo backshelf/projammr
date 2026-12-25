@@ -312,7 +312,18 @@ export default async function CollectionPage({
                       ? false
                       : totalStatus.trackCount === 0
                   }
-                  add={canEdit ? "Track" : undefined}
+                  addControl={
+                    canEdit ? (
+                      <AddTrackMenu
+                        trigger="add-line"
+                        projectId={projectId}
+                        projectName={project.name}
+                        collectionId={collectionId}
+                        statusesPromise={statusesPromise}
+                        customFields={trackCustomFields}
+                      />
+                    ) : undefined
+                  }
                 >
                   <section>
                     <SectionHead
@@ -321,6 +332,7 @@ export default async function CollectionPage({
                           <ViewSwitcher current={view} />
                           <AddTrackMenu
                             projectId={projectId}
+                            projectName={project.name}
                             collectionId={collectionId}
                             statusesPromise={statusesPromise}
                             customFields={trackCustomFields}
