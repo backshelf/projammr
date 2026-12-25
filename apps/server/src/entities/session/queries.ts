@@ -39,6 +39,7 @@ import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
+  createConcurrencyLimiter,
   DEFAULT_PAGE_SIZE,
   deleteSelected,
   facetCounts,
@@ -59,6 +60,7 @@ import {
   selectionNumber,
   selectionScope,
   selectionString,
+  settleAll,
   sortTerm,
   type TableJoin,
   withJoins,
@@ -983,97 +985,123 @@ export async function getSessionsPage(
     return idRows.map((r) => r.id);
   };
 
-  // The total and the id page read the same `where` but neither needs the
-  // other's result, so they go out together.
-  const [ids, countRows] = await Promise.all([
-    pageIds(),
-    db.select({ value: count() }).from(sessions).where(where),
+  // Facet counts and group summaries depend only on the filter predicates and
+  // group spec, so start them alongside page selection under a bounded
+  // concurrency cap while the row pipeline runs in parallel.
+  const limit = createConcurrencyLimiter();
+  const sideQueries = settleAll([
+    limit(() =>
+      facetCounts(
+        sessions.daw,
+        sessions,
+        and(
+          base,
+          qFilter,
+          priorityFilter,
+          trackFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        sessions.priorityId,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          trackFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        sessions.trackId,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          priorityFilter,
+          inDitFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        inDitSql,
+        sessions,
+        and(
+          base,
+          qFilter,
+          dawFilter,
+          priorityFilter,
+          trackFilter,
+          unassignedFilter
+        )
+      )
+    ),
+    group
+      ? limit(() => groupSummaries(sessions, group, where))
+      : Promise.resolve([]),
   ]);
-  const rowCount = countRows[0]?.value ?? 0;
-  // See `listSessionSchema`: the track column links the parent's title and the
-  // collection column links each release it belongs to, so the parent track is
-  // carried as those names rather than as a whole row.
-  const hydrated = await hydratePage(ids, (ids) =>
-    db.query.sessions.findMany({
-      where: { id: { in: ids } },
-      columns: {
-        notes: false,
-        notesText: false,
-        structure: false,
-      },
-      with: {
-        priority: { columns: priorityLevelColumns },
-        track: {
-          columns: { id: true, title: true, archivedAt: true },
-          with: { collections: { columns: { id: true, title: true } } },
-        },
-      },
-    })
-  );
-  const hydratedIds = hydrated.map((r) => r.id);
-  const [labelsBySession, statsBySession] = await Promise.all([
-    getEntityLabelsBatch("session", hydratedIds),
-    sessionSaveStats(hydratedIds),
-  ]);
-  const rows = hydrated.map(({ track, ...row }) => ({
-    ...row,
-    track: track
-      ? { id: track.id, title: track.title, collections: track.collections }
-      : null,
-    labels: labelsBySession.get(row.id) ?? [],
-    archived: track?.archivedAt != null,
-    inDit: row.repoId != null,
-    lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
-    saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
-  }));
 
-  const [daw, priority, track, inDit] = await Promise.all([
-    facetCounts(
-      sessions.daw,
-      sessions,
-      and(
-        base,
-        qFilter,
-        priorityFilter,
-        trackFilter,
-        inDitFilter,
-        unassignedFilter
-      )
-    ),
-    facetCounts(
-      sessions.priorityId,
-      sessions,
-      and(base, qFilter, dawFilter, trackFilter, inDitFilter, unassignedFilter)
-    ),
-    facetCounts(
-      sessions.trackId,
-      sessions,
-      and(
-        base,
-        qFilter,
-        dawFilter,
-        priorityFilter,
-        inDitFilter,
-        unassignedFilter
-      )
-    ),
-    facetCounts(
-      inDitSql,
-      sessions,
-      and(
-        base,
-        qFilter,
-        dawFilter,
-        priorityFilter,
-        trackFilter,
-        unassignedFilter
-      )
-    ),
-  ]);
+  const rowPipeline = (async () => {
+    // The total and the id page read the same `where` but neither needs the
+    // other's result, so they go out together.
+    const [ids, countRows] = await settleAll([
+      pageIds(),
+      db.select({ value: count() }).from(sessions).where(where),
+    ]);
+    const rowCount = countRows[0]?.value ?? 0;
+    // See `listSessionSchema`: the track column links the parent's title and the
+    // collection column links each release it belongs to, so the parent track is
+    // carried as those names rather than as a whole row.
+    const hydrated = await hydratePage(ids, (ids) =>
+      db.query.sessions.findMany({
+        where: { id: { in: ids } },
+        columns: {
+          notes: false,
+          notesText: false,
+          structure: false,
+        },
+        with: {
+          priority: { columns: priorityLevelColumns },
+          track: {
+            columns: { id: true, title: true, archivedAt: true },
+            with: { collections: { columns: { id: true, title: true } } },
+          },
+        },
+      })
+    );
+    const hydratedIds = hydrated.map((r) => r.id);
+    const [labelsBySession, statsBySession] = await settleAll([
+      getEntityLabelsBatch("session", hydratedIds),
+      sessionSaveStats(hydratedIds),
+    ]);
+    const rows = hydrated.map(({ track, ...row }) => ({
+      ...row,
+      track: track
+        ? { id: track.id, title: track.title, collections: track.collections }
+        : null,
+      labels: labelsBySession.get(row.id) ?? [],
+      archived: track?.archivedAt != null,
+      inDit: row.repoId != null,
+      lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
+      saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
+    }));
+    return { rows, rowCount };
+  })();
+
+  const [{ rows, rowCount }, [daw, priority, track, inDit, groups]] =
+    await settleAll([rowPipeline, sideQueries]);
 
   const facets: Facets = { daw, priority, track, inDit };
-
-  const groups = group ? await groupSummaries(sessions, group, where) : [];
 
   return { rows, rowCount, page, pageSize, facets, groups };
 }

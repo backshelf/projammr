@@ -11,6 +11,7 @@ import {
   useUpcoming,
 } from "@/components/music-player/player-hooks";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
+import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import { ownerRoute } from "@/components/music-player/owners";
 import {
   SecondaryControls,
@@ -108,6 +109,8 @@ function PlayerDeck({
       <div className={"flex min-w-0 items-center gap-2.5"}>
         <div
           onClick={() => setOpen(true)}
+          onPointerEnter={preloadNowPlaying}
+          onPointerDown={preloadNowPlaying}
           aria-hidden
           className={
             "group/sleeve relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-xs bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)] motion-press active:scale-[0.97]"
@@ -184,6 +187,8 @@ function PlayerDeck({
           <IconButton
             aria-label={"Now playing"}
             onClick={() => setOpen(true)}
+            onPointerEnter={preloadNowPlaying}
+            onPointerDown={preloadNowPlaying}
             className={"size-6 [&_svg]:size-3.5"}
           >
             <ArrowsDiagonal />

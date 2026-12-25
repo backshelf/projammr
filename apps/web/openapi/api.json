@@ -148877,35 +148877,6 @@
                                       "type": "null"
                                     }
                                   ]
-                                },
-                                "ltas": {
-                                  "anyOf": [
-                                    {
-                                      "type": "object",
-                                      "properties": {
-                                        "hz": {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "number"
-                                          }
-                                        },
-                                        "db": {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "number"
-                                          }
-                                        }
-                                      },
-                                      "required": [
-                                        "hz",
-                                        "db"
-                                      ],
-                                      "additionalProperties": false
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
                                 }
                               },
                               "additionalProperties": false
@@ -149604,35 +149575,6 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
                               }
                             },
                             "additionalProperties": false
@@ -150214,35 +150156,6 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
                               }
                             },
                             "additionalProperties": false
@@ -150786,35 +150699,6 @@
                                     "items": {
                                       "type": "number"
                                     }
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
                                   },
                                   {
                                     "type": "null"
@@ -151457,35 +151341,6 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
                               }
                             },
                             "additionalProperties": false
@@ -151936,35 +151791,6 @@
                                     "items": {
                                       "type": "number"
                                     }
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
                                   },
                                   {
                                     "type": "null"
@@ -152553,35 +152379,6 @@
                                     "items": {
                                       "type": "number"
                                     }
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "ltas": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "hz": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "db": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "number"
-                                        }
-                                      }
-                                    },
-                                    "required": [
-                                      "hz",
-                                      "db"
-                                    ],
-                                    "additionalProperties": false
                                   },
                                   {
                                     "type": "null"

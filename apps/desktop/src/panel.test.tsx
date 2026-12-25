@@ -558,4 +558,15 @@ describe("Panel", () => {
       ).toContain("-mt-4");
     });
   });
+
+  test("uses a fluid max-width main container so the panel reflows at 320px", async () => {
+    mockApp(signedIn());
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    const classes = screen.getByRole("main").className.split(/\s+/);
+    expect(classes).toContain("w-full");
+    expect(classes).toContain("max-w-[400px]");
+    expect(classes).not.toContain("w-[400px]");
+  });
 });

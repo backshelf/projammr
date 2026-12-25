@@ -152,7 +152,7 @@ export function Panel(): JSX.Element {
           <main
             ref={mainRef}
             tabIndex={-1}
-            className="h-screen w-[400px] overflow-y-auto overscroll-y-contain outline-none"
+            className="h-screen w-full max-w-[400px] overflow-y-auto overscroll-y-contain outline-none"
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (

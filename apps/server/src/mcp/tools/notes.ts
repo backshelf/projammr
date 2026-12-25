@@ -1,6 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Tx } from "../../db/index.js";
+import type { ActivityCollector } from "../../db/queries/activity.js";
 import type { BlockDocument } from "../../db/schema/base.js";
 import { rawEntityKindEnum } from "../../db/schema/enums.js";
 import {
@@ -76,7 +77,7 @@ async function saveEntityNotes(
   projectId: number,
   build: (existing: BlockDocument) => BlockDocument,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<{ markdown: string }> {
   const module = ENTITIES[kind];
   const existing = await module.row(id, tx);
@@ -102,7 +103,7 @@ async function updateEntityNotes(
   id: number,
   build: (existing: BlockDocument) => BlockDocument,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<{ markdown: string }> {
   const gate = await requireEntity(actor, kind, id, "editor");
   return saveEntityNotes(
@@ -127,7 +128,7 @@ export async function writeNotes(
   id: number,
   markdown: string,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<{ markdown: string }> {
   return updateEntityNotes(
     actor,
@@ -210,7 +211,7 @@ async function saveTrackLyrics(
   trackId: number,
   markdown: string,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<LyricsWrite> {
   const noteId = await noteIdForTrack(trackId, tx);
 
@@ -219,12 +220,17 @@ async function saveTrackLyrics(
     const note = await createNote(actor.id, { trackId, body: blocks }, tx);
     if (note.track) {
       const link = { projectId: note.track.projectId, trackId: note.track.id };
-      const record = () =>
-        logLinkChange(activityContext(actor), link, "linked");
       if (afterCommit) {
-        afterCommit.push(record);
+        afterCommit.addDiff({
+          projectId: link.projectId,
+          entityType: "track",
+          entityId: link.trackId,
+          userId: actor.id,
+          before: { lyrics: null },
+          after: { lyrics: "linked" },
+        });
       } else {
-        await record();
+        await logLinkChange(activityContext(actor), link, "linked");
       }
     }
     return {
@@ -265,7 +271,7 @@ export async function writeLyrics(
   trackId: number,
   markdown: string,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<LyricsWrite> {
   await requireEntity(actor, "track", trackId, "viewer");
   return saveTrackLyrics(actor, trackId, markdown, tx, afterCommit);

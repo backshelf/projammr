@@ -265,4 +265,21 @@ describe("MergeConflictScreen", () => {
       "Close science123.als in Ableton Live before completing the merge."
     );
   });
+
+  test("applies focus-visible:focus-ring-inset to Keep ours and Keep theirs radios", () => {
+    const merge = mergeSnapshot({
+      conflicts: [sampleConflict],
+      picks: { "track:MidiTrack:2": "ours" },
+    });
+    mockApp(signedIn({ merge }));
+    renderScreen(<MergeConflictScreen merge={merge} />);
+
+    const ours = screen.getByRole("radio", { name: "Keep ours" });
+    const theirs = screen.getByRole("radio", { name: "Keep theirs" });
+
+    expect(ours.className).toContain("focus-visible:focus-ring-inset");
+    expect(ours.className).not.toContain("focus-visible:outline-art");
+    expect(theirs.className).toContain("focus-visible:focus-ring-inset");
+    expect(theirs.className).not.toContain("focus-visible:outline-art");
+  });
 });

@@ -1,3 +1,6 @@
+"use client";
+
+import { useRailCollapsed } from "@/components/layout/rail-state";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { cn } from "@workspace/ui/lib/utils";
@@ -27,9 +30,12 @@ export function EntityPageSkeleton({
   label: string;
   showCover?: boolean;
 }) {
+  const railCollapsed = useRailCollapsed();
+
   return (
     <div
       className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
+      data-rail-collapsed={railCollapsed ? "true" : undefined}
       aria-busy
       aria-label={label}
     >
@@ -79,7 +85,11 @@ export function EntityPageSkeleton({
 
       <aside
         aria-hidden
-        className="relative z-3 border-l border-rule bg-paper-sunk/60 px-4 py-4 [grid-area:rail] stack:border-t stack:border-b stack:border-l-0 stack:px-[max(var(--gutter),env(safe-area-inset-left))]"
+        data-collapsed={railCollapsed ? "true" : undefined}
+        className={cn(
+          "relative z-3 border-l border-rule bg-paper-sunk/60 px-4 py-4 [grid-area:rail] stack:border-t stack:border-b stack:border-l-0 stack:px-[max(var(--gutter),env(safe-area-inset-left))]",
+          railCollapsed && "hidden stack:block"
+        )}
       >
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">

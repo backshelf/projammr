@@ -1,11 +1,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { LogCommit } from "@workspace/ui/lib/commit-log";
 import type { Compare } from "@workspace/ui/lib/commit-ruler";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import { CommitRuler } from "./commit-ruler";
 
-afterEach(cleanup);
+const origRaf = globalThis.requestAnimationFrame;
+const origCancelRaf = globalThis.cancelAnimationFrame;
+
+afterEach(() => {
+  globalThis.requestAnimationFrame = origRaf;
+  globalThis.cancelAnimationFrame = origCancelRaf;
+  cleanup();
+});
 
 const T0 = Date.UTC(2026, 5, 1);
 const HOUR = 3_600_000;
@@ -204,5 +211,157 @@ describe("CommitRuler", () => {
     expect(checkpoint.className).toContain("size-6");
     expect(checkpoint.className).toContain("coarse:size-11");
     expect(checkpoint.className).toContain("z-10");
+  });
+
+  it("caches getBoundingClientRect once on pointerdown, coalesces brush updates via rAF, and commits compare on pointerup", () => {
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const cancelSpy = mock((id: number) => {
+      rafQueue.delete(id);
+    });
+    globalThis.requestAnimationFrame = mock((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      rafQueue.set(id, cb);
+      return id;
+    });
+    globalThis.cancelAnimationFrame = cancelSpy;
+
+    const flushRaf = () => {
+      const callbacks = [...rafQueue.values()];
+      rafQueue.clear();
+      for (const cb of callbacks) cb(16);
+    };
+
+    const { log, toolbar } = setup();
+    const brush = toolbar.querySelector(
+      '[data-slot="commit-ruler-brush"]'
+    ) as HTMLElement;
+    const track = brush.parentElement as HTMLDivElement;
+
+    const getRectSpy = mock(
+      () =>
+        ({
+          left: 0,
+          width: 200,
+          top: 0,
+          height: 56,
+          right: 200,
+          bottom: 56,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    );
+    const setCaptureSpy = mock();
+    const releaseCaptureSpy = mock();
+    track.getBoundingClientRect = getRectSpy;
+    track.setPointerCapture = setCaptureSpy;
+    track.releasePointerCapture = releaseCaptureSpy;
+
+    expect(brush.style.display).toBe("none");
+
+    fireEvent.pointerDown(track, { button: 0, pointerId: 1, clientX: 0 });
+    expect(getRectSpy).toHaveBeenCalledTimes(1);
+
+    // Below 6px drag threshold: no capture, no brush rAF.
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 4 });
+    expect(setCaptureSpy).not.toHaveBeenCalled();
+    expect(rafQueue.size).toBe(0);
+    expect(brush.style.display).toBe("none");
+
+    // Multiple raw moves past threshold coalesce into one rAF and zero extra rect reads.
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 30 });
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 70 });
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 120 });
+    expect(setCaptureSpy).toHaveBeenCalledTimes(1);
+    expect(getRectSpy).toHaveBeenCalledTimes(1);
+    expect(rafQueue.size).toBe(1);
+    expect(brush.style.display).toBe("none");
+
+    flushRaf();
+    expect(brush.style.display).toBe("block");
+    expect(brush.style.left).toBe("0%");
+    expect(brush.style.width).toBe("60%");
+
+    fireEvent.pointerUp(track, { pointerId: 1, clientX: 120 });
+    expect(getRectSpy).toHaveBeenCalledTimes(1);
+    expect(releaseCaptureSpy).toHaveBeenCalledTimes(1);
+    expect(brush.style.display).toBe("none");
+    expect(log.compares).toEqual([{ fromId: 1, toId: 4 }]);
+  });
+
+  it("cancels pending brush rAF on pointercancel, Escape, and unmount", () => {
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const cancelSpy = mock((id: number) => {
+      rafQueue.delete(id);
+    });
+    globalThis.requestAnimationFrame = mock((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      rafQueue.set(id, cb);
+      return id;
+    });
+    globalThis.cancelAnimationFrame = cancelSpy;
+
+    const log = { compares: [] as Compare[], cleared: 0 };
+    const { unmount } = render(
+      <CommitRuler
+        commits={COMMITS}
+        saves={SAVES}
+        format={format}
+        asOf={asOf}
+        onReveal={() => {}}
+        onCompare={(c) => log.compares.push(c)}
+        onClear={() => (log.cleared += 1)}
+      />
+    );
+    const toolbar = screen.getByRole("toolbar");
+    const brush = toolbar.querySelector(
+      '[data-slot="commit-ruler-brush"]'
+    ) as HTMLElement;
+    const track = brush.parentElement as HTMLDivElement;
+
+    track.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 200,
+        top: 0,
+        height: 56,
+        right: 200,
+        bottom: 56,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    track.setPointerCapture = mock();
+    track.releasePointerCapture = mock();
+
+    // pointercancel cancels pending rAF without comparing.
+    fireEvent.pointerDown(track, { button: 0, pointerId: 1, clientX: 0 });
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 80 });
+    expect(rafQueue.size).toBe(1);
+    fireEvent.pointerCancel(track, { pointerId: 1 });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(rafQueue.size).toBe(0);
+    expect(brush.style.display).toBe("none");
+    expect(log.compares).toEqual([]);
+
+    // Escape cancels pending rAF and clears.
+    fireEvent.pointerDown(track, { button: 0, pointerId: 2, clientX: 0 });
+    fireEvent.pointerMove(track, { pointerId: 2, clientX: 80 });
+    expect(rafQueue.size).toBe(1);
+    fireEvent.keyDown(toolbar, { key: "Escape" });
+    expect(cancelSpy).toHaveBeenCalledTimes(2);
+    expect(rafQueue.size).toBe(0);
+    expect(brush.style.display).toBe("none");
+    expect(log.cleared).toBe(1);
+
+    // Unmount cancels pending rAF.
+    fireEvent.pointerDown(track, { button: 0, pointerId: 3, clientX: 0 });
+    fireEvent.pointerMove(track, { pointerId: 3, clientX: 80 });
+    expect(rafQueue.size).toBe(1);
+    unmount();
+    expect(cancelSpy).toHaveBeenCalledTimes(3);
+    expect(rafQueue.size).toBe(0);
   });
 });

@@ -58,6 +58,7 @@ export function useRowCursor<TData extends RowData, TChild = never>({
   searchInput,
   cellOpenable,
   openCell,
+  manageScope = true,
 }: {
   table: Table<TData>;
   /** The top-level rows the cursor walks, in display order. */
@@ -91,6 +92,8 @@ export function useRowCursor<TData extends RowData, TChild = never>({
   cellOpenable: (columnId: string) => boolean;
   /** The cell grid's entry into a cell; set once the grid has rendered. */
   openCell: RefObject<((rowKey: string, columnId: string) => void) | null>;
+  /** When false, caller renders `RowCursorScope` ahead of `Grid` to control scope push order. */
+  manageScope?: boolean;
 }) {
   const [cursorRowId, setCursorRowId] = useState<string | null>(null);
   const [pointerInGrid, setPointerInGrid] = useState(false);
@@ -302,12 +305,10 @@ export function useRowCursor<TData extends RowData, TChild = never>({
       canClear,
     ]
   );
-  useCommandScope(TABLE_SCOPE, surface, !showCards && alwaysOn);
-  useCommandScope(
-    TABLE_SCOPE,
-    surface,
-    !showCards && (pointerInGrid || focusInGrid)
-  );
+  const alwaysOnScope = !showCards && alwaysOn;
+  const activeScope = !showCards && (pointerInGrid || focusInGrid);
+  useCommandScope(TABLE_SCOPE, surface, manageScope && alwaysOnScope);
+  useCommandScope(TABLE_SCOPE, surface, manageScope && activeScope);
 
   // Built once: the handlers only call state setters, and the grid wrapper
   // spreads them from the root's config half.
@@ -325,5 +326,29 @@ export function useRowCursor<TData extends RowData, TChild = never>({
     []
   );
 
-  return { cursorRowId, gridHandlers, focusInGrid };
+  return {
+    cursorRowId,
+    gridHandlers,
+    focusInGrid,
+    scope: { surface, alwaysOn: alwaysOnScope, active: activeScope },
+  };
+}
+
+/**
+ * Mounts `TABLE_SCOPE` as a sibling ahead of `DataTable.Grid` so its passive
+ * effect runs before `GridTable`'s `GRID_SCOPE` push when both activate in one
+ * commit.
+ */
+export function RowCursorScope({
+  surface,
+  alwaysOn,
+  active,
+}: {
+  surface: TableSurface;
+  alwaysOn: boolean;
+  active: boolean;
+}) {
+  useCommandScope(TABLE_SCOPE, surface, alwaysOn);
+  useCommandScope(TABLE_SCOPE, surface, active);
+  return null;
 }
