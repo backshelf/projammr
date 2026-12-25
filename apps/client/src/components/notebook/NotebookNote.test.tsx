@@ -74,7 +74,7 @@ describe("NotebookNote", () => {
       "pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]"
     );
     expect(root.className).toContain(
-      "md:pb-[calc(2.75rem+var(--keyboard,0px)+var(--accessory-bar,0px))]"
+      "md:pb-[calc(2.75rem+var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]"
     );
     expect(root.className).not.toContain("+3.5rem");
   });

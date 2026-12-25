@@ -419,26 +419,45 @@ describe("Panel", () => {
     }
   });
 
-  test("routes to MergeConflictScreen when snapshot.merge is active and hides panel on Esc without aborting", async () => {
+  test("routes to MergeConflictScreen when snapshot.merge is active without blocking Settings, Repos, or Esc", async () => {
     const calls = mockApp(signedIn());
     showPanel();
     await screen.findByRole("heading", { name: "science123" });
 
     await act(() => emit(STATE_EVENT, signedIn({ merge: base.merge })));
     expect(
-      await screen.findByRole("heading", { name: "Resolve rebase conflicts" })
+      await screen.findByRole("heading", { name: "Choose track versions" })
     ).toBeTruthy();
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(argsOf(calls, "hide_panel")).toHaveLength(1));
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
 
+    // Overflow menu still exposes Settings and Repos during a conflict.
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-    await screen.findByRole("menuitem", { name: /^Quit/ });
-    expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Repos" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("menuitem", { name: /^Settings/ });
+    expect(screen.getByRole("menuitem", { name: "Repos" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
 
+    // Settings keyboard shortcut opens Settings without aborting the conflict.
+    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    await screen.findByRole("heading", { name: "Settings" });
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+
+    // Returning from Settings goes back to Choose track versions.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      await screen.findByRole("heading", { name: "Choose track versions" })
+    ).toBeTruthy();
+
+    // Back button on Choose track versions goes to Repos without aborting.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Repos" });
+    expect(argsOf(calls, "close_merge_conflict")).toHaveLength(1);
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+
+    // Switching to an unrelated set clears merge and shows the active set screen.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await act(() => emit(STATE_EVENT, signedIn({ merge: null })));
     expect(
       await screen.findByRole("heading", { name: "science123" })
@@ -560,6 +579,33 @@ describe("Panel", () => {
         screen.getByRole("region", { name: "The open set" }).className
       ).toContain("-mt-4");
     });
+  });
+
+  test("mirrors persisted ambient preference onto <html> on mount", async () => {
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (key === "projammr-ambient" ? "off" : null),
+        setItem: () => {},
+      },
+    });
+    try {
+      document.documentElement.removeAttribute("data-ambient");
+      mockApp(signedIn());
+      showPanel();
+      await waitFor(() =>
+        expect(document.documentElement.getAttribute("data-ambient")).toBe(
+          "off"
+        )
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-ambient");
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
   });
 
   test("uses a fluid max-width main container so the panel reflows at 320px", async () => {

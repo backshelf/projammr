@@ -31,6 +31,7 @@ impl Reducer {
                     last_commit: None,
                     last_active_at: None,
                     web_path: None,
+                    paused_conflict: None,
                     bound: false,
                     failed_bind: None,
                 });
@@ -59,12 +60,11 @@ impl Reducer {
         match self.readout.merge_state(repo) {
             Some(conflict) => {
                 self.merges.insert(repo.to_path_buf(), conflict);
-                self.last_merge_repo = Some(repo.to_path_buf());
             }
             None => {
                 self.merges.remove(repo);
-                if self.last_merge_repo.as_deref() == Some(repo) {
-                    self.last_merge_repo = self.merges.keys().next().cloned();
+                if self.selected_merge_repo.as_deref() == Some(repo) {
+                    self.selected_merge_repo = None;
                 }
             }
         }
@@ -236,8 +236,8 @@ impl Reducer {
         self.repo_sets.retain(|path, _| !matches(path));
         self.failed_binds.retain(|path, _| !matches(path));
         self.merges.retain(|path, _| !matches(path));
-        if self.last_merge_repo.as_deref().is_some_and(&matches) {
-            self.last_merge_repo = self.merges.keys().next().cloned();
+        if self.selected_merge_repo.as_deref().is_some_and(&matches) {
+            self.selected_merge_repo = None;
         }
         if self.adopting.as_deref().is_some_and(&matches) {
             self.adopting = None;
@@ -296,8 +296,12 @@ impl Reducer {
                 self.failed_binds.insert(new_path.to_path_buf(), failed);
             }
             self.merges.retain(|path, _| !matches_old(path));
-            if self.last_merge_repo.as_deref().is_some_and(&matches_old) {
-                self.last_merge_repo = self.merges.keys().next().cloned();
+            if self
+                .selected_merge_repo
+                .as_deref()
+                .is_some_and(&matches_old)
+            {
+                self.selected_merge_repo = None;
             }
             self.snapshot
                 .rename_proposals

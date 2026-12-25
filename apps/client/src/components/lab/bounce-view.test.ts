@@ -87,4 +87,26 @@ describe("bounceView", () => {
       canUpload: true,
     });
   });
+
+  test("warns when idle and bypassed, and keeps active phase captions otherwise", () => {
+    expect(bounceView(null, false)).toMatchObject({
+      caption: "Print what you hear",
+      warning: false,
+    });
+    expect(bounceView(null, true)).toMatchObject({
+      caption: "Bypass is on. Turn off Bypass to print Lab settings.",
+      printed: 0,
+      failed: false,
+      warning: true,
+      running: null,
+      canUpload: false,
+    });
+    expect(
+      bounceView({ phase: "rendering", fraction: 0.25 }, true)
+    ).toMatchObject({
+      caption: "Rendering 25%",
+      warning: false,
+      running: "bounce",
+    });
+  });
 });

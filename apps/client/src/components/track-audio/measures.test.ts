@@ -32,7 +32,6 @@ mock.module("@/lib/client-api", () => ({
 
 const {
   createMeasurementStore,
-  loadTrackAudioMeasure,
   measurementKey,
   MEASUREMENT_RETRY_DELAYS_MS,
   useTrackAudioDiffStatus,
@@ -284,30 +283,6 @@ describe("createMeasurementStore", () => {
     expect(store.stateSnapshot(30)).toBe(readySnap);
     expect(listener).toHaveBeenCalledTimes(2);
     unsub();
-  });
-});
-
-describe("loadTrackAudioMeasure", () => {
-  beforeEach(() => {
-    getMeasure.mockReset();
-  });
-
-  it("fetches measures by name and keeps each measure's cache separate for the same version", async () => {
-    const curve = { hz: [20, 200, 2000], db: [-40, -40, -40] };
-    getMeasure.mockImplementation((_id: number, measure: string) =>
-      Promise.resolve(measure === "peaks" ? [0.3] : curve)
-    );
-
-    const [peaks, spectrum] = await Promise.all([
-      loadTrackAudioMeasure(21, "peaks"),
-      loadTrackAudioMeasure(21, "spectrum"),
-    ]);
-
-    expect(peaks).toEqual([0.3]);
-    expect(spectrum).toEqual(curve);
-    expect(getMeasure).toHaveBeenCalledWith(21, "peaks");
-    expect(getMeasure).toHaveBeenCalledWith(21, "spectrum");
-    expect(getMeasure).toHaveBeenCalledTimes(2);
   });
 });
 

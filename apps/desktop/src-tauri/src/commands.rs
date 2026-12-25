@@ -343,6 +343,18 @@ pub fn start_rebase(core: Shared, branch: String) -> Answer {
     core.start_rebase(&branch)
 }
 
+/// Opens a repo's paused conflict in the panel on demand.
+#[tauri::command(async)]
+pub fn open_merge_conflict(core: Shared, repo: String) -> Answer {
+    core.open_merge_conflict(&repo)
+}
+
+/// Leaves an explicitly opened paused conflict screen without aborting the conflict.
+#[tauri::command(async)]
+pub fn close_merge_conflict(core: Shared) -> Answer {
+    core.close_merge_conflict()
+}
+
 /// Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase.
 #[tauri::command(async)]
 pub fn pick_merge_conflict(core: Shared, key: String, pick: dit_core::TrackPick) -> Answer {

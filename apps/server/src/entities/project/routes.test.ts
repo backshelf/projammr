@@ -6,6 +6,10 @@ import { app } from "../../app.js";
 import { db } from "../../db/index.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
 import { getJob } from "../../db/queries/jobs.js";
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+} from "../../db/queries/pagination.js";
 import { withProjectPolicyForTest } from "../../db/queries/project-policy.js";
 import { MAX_SEARCH_LIMIT } from "../../db/queries/search.js";
 import { recordRevisions } from "../../db/queries/saves.js";
@@ -502,6 +506,136 @@ describe("projects", () => {
       await request("owner", `/projects/${suite.projectId}/sessions`)
     ).json()) as { id: number }[];
     expect(scanned.map((s) => s.id)).toContain(shelvedSession.id);
+  });
+
+  it("paginates, clamps, orders deterministically, and marks GET /projects/:id/sessions deprecated", async () => {
+    requireProject();
+    const other = await throwawayProject("PaginatedSessions");
+    const priorities = await levelIds(other.id, other.owner);
+    const priorityId = Object.values(priorities)[0]!;
+
+    // Seed more than MAX_PAGE_SIZE (200) sessions so default bounding (50) and
+    // max clamping (200) are both exercised directly against returned row counts.
+    // Give rows 0..4 identical updatedAt timestamps to pin the id ASC tiebreaker.
+    const totalSeeded = MAX_PAGE_SIZE + 5;
+    const baseMs = Date.UTC(2026, 0, 1, 0, 0, 0);
+    const tiedMs = baseMs + totalSeeded * 1000;
+    const inserted = await db
+      .insert(sessions)
+      .values(
+        Array.from({ length: totalSeeded }, (_, i) => {
+          const ts = new Date(i < 5 ? tiedMs : baseMs + i * 1000);
+          return {
+            name: `Session ${String(i).padStart(3, "0")}`,
+            daw: "ableton",
+            projectId: other.id,
+            priorityId,
+            createdAt: ts,
+            updatedAt: ts,
+          };
+        })
+      )
+      .returning({ id: sessions.id, updatedAt: sessions.updatedAt });
+
+    const expectedIds = [...inserted]
+      .sort((a, b) => {
+        const diff = b.updatedAt.getTime() - a.updatedAt.getTime();
+        return diff !== 0 ? diff : a.id - b.id;
+      })
+      .map((s) => s.id);
+
+    // Default unparameterized request is bounded to DEFAULT_PAGE_SIZE (50),
+    // ordered by updatedAt DESC, id ASC, and carries deprecation headers.
+    const defaultRes = await requestAs(
+      other.owner,
+      `/projects/${other.id}/sessions`
+    );
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.headers.get("deprecation")).toBe("true");
+    expect(defaultRes.headers.get("link")).toBe(
+      `</api/projects/${other.id}/sessions/paginated>; rel="successor-version"`
+    );
+    const page1Default = (await defaultRes.json()) as { id: number }[];
+    expect(page1Default).toHaveLength(DEFAULT_PAGE_SIZE);
+    expect(page1Default.map((s) => s.id)).toEqual(
+      expectedIds.slice(0, DEFAULT_PAGE_SIZE)
+    );
+
+    // Page 2 with default pageSize is disjoint from page 1 and follows the same order.
+    const page2DefaultRes = await requestAs(
+      other.owner,
+      `/projects/${other.id}/sessions?page=2`
+    );
+    expect(page2DefaultRes.status).toBe(200);
+    const page2Default = (await page2DefaultRes.json()) as { id: number }[];
+    expect(page2Default).toHaveLength(DEFAULT_PAGE_SIZE);
+    expect(page2Default.map((s) => s.id)).toEqual(
+      expectedIds.slice(DEFAULT_PAGE_SIZE, DEFAULT_PAGE_SIZE * 2)
+    );
+    const page1Ids = new Set(page1Default.map((s) => s.id));
+    expect(page2Default.every((s) => !page1Ids.has(s.id))).toBe(true);
+
+    // Explicit pageSize is honored and consecutive pages are disjoint.
+    const customPage1 = (await (
+      await requestAs(
+        other.owner,
+        `/projects/${other.id}/sessions?page=1&pageSize=20`
+      )
+    ).json()) as { id: number }[];
+    const customPage2 = (await (
+      await requestAs(
+        other.owner,
+        `/projects/${other.id}/sessions?page=2&pageSize=20`
+      )
+    ).json()) as { id: number }[];
+    expect(customPage1.map((s) => s.id)).toEqual(expectedIds.slice(0, 20));
+    expect(customPage2.map((s) => s.id)).toEqual(expectedIds.slice(20, 40));
+
+    // Oversized pageSize is clamped to MAX_PAGE_SIZE (200), not rejected.
+    const clampedPage1Res = await requestAs(
+      other.owner,
+      `/projects/${other.id}/sessions?page=1&pageSize=${MAX_PAGE_SIZE + 500}`
+    );
+    expect(clampedPage1Res.status).toBe(200);
+    const clampedPage1 = (await clampedPage1Res.json()) as { id: number }[];
+    expect(clampedPage1).toHaveLength(MAX_PAGE_SIZE);
+    expect(clampedPage1.map((s) => s.id)).toEqual(
+      expectedIds.slice(0, MAX_PAGE_SIZE)
+    );
+
+    const clampedPage2 = (await (
+      await requestAs(
+        other.owner,
+        `/projects/${other.id}/sessions?page=2&pageSize=${MAX_PAGE_SIZE + 500}`
+      )
+    ).json()) as { id: number }[];
+    expect(clampedPage2).toHaveLength(totalSeeded - MAX_PAGE_SIZE);
+    expect(clampedPage2.map((s) => s.id)).toEqual(
+      expectedIds.slice(MAX_PAGE_SIZE)
+    );
+
+    // Invalid pagination query params are rejected with HTTP 400.
+    for (const query of [
+      "page=0",
+      "page=-1",
+      "page=abc",
+      "pageSize=0",
+      "pageSize=-5",
+      "pageSize=1.5",
+    ]) {
+      const invalidRes = await requestAs(
+        other.owner,
+        `/projects/${other.id}/sessions?${query}`
+      );
+      expect(invalidRes.status).toBe(400);
+    }
+
+    // Viewer authorization floor is preserved on the deprecated route.
+    await expectAccess("GET", `/projects/${suite.projectId}/sessions`, {
+      viewer: 200,
+      editor: 200,
+      owner: 200,
+    });
   });
 
   it("404s a project that does not exist", async () => {

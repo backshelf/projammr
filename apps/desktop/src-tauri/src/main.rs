@@ -207,6 +207,8 @@ fn main() {
             commands::switch_branch,
             commands::start_merge,
             commands::start_rebase,
+            commands::open_merge_conflict,
+            commands::close_merge_conflict,
             commands::pick_merge_conflict,
             commands::continue_merge,
             commands::abort_merge,

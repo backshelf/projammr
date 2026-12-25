@@ -272,6 +272,14 @@
       },
       "lastActiveAt": 1760000000000,
       "webPath": "/session/812",
+      "pausedConflict": {
+        "mode": "rebase",
+        "set": "science123",
+        "targetBranch": "alt-mix",
+        "sourceBranch": "main",
+        "resolved": 1,
+        "total": 1
+      },
       "bound": true,
       "failedBind": null
     },
@@ -283,6 +291,7 @@
       "lastCommit": null,
       "lastActiveAt": null,
       "webPath": null,
+      "pausedConflict": null,
       "bound": false,
       "failedBind": null
     }

@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type JSX } from "react";
 import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
+import { useAppearance } from "@workspace/ui/lib/appearance";
 
+import { setStoredAmbient } from "../ambient";
 import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
 import type { Platform, Snapshot } from "../ipc";
@@ -15,7 +17,7 @@ import { useSetting } from "./use-setting";
 
 const SAVED_MS = 2000;
 
-/** General settings tab: connected instance, machine name, autostart, global shortcut, and CLI link. */
+/** General settings tab: connected instance, machine name, autostart, ambient motion, global shortcut, and CLI link. */
 export function GeneralTab({
   snapshot,
   platform,
@@ -36,6 +38,7 @@ export function GeneralTab({
         registered={snapshot.machine.name}
       />
       <AutostartSetting autostart={settings.autostart} />
+      <AmbientMotionSetting />
       <ShortcutSetting
         shortcut={settings.shortcut}
         error={settings.shortcutError}
@@ -178,6 +181,30 @@ function AutostartSetting({ autostart }: { autostart: boolean }): JSX.Element {
         />
       }
       error={error}
+    />
+  );
+}
+
+function AmbientMotionSetting(): JSX.Element {
+  const id = useId();
+  const ambient = useAppearance("ambient");
+
+  return (
+    <SettingRow
+      id={id}
+      label="Ambient motion"
+      labelFor={`${id}-switch`}
+      description="Drift the cover colour behind the open set. Off stops the drift and nothing else."
+      control={
+        <Switch
+          id={`${id}-switch`}
+          checked={ambient !== "off"}
+          onCheckedChange={(checked) =>
+            setStoredAmbient(checked ? "on" : "off")
+          }
+          aria-describedby={`${id}-description`}
+        />
+      }
     />
   );
 }

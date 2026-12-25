@@ -342,4 +342,24 @@ describe("TrackAudioDialog pending selections and partial unlink sync", () => {
     const desktopFilter = screen.getByPlaceholderText("Filter by filename");
     expect(document.activeElement).toBe(desktopFilter);
   });
+
+  it("stacks metadata below the filename below sm while preserving sm+ row layout and delete touch halo", async () => {
+    await renderDialog();
+
+    const filename = screen.getByText("bounce.wav");
+    expect(filename.className).toContain("min-w-0");
+    expect(filename.className).toContain("truncate");
+    expect(filename.className).toContain("sm:flex-1");
+
+    const rowContent = filename.parentElement!;
+    expect(rowContent.className).toContain("flex-col");
+    expect(rowContent.className).toContain("sm:flex-row");
+    expect(rowContent.className).toContain("min-w-0");
+
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete bounce.wav",
+    });
+    expect(deleteButton.getAttribute("data-size")).toBe("icon-sm");
+    expect(deleteButton.className).toContain("coarse:after:-inset-2.5");
+  });
 });

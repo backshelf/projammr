@@ -210,14 +210,13 @@ function Sidebar({
       data-side={side}
       data-slot="sidebar"
     >
-      {/* This is what handles the sidebar gap on desktop. The one layout
-          transition the shell allows: the gap is what makes the canvas
-          reflow around the collapsed rail, and it only runs once, on a
-          user-initiated collapse. */}
+      {/* Reserves the desktop sidebar track. Snaps width in one layout pass so
+          the main canvas never reflows per frame while the fixed sidebar panel
+          slides on the compositor. */}
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent motion-settle transition-[width]",
+          "relative w-(--sidebar-width) bg-transparent",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -229,8 +228,7 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          // The offcanvas collapse is the one layout transition on the gap
-          // above; the column itself only ever moves on the compositor.
+          // The column itself moves strictly on the compositor via translate-x.
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) motion-move duration-(--dur-settle) data-[side=left]:left-0 group-data-[collapsible=offcanvas]:data-[side=left]:-translate-x-full data-[side=right]:right-0 group-data-[collapsible=offcanvas]:data-[side=right]:translate-x-full md:flex",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
