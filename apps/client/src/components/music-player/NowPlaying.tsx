@@ -3,6 +3,7 @@
 import { NOW_PLAYING_SCOPE } from "@/components/commands/define";
 import { useCommandScope } from "@/components/commands/provider";
 import { ArtField } from "@/components/music-player/ArtField";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import { CoverMorph } from "@/components/music-player/CoverMorph";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { CurrentTrackRow } from "@/components/music-player/CurrentTrackRow";
@@ -767,17 +768,7 @@ export default function NowPlaying() {
             <>
               <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
                 {failed ? (
-                  <div
-                    role={"alert"}
-                    className={
-                      "flex items-center justify-between gap-3 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-3 py-2 font-mono text-micro text-danger"
-                    }
-                  >
-                    <span>This audio can&apos;t be played right now.</span>
-                    <Button variant={"outline"} size={"sm"} onClick={retry}>
-                      Retry
-                    </Button>
-                  </div>
+                  <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
                 ) : (
                   <Scrub
                     size={"full"}

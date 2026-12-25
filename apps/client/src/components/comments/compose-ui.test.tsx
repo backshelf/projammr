@@ -9,6 +9,7 @@ describe("Stamp", () => {
     render(<Stamp>At 0:42</Stamp>);
     const stamp = screen.getByRole("button", { name: "At 0:42" });
     expect(stamp.className).toContain("relative");
+    expect(stamp.className).toContain("focus-visible:focus-ring");
     expect(stamp.className).toContain("coarse:after:-inset-y-3.5");
   });
 });

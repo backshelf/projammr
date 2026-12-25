@@ -15,13 +15,11 @@ import type { BulkSelection } from "@/entities/api";
 import type { Status } from "@workspace/api/api";
 import type { SettingsValues } from "@workspace/settings";
 
-import type { CellRef } from "./cell-interaction";
 import type { DataTableInstance, useAppTable } from "./data-table-hook";
 import type { CellValue, DataTableProps } from "./generic-table-types";
 import type { Section, sectionDrillIn } from "./group-sections";
 import type { DraftState } from "./parts/Draft";
 import type { RowMenuRequest } from "./RowActions";
-import type { useCellGrid } from "./use-cell-grid";
 import type { LoadedStatus } from "./use-loaded-window";
 import type { useRowCursor } from "./use-row-cursor";
 import type { useTableUrlState } from "./use-table-url-state";
@@ -146,13 +144,10 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   setSelectMode: Dispatch<SetStateAction<boolean>>;
   /** Leaves select mode and drops the selection it made. */
   exitSelectMode: () => void;
-  /**
-   * The cell grid's stable wiring: keyboard/paste handlers, cell prop builders,
-   * and inline editor renderers. Volatile cell selection and editing state sit
-   * in `DataTableStateValue` instead so rows only re-render when their own cell
-   * state changes.
-   */
-  cellGrid: ReturnType<typeof useCellGrid<TData>>["config"];
+  /** Columns the desktop cell grid can navigate to. */
+  selectableColumnIds: Set<string>;
+  /** Populated by `GridTable` while mounted so row hotkeys can open cells. */
+  openCellRef: RefObject<((rowKey: string, columnId: string) => void) | null>;
   /** The grid wrapper's element, which the cell grid and the row cursor read. */
   gridRef: RefObject<HTMLDivElement | null>;
   /** The wrapper's pointer and focus handlers, which feed the row cursor. */
@@ -194,10 +189,8 @@ export type DataTableStateValue<TData extends RowData> = {
   urlState: ReturnType<typeof useTableUrlState>;
   /** Active cell selection ranges in the grid. */
   cellSelection: CellSelectionState;
-  /** The cell currently open in an inline editor, if any. */
-  editingCell: CellRef | null;
-  /** The character that seeded the active inline editor, if any. */
-  editSeed: { cell: CellRef; seed: string } | null;
+  /** Whether DOM focus is currently inside the desktop grid wrapper. */
+  focusInGrid: boolean;
   /** The top-level row the keyboard cursor is on, by row id. */
   cursorRowId: string | null;
   peekId: number | null;

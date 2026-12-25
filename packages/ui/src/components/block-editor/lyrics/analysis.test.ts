@@ -27,7 +27,7 @@ import {
 } from "./analysis";
 import type { LyricsDictionary, WordAnalysis } from "./context";
 import { lyricsSchema } from "./schema";
-import { lastWord, words } from "./text";
+import { words } from "./text";
 
 type LyricsBlock = (typeof lyricsSchema)["PartialBlock"];
 
@@ -81,7 +81,7 @@ const withHardBreak = (): Node => {
 };
 
 describe("lyrics analysis", () => {
-  it("tokenizes words with apostrophes, curly quotes, hyphens, and lastWord", () => {
+  it("tokenizes words with apostrophes, curly quotes, and hyphens", () => {
     expect(words("Don't stop, believin'")).toEqual([
       "Don't",
       "stop",
@@ -90,8 +90,6 @@ describe("lyrics analysis", () => {
     expect(words("a well-worn coat")).toEqual(["a", "well-worn", "coat"]);
     expect(words("don’t")).toEqual(["don't"]);
     expect(words("café naïve über")).toEqual(["café", "naïve", "über"]);
-    expect(lastWord("Don't stop, believin'")).toBe("believin'");
-    expect(lastWord("  —  ")).toBeNull();
   });
 
   it("readLines computes syllables, unknowns, estimates, rhyme keys, lastWordRange, and sections", () => {

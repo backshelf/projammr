@@ -4813,6 +4813,8 @@
           "Projects"
         ],
         "summary": "Get sessions in a project",
+        "description": "Get sessions in a project. Deprecated: use GET /api/projects/{id}/sessions/paginated instead.",
+        "deprecated": true,
         "responses": {
           "200": {
             "description": "Sessions fetched successfully",
@@ -5608,6 +5610,26 @@
               "pattern": "^\\d+$"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
           }
         ]
       }
@@ -30496,6 +30518,11 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "otherSessions": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
@@ -30503,7 +30530,8 @@
                           "kind",
                           "status",
                           "held",
-                          "object"
+                          "object",
+                          "otherSessions"
                         ],
                         "additionalProperties": false
                       }

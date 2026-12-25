@@ -18,10 +18,6 @@ export function formatTruePeakValue(truePeakDb: number): string {
   return `${formatSignedDecimal(truePeakDb)} dB`;
 }
 
-export function formatTruePeak(truePeakDb: number): string {
-  return `TP ${formatTruePeakValue(truePeakDb)}`;
-}
-
 /**
  * How much of a collection's loudness scan is done. `total` counts only
  * tracks that have audio at all, so a collection with unfinished tracks

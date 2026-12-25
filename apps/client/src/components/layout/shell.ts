@@ -30,7 +30,6 @@ export const CANVAS = [
   // (a track's audio strips) spill over the first section.
   "grid-cols-[minmax(0,1fr)_var(--rail)] grid-rows-[max-content_1fr]",
   "[grid-template-areas:'head_rail'_'body_rail']",
-  "motion-move duration-(--dur-settle)",
   "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)_0px]",
   // Below the layout breakpoint the rail leaves its column and sits between
   // the title and the content, where the status and the property editors are

@@ -7,8 +7,8 @@ use dit_projammr::daemon::renders::RenderState;
 
 use super::*;
 use crate::snapshot::{
-    AdoptOffer, AdoptProjectsState, AdoptingState, AuthState, HubProject, Permissions, PushPhase,
-    PushProgress, PushState, ScriptState,
+    AdoptOffer, AdoptProjectsState, AdoptingState, AuthState, HubProject, MergeMode, Permissions,
+    PushPhase, PushProgress, PushState, ScriptState,
 };
 
 /// A repo that answers with whatever the test last set: the set's readout, the repo's facts, the folder's.
@@ -19,6 +19,8 @@ struct Fake(
     Mutex<FolderFacts>,
     /// How long each audio file plays, and how many times a length was asked for.
     Mutex<(HashMap<PathBuf, u64>, usize)>,
+    /// Paused merge/rebase states keyed by repo path.
+    Mutex<HashMap<PathBuf, MergeConflictSnapshot>>,
 );
 
 impl Readout for Fake {
@@ -42,6 +44,10 @@ impl Readout for Fake {
         let mut lengths = self.3.lock().unwrap();
         lengths.1 += 1;
         lengths.0.get(file).copied()
+    }
+
+    fn merge_state(&self, repo: &Path) -> Option<MergeConflictSnapshot> {
+        self.4.lock().unwrap().get(repo).cloned()
     }
 }
 
@@ -640,6 +646,68 @@ fn a_repo_bound_on_another_instance_has_no_link_and_asks_for_no_projects() {
 
     assert_eq!(reducer.snapshot().repos[0].web_path, None);
     assert!(!reducer.needs_projects());
+}
+
+#[test]
+fn failed_bind_is_recorded_on_repo_row_and_cleared_when_repo_binds() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    reducer.set_auth(Auth {
+        state: AuthState::SignedIn,
+        host: Some("https://projammr.example".to_string()),
+        pending: None,
+    });
+    reducer.apply(&DaemonEvent::RepoTracked { repo: repo() });
+    assert!(!reducer.snapshot().repos[0].bound);
+    assert_eq!(reducer.snapshot().repos[0].failed_bind, None);
+
+    reducer.record_failed_bind(&repo(), "Summer EP".to_string(), "offline".to_string());
+    assert!(!reducer.snapshot().repos[0].bound);
+    assert_eq!(
+        reducer.snapshot().repos[0].failed_bind,
+        Some(crate::snapshot::FailedBind {
+            project: "Summer EP".to_string(),
+            message: "offline".to_string(),
+        })
+    );
+
+    *fake.1.lock().unwrap() = RepoFacts {
+        hub: Some(HubRepo {
+            instance: "https://projammr.example".to_string(),
+            repo_id: 9,
+        }),
+        ..RepoFacts::default()
+    };
+    reducer.repo_bound(&repo());
+    assert!(reducer.snapshot().repos[0].bound);
+    assert_eq!(reducer.snapshot().repos[0].failed_bind, None);
+}
+
+#[test]
+fn remove_repo_and_relocate_repo_update_snapshot_rows() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    let old = PathBuf::from("/Volumes/SSD/Old Project");
+    let moved = PathBuf::from("/Volumes/SSD2/Moved Project");
+
+    reducer.apply(&DaemonEvent::RepoUnreachable {
+        repo: old.clone(),
+        message: "No such file or directory".to_string(),
+    });
+    assert_eq!(reducer.snapshot().repos.len(), 1);
+    assert!(reducer.snapshot().repos[0].unreachable.is_some());
+
+    reducer.relocate_repo(&old, &moved);
+    assert_eq!(reducer.snapshot().repos.len(), 1);
+    assert_eq!(
+        reducer.snapshot().repos[0].path,
+        moved.display().to_string()
+    );
+    assert_eq!(reducer.snapshot().repos[0].name, "Moved Project");
+    assert_eq!(reducer.snapshot().repos[0].unreachable, None);
+
+    reducer.remove_repo(&moved);
+    assert!(reducer.snapshot().repos.is_empty());
 }
 
 #[test]
@@ -1889,4 +1957,153 @@ fn retry_repos_collects_failed_and_waiting_repos_and_bar_shows_alerts_when_live_
     assert!(reducer.retry_repos().is_empty());
     assert_eq!(reducer.snapshot().bar_title, "");
     assert_eq!(reducer.snapshot().label(), "dit");
+}
+
+fn sample_merge(repo_path: &Path, set: &str) -> MergeConflictSnapshot {
+    use dit_core::{TrackConflict, TrackPick, TrackSideSummary};
+    let mut picks = BTreeMap::new();
+    picks.insert("track:MidiTrack:2".to_string(), TrackPick::Ours);
+    MergeConflictSnapshot {
+        mode: MergeMode::Merge,
+        repo: repo_path.display().to_string(),
+        set: set.to_string(),
+        target_branch: "main".to_string(),
+        source_branch: "ambient-mix".to_string(),
+        target_file: repo_path.join(format!("{set}.als")).display().to_string(),
+        target_open_in_live: false,
+        conflicts: vec![
+            TrackConflict {
+                key: "track:MidiTrack:2".to_string(),
+                track_id: Some(2),
+                name: "Lead Synth".to_string(),
+                kind: "midi".to_string(),
+                ours: TrackSideSummary {
+                    name: "Lead Synth".to_string(),
+                    kind: "midi".to_string(),
+                    devices: vec!["Wavetable".to_string()],
+                    color: None,
+                    deleted: false,
+                },
+                theirs: TrackSideSummary {
+                    name: "Lead Synth".to_string(),
+                    kind: "midi".to_string(),
+                    devices: vec!["Operator".to_string()],
+                    color: None,
+                    deleted: false,
+                },
+                ours_diff: None,
+                theirs_diff: None,
+            },
+            TrackConflict {
+                key: "track:AudioTrack:1".to_string(),
+                track_id: Some(1),
+                name: "Drum Bus".to_string(),
+                kind: "audio".to_string(),
+                ours: TrackSideSummary {
+                    name: "Drum Bus".to_string(),
+                    kind: "audio".to_string(),
+                    devices: vec!["Glue Compressor".to_string()],
+                    color: None,
+                    deleted: false,
+                },
+                theirs: TrackSideSummary {
+                    name: "Drum Bus".to_string(),
+                    kind: "audio".to_string(),
+                    devices: vec!["Drum Buss".to_string()],
+                    color: None,
+                    deleted: false,
+                },
+                ours_diff: None,
+                theirs_diff: None,
+            },
+        ],
+        picks,
+        step: None,
+    }
+}
+
+#[test]
+fn merge_conflict_is_scoped_to_focused_repo_and_exposed_on_repo_row() {
+    let fake = Arc::new(Fake::default());
+    let conflicted = repo();
+    let other = PathBuf::from("/Music/other Project");
+    fake.4
+        .lock()
+        .unwrap()
+        .insert(conflicted.clone(), sample_merge(&conflicted, "science123"));
+
+    let mut reducer = reducer_with(&fake);
+    reducer.apply(&DaemonEvent::RepoTracked {
+        repo: conflicted.clone(),
+    });
+    reducer.apply(&DaemonEvent::RepoTracked {
+        repo: other.clone(),
+    });
+
+    // With no set focused, snapshot.merge stays None while RepoRow exposes paused_conflict.
+    assert_eq!(reducer.snapshot().merge, None);
+    let conflicted_row = reducer
+        .snapshot()
+        .repos
+        .iter()
+        .find(|row| row.path == conflicted.display().to_string())
+        .unwrap();
+    assert_eq!(
+        conflicted_row.paused_conflict,
+        Some(PausedConflict {
+            mode: MergeMode::Merge,
+            set: "science123".to_string(),
+            target_branch: "main".to_string(),
+            source_branch: "ambient-mix".to_string(),
+            resolved: 1,
+            total: 2,
+        })
+    );
+    let other_row = reducer
+        .snapshot()
+        .repos
+        .iter()
+        .find(|row| row.path == other.display().to_string())
+        .unwrap();
+    assert_eq!(other_row.paused_conflict, None);
+
+    // Opening an unrelated set keeps snapshot.merge None so the producer is never locked out.
+    let other_open = OpenSetInfo {
+        path: other.join("other.als"),
+        signal: Signal::Script,
+        repo: Some(other.clone()),
+        set_id: Some("other1".to_string()),
+        branch: Some("main".to_string()),
+        untracked: None,
+    };
+    reducer.apply(&DaemonEvent::OpenSet(Some(other_open.clone())));
+    assert_eq!(reducer.snapshot().merge, None);
+
+    // Focusing the conflicted repo populates snapshot.merge with target_open_in_live = true.
+    reducer.apply(&DaemonEvent::OpenSet(Some(open_info())));
+    let active = reducer.snapshot().merge.as_ref().unwrap();
+    assert_eq!(active.repo, conflicted.display().to_string());
+    assert!(active.target_open_in_live);
+
+    // Closing the conflicted set in Live keeps snapshot.merge open with target_open_in_live = false.
+    reducer.apply(&DaemonEvent::OpenSet(None));
+    let after_close = reducer.snapshot().merge.as_ref().unwrap();
+    assert_eq!(after_close.repo, conflicted.display().to_string());
+    assert!(!after_close.target_open_in_live);
+
+    // Switching to an unrelated set clears the kept selection and shows that set normally.
+    reducer.apply(&DaemonEvent::OpenSet(Some(other_open)));
+    assert_eq!(reducer.snapshot().merge, None);
+
+    // Opening a paused conflict on demand from Repos populates snapshot.merge, and clearing leaves it.
+    reducer.select_merge(&conflicted).unwrap();
+    assert_eq!(
+        reducer.snapshot().merge.as_ref().map(|m| m.repo.as_str()),
+        Some(conflicted.display().to_string().as_str())
+    );
+    reducer.clear_selected_merge();
+    assert_eq!(reducer.snapshot().merge, None);
+
+    // Selecting a repo with no paused conflict returns an error.
+    assert!(reducer.select_merge(&other).is_err());
 }
