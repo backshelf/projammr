@@ -58,7 +58,6 @@ import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { SharingRail } from "@/components/sharing/SharingRail";
 import { StatusDropdown } from "@/components/status/StatusDropdown";
 import { DetectedMeta } from "@/components/track-audio/DetectedMeta";
-
 import { TrackAudioSection } from "@/components/track-audio/TrackAudioSection";
 import { PinButton } from "@/components/pins/PinButton";
 import { TrackVersionsProvider } from "@/components/track-audio/VersionUploads";
