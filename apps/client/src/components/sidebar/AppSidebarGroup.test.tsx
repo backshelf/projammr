@@ -477,6 +477,25 @@ describe("AppSidebarGroup", () => {
     expect(screen.getByText("3 unassigned")).toBeTruthy();
   });
 
+  it("shows the notebook alone for a project that is gone or closed to the reader", async () => {
+    setViewportWidth(1280);
+    const gone = () => errorResponse(404, "Not found");
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}": gone,
+        "/api/projects/{id}/collections/summary": gone,
+        "/api/projects/{id}/tracks/summary": gone,
+        "/api/projects/{id}/statuses": gone,
+      })
+    );
+
+    renderSidebarGroup(7);
+
+    expect(await screen.findByText("Verse 1")).toBeTruthy();
+    expect(screen.queryAllByRole("alert")).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Collections" })).toBeNull();
+  });
+
   it("isolates a collections 500 error inside Collections with Try again while keeping sibling sections and header links", async () => {
     setViewportWidth(1280);
     let failCollections = true;

@@ -31,10 +31,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lists export to CSV and a project's whole catalogue to a zip. Tracks and collections can be duplicated.
 - A Connect dit page with the installer for your computer, and help for a forgotten password wherever you sign in.
 - Your account shows the AI assistants you have let in and disconnects them.
+- A set can be renamed, moved to another track or unlinked from its page, with Undo, and its page opens from every link
+  to it.
+- Repositories say which tracks their sets are on, how many samples are not stored, and what storing them would take.
 - Installing the app on a phone, step by step, and a phone layout that holds when the phone is turned on its side.
 
 ### Changed
 
+- An Ableton file is called a set and a bounce on a track a version everywhere in the app, in dit and in the guides. The
+  API keeps `session` and `track-audio`.
+- Samples a set cannot find are listed first, with what to do about them, and the files Live ships with count as library
+  samples.
 - An invited person joins the project as soon as they sign in or register, with no separate step to accept.
 - A guest on a share link only gives a name to comment.
 - Share links leave the team's own comments out unless you turn them on. This includes links made before.
@@ -51,6 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Dates are stored in UTC whatever time zone the server runs in. Dates saved before by a server in another zone stay as
   they were.
+- A project you cannot open no longer fills the sidebar with loading errors.
 - Two people editing a note no longer lose text: a conflict keeps both and asks which to use.
 
 ## [1.0.0] - 2026-11-27

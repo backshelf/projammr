@@ -34,7 +34,8 @@ import {
 type LoadedSidebarData =
   | {
       kind: "workspace";
-      projectId: null;
+      /** Null with no project; a number for one that is gone or closed to the reader. */
+      projectId: number | null;
       notes: NoteSummary[] | ActionError;
     }
   | {
@@ -52,9 +53,11 @@ type LoadedSidebarData =
       hasSets: boolean;
     };
 
-function isUnauthorized(value: unknown): boolean {
-  return isActionError(value) && value.status === 401;
+function failedWith(value: unknown, status: number): boolean {
+  return isActionError(value) && value.status === status;
 }
+
+const isUnauthorized = (value: unknown) => failedWith(value, 401);
 
 async function safeGet<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
@@ -204,6 +207,17 @@ export function SidebarDataProvider({
         isUnauthorized(allNotes)
       ) {
         router.replace("/auth/recover");
+        return;
+      }
+
+      // The page says the project is not found; its lists would only say they
+      // failed, and trying again cannot help.
+      if (failedWith(project, 404)) {
+        setState({
+          kind: "workspace",
+          projectId: activeProjectId,
+          notes: allNotes,
+        });
         return;
       }
 
