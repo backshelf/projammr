@@ -1780,10 +1780,9 @@ and the kind's `Editor` reads it once on mount. Navigable columns default to the
 `editableCells` _prop_, before role gating, so a viewer navigates and copies a grid whose every entry mode is
 `"none"` and whose paste plans no saves. `draftFieldsFrom` silently
 skips an id with no config in `editableCells` unless `extras` names it, in which case the extra takes that
-id's place in the list. The identity column (`title`, `name`) is a link, and outside the link the cell takes a rename where the table saves edits: `useCellGrid`'s `titleColumnId` makes it an `editor` cell (Enter, F2, a double or second click; Enter on the link follows it) that a typed letter and a paste leave alone, without an `editableCells` entry: `TitleCell` wraps
+id's place in the list. The identity column (`title`, `name`) is a link first: `TitleCell` wraps
 the thumb and the title in one `AppLink`, the trailing slot (marks, play affordance) sits outside it, and the
-column is not in `editableCells`, so its entry mode is `"none"`. A click on its padding selects the cell and
-opens nothing; renaming is a row action. Because it is not editable, each entity table declares its draft
+column is not in `editableCells`. Where the table saves edits, the cell beside the link takes a rename: `useCellGrid`'s `titleColumnId` makes it an `editor` cell (Enter, F2, a double or second click), while Enter on the link follows it, a typed letter stays a row hotkey and a paste skips it. Because it has no `editableCells` entry, each entity table declares its draft
 input through `draftFieldsFrom`'s `extras` and passes `navigableColumns` from `navigableColumnIds(columns,
 editableCells, identityId)`, the editable columns plus the identity column in column order. A column's id is not always the field it saves (`status` saves
 `statusId`). Phone cards pick their fields from `toPeekRow().fields` by `PeekField.id`. The whole table system,
