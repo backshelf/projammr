@@ -11,6 +11,7 @@ import { setBindParamLimitForTest } from "../lib/chunk.js";
 import type { Actor, Caller } from "../test/fixtures.js";
 import { ENTITIES } from "./index.js";
 import { setupSuite } from "../test/fixtures.js";
+import { holdTransaction } from "../test/held-transaction.js";
 
 const sqlTextOf = ([first]: unknown[]): string =>
   typeof first === "string"
@@ -302,6 +303,69 @@ describe("bulk actions", () => {
     );
     expect(held).toEqual(["Dark", undefined, "Newer"]);
   });
+
+  it.each([
+    ["track", "priority"],
+    ["session", "priority"],
+    ["collection", "priority"],
+    ["track", "custom field"],
+    ["collection", "custom field"],
+  ] as const)(
+    "spares a %s whose newer %s lands while the undo waits to write",
+    async (kind, what) => {
+      requireProject();
+      const module = ENTITIES[kind];
+      const make = {
+        track: mkTrack,
+        session: async (name: string) => (await mkSession({ name })).id,
+        collection: mkCollection,
+      }[kind];
+      const send = async (id: number, body: Record<string, unknown>) => {
+        const res = await request("owner", `/${kind}s/bulk`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids: [id] },
+            ...body,
+          }),
+        });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+      const patches = async (): Promise<Record<string, unknown>[]> => {
+        const names = ["Low", "Medium", "High"];
+        if (what === "priority") {
+          const levels = await Promise.all(
+            names.map((name) => levelByName(suite.projectId!, name))
+          );
+          return levels.map((level) => ({ priorityId: level!.id }));
+        }
+        const field = await (
+          await request("owner", `/projects/${suite.projectId}/fields`, {
+            method: "POST",
+            body: JSON.stringify({ kind, name: "Undo race", type: "text" }),
+          })
+        ).json();
+        return names.map((name) => ({ fields: { [`cf_${field.id}`]: name } }));
+      };
+      const [was, set, newer] = await patches();
+
+      const id = await make(`Undo race ${what}`);
+      await send(id, { patch: was });
+      const { undo } = await send(id, { patch: set });
+      const [{ patch, expected }] = undo;
+
+      const held = await holdTransaction(async (tx) => {
+        await module.update(id, newer, tx);
+      });
+      const undone = send(id, { patch, expected });
+      await held.blocking();
+      await held.commit();
+
+      expect(await undone).toEqual({ updated: 0, undo: [] });
+      expect(await module.row(id)).toMatchObject(newer!);
+    }
+  );
 
   it("rejects a bulk patch from a viewer and an outsider", async () => {
     requireProject();

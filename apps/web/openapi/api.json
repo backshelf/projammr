@@ -13313,7 +13313,7 @@
           "Collections"
         ],
         "summary": "Apply one patch to many collections",
-        "description": "Apply one patch to many collections. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since.",
+        "description": "Apply one patch to many collections. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since; it answers no `undo` of its own.",
         "responses": {
           "200": {
             "description": "Collections updated",
@@ -19957,7 +19957,7 @@
           "Tracks"
         ],
         "summary": "Apply one patch to many tracks",
-        "description": "Apply one patch to many tracks. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since.",
+        "description": "Apply one patch to many tracks. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since; it answers no `undo` of its own.",
         "responses": {
           "200": {
             "description": "Tracks updated",
@@ -28764,7 +28764,7 @@
           "Sessions"
         ],
         "summary": "Apply one patch to many sessions",
-        "description": "Apply one patch to many sessions. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since.",
+        "description": "Apply one patch to many sessions. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. `projectId` scopes the write. With `expected`, a row that no longer holds every value it names is left alone and not counted, which is how an undo spares what has changed since; it answers no `undo` of its own.",
         "responses": {
           "200": {
             "description": "Sessions updated",

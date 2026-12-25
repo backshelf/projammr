@@ -161,8 +161,13 @@ export const track = defineEntity({
     patchSchema: withFieldWrites(editTrackSchema.partial()),
     page: getTracksPage,
     summaries: getTrackSummaries,
-    bulkUpdate: (projectId, selection, patch: Partial<NewTrack>, actorId) =>
-      bulkUpdateTracks(projectId, selection, patch, actorId),
+    bulkUpdate: (
+      projectId,
+      selection,
+      patch: Partial<NewTrack>,
+      actorId,
+      held
+    ) => bulkUpdateTracks(projectId, selection, patch, actorId, held),
     bulkDelete: bulkDeleteTracks,
     selectIds: selectTrackIds,
   }),

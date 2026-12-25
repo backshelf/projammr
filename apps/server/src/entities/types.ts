@@ -64,6 +64,17 @@ export type AttachmentJoin = {
 export type EntityRow = { id: number };
 
 /**
+ * Values a bulk write needs its rows to hold still. They are read by the write
+ * itself, `where` in the statement that locks the rows and `fields` under that
+ * lock, so a change cannot land between the look and the write.
+ */
+export type HeldValues = {
+  where: SQL | undefined;
+  /** Custom field values by `cf_<id>`, null for one the row must not hold. */
+  fields?: Record<string, unknown>;
+};
+
+/**
  * The project-scoped listing of one entity kind: the paginated page, the
  * summary list and the bulk writes the table's select-all drives. Absent on
  * the project module, which is what those listings are scoped to.
@@ -98,7 +109,8 @@ export interface EntityList {
     projectId: number,
     selection: BulkSelection,
     patch: unknown,
-    actorId: string
+    actorId: string,
+    held?: HeldValues
   ): Promise<{ updated: number }>;
   bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
   /** The ids a selection resolves to, ordered by id. Ids outside `projectId` are excluded silently. */

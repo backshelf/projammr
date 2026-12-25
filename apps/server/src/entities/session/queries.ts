@@ -67,6 +67,7 @@ import {
   withJoins,
 } from "../../db/queries/pagination.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
+import type { HeldValues } from "../types.js";
 import {
   type DefaultableLevel,
   priorityLevelColumns,
@@ -279,9 +280,11 @@ export async function getSessionRow(
  */
 export function updateSession(
   sessionId: number,
-  session: WithSamples<Partial<NewSession>>
+  session: WithSamples<Partial<NewSession>>,
+  existingTx?: Tx
 ): Promise<Session> {
-  return db.transaction((tx) => patchSession(tx, sessionId, session));
+  const run = (tx: Tx) => patchSession(tx, sessionId, session);
+  return existingTx ? run(existingTx) : db.transaction(run);
 }
 
 class RetryTrackLock extends Error {}
@@ -1203,15 +1206,19 @@ export async function bulkUpdateSessions(
   projectId: number,
   selection: BulkSelection,
   patch: Partial<NewSession>,
-  actorId: string
+  actorId: string,
+  held?: HeldValues
 ): Promise<{ updated: number }> {
   const safePatch = { ...patch };
   delete safePatch.main;
   delete safePatch.localFilepath;
-  const where = selectionScope(
-    sessions.id,
-    selection,
-    sessionsWhere(projectId, sessionSelectionFilters(selection))
+  const where = and(
+    selectionScope(
+      sessions.id,
+      selection,
+      sessionsWhere(projectId, sessionSelectionFilters(selection))
+    ),
+    held?.where
   );
   const { before, updated } = await db.transaction(async (tx) => {
     const targetTrackId = safePatch.trackId;

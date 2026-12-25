@@ -27,6 +27,7 @@ import {
 } from "../../db/queries/artwork.js";
 import { recordActivityDiffs } from "../../db/queries/activity.js";
 import { defaultStatusId } from "../../db/queries/statuses.js";
+import type { HeldValues } from "../types.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -1542,9 +1543,13 @@ export async function bulkUpdateTracks(
   projectId: number,
   selection: BulkSelection,
   patch: Partial<NewTrack>,
-  actorId: string
+  actorId: string,
+  held?: HeldValues
 ): Promise<{ updated: number }> {
-  const where = await trackSelectionWhere(projectId, selection);
+  const where = and(
+    await trackSelectionWhere(projectId, selection),
+    held?.where
+  );
   const before = await db.select().from(tracks).where(where);
   const beforeById = new Map(before.map((row) => [row.id, row]));
 

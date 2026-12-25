@@ -32,6 +32,7 @@ import {
   withArtwork,
 } from "../../db/queries/artwork.js";
 import { defaultStatusId } from "../../db/queries/statuses.js";
+import type { HeldValues } from "../types.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -1439,9 +1440,13 @@ export async function bulkUpdateCollections(
   projectId: number,
   selection: BulkSelection,
   patch: Partial<NewCollection>,
-  actorId: string
+  actorId: string,
+  held?: HeldValues
 ): Promise<{ updated: number }> {
-  const where = await collectionSelectionWhere(projectId, selection);
+  const where = and(
+    await collectionSelectionWhere(projectId, selection),
+    held?.where
+  );
   const before = await db.select().from(collections).where(where);
   const beforeById = new Map(before.map((row) => [row.id, row]));
 

@@ -82,8 +82,8 @@ export const session: EntityModule = defineEntity({
   row: getSessionRow,
   create: (data: WithSamples<DefaultableLevel<NewSession>>) =>
     createSession(data),
-  update: (id, patch: WithSamples<Partial<NewSession>>) =>
-    updateSession(id, patch),
+  update: (id, patch: WithSamples<Partial<NewSession>>, tx) =>
+    updateSession(id, patch, tx),
   remove: deleteSession,
   projectIdOfRow: projectIdOfScopedRow,
   assertWritable: async (body, projectId) => {
@@ -104,8 +104,13 @@ export const session: EntityModule = defineEntity({
       .partial(),
     page: getSessionsPage,
     summaries: getSessionSummaries,
-    bulkUpdate: (projectId, selection, patch: Partial<NewSession>, actorId) =>
-      bulkUpdateSessions(projectId, selection, patch, actorId),
+    bulkUpdate: (
+      projectId,
+      selection,
+      patch: Partial<NewSession>,
+      actorId,
+      held
+    ) => bulkUpdateSessions(projectId, selection, patch, actorId, held),
     bulkDelete: bulkDeleteSessions,
     selectIds: selectSessionIds,
   }),

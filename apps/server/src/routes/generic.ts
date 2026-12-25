@@ -34,7 +34,7 @@ import { isForeignKeyViolation } from "../db/unique-violation.js";
 import { labelSchema } from "../db/schema/labels.js";
 import { entityModules } from "../entities/index.js";
 import {
-  idsHolding,
+  heldValuesOf,
   labelsUndo,
   labelsUndoSchema,
   patchUndo,
@@ -131,7 +131,8 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
         "`all: true` plus the same filters the paginated list takes. " +
         "`projectId` scopes the write. With `expected`, a row that no " +
         "longer holds every value it names is left alone and not counted, " +
-        "which is how an undo spares what has changed since.",
+        "which is how an undo spares what has changed since; it answers no " +
+        "`undo` of its own.",
       { schema: bulkPatchedSchema, description: `${m.label}s updated` },
       400,
       404
@@ -149,19 +150,24 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       const { selection, patch, expected } = c.req.valid("json");
       const projectId = gatedProject(c);
       await m.assertWritable(patch, projectId);
-      let ids = await list.selectIds(projectId, selection);
-      if (expected !== undefined) {
-        ids = await idsHolding(m, projectId, ids, expected);
-        if (ids.length === 0) {
-          return respond(c, bulkPatchedSchema, { updated: 0, undo: [] });
-        }
-      }
-      const undo = await patchUndo(m, projectId, ids, patch);
+      const held =
+        expected === undefined
+          ? undefined
+          : await heldValuesOf(m, projectId, expected);
+      const undo = held
+        ? []
+        : await patchUndo(
+            m,
+            projectId,
+            await list.selectIds(projectId, selection),
+            patch
+          );
       const { updated } = await list.bulkUpdate(
         projectId,
-        expected === undefined ? selection : { ids },
+        selection,
         patch,
-        c.get("user").id
+        c.get("user").id,
+        held
       );
       return respond(c, bulkPatchedSchema, { updated, undo });
     }

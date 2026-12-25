@@ -1,4 +1,4 @@
-import { getColumns, inArray } from "drizzle-orm";
+import { and, getColumns, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { fieldType } from "../db/queries/custom-field-types.js";
@@ -12,7 +12,7 @@ import {
   type LabelTarget,
 } from "../db/queries/labels.js";
 import { bindParamLimit, chunk } from "../lib/chunk.js";
-import type { EntityModule } from "./types.js";
+import type { EntityModule, HeldValues } from "./types.js";
 
 /**
  * What a bulk write is about to overwrite, as the bulk writes that put it
@@ -20,7 +20,7 @@ import type { EntityModule } from "./types.js";
  * neither. Rows that go back to the same values share one entry.
  *
  * A patch's `expected` is what the write set, which its undo sends along so
- * that a row changed again since keeps the newer value ({@link idsHolding}).
+ * that a row changed again since keeps the newer value ({@link heldValuesOf}).
  * Labels need none: putting one back or taking one off again never touches
  * another, so nothing newer is lost.
  */
@@ -148,17 +148,23 @@ export async function patchUndo(
   );
 }
 
-/** Those of `ids` that still hold every value of `expected`. */
-export async function idsHolding(
+/** `expected`, a bulk patch, as what a row must still hold to be written. */
+export async function heldValuesOf(
   m: EntityModule,
   projectId: number,
-  ids: readonly number[],
   expected: unknown
-): Promise<number[]> {
-  const values = await writtenValues(m, projectId, expected);
-  return (await heldValues(m, ids, values))
-    .filter(([, held]) => sameValues(held, values))
-    .map(([id]) => id);
+): Promise<HeldValues> {
+  const { fields, ...columns } = await writtenValues(m, projectId, expected);
+  const known = getColumns(m.table);
+  return {
+    where: and(
+      ...Object.entries(columns).map(([name, value]) => {
+        const column = known[name]!;
+        return sql`${column} is not distinct from ${sql.param(value, column)}`;
+      })
+    ),
+    fields,
+  };
 }
 
 export async function labelsUndo(
