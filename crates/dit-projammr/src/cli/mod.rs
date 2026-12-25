@@ -15,8 +15,9 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dit_cli::commands::{open, resolve, working_files};
-use dit_cli::push::PushResult;
+use dit_cli::push::{PushResult, push_to_hub};
 use dit_cli::{CliError, Context, Done, Env, RemoteSource, SystemRemote, finish};
+use dit_core::RemoteTarget;
 use dit_core::remote::{PushError, PushOptions, Remote, RemoteError, TokenStore};
 use serde::Serialize;
 
@@ -309,7 +310,7 @@ pub fn is_projammr_command(argv: &[String]) -> bool {
         return false;
     };
     match first.as_str() {
-        "projammr" | "adopt" | "comments" | "cover" | "renders" | "link-track" => true,
+        "projammr" | "adopt" | "comments" | "cover" | "renders" | "link-track" | "push" => true,
         "backfill" => {
             // Generic `dit backfill [--in <ROOT>...]` lists folders; any folder arg or hub flag
             // routes to Projammr's hub-binding backfill.
@@ -327,9 +328,6 @@ pub fn is_projammr_command(argv: &[String]) -> bool {
             });
             has_hub_flag || iter.next().is_some()
         }
-        "push" => argv
-            .iter()
-            .any(|arg| arg == "--project" || arg.starts_with("--project=")),
         _ => false,
     }
 }
@@ -529,15 +527,29 @@ fn push_cmd(
         Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
         None => None,
     };
-    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
     let options = PushOptions {
         set,
         skip_samples: false,
         saves_only: false,
     };
+    if matches!(repo.remote_target()?, Some(RemoteTarget::Folder(_))) {
+        if project.is_some() {
+            return Err(CliError(
+                "This repo pushes to a folder remote, so `--project` cannot be used.".to_string(),
+            ));
+        }
+        return push_to_hub(cx, &repo, &options).map_err(|failure| CliError(failure.to_string()));
+    }
+    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
     let (report, refused) = match push_to_project(&repo, &remote, project, &options) {
         Ok(report) => (report, None),
         Err(PushError::StorageLimit { message, report }) => (*report, Some(message)),
+        Err(PushError::SeveralProjects(projects)) => {
+            return Err(CliError(format!(
+                "You're in several projects ({}). Run dit projammr push --project <name>.",
+                projects.join(", ")
+            )));
+        }
         Err(error) => return Err(CliError(error.to_string())),
     };
     let files = repo.sets()?;

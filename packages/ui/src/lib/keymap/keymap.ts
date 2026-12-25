@@ -314,9 +314,12 @@ export function createKeymap<Id extends string>(
     }
   }
 
+  function allowsRepeat(entry: Entry<Id>): boolean {
+    return entry.binding.allowRepeat ?? takesRepeat;
+  }
+
   function dispatch(event: KeymapEvent) {
     if (event.defaultPrevented) return;
-    if (event.repeat && !takesRepeat) return;
 
     const combo = canonicalCombo(event);
     if (combo === null) return;
@@ -328,11 +331,51 @@ export function createKeymap<Id extends string>(
       const hit = resolve(combo, true);
       if (!hit) return;
       event.preventDefault?.();
-      run(hit.entry, combo, "");
+      if (!event.repeat || allowsRepeat(hit.entry)) run(hit.entry, combo, "");
       return;
     }
 
     if (ACTIVATION_KEYS.has(combo) && isActivationTarget(target, combo)) return;
+
+    if (event.repeat) {
+      if (opener !== null) {
+        if (
+          resolve(`${opener} ${combo}`) ||
+          resolve(combo) ||
+          chordDepth(combo) > 0
+        ) {
+          event.preventDefault?.();
+        }
+        return;
+      }
+
+      if (DIGIT.test(combo)) {
+        const builds = (combo !== "0" || digits !== "") && countsAnswer();
+        const hit = resolve(combo);
+        if (hit || builds) event.preventDefault?.();
+        if (
+          hit &&
+          allowsRepeat(hit.entry) &&
+          !(builds && hit.entry.binding.yieldsToCount)
+        ) {
+          options.onRun(hit.entry.binding.id, { count: 1, combo });
+        }
+        return;
+      }
+
+      const single = resolve(combo);
+      const chord = chordDepth(combo);
+      if (chord > 0 && chord >= (single?.depth ?? 0)) {
+        event.preventDefault?.();
+        return;
+      }
+
+      if (single) {
+        event.preventDefault?.();
+        if (allowsRepeat(single.entry)) run(single.entry, combo, digits);
+      }
+      return;
+    }
 
     if (combo === CANCEL && hasPending()) {
       event.preventDefault?.();

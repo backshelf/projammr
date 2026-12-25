@@ -465,6 +465,15 @@ impl Assessed {
 /// Proposes targets for every folder in `asked`, applying valid saved corrections while guaranteeing no hub session is
 /// claimed by more than one set across all folders.
 fn assign_targets(asked: &[Asked], projects: &[i64], hubs: &HashMap<i64, Hub>) -> Vec<Assigned> {
+    assign_targets_with(asked, projects, hubs, propose::Proposer::new)
+}
+
+fn assign_targets_with<'a>(
+    asked: &[Asked],
+    projects: &[i64],
+    hubs: &'a HashMap<i64, Hub>,
+    mut make_proposer: impl FnMut(&'a Hub) -> propose::Proposer<'a>,
+) -> Vec<Assigned> {
     let mut taken = HashSet::new();
     let accepted: Vec<HashMap<PathBuf, SetTarget>> = asked
         .iter()
@@ -493,24 +502,25 @@ fn assign_targets(asked: &[Asked], projects: &[i64], hubs: &HashMap<i64, Hub>) -
         })
         .collect();
 
+    let mut proposers: HashMap<i64, propose::Proposer<'a>> = HashMap::new();
+    for &project in projects {
+        proposers
+            .entry(project)
+            .or_insert_with(|| make_proposer(&hubs[&project]));
+    }
+
     asked
         .iter()
         .zip(projects)
         .zip(accepted)
         .map(|((item, &project), kept)| {
-            let hub = &hubs[&project];
-            let targets = propose::propose(hub, &item.checked, &mut taken)
-                .into_iter()
-                .filter_map(|proposal| {
-                    let file = item
-                        .checked
-                        .sets
-                        .iter()
-                        .find(|set| set.set_id.as_deref() == Some(proposal.set_id.as_str()))?
-                        .file
-                        .clone();
-                    let target = kept.get(&file).cloned().unwrap_or(proposal.target);
-                    Some((file, target))
+            let proposer = &proposers[&project];
+            let recorded = item.checked.sets.iter().filter(|set| set.set_id.is_some());
+            let targets = recorded
+                .zip(proposer.propose(&item.checked, &mut taken))
+                .map(|(set, proposal)| {
+                    let target = kept.get(&set.file).cloned().unwrap_or(proposal.target);
+                    (set.file.clone(), target)
                 })
                 .collect();
             Assigned {
@@ -973,6 +983,139 @@ mod tests {
                 bytes: 600,
                 remaining: Some(500),
             }
+        );
+    }
+
+    #[test]
+    fn assign_targets_builds_at_most_one_proposer_per_unique_project() {
+        let mut hubs = HashMap::new();
+        hubs.insert(
+            4,
+            Hub {
+                sessions: vec![Candidate {
+                    id: 101,
+                    name: "s101".to_string(),
+                    track_id: None,
+                    track_title: None,
+                    local_filepath: Some("/m/f0 Project/a.als".to_string()),
+                    fingerprints: Vec::new(),
+                    last_save_at: None,
+                }],
+                tracks: Vec::new(),
+            },
+        );
+        hubs.insert(
+            9,
+            Hub {
+                sessions: vec![Candidate {
+                    id: 202,
+                    name: "s202".to_string(),
+                    track_id: None,
+                    track_title: None,
+                    local_filepath: Some("/m/f1 Project/a.als".to_string()),
+                    fingerprints: Vec::new(),
+                    last_save_at: None,
+                }],
+                tracks: Vec::new(),
+            },
+        );
+
+        let asked: Vec<Asked> = (0..10)
+            .map(|i| {
+                asked_folder(
+                    &format!("/m/f{i} Project"),
+                    vec![checked_set(
+                        &format!("set-{i}"),
+                        &format!("/m/f{i} Project/a.als"),
+                    )],
+                    Vec::new(),
+                    HashMap::new(),
+                )
+            })
+            .collect();
+        let projects = vec![4, 9, 4, 4, 9, 4, 9, 4, 4, 4];
+
+        let mut proposer_builds = 0usize;
+        let assigned = assign_targets_with(&asked, &projects, &hubs, |hub| {
+            proposer_builds += 1;
+            propose::Proposer::new(hub)
+        });
+
+        assert_eq!(proposer_builds, 2);
+        assert_eq!(assigned.len(), 10);
+        assert_eq!(assigned[0].targets[0].1, SetTarget::Session(101));
+        assert_eq!(assigned[1].targets[0].1, SetTarget::Session(202));
+    }
+
+    #[test]
+    fn assign_targets_pairs_recorded_sets_in_order_and_preserves_overrides() {
+        let mut hubs = HashMap::new();
+        hubs.insert(
+            4,
+            Hub {
+                sessions: vec![
+                    Candidate {
+                        id: 10,
+                        name: "first".to_string(),
+                        track_id: Some(7),
+                        track_title: Some("Main".to_string()),
+                        local_filepath: Some("/m/a Project/first.als".to_string()),
+                        fingerprints: Vec::new(),
+                        last_save_at: None,
+                    },
+                    Candidate {
+                        id: 20,
+                        name: "second".to_string(),
+                        track_id: Some(7),
+                        track_title: Some("Main".to_string()),
+                        local_filepath: None,
+                        fingerprints: vec!["fp-20".to_string()],
+                        last_save_at: None,
+                    },
+                ],
+                tracks: vec![propose::Track {
+                    id: 7,
+                    title: "Main".to_string(),
+                }],
+            },
+        );
+
+        let mut unrecorded = checked_set("ignored", "/m/a Project/unrecorded.als");
+        unrecorded.set_id = None;
+        let mut second = checked_set("s2", "/m/a Project/second.als");
+        second.fingerprints = vec!["fp-20".to_string()];
+
+        let mut corrections = HashMap::new();
+        corrections.insert(
+            PathBuf::from("/m/a Project/second.als"),
+            SetTarget::NewTrack("Custom".to_string()),
+        );
+
+        let asked = vec![asked_folder(
+            "/m/a Project",
+            vec![
+                unrecorded,
+                checked_set("s1", "/m/a Project/first.als"),
+                second,
+            ],
+            Vec::new(),
+            corrections,
+        )];
+
+        let assigned = assign_targets(&asked, &[4], &hubs);
+        assert_eq!(assigned.len(), 1);
+        assert_eq!(
+            assigned[0].targets,
+            vec![
+                (
+                    PathBuf::from("/m/a Project/first.als"),
+                    SetTarget::Session(10)
+                ),
+                (
+                    PathBuf::from("/m/a Project/second.als"),
+                    SetTarget::NewTrack("Custom".to_string()),
+                ),
+            ]
         );
     }
 }
