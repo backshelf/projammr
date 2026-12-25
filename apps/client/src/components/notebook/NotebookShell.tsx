@@ -78,7 +78,7 @@ export function NotebookShell({
             pane="note"
             routeKey={pathname}
             className={cn(
-              "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:block",
+              "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))] md:block",
               !editorOpen && "hidden"
             )}
           >

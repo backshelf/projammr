@@ -3,6 +3,7 @@ import type { Job } from "@workspace/api/api";
 import {
   uploadRowPhase,
   uploadRowShouldClose,
+  uploadRowText,
 } from "@/components/uploads/upload-row";
 
 const job = (overrides: Partial<Job> = {}) =>
@@ -33,6 +34,14 @@ describe("uploadRowPhase", () => {
         hasTrackedJob: false,
       })
     ).toBe("uploading");
+    expect(
+      uploadRowPhase({
+        status: "attaching",
+        jobId: undefined,
+        job: undefined,
+        hasTrackedJob: false,
+      })
+    ).toBe("attaching");
     expect(
       uploadRowPhase({
         status: "error",
@@ -110,7 +119,83 @@ describe("uploadRowShouldClose", () => {
       })
     ).toBe(false);
     expect(
+      uploadRowShouldClose({
+        phase: "attaching",
+        jobId: undefined,
+        hasTrackedJob: false,
+      })
+    ).toBe(false);
+    expect(
       uploadRowShouldClose({ phase: "failed", jobId: 7, hasTrackedJob: true })
     ).toBe(false);
+  });
+});
+
+describe("uploadRowText", () => {
+  it("renders attaching label without a progress percentage", () => {
+    expect(
+      uploadRowText({
+        phase: "attaching",
+        progress: 1,
+        job: undefined,
+        now: 0,
+      })
+    ).toEqual({ caption: "ATTACHING", stepLine: null, percent: null });
+
+    expect(
+      uploadRowText({
+        phase: "attaching",
+        progress: 1,
+        job: undefined,
+        now: 0,
+        attachingLabel: "ATTACHING TO TRACK",
+      })
+    ).toEqual({
+      caption: "ATTACHING TO TRACK",
+      stepLine: null,
+      percent: null,
+    });
+  });
+
+  it("prefers explicit error reason on failed rows before falling back to job error or generic copy", () => {
+    expect(
+      uploadRowText({
+        phase: "failed",
+        progress: 0,
+        job: undefined,
+        now: 0,
+        error: "Network connection lost",
+      })
+    ).toEqual({
+      caption: "Network connection lost",
+      stepLine: null,
+      percent: null,
+    });
+
+    expect(
+      uploadRowText({
+        phase: "failed",
+        progress: 1,
+        job: job({ status: "failed", error: "Decoder crashed" }),
+        now: 0,
+      })
+    ).toEqual({
+      caption: "Decoder crashed",
+      stepLine: null,
+      percent: null,
+    });
+
+    expect(
+      uploadRowText({
+        phase: "failed",
+        progress: 0,
+        job: undefined,
+        now: 0,
+      })
+    ).toEqual({
+      caption: "Upload failed",
+      stepLine: null,
+      percent: null,
+    });
   });
 });

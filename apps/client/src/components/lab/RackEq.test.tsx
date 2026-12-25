@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 
 mock.module("@/components/spectrum/LiveSpectrumScale", () => ({
   LiveSpectrumScale: () => <div data-testid="live-spectrum" />,
@@ -112,12 +113,19 @@ describe("RackEq", () => {
     expect(strip.className).toContain("hidden");
     expect(strip.className).toContain("coarse:flex");
 
-    const qDown = screen.getByRole("button", { name: "Decrease band 2 Q" });
-    const qUp = screen.getByRole("button", { name: "Increase band 2 Q" });
+    const qDown = screen.getByRole("button", {
+      name: "Q − — decrease band 2 Q",
+    });
+    const qUp = screen.getByRole("button", {
+      name: "Q + — increase band 2 Q",
+    });
     const reset = screen.getByRole("button", { name: "Reset band 2" });
-    const disable = screen.getByRole("button", { name: "Disable band 2" });
+    const disable = screen.getByRole("button", {
+      name: "Off — disable band 2",
+    });
 
     for (const button of [qDown, qUp, reset, disable]) {
+      expectLabelInName(button);
       expect(button.className).toContain("coarse:min-h-11");
       expect(button.className).toContain("coarse:min-w-11");
     }

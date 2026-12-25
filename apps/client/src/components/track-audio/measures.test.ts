@@ -1,3 +1,4 @@
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -23,16 +24,18 @@ mock.module("@/components/jobs/JobsProvider", () => ({
 }));
 
 const getMeasure = mock();
+const getDiff = mock();
 mock.module("@/lib/client-api", () => ({
   clientGetTrackAudioMeasure: getMeasure,
-  clientGetTrackAudioDiff: mock(),
+  clientGetTrackAudioDiff: getDiff,
 }));
 
 const {
   createMeasurementStore,
-  loadTrackAudioMeasure,
   measurementKey,
   MEASUREMENT_RETRY_DELAYS_MS,
+  useTrackAudioDiffStatus,
+  useTrackAudioMeasureStatus,
 } = await import("./measures");
 
 const fetchOne = mock();
@@ -225,28 +228,155 @@ describe("createMeasurementStore", () => {
     await store.load(2);
     expect(fetchOne).toHaveBeenCalledTimes(4);
   });
+
+  it("tracks typed idle, loading, ready, and error states with retry recovery", async () => {
+    const store = newStore();
+    expect(store.stateSnapshot(null)).toEqual({
+      status: "idle",
+      data: null,
+      error: null,
+    });
+    expect(store.stateSnapshot(30)).toEqual({
+      status: "loading",
+      data: null,
+      error: null,
+    });
+
+    fetchOne.mockResolvedValueOnce({ error: "Analysis service unavailable" });
+    await expect(store.load(30)).rejects.toThrow(
+      "Analysis service unavailable"
+    );
+
+    const errSnap = store.stateSnapshot(30);
+    expect(errSnap).toEqual({
+      status: "error",
+      data: null,
+      error: "Analysis service unavailable",
+    });
+    // Referentially stable across reads at the same store version.
+    expect(store.stateSnapshot(30)).toBe(errSnap);
+
+    let resolveRetry: (value: number[]) => void = () => {};
+    fetchOne.mockImplementationOnce(
+      () => new Promise<number[]>((resolve) => (resolveRetry = resolve))
+    );
+    const listener = mock();
+    const unsub = store.subscribe(listener);
+
+    store.retry(30);
+    expect(store.stateSnapshot(30)).toEqual({
+      status: "loading",
+      data: null,
+      error: null,
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    resolveRetry([0.42]);
+    await advanceTimersByTimeAsync(0);
+
+    const readySnap = store.stateSnapshot(30);
+    expect(readySnap).toEqual({
+      status: "ready",
+      data: [0.42],
+      error: null,
+    });
+    expect(store.stateSnapshot(30)).toBe(readySnap);
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsub();
+  });
 });
 
-describe("loadTrackAudioMeasure", () => {
+describe("useTrackAudioMeasureStatus", () => {
   beforeEach(() => {
     getMeasure.mockReset();
   });
 
-  it("fetches measures by name and keeps each measure's cache separate for the same version", async () => {
-    const curve = { hz: [20, 200, 2000], db: [-40, -40, -40] };
-    getMeasure.mockImplementation((_id: number, measure: string) =>
-      Promise.resolve(measure === "peaks" ? [0.3] : curve)
+  afterEach(cleanup);
+
+  it("exposes idle, loading, error, and retry recovery to ready", async () => {
+    const { result: idleResult } = renderHook(() =>
+      useTrackAudioMeasureStatus<number[]>(null, "loudnessCurve")
     );
+    expect(idleResult.current.status).toBe("idle");
 
-    const [peaks, spectrum] = await Promise.all([
-      loadTrackAudioMeasure(21, "peaks"),
-      loadTrackAudioMeasure(21, "spectrum"),
-    ]);
+    getMeasure.mockResolvedValueOnce({ error: "Server busy" });
+    const { result } = renderHook(() =>
+      useTrackAudioMeasureStatus<number[]>(9001, "loudnessCurve")
+    );
+    expect(result.current.status).toBe("loading");
 
-    expect(peaks).toEqual([0.3]);
-    expect(spectrum).toEqual(curve);
-    expect(getMeasure).toHaveBeenCalledWith(21, "peaks");
-    expect(getMeasure).toHaveBeenCalledWith(21, "spectrum");
-    expect(getMeasure).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(result.current.status).toBe("error");
+    });
+    expect(result.current.error).toBe("Server busy");
+
+    getMeasure.mockResolvedValueOnce([-14, -12]);
+    act(() => {
+      result.current.retry();
+    });
+    expect(result.current.status).toBe("loading");
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    expect(result.current.data).toEqual([-14, -12]);
+  });
+});
+
+describe("useTrackAudioDiffStatus", () => {
+  beforeEach(() => {
+    getDiff.mockReset();
+  });
+
+  afterEach(cleanup);
+
+  it("transitions to terminal unavailable on null without polling", async () => {
+    getDiff.mockResolvedValueOnce(null);
+
+    const { result } = renderHook(() => useTrackAudioDiffStatus(10, 11));
+    expect(result.current.status).toBe("loading");
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("unavailable");
+    });
+    expect(result.current.data).toBeNull();
+    expect(getDiff).toHaveBeenCalledTimes(1);
+  });
+
+  it("transitions to error on ActionError and recovers on retry", async () => {
+    getDiff.mockResolvedValueOnce({ error: "Could not compute diff" });
+
+    const { result } = renderHook(() => useTrackAudioDiffStatus(20, 21));
+    await waitFor(() => {
+      expect(result.current.status).toBe("error");
+    });
+    expect(result.current.error).toBe("Could not compute diff");
+
+    const diffPayload = {
+      fromId: 20,
+      toId: 21,
+      aligned: true,
+      offsetMs: 0,
+      analysisVersion: 1,
+      change: [0.2, 0.5],
+      loudnessDelta: [0.1, -0.2],
+      summary: {
+        changedSeconds: 4,
+        changedShare: 0.25,
+        loudestChange: null,
+      },
+    };
+    getDiff.mockResolvedValueOnce(diffPayload);
+
+    act(() => {
+      result.current.retry();
+    });
+    expect(result.current.status).toBe("loading");
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("ready");
+    });
+    expect(result.current.data).toEqual(diffPayload);
+    expect(getDiff).toHaveBeenCalledTimes(2);
   });
 });

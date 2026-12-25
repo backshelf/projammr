@@ -7,6 +7,7 @@ import {
   type JSX,
 } from "react";
 
+import { applyAmbient, readStoredAmbient } from "./ambient";
 import { call } from "./bridge";
 import {
   CommitShortcutContext,
@@ -35,6 +36,7 @@ import { Restore } from "./screens/restore";
 import { SetScreen } from "./screens/set";
 import { Settings } from "./screens/settings";
 import { SignIn } from "./screens/sign-in";
+import { SignOut } from "./screens/sign-out";
 import { StatusLines } from "./set/status-lines";
 import { pushLines } from "./set/status-model";
 import { useCommand } from "./use-command";
@@ -44,7 +46,11 @@ import { useSnapshot } from "./use-snapshot";
 /** The panel: the app's snapshot, the one screen it and the person's navigation pick, and the panel's keys. */
 export function Panel(): JSX.Element {
   const { snapshot, error } = useSnapshot();
-  const [nav, setNav] = useState<Nav>("home");
+  const [navState, setNavState] = useState<{ nav: Nav; returnNav: Nav }>({
+    nav: "home",
+    returnNav: "home",
+  });
+  const { nav } = navState;
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const mainRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -59,6 +65,10 @@ export function Panel(): JSX.Element {
   const prevScreenKindRef = useRef<Screen["kind"] | null>(null);
 
   useEffect(() => {
+    applyAmbient(readStoredAmbient());
+  }, []);
+
+  useEffect(() => {
     const prev = prevScreenKindRef.current;
     prevScreenKindRef.current = screenKind;
     if (prev !== null && screenKind !== null && prev !== screenKind) {
@@ -68,23 +78,39 @@ export function Panel(): JSX.Element {
 
   const go = useCallback(
     (to: Nav, tab?: SettingsTab) => {
-      setNav(to);
+      setNavState((current) => ({
+        nav: to,
+        returnNav:
+          to === "sign-out"
+            ? current.nav === "sign-out"
+              ? current.returnNav
+              : current.nav
+            : "home",
+      }));
       if (to === "settings") setSettingsTab(tab ?? "general");
       setReported(null);
       retry.clear();
     },
     [retry]
   );
+  const back = useCallback(() => {
+    setNavState((current) => ({
+      nav: current.nav === "sign-out" ? current.returnNav : "home",
+      returnNav: "home",
+    }));
+    setReported(null);
+    retry.clear();
+  }, [retry]);
   const actions = useMemo<PanelActions>(
     () => ({
       nav,
       screen: screen?.kind,
       settingsTab,
       go,
-      back: () => go("home"),
+      back,
       report: setReported,
     }),
-    [nav, screen?.kind, settingsTab, go]
+    [nav, screen?.kind, settingsTab, go, back]
   );
 
   usePanelKeys({
@@ -101,7 +127,7 @@ export function Panel(): JSX.Element {
         return;
       }
       if (nav !== "home" && screen?.kind === nav) {
-        go("home");
+        back();
       } else {
         void call("hide_panel");
       }
@@ -110,8 +136,7 @@ export function Panel(): JSX.Element {
       if (
         snapshot?.auth.state === "signed-in" &&
         screen?.kind !== "machine-name" &&
-        screen?.kind !== "restore" &&
-        screen?.kind !== "merge"
+        screen?.kind !== "restore"
       ) {
         go("settings");
       }
@@ -152,7 +177,7 @@ export function Panel(): JSX.Element {
           <main
             ref={mainRef}
             tabIndex={-1}
-            className="h-screen w-[400px] overflow-y-auto overscroll-y-contain outline-none"
+            className="h-screen w-full max-w-[400px] overflow-y-auto overscroll-y-contain outline-none"
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (
@@ -200,6 +225,18 @@ function ScreenView({
   switch (screen.kind) {
     case "sign-in":
       return <SignIn auth={snapshot.auth} platform={snapshot.host.platform} />;
+    case "sign-out":
+      return (
+        <SignOut
+          auth={snapshot.auth}
+          push={snapshot.push}
+          blocking={
+            snapshot.machine.refused !== null ||
+            snapshot.pendingRestore !== null ||
+            snapshot.merge !== null
+          }
+        />
+      );
     case "machine-name":
       return (
         <MachineName
@@ -246,6 +283,7 @@ function ScreenView({
           repos={snapshot.repos}
           renders={snapshot.renders}
           renameProposals={snapshot.renameProposals}
+          connection={snapshot.connection}
           flushTop={flushTop}
         />
       );

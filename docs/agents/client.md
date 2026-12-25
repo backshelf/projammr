@@ -21,8 +21,10 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   the session, `viewerFormat()`, `cachedEffectiveSettings()` and `cachedBrand()`
                                   together and spreads the settings' `documentAttributes` onto `<html>` and its
                                   `documentProperties` onto `<html>`'s inline `style` (see Settings).
-(app)/layout.tsx                  Signed-in shell. getCachedSession(); signed-out/guest → bare <main>{children}.
-                                  Otherwise CopyTextProvider >
+(app)/layout.tsx                  Signed-in shell. getCachedSession() + cookies() + headers(); wraps both branches in
+                                  ViewportProvider (`resolveViewportTier(headers)` from `Sec-CH-UA-Mobile` with
+                                  `User-Agent` fallback so `useIsMobile` hydrates single-tier without mismatches).
+                                  Signed-out/guest → bare <main>{children}. Otherwise CopyTextProvider >
                                   PoliciesProvider (`cachedPolicies()`) > MusicPlayerProvider
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
@@ -1437,9 +1439,9 @@ The parts, each in `tables/parts/`:
   `use-row-cursor.ts`'s `open` move (Enter) already takes. Read once in `DataTable.tsx`, not per row; a table with
   no `peek` is unaffected either way.
 
-  **`GridSections` is virtualised** (`@tanstack/react-virtual`): it flattens
+  **`GridSections` is virtualised** (`@tanstack/react-virtual` via `parts/use-virtualized-table-rows.ts`): it flattens
   grouped mode's sections (a header, then its own rows, each one item) or the ungrouped page's rows into one list
-  and indexes it with `useVirtualizer`, scrolling the element `useCanvasRoot()` publishes (never `window`). The
+  and passes them to `useVirtualizedTableRows`, scrolling the element `useCanvasRoot()` publishes (never `window`). The
   grid is a real `table-fixed` table with sticky cells and `colSpan` group headers, so TanStack's usual absolute
   row positioning is out: the window's items render as ordinary `<tr>`s in document flow, with one `aria-hidden`
   spacer `<tr>` above and below holding the skipped items' combined height (rendered only when that height is
@@ -1917,10 +1919,10 @@ id does not compile: tracks `["collections","bpm"]`, collections `["releaseDate"
 `["daw","track"]`. A collection's track count and a session's DAW are also the card subtitle, so the meta line
 repeats them.
 
-**`RowCardList` is virtualised**, an absolute-positioned layout (`useVirtualizer`) rather than
+**`RowCardList` is virtualised** (sharing `parts/use-virtualized-table-rows.ts` with `GridSections`), an absolute-positioned layout rather than
 `GridSections`'s padded-spacer table rows — a list of divs has no row to pad instead. It flattens each
 section's heading (only where it has a label — the ungrouped list's one section has none) and its own cards
-into one list, indexes it with `useVirtualizer` off `useCanvasRoot()`'s element, and mounts only the window's
+into one list, passes them to `useVirtualizedTableRows` off `useCanvasRoot()`'s element, and mounts only the window's
 items, each `translateY`-positioned and carrying the virtualiser's `measureElement` as its `ref` (a card's
 height varies with its meta line and whether it is expanded). `useCanvasRoot()` returning `undefined` (a test,
 or a list with no scroll root) falls back to the original unwindowed markup, per-section `role="list"` and
@@ -2792,7 +2794,7 @@ the version the file plays as, when it is one.
 spectrogram image and detected key and BPM land while a backfill still runs; the collection page, while runtime,
 loudness or spectrum is pending, keeps one refresh per drain). The meter's presentational half lives in
 `@workspace/ui` (`docs/agents/packages.md`, "The signature gear"): `@workspace/ui/lib/loudness` `formatSignedDecimal`,
-`formatLufs`, `formatTruePeak` (full "TP ±X.X dB" string), `formatTruePeakValue` (the same figure without the "TP"
+`formatLufs`, `formatTruePeakValue` (the true-peak figure without the "TP"
 unit, for a caller pairing it with `LoudnessUnit`), `loudnessMeasuredLabel(measured, total)` ("x measured" once
 every track with audio is measured, "x of y measured" while pending — `total` counts only tracks with audio, never
 the collection's full track count). `@workspace/ui/components/loudness/ruler-scale` `RulerScale` is the general meter drawing (`min`/`max`, `stops`, an
@@ -2833,7 +2835,6 @@ cover, identity and both meters with captions open, so phones and most laptop wi
 `track/TrackWaveform` is the wave's container: `ActiveWave` when its asset is current (progress written to the
 wave's `--played` by `useProgressFrames` through `playedBars`, lit against each bar's `--i` in `motion.css`;
 click/touch-drag scrub via `useTimelineScrub` with `touch-pan-y`, `WaveHoverGhost`, `WaveMarks`, keyboard seek; the elapsed/remaining clock), else `IdleWave` (also carries `WaveMarks` + `WaveHoverGhost` and seeks & plays immediately via `playAt`). It draws with `@workspace/ui/components/waveform`'s parts (`waveSurface`, `WaveBars`, `WaveStack`, `WaveMarks`) and `@workspace/ui/lib/waveform-bars` (`barCountFor(width)` — `clamp(24, width/4, 160)`, `MAX_BARS` — plus
-`bucketOf(seconds, durationSeconds, count?)`, the bar a moment lands on and the strips' shared geometry,
 `peakCeiling(...series)` and `toBars(peaks, count, scale?)`); the bar count is resize-observed per instance
 (`useWaveBars`), which is the one thing the static `Waveform` in `@workspace/ui` does not do. The caller always
 passes `peaks`, plus optional `comparePeaks` (drawn static behind at 60 % opacity, same bar count) and a shared
@@ -3073,12 +3074,10 @@ client caller passes `link={AppLink}`, since the default is a plain `<a>`). Cont
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
-with no samples) around `components/session/SessionSamples` (`{ session, usage, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
-`defaults` the shell policy's samples-page defaults its links are written against). The page
-starts `getProjectSamples(projectId)` beside the other promises; a failed load leaves `usage` undefined and the rows
-without reach. Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
+with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
+`defaults` the shell policy's samples-page defaults its links are written against). Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
 `@workspace/ui/lib/sample-path`), a `status: "missing"` sample carries the `−` glyph, the struck name and the word
-"missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (`SampleUsage.sessions` less this session;
+"missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (from each sample's embedded `otherSessions`;
 none at 0) links through `samplesPageHref(projectId, { sample, library }, defaults)`, `library` on for a `library`
 sample and off for any other.
 Above the rows, "Live can't find {n} samples" shows when any sample is `missing` and "Collect All and Save in Live

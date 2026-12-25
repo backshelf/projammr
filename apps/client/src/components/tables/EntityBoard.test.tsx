@@ -280,7 +280,7 @@ describe("EntityBoard", () => {
         fireEvent.click(screen.getByText("Shelved Demo"));
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+        fireEvent.click(screen.getByRole("button", { name: /change status/i }));
       });
       await act(async () => {
         fireEvent.click(screen.getByRole("option", { name: "To Do" }));

@@ -1,18 +1,19 @@
 import { describeJobRow } from "@/components/jobs/job-row";
 import type { Job } from "@workspace/api/api";
 
-/** The byte transfer's own status, before any job it hands off to. */
-export type TransferStatus = "uploading" | "completed" | "error";
+/** The byte transfer and post-upload attach status, before any job it hands off to. */
+export type TransferStatus = "uploading" | "attaching" | "completed" | "error";
 
 /**
  * The phase an upload's row is in, once the byte transfer stops being the
- * whole story: `following` while a background job it queued (analysis,
- * variants) is still on the project's job map, `done` once that job has
- * lingered out (or there was never one to follow), and `failed` for a job
- * that failed outright — which, like the tray's own failed rows, stays
- * rather than closing itself.
+ * whole story: `attaching` while post-upload attach/link callbacks run,
+ * `following` while a background job it queued (analysis, variants) is still
+ * on the project's job map, `done` once that job has lingered out (or there
+ * was never one to follow), and `failed` for a transfer, attach, or job error
+ * — which, like the tray's own failed rows, stays rather than closing itself.
  */
-export type UploadRowPhase = "uploading" | "following" | "done" | "failed";
+export type UploadRowPhase =
+  "uploading" | "attaching" | "following" | "done" | "failed";
 
 /**
  * Derives the row's phase from the byte transfer's status and, once that
@@ -34,6 +35,7 @@ export function uploadRowPhase({
   hasTrackedJob: boolean;
 }): UploadRowPhase {
   if (status === "uploading") return "uploading";
+  if (status === "attaching") return "attaching";
   if (status === "error") return "failed";
   if (jobId == null) return "done";
   if (job?.status === "failed") return "failed";
@@ -82,12 +84,18 @@ export function uploadRowText({
   progress,
   job,
   now,
+  error,
+  attachingLabel,
 }: {
   phase: UploadRowPhase;
   /** Byte progress, 0–1, read only during `uploading`. */
   progress: number;
   job: Job | undefined;
   now: number;
+  /** Specific transfer or attach failure reason, preferred over the generic fallback. */
+  error?: string;
+  /** Tracked-caps label shown while post-upload attach/link callbacks run. */
+  attachingLabel?: string;
 }): UploadRowText {
   switch (phase) {
     case "uploading":
@@ -95,6 +103,12 @@ export function uploadRowText({
         caption: "UPLOADING",
         stepLine: null,
         percent: Math.round(progress * 100),
+      };
+    case "attaching":
+      return {
+        caption: attachingLabel ?? "ATTACHING",
+        stepLine: null,
+        percent: null,
       };
     case "following": {
       if (!job)
@@ -108,7 +122,9 @@ export function uploadRowText({
     }
     case "failed":
       return {
-        caption: job ? (job.error ?? "Something went wrong.") : "Upload failed",
+        caption:
+          error ??
+          (job ? (job.error ?? "Something went wrong.") : "Upload failed"),
         stepLine: null,
         percent: null,
       };

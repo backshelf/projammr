@@ -13,10 +13,9 @@ export function VersionBadge({
   return (
     <span
       className={cn(
-        "inline-flex h-4 shrink-0 items-center rounded-xs border border-rule-strong px-1",
-        "font-mono text-micro/none text-ink-soft tabular-nums",
-        active &&
-          "border-[color-mix(in_oklab,var(--art)_45%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_22%)] text-art",
+        "inline-flex h-4 shrink-0 items-center rounded-xs border px-1",
+        "font-mono text-micro/none tabular-nums",
+        active ? "art-chip" : "border-rule-strong text-ink-soft",
         className
       )}
     >

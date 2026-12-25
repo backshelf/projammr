@@ -1,6 +1,7 @@
 "use client";
 
 import { mastheadTitle } from "@/components/masthead/Masthead";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import {
   SecondaryControls,
   Transport,
@@ -20,9 +21,10 @@ import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
+import { storeAmbient } from "@/lib/theme/script";
 import { IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import { Download as DownloadIcon } from "@backshelf/icons";
-import { Button } from "@workspace/ui/components/button";
+import { AmbientMotionToggle } from "@workspace/ui/components/ambient-motion-toggle";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
@@ -96,9 +98,10 @@ const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
  * `ArtProvider`; without artwork the field is grayscale and the type keeps its
  * plain colours.
  */
-export function ShareMasthead() {
+export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
   const {
     sharelink,
+    viewerId,
     entries,
     entry,
     loaded,
@@ -127,14 +130,27 @@ export function ShareMasthead() {
     ) : null;
 
   return (
-    <div className={cn("pt-[env(safe-area-inset-top)]", onArt && "on-art")}>
+    <div
+      className={cn(
+        !hasTopBar && "pt-[env(safe-area-inset-top)]",
+        onArt && "on-art"
+      )}
+    >
       <header
         className={cn(
           "masthead relative flex min-h-(--masthead-head) flex-col p-(--gutter) pb-7",
           "phone:pt-4"
         )}
       >
-        <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
+        <div className={cn("flex justify-end", COLUMN)}>
+          <AmbientMotionToggle
+            className={cn(onArt && "on-art-soft")}
+            onToggle={(next) => {
+              if (viewerId === null) storeAmbient(next);
+            }}
+          />
+        </div>
+        <div className={cn("mt-auto pt-7 phone:pt-4", COLUMN)}>
           <div className="flex items-end gap-5 phone:gap-3.5">
             {artwork && (
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
@@ -241,20 +257,11 @@ export function ShareMasthead() {
               >
                 <div className={"min-w-0 flex-1"}>
                   {failed ? (
-                    <div className={"flex flex-wrap items-center gap-3"}>
-                      <p
-                        role={"alert"}
-                        className={cn(
-                          "text-body text-ink-soft",
-                          onArt && "on-art-soft"
-                        )}
-                      >
-                        This audio can&apos;t be played right now.
-                      </p>
-                      <Button variant={"outline"} size={"sm"} onClick={retry}>
-                        Try again
-                      </Button>
-                    </div>
+                    <AudioLoadErrorNotice
+                      variant={"inline"}
+                      onRetry={retry}
+                      className={"h-12"}
+                    />
                   ) : (
                     <TrackWaveform
                       assetId={entry.assetId}

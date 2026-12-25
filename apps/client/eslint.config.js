@@ -1,4 +1,5 @@
 import { designTokens } from "@workspace/eslint-config/design-tokens";
+import { labelInName } from "@workspace/eslint-config/label-in-name";
 import { nextJsConfig } from "@workspace/eslint-config/next-js";
 
 /** @type {import("eslint").Linter.Config[]} */
@@ -9,6 +10,10 @@ export default [
   {
     files: ["src/**/*.{ts,tsx}"],
     ...designTokens,
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ...labelInName,
   },
   /* `AppLink` shows the pending hint on every in-app link, so nothing outside
      it reaches for `next/link`'s default export. Named exports

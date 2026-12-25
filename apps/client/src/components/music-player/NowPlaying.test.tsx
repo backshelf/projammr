@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 import {
   act,
   cleanup,
@@ -71,12 +72,18 @@ mock.module("@/components/music-player/now-playing-context", () => ({
   useNowPlayingOpen: () => true,
   useCloseNowPlaying: () => mockSetOpen,
 }));
+let mockVersionSwitch: {
+  audios: { id: number; version: number; isPrimary: boolean }[] | null;
+  select: ReturnType<typeof mock>;
+  available: boolean;
+} = {
+  audios: null,
+  select: mock(),
+  available: false,
+};
+
 mock.module("@/components/track-audio/use-version-switch", () => ({
-  useVersionSwitch: () => ({
-    audios: null,
-    select: mock(),
-    available: false,
-  }),
+  useVersionSwitch: () => mockVersionSwitch,
 }));
 
 const { CommentBackendProvider } =
@@ -176,17 +183,24 @@ function Wrapper({
   current = null,
   isPlaying = true,
   routed = false,
+  lavaField = true,
 }: {
   children: ReactNode;
   duration?: number;
   current?: MusicPlayerTrack | null;
   isPlaying?: boolean;
   routed?: boolean;
+  lavaField?: boolean;
 }) {
   return (
     <MotionProvider>
       <TooltipProvider>
-        <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <PoliciesProvider
+          policies={{
+            ...DEFAULT_POLICIES,
+            visuals: { ...DEFAULT_POLICIES.visuals, lavaField },
+          }}
+        >
           <PlayerStoreContext
             value={makeStore(duration, { current, isPlaying, routed })}
           >
@@ -549,5 +563,90 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
+  });
+
+  it("preserves visible version text in the Versions trigger accessible name", async () => {
+    mockIsMobile = false;
+    mockNowPlayingView = "player";
+    mockVersionSwitch = {
+      audios: [
+        { id: 1, version: 1, isPrimary: false },
+        { id: 2, version: 2, isPrimary: true },
+      ],
+      select: mock(),
+      available: true,
+    };
+    try {
+      render(
+        <Wrapper
+          current={{
+            ...TRACK,
+            trackAudio: { id: 2, version: 2, isPrimary: true, lufs: -12 },
+          }}
+          duration={228}
+        >
+          <NowPlaying />
+        </Wrapper>
+      );
+
+      const trigger = await screen.findByRole("button", {
+        name: "v2 Versions",
+      });
+      expectLabelInName(trigger);
+    } finally {
+      mockVersionSwitch = { audios: null, select: mock(), available: false };
+    }
+  });
+});
+
+describe("NowPlaying Cover responsive sizing", () => {
+  it("renders srcSet, sizes, and async decoding for stored /media/ cover paths", async () => {
+    mockNowPlayingView = "player";
+    render(
+      <Wrapper
+        current={{ ...TRACK, cover: "/media/images/cover.png" }}
+        duration={228}
+        lavaField={false}
+      >
+        <NowPlaying />
+      </Wrapper>
+    );
+
+    const img = await waitFor(() => {
+      const el = document.querySelector("img");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(img.getAttribute("src")).toBe("/media/images/cover.png?w=1024");
+    expect(img.getAttribute("srcset")).toBe(
+      "/media/images/cover.png?w=256 256w, /media/images/cover.png?w=1024 1024w"
+    );
+    expect(img.getAttribute("sizes")).toBe("(max-width: 767px) 40dvh, 400px");
+    expect(img.getAttribute("decoding")).toBe("async");
+  });
+
+  it("omits srcSet for external cover URLs", async () => {
+    mockNowPlayingView = "player";
+    render(
+      <Wrapper
+        current={{ ...TRACK, cover: "https://cdn.example.com/cover.jpg" }}
+        duration={228}
+        lavaField={false}
+      >
+        <NowPlaying />
+      </Wrapper>
+    );
+
+    const img = await waitFor(() => {
+      const el = document.querySelector("img");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(img.getAttribute("src")).toBe("https://cdn.example.com/cover.jpg");
+    expect(img.getAttribute("srcset")).toBeNull();
+    expect(img.getAttribute("sizes")).toBeNull();
+    expect(img.getAttribute("decoding")).toBe("async");
   });
 });

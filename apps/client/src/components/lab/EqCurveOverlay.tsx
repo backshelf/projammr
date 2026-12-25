@@ -347,8 +347,9 @@ export function EqCurveOverlay({
             );
           })}
         </g>
-        <path d={fill} className="fill-art/15" />
+        <path data-slot="eq-curve-fill" d={fill} className="fill-art/15" />
         <path
+          data-slot="eq-curve-stroke"
           d={path}
           fill="none"
           strokeWidth={1.5}
@@ -364,7 +365,7 @@ export function EqCurveOverlay({
         {EQ_GRID_LEVELS.map((db) => (
           <span
             key={db}
-            className="absolute right-0 -translate-y-1/2 font-mono text-micro/none text-ink-faint/75 tabular-nums"
+            className="absolute right-0 -translate-y-1/2 font-mono text-micro/none text-ink-faint tabular-nums"
             style={{ top: `${(yOf(db, EQ_GAIN_WINDOW) / VIEW_HEIGHT) * 100}%` }}
           >
             {db > 0 ? `+${db}` : db < 0 ? `−${-db}` : "0"}

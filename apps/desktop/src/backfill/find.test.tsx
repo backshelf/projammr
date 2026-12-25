@@ -175,16 +175,26 @@ describe("Find", () => {
       ])
     );
 
+    const filterStatus = screen
+      .getAllByRole("status")
+      .find((el) => el.getAttribute("aria-atomic") === "true");
+    expect(filterStatus).toBeTruthy();
+    expect(filterStatus!.getAttribute("aria-live")).toBe("polite");
+    expect(filterStatus!.className).toContain("sr-only");
+    expect(filterStatus!.textContent).toBe("");
+
     fireEvent.change(screen.getByLabelText("Filter folders"), {
       target: { value: "hal" },
     });
     expect(within(list()).getAllByRole("option")).toHaveLength(1);
+    expect(filterStatus!.textContent).toBe("");
     fireEvent.change(screen.getByLabelText("Filter folders"), {
       target: { value: "does-not-exist" },
     });
-    expect(
-      screen.getByText("No folder matches “does-not-exist”.")
-    ).toBeTruthy();
+    expect(filterStatus!.textContent).toBe(
+      "No folder matches “does-not-exist”."
+    );
+    expect(filterStatus!.className).not.toContain("sr-only");
   });
 
   test("navigates list with single tab stop and arrow keys, shows chosen sets, and handles ⌘↩/Esc/errors", async () => {

@@ -21,7 +21,9 @@ import {
 import { useUploadLimit } from "@/components/uploads/use-upload-limit";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { AlertCircle, Check, Loader, Upload } from "@backshelf/icons";
+import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { Button } from "@workspace/ui/components/button";
 import { DropZone, dropZoneLabel } from "@workspace/ui/components/drop-zone";
 import { Meter } from "@workspace/ui/components/table";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -32,16 +34,32 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+type UploadedAsset = {
+  id: number;
+  name: string;
+};
+
 type UploadItem = {
   id: number;
   name: string;
+  /** Retained until the row closes or is dismissed so transfer errors can retry without re-picking from disk. */
+  file: File;
   /** Fraction sent, 0–1. */
   progress: number;
   status: TransferStatus;
+  /** Retained once bytes finish uploading so attach/link retries do not re-upload bytes. */
+  asset?: UploadedAsset;
+  /** Specific failure reason rendered inline and announced to assistive tech. */
+  error?: string;
   /** The background job to follow once the transfer completes, if
    *  `onUploaded` queued one. */
   jobId?: number;
+  /** Increments on each retry so live-region announcements reflect retries explicitly. */
+  attempt: number;
 };
+
+const attachingLabelFor = (attachTo?: AttachTo) =>
+  attachTo ? `ATTACHING TO ${attachTo.toUpperCase()}` : "ATTACHING";
 
 let nextUploadId = 1;
 
@@ -65,12 +83,12 @@ export function FileUploader({
   accept?: string;
   /** Overrides the drop prompt `attachTo` would choose. */
   prompt?: string;
-  /** Returns the id of a job the caller queued for this asset, so the row
-   *  can follow it — `undefined` when there is nothing to follow. */
-  onUploaded?: (asset: {
-    id: number;
-    name: string;
-  }) => Promise<number | undefined>;
+  /** Returns the id of a job the caller queued for this asset, an explicit
+   *  `ActionError` if post-upload attach/link failed, or `undefined` when
+   *  there is nothing further to follow. */
+  onUploaded?: (
+    asset: UploadedAsset
+  ) => Promise<number | ActionError | undefined>;
 }) {
   const format = useFormat();
   const { id: projectId } = useProject();
@@ -93,44 +111,112 @@ export function FileUploader({
 
   if (!canEdit) return null;
 
-  const uploadFile = async (file: File) => {
-    const id = nextUploadId++;
-    setUploads((prev) => [
-      ...prev,
-      { id, name: file.name, progress: 0, status: "uploading" },
-    ]);
+  const runAttach = async (id: number, asset: UploadedAsset) => {
+    if (onUploaded) {
+      patch(id, { status: "attaching", progress: 1, error: undefined });
+      let outcome: number | ActionError | undefined;
+      try {
+        outcome = await onUploaded(asset);
+      } catch (err) {
+        outcome = {
+          error:
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to attach file",
+        };
+      }
+      if (isActionError(outcome)) {
+        patch(id, { status: "error", progress: 1, error: outcome.error });
+        return;
+      }
+      patch(id, {
+        status: "completed",
+        progress: 1,
+        error: undefined,
+        ...(outcome != null ? { jobId: outcome } : {}),
+      });
+      return;
+    }
 
+    if (attachTo && parentId) {
+      patch(id, { status: "attaching", progress: 1, error: undefined });
+      const attached = await attachAssetTo(asset.id, attachTo, parentId);
+      if (isActionError(attached)) {
+        patch(id, { status: "error", progress: 1, error: attached.error });
+        toast.error(`Failed to attach: ${attached.error}`);
+        return;
+      }
+      patch(id, { status: "completed", progress: 1, error: undefined });
+      return;
+    }
+
+    patch(id, { status: "completed", progress: 1, error: undefined });
+    router.refresh();
+  };
+
+  const runTransfer = async (id: number, file: File) => {
     const result = await uploadAsset(file, projectId, (fraction) =>
       patch(id, { progress: fraction })
     );
 
     if (isActionError(result)) {
-      patch(id, { status: "error", progress: 0 });
       const limit = storageLimitFailure(result);
+      const reason = limit ? storageLimitMessage(limit) : result.error;
+      patch(id, { status: "error", progress: 0, error: reason });
       toast.error(
-        limit
-          ? storageLimitMessage(limit)
-          : `Failed to upload ${file.name}: ${result.error}`
+        limit ? reason : `Failed to upload ${file.name}: ${result.error}`
       );
       return;
     }
 
-    patch(id, { status: "completed", progress: 1 });
+    const asset: UploadedAsset = { id: result.id, name: result.name };
+    const hasPostAttach = Boolean(onUploaded || (attachTo && parentId));
+    patch(id, {
+      asset,
+      progress: 1,
+      error: undefined,
+      ...(hasPostAttach ? { status: "attaching" } : {}),
+    });
 
-    if (onUploaded) {
-      const jobId = await onUploaded({ id: result.id, name: result.name });
-      if (jobId != null) patch(id, { jobId });
+    await runAttach(id, asset);
+  };
+
+  const uploadFile = async (file: File) => {
+    const id = nextUploadId++;
+    setUploads((prev) => [
+      ...prev,
+      {
+        id,
+        name: file.name,
+        file,
+        progress: 0,
+        status: "uploading",
+        attempt: 0,
+      },
+    ]);
+
+    await runTransfer(id, file);
+  };
+
+  const retryUpload = async (item: UploadItem) => {
+    const nextAttempt = item.attempt + 1;
+    if (item.asset) {
+      patch(item.id, {
+        status: "attaching",
+        progress: 1,
+        error: undefined,
+        attempt: nextAttempt,
+      });
+      await runAttach(item.id, item.asset);
       return;
     }
-    if (attachTo && parentId) {
-      const attached = await attachAssetTo(result.id, attachTo, parentId);
-      if (isActionError(attached)) {
-        patch(id, { status: "error", progress: 0 });
-        toast.error(`Failed to attach: ${attached.error}`);
-      }
-      return;
-    }
-    router.refresh();
+    patch(item.id, {
+      status: "uploading",
+      progress: 0,
+      error: undefined,
+      attempt: nextAttempt,
+    });
+    await runTransfer(item.id, item.file);
   };
 
   const uploadAll = async (files: File[]) => {
@@ -179,7 +265,10 @@ export function FileUploader({
               >
                 <UploadRow
                   item={u}
+                  attachTo={attachTo}
                   onSettled={closeUpload}
+                  onRetry={retryUpload}
+                  onDismiss={closeUpload}
                   onStatusChange={setStatusMessage}
                 />
               </m.div>
@@ -201,11 +290,17 @@ export function FileUploader({
  */
 function UploadRow({
   item,
+  attachTo,
   onSettled,
+  onRetry,
+  onDismiss,
   onStatusChange,
 }: {
   item: UploadItem;
+  attachTo?: AttachTo;
   onSettled: (id: number) => void;
+  onRetry: (item: UploadItem) => void;
+  onDismiss: (id: number) => void;
   onStatusChange: (message: string) => void;
 }) {
   const { job, hasTrackedJob } = useTrackedJob(item.jobId);
@@ -218,7 +313,14 @@ function UploadRow({
     job,
     hasTrackedJob,
   });
-  const text = uploadRowText({ phase, progress: item.progress, job, now });
+  const text = uploadRowText({
+    phase,
+    progress: item.progress,
+    job,
+    now,
+    error: item.error,
+    attachingLabel: attachingLabelFor(attachTo),
+  });
   const shouldClose = uploadRowShouldClose({
     phase,
     jobId: item.jobId,
@@ -228,12 +330,18 @@ function UploadRow({
   // progress ticks never flood assistive technologies.
   const announcement =
     phase === "uploading"
-      ? `Uploading ${item.name}`
-      : phase === "following"
-        ? `${item.name}: ${text.caption ?? "Processing…"}`
-        : phase === "done"
-          ? `Uploaded ${item.name}`
-          : `${item.name}: ${text.caption ?? "Upload failed"}`;
+      ? item.attempt > 0
+        ? `Retrying upload for ${item.name}`
+        : `Uploading ${item.name}`
+      : phase === "attaching"
+        ? item.attempt > 0
+          ? `Retrying attach for ${item.name}`
+          : `Attaching ${item.name}`
+        : phase === "following"
+          ? `${item.name}: ${text.caption ?? "Processing…"}`
+          : phase === "done"
+            ? `Uploaded ${item.name}`
+            : `${item.name}: ${text.caption ?? "Upload failed"}`;
 
   useEffect(() => {
     onStatusChange(announcement);
@@ -246,10 +354,11 @@ function UploadRow({
   const state = attachmentStateFor(phase);
   const busy = state === "uploading" || state === "processing";
   const failed = state === "error";
+  const canRetry = failed && item.status === "error";
 
   return (
     <div
-      className={cn(TILE, "w-full text-left")}
+      className={cn(TILE, "w-full items-center text-left")}
       data-state={state}
       aria-busy={busy || undefined}
     >
@@ -272,14 +381,13 @@ function UploadRow({
           <Loader className="animate-spin" aria-hidden />
         )}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className={cn(TILE_NAME, busy && "shimmer")}>{item.name}</p>
         {text.caption && (
           <p
             className={cn(
-              LABEL,
               "min-w-0 [overflow-wrap:anywhere]",
-              failed ? "text-danger" : "text-ink-soft"
+              failed ? "text-small text-danger" : cn(LABEL, "text-ink-soft")
             )}
           >
             {text.caption}
@@ -295,6 +403,39 @@ function UploadRow({
           </p>
         )}
       </div>
+      {failed && (
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {canRetry && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-ink"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRetry(item);
+              }}
+            >
+              Retry
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-ink-soft hover:text-ink"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss(item.id);
+            }}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

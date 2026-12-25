@@ -296,20 +296,88 @@ describe("appearance stylesheet invariants", () => {
         ).toBeGreaterThanOrEqual(3.0);
       }
 
+      const artChipBase = files["foundation.css"]!.find(
+        (b) => b.prelude === "@utility art-chip" && b.context.length === 0
+      );
+      expect(artChipBase?.declarations["background-color"]).toBe(
+        "var(--paper)"
+      );
+      expect(artChipBase?.declarations.color).toBe("var(--art)");
+
+      const artChipMix = files["foundation.css"]!.find(
+        (b) =>
+          b.prelude.startsWith("@supports") &&
+          b.context.includes("@utility art-chip")
+      );
+      const artChipHoverBase = files["foundation.css"]!.find(
+        (b) => b.prelude === "@utility art-chip-hover" && b.context.length === 0
+      );
+      expect(artChipHoverBase?.declarations["background-color"]).toBe(
+        "var(--paper-sunk)"
+      );
+      const artChipHoverMix = files["foundation.css"]!.find(
+        (b) =>
+          b.prelude.startsWith("@supports") &&
+          b.context.includes("@utility art-chip-hover")
+      );
+
+      const parsePaperArtMix = (value: string | undefined) => {
+        const match = value?.match(
+          /^color-mix\(in oklab, var\(--paper\) ([\d.]+)%, var\(--art\) ([\d.]+)%\)$/
+        );
+        expect(match, value).not.toBeNull();
+        const paperPct = Number(match![1]) / 100;
+        const artPct = Number(match![2]) / 100;
+        expect(paperPct + artPct).toBeCloseTo(1, 5);
+        return { paperPct, artPct };
+      };
+
+      const chipMix = parsePaperArtMix(
+        artChipMix?.declarations["background-color"]
+      );
+      const chipHoverMix = parsePaperArtMix(
+        artChipHoverMix?.declarations["background-color"]
+      );
+
       const tone =
         selector === ":root" ? ACCENT_TONES.art : ACCENT_TONES.artDark;
-      for (let hue = 0; hue < 360; hue += 15) {
+      for (let hue = 0; hue < 360; hue++) {
         const artLum = luminance(
           oklchToLinearRgb(tone.lightness, tone.maxChroma, hue)
         );
         expect(
           contrastRatio(artLum, paperLum),
           `${selector} artwork hue ${hue} on --paper`
-        ).toBeGreaterThanOrEqual(3.0);
+        ).toBeGreaterThanOrEqual(4.5);
         expect(
           contrastRatio(artLum, sunkLum),
           `${selector} artwork hue ${hue} on --paper-sunk`
-        ).toBeGreaterThanOrEqual(3.0);
+        ).toBeGreaterThanOrEqual(4.5);
+
+        const chipLum = luminance(
+          oklchToLinearRgb(
+            chipMix.paperPct * paper.L + chipMix.artPct * tone.lightness,
+            chipMix.artPct * tone.maxChroma,
+            hue
+          )
+        );
+        expect(
+          contrastRatio(artLum, chipLum),
+          `${selector} artwork hue ${hue} on art-chip`
+        ).toBeGreaterThanOrEqual(4.5);
+
+        const chipHoverLum = luminance(
+          oklchToLinearRgb(
+            chipHoverMix.paperPct * paper.L +
+              chipHoverMix.artPct * tone.lightness,
+            chipHoverMix.artPct * tone.maxChroma,
+            hue
+          )
+        );
+        expect(
+          contrastRatio(artLum, chipHoverLum),
+          `${selector} artwork hue ${hue} on art-chip-hover`
+        ).toBeGreaterThanOrEqual(4.5);
       }
     }
 
@@ -487,6 +555,35 @@ describe("appearance stylesheet invariants", () => {
     expect(factor("spacious")).toBeGreaterThan(1);
   });
 
+  it("computes desktop --dock from the taller active floating player or bulk bar", () => {
+    expect(token("foundation.css", ":root", "--floating-player")).toBe("0px");
+    expect(token("foundation.css", ":root", "--bulk-bar")).toBe("0px");
+    expect(
+      token("foundation.css", ":root", "--floating-player-height")
+    ).toBeDefined();
+    expect(token("foundation.css", ":root", "--bulk-bar-height")).toBeDefined();
+
+    const desktopRule = (prelude: string) =>
+      files["foundation.css"]!.find(
+        (b) =>
+          b.prelude === prelude &&
+          b.context.join() === "@media (width >= 768px)"
+      );
+
+    expect(desktopRule("body")?.declarations["--dock"]).toBe(
+      "max(var(--floating-player), var(--bulk-bar))"
+    );
+    expect(
+      desktopRule('body:has([data-slot="music-player"][data-floating])')
+        ?.declarations["--floating-player"]
+    ).toBe("var(--floating-player-height)");
+    expect(
+      desktopRule('body:has([data-slot="bulk-bar-desktop"])')?.declarations[
+        "--bulk-bar"
+      ]
+    ).toBe("var(--bulk-bar-height)");
+  });
+
   it("routes html and .doc through --font-body so data-font switches chrome and prose together", () => {
     const htmlRule = files["foundation.css"]!.find(
       (b) => b.prelude === "html" && b.context.join() === "@layer base"
@@ -640,5 +737,21 @@ describe("appearance stylesheet invariants", () => {
         b.prelude.endsWith('input[type="checkbox"]::before')
     );
     expect(checkboxCoarseBefore?.declarations.inset).toBe("-0.9375rem");
+  });
+
+  it("defines --accessory-bar clearance tokens and activates them across phones and tablets when the bar is mounted", () => {
+    expect(token("foundation.css", ":root", "--accessory-bar-height")).toBe(
+      "3.5rem"
+    );
+    expect(token("foundation.css", ":root", "--accessory-bar")).toBe("0px");
+
+    const active = files["foundation.css"]!.find(
+      (b) =>
+        b.prelude === 'body:has([data-slot="editor-accessory-bar"])' &&
+        b.context.length === 0
+    );
+    expect(active?.declarations["--accessory-bar"]).toBe(
+      "var(--accessory-bar-height)"
+    );
   });
 });

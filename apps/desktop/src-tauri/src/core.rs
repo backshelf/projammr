@@ -26,7 +26,7 @@ use dit_projammr::daemon::{Hub, Options, ProjammrEvent, Running, start};
 use dit_projammr::remote::Machine;
 use tauri::{AppHandle, Emitter};
 
-use crate::auth::{auth_after, failure_line, forget_sign_in};
+use crate::auth::{auth_after, failure_line, forget_sign_in, retry_auth_result};
 use crate::deep_link::{self, Link, Waiting};
 use crate::paths::Paths;
 use crate::readout::RepoReadout;
@@ -34,7 +34,9 @@ use crate::reducer::{Reducer, ScriptFacts};
 use crate::remote::AppRemote;
 use crate::renders::Announced;
 use crate::restore::Home;
-use crate::snapshot::{Auth, AuthState, LlmSettings, Pending, PendingRestore, Settings, Snapshot};
+use crate::snapshot::{
+    Auth, AuthState, LlmSettings, Pending, PendingRestore, Platform, Settings, Snapshot,
+};
 use crate::state::AppState;
 use crate::{art, cli_install, commit, login_item, media, panel, permissions, shortcut, tray};
 
@@ -639,6 +641,23 @@ impl Core {
         });
     }
 
+    /// Restarts the running daemon so its watcher set reflects an updated `repos.toml`.
+    pub(super) fn restart_daemon(self: &Arc<Self>) {
+        let had_live = {
+            let live = lock(&self.live).take();
+            if let Some(live) = live {
+                live.halt();
+                true
+            } else {
+                false
+            }
+        };
+        if had_live {
+            let hub = self.connect();
+            self.start_daemon(hub);
+        }
+    }
+
     /// Hands the daemon's events to the reducer and runs the jobs commands left for it, until told to stop; reads
     /// the open set again each minute. Owns the daemon, which stops when this returns.
     fn fold(self: &Arc<Self>, running: Running, requests: &Receiver<Job>, stop: &AtomicBool) {
@@ -984,6 +1003,13 @@ impl Core {
         }
         self.reconcile();
         Ok(())
+    }
+
+    /// Re-reads the stored sign-in from the OS credential store and re-attaches the hub when unlocked.
+    /// Returns a plain-language error if the credential store is still locked so the panel can show inline feedback.
+    pub fn retry_auth(self: &Arc<Self>) -> Result<(), String> {
+        self.reconcile();
+        retry_auth_result(self.snapshot().auth.state, Platform::current())
     }
 
     /// Detaches the hub from the running daemon and waits for it to be gone, so that no beat registers this machine

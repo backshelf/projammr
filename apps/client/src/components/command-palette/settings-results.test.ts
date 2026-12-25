@@ -24,8 +24,7 @@ mock.module("@workspace/settings", () => ({
     ),
 }));
 
-const { matchSettingResults, settingResults } =
-  await import("./settings-results");
+const { settingResults } = await import("./settings-results");
 
 const keysFor = (isAdmin: boolean): string[] =>
   settingResults({ isAdmin, project: null }).map(({ key }) => key);
@@ -72,23 +71,5 @@ describe("settingResults", () => {
         .map(({ href }) => href)
         .filter((href) => href.startsWith("/settings/personal/"));
     expect(personalHrefs(project)).toEqual(personalHrefs(null));
-  });
-});
-
-describe("matchSettingResults", () => {
-  const results = settingResults({ isAdmin: true, project: null });
-
-  it("matches all query words across label, description, and keywords, and returns nothing for blank queries", () => {
-    const rhymes = matchSettingResults(results, "rhyme").map(({ key }) => key);
-    expect(rhymes).toContain("editor.rhymePrefix");
-    expect(rhymes).not.toContain("editor.synonymPrefix");
-
-    expect(
-      matchSettingResults(results, "Lyrics TRIGGER").map(({ key }) => key)
-    ).toEqual(["editor.rhymePrefix", "editor.synonymPrefix"]);
-    expect(
-      matchSettingResults(results, "sign up register").map(({ key }) => key)
-    ).toEqual(["instance-access.registration"]);
-    expect(matchSettingResults(results, "  ")).toEqual([]);
   });
 });

@@ -72,7 +72,6 @@ export function KeyCapture({
     <span className="inline-flex items-center">
       <button
         type="button"
-        aria-label={`Press the new keys for ${label}`}
         autoFocus={autoFocus}
         onKeyDown={onKeyDown}
         onBlur={() => {
@@ -86,6 +85,7 @@ export function KeyCapture({
         ) : (
           <ComboCaps combo={pending} apple={apple} />
         )}
+        <span className="sr-only"> for {label}</span>
       </button>
       <span aria-live="polite" className="sr-only">
         {pending === null ? "" : `${pending}, waiting for a second key`}

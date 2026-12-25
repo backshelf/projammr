@@ -1,5 +1,4 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import type { SampleUsage } from "@workspace/api/api";
 import { afterEach, describe, expect, it } from "bun:test";
 import { DEFAULT_SHELL } from "@/lib/policies/shell";
 import { SessionSamples } from "./SessionSamples";
@@ -10,6 +9,7 @@ type Sample = {
   status: "present" | "missing" | "unknown";
   held: boolean;
   object: string | null;
+  otherSessions: number;
 };
 
 const KICK = "/Users/demo/Samples/Kicks/Invented Kick 01.wav";
@@ -23,25 +23,18 @@ const sample = (path: string, overrides: Partial<Sample> = {}): Sample => ({
   status: "present",
   held: false,
   object: null,
+  otherSessions: 0,
   ...overrides,
 });
 
-const used = (
-  path: string,
-  sessions: number,
-  kind: SampleUsage["kind"] = "project"
-): SampleUsage => ({ path, kind, sessions, sessionIds: [], missing: false });
-
 const renderSamples = (
   samples: Sample[],
-  usage?: SampleUsage[],
   defaults = DEFAULT_SHELL.inventoryDefaults.samples,
   repoId: number | null = null
 ) =>
   render(
     <SessionSamples
       session={{ id: 7, projectId: 3, repoId, samples }}
-      usage={usage}
       defaults={defaults}
     />
   );
@@ -58,11 +51,11 @@ const rowOf = (name: string) => {
 afterEach(cleanup);
 
 describe("SessionSamples", () => {
-  it("links shared samples to the samples page excluding this session and passing library=1 for library samples", () => {
-    renderSamples(
-      [sample(KICK), sample(SNARE, { kind: "library" })],
-      [used(KICK, 3), used(SNARE, 2, "library")]
-    );
+  it("links shared samples to the samples page using otherSessions and passing library=1 for library samples", () => {
+    renderSamples([
+      sample(KICK, { otherSessions: 2 }),
+      sample(SNARE, { kind: "library", otherSessions: 1 }),
+    ]);
 
     const kickLink = within(rowOf("Invented Kick 01.wav")).getByRole("link");
     expect(kickLink.textContent).toContain("in 2 other sets");
@@ -71,17 +64,21 @@ describe("SessionSamples", () => {
     expect(kickHref.searchParams.get("sample")).toBe(KICK);
     expect(kickHref.searchParams.has("library")).toBe(false);
 
-    const snareHref = hrefOf(
-      within(rowOf("Invented Library Snare.wav")).getByRole("link")
+    const snareLink = within(rowOf("Invented Library Snare.wav")).getByRole(
+      "link"
     );
+    expect(snareLink.textContent).toContain("in 1 other set");
+    const snareHref = hrefOf(snareLink);
     expect(snareHref.searchParams.get("library")).toBe("1");
     expect(snareHref.searchParams.get("sample")).toBe(SNARE);
   });
 
   it("writes its links against the viewer's samples-page defaults", () => {
     renderSamples(
-      [sample(KICK), sample(SNARE, { kind: "library" })],
-      [used(KICK, 2), used(SNARE, 2, "library")],
+      [
+        sample(KICK, { otherSessions: 1 }),
+        sample(SNARE, { kind: "library", otherSessions: 1 }),
+      ],
       { show: "all", library: true, stock: false }
     );
 
@@ -90,12 +87,8 @@ describe("SessionSamples", () => {
     expect(snare?.searchParams.has("library")).toBe(false);
   });
 
-  it("omits reach links when only this session uses the sample or usage did not load", () => {
-    const { unmount } = renderSamples([sample(KICK)], [used(KICK, 1)]);
-    expect(screen.queryByRole("link")).toBeNull();
-    unmount();
-
-    renderSamples([sample(KICK)], undefined);
+  it("omits reach links when otherSessions is 0", () => {
+    renderSamples([sample(KICK, { otherSessions: 0 })]);
     expect(screen.getByText("Invented Kick 01.wav")).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
   });
@@ -135,7 +128,6 @@ describe("SessionSamples", () => {
         sample(SNARE, { kind: "outside" }),
         sample(PAD, { status: "missing" }),
       ],
-      undefined,
       DEFAULT_SHELL.inventoryDefaults.samples,
       9
     );

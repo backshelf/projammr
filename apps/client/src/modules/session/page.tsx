@@ -1,7 +1,6 @@
 import { cn } from "@workspace/ui/lib/utils";
 import { roleSatisfies } from "@/lib/roles";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
-import { getProjectSamples } from "@/actions/projects";
 import {
   getSessionBranches,
   getSessionCommits,
@@ -112,8 +111,6 @@ export default async function SessionPage({
   const savesProm = getSessionSaves(sessionId, 100, { includeMeta: true });
   // Online machines of this user: tracking ones can open in DAW; any online one can restore.
   const presenceProm = getSessionPresence(sessionId);
-  // Started here so the reach counts load beside the session, not after it.
-  const samplesProm = getProjectSamples(projectId);
   const formatProm = cachedFormatters(projectId);
   const policiesProm = cachedPolicies(projectId);
   const requestedCommitsProm = requestedBranchName
@@ -132,7 +129,6 @@ export default async function SessionPage({
     branchesProm,
     savesProm,
     presenceProm,
-    samplesProm,
     formatProm,
     policiesProm,
     requestedCommitsProm,
@@ -183,7 +179,6 @@ export default async function SessionPage({
     savesResult,
     initialCommitsResult,
     presenceResult,
-    samplesResult,
     format,
     { shell },
   ] = await Promise.all([
@@ -193,7 +188,6 @@ export default async function SessionPage({
     savesProm,
     commitsProm,
     presenceProm,
-    samplesProm,
     formatProm,
     policiesProm,
   ]);
@@ -297,7 +291,6 @@ export default async function SessionPage({
   const samplePaths =
     activeMeta.samplePaths ?? session.samples?.map((s) => s.path) ?? [];
   const hasSamples = samplePaths.length > 0;
-  const usage = isActionError(samplesResult) ? undefined : samplesResult;
 
   const byline = [
     dawDisplayName,
@@ -483,7 +476,6 @@ export default async function SessionPage({
                 >
                   <SessionSamples
                     session={session}
-                    usage={usage}
                     defaults={shell.inventoryDefaults.samples}
                   />
                 </EmptySection>
