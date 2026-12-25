@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const setOpen = mock();
 const setView = mock();
+const openFromCover = mock();
 
 mock.module("next/navigation", () => ({
   useRouter: () => ({ push: mock(), replace: mock() }),
@@ -29,7 +30,7 @@ mock.module("@/components/music-player/now-playing-context", () => ({
     setView,
     fromCover: false,
     coverInSheet: false,
-    openFromCover: mock(),
+    openFromCover,
   }),
 }));
 
@@ -153,6 +154,7 @@ function wrap(
 beforeEach(() => {
   setOpen.mockClear();
   setView.mockClear();
+  openFromCover.mockClear();
 });
 
 afterEach(cleanup);
@@ -264,12 +266,24 @@ describe("MiniPlayer", () => {
     const labButton = screen.getByRole("button", {
       name: "Lab active, open Lab",
     });
+    expect(labButton.className).toContain("coarse:after:-inset-x-2");
+    expect(labButton.className).toContain("coarse:after:-inset-y-3.5");
+    expect(labButton.className).not.toContain("coarse:after:-inset-2");
     fireEvent.click(labButton);
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
   });
 
-  it("replaces Play with Retry when the loaded asset fails to decode", () => {
+  it("opens the Now Playing sheet when tapping the track button during normal playback", () => {
+    const retry = mock();
+    render(wrap(makeStore(track, { retry }), <MiniPlayer />));
+
+    fireEvent.click(screen.getByRole("button", { name: "Now playing" }));
+    expect(openFromCover).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("replaces Play with Retry and retries on track button tap when the loaded asset fails to decode", () => {
     const retry = mock();
     render(
       wrap(
@@ -281,8 +295,12 @@ describe("MiniPlayer", () => {
       )
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
     expect(retry).toHaveBeenCalledTimes(1);
+    expect(openFromCover).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(2);
   });
 
   it("runs at most one active Scrub progress subscription when the sidebar is collapsed", () => {

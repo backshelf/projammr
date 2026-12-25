@@ -110,8 +110,8 @@ export function MiniPlayer() {
 
       <button
         type={"button"}
-        aria-label={"Now playing"}
-        onClick={openFromCover}
+        aria-label={failed ? "Retry playback" : "Now playing"}
+        onClick={failed ? retry : openFromCover}
         onPointerDownCapture={startPull}
         onClickCapture={swallowPullClick}
         className={"min-w-0 flex-1 touch-none text-left"}
@@ -161,7 +161,7 @@ export function MiniPlayer() {
             "relative inline-flex h-4 shrink-0 items-center rounded-xs border px-1 leading-none",
             "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
             "motion-press hover:border-art focus-visible:focus-ring",
-            "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']"
+            "coarse:after:absolute coarse:after:-inset-x-2 coarse:after:-inset-y-3.5 coarse:after:content-['']"
           )}
         >
           LAB
