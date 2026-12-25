@@ -33,7 +33,9 @@ export const arrangedList = <T extends { id: string; shown: boolean }>(
  * A stored arranged list made whole against its default: the stored rows
  * whose id the default names (stored order, an id's first row winning), then
  * each default row the stored list leaves out, so an id the store has never
- * heard of is shown, with the default's row for it.
+ * heard of is shown, with the default's row for it. Pins go first instead of
+ * last: a list stored before there were any would bury them under the lists
+ * they are meant to save a look through.
  */
 export const completeArrangedList = <T extends { id: string }>(
   stored: readonly T[],
@@ -44,7 +46,12 @@ export const completeArrangedList = <T extends { id: string }>(
   for (const row of stored) {
     if (known.has(row.id) && !kept.has(row.id)) kept.set(row.id, row);
   }
-  return [...kept.values(), ...defaults.filter(({ id }) => !kept.has(id))];
+  const missing = defaults.filter(({ id }) => !kept.has(id));
+  return [
+    ...missing.filter(({ id }) => id === "pinned"),
+    ...kept.values(),
+    ...missing.filter(({ id }) => id !== "pinned"),
+  ];
 };
 
 /** Every id of a list, in the list's own order, and each one shown. */

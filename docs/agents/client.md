@@ -1050,7 +1050,7 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   404), since every reader falls back to the default for it. `ordered-list`
   reorders and shows or hides the app's own ids (`definition.control.options`), spreading each stored row so
   extra fields such as a sidebar section's `collapsed` survive a move or a toggle; an id the stored list leaves out
-  is appended shown with `definition.default`'s row for it (`completeArrangedList`), the same rule `shellFrom`
+  is shown with `definition.default`'s row for it, `pinned` first and any other last (`completeArrangedList`), the same rule `shellFrom`
   applies to every arranged list before a policy reads it; `delete-confirms` is one
   switch per kind of delete, on unless the stored partial record turns it off; `palette-aliases` edits a
   `Record<alias, command>`, validating an entry through the setting's own `z.record` (`keyType`/`valueType`)
@@ -2056,7 +2056,7 @@ on each closed→open transition, and `setOpen` resets it to empty; opened by th
 only mount point (`next/dynamic` ssr:false —
 Next 16 requires that in a client component; a new `CommandPalette` prop flows through it). It gets no server
 payload: `palette-data.ts`'s `createPaletteLoader()` reads the active project's summaries (collections, tracks,
-sessions, repos, statuses), the viewer's `NoteSummary[]` and `MyProject[]` and the `settings` results
+sessions, repos, statuses; the pins come from `usePins()`), the viewer's `NoteSummary[]` and `MyProject[]` and the `settings` results
 (`settings-results.ts`'s `settingResults({ isAdmin, project })`) through `browserApi`. Every open reads them again
 while the last ones loaded for that project stay on screen, so a write made since shows up on the next open; a read
 that fails keeps its last answer unless it was refused (401/403/404). Focusing a trigger calls `preload()`, which
@@ -2305,13 +2305,20 @@ the cookie's answer (cleared by leaving or deleting a project) replaces the one 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
 `AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
 `AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
-`SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`RecentlyEdited`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
+`SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
 the policy says; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/
 `recentSessions`/`recentNotes(items, policy)` take the policy's `recentItems`, dropping archived tracks and sessions
 of archived tracks first while `recentsSkipArchived`, so the lists stay full; the palette's recents reuse them.
-`RecentlyEdited` is a component over
-`{ id, label, href, swatch?, badge? }[]` and renders nothing when empty.
+`RecentlyEdited` lists the notes, over `{ id, label, href, badge? }[]`, and renders nothing when empty.
+`SidebarEntityItem` is one track or collection row: an `EntityContextMenu` and, on a track, `SidebarPlay` on hover.
+`PinsProvider` (`components/pins/`, in the shell's layout) holds the caller's pins in the shell's project for
+`usePins()`: a `Pinned` section above the rest (left out while there are none), the palette's `pinned` group, the
+row menus' Pin and the pages' `PinButton`. A toggle shows at once and the list is read again once the write lands;
+pinned tracks are left out of the recent ones.
+`EntityContextMenu({ entity, children })` (`components/entity-menu/`) is the tables' right-click menu for a track or
+collection listed outside a table: the sidebar and the project home's rows. It offers Set status only when given
+`statuses`, which its hosts pass for an editor.
 `CollapsibleGroup({ label, hrefNew?, newLabel?, hrefAll?, collapsed, onCollapsedChange })` is controlled: it places the label flush on the left rail with the chevron trigger beside it and the bare "+" link at the right edge (`newLabel` names what the "+"
 creates — "New track" — since `label` names the group; it doubles as the link's `aria-label` and its Tooltip,
 and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {label}" with open state). `SidebarReveal`
@@ -3138,7 +3145,7 @@ and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save 
 render's own clock (`asOf`), so the server's HTML and hydration group the same days),
 `UnassignedSetsSection.tsx` + `UnassignedSetsList.tsx` + `unassigned-helpers.ts` (editor-only inbox above `Gone quiet`: suggests existing track matches via `suggestTrackMatch` + `"Match"` chip for `Link to track`, offers `+ New track` prefilled with `cleanSetTitle` + `Open`/`Undo`, and `Ignore` writing `inboxDismissedAt` + `Undo`),
 `RenderRow.tsx` (one playable render row) + `playable.ts` (`renderToPlayable`, the player's track for exactly
-the version that landed), `QuietSection.tsx`
+the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 (async RSC: the quiet tracks, oldest first, with a trailing link to the sorted track list) + `quiet-copy.ts`
 (the since and more labels; the threshold is `project-conventions.quietAfterDays`, read by the RSC, and the "since yesterday" wording of `TodayReadout`/`NewSection` follows `project-conventions.todayNewHours` through `today-copy.ts` `newWindowLabel`), and `JobsSection.tsx` (client; running and queued jobs from the jobs
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.

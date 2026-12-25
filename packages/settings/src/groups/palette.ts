@@ -2,8 +2,9 @@ import { z } from "zod";
 import { defineGroup, defineSetting } from "../define.js";
 import { allShown, arrangedList, optionsOf } from "../options.js";
 
-/** What an empty palette query offers: what was worked on last, then what the palette can do. */
+/** What an empty palette query offers: what is pinned, what was worked on last, then what the palette can do. */
 export const PALETTE_EMPTY_GROUPS = [
+  "pinned",
   "recent-tracks",
   "recent-sessions",
   "collections",
@@ -89,6 +90,7 @@ export const settings = [
       kind: "custom",
       component: "ordered-list",
       options: optionsOf({
+        pinned: "Pinned",
         "recent-tracks": "Recent tracks",
         "recent-sessions": "Recent sessions",
         collections: "Collections",

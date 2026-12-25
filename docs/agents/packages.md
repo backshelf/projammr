@@ -1619,8 +1619,8 @@ record's own order, for a `select`/`multiselect` control built from an enum rath
 `arrangedList(item)` is the zod shape for a list the viewer reorders and can hide entries from — items of
 `{ id, shown, ...item }`, refined so each of the app's own ids appears at most once. `allShown(ids)` builds such a
 list's default: every id, in order, all shown. `completeArrangedList(stored, defaults)` is the one rule for ids a
-stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row,
-so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
+stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row
+(`pinned` goes first instead, so a list stored before pins existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
 both run through it.
 
 **The Instance groups** (section instance, every key `INSTANCE_ONLY`). Each key but registration and the branding

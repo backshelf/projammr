@@ -56,6 +56,7 @@ import { StatusDropdown } from "@/components/status/StatusDropdown";
 import { DetectedMeta } from "@/components/track-audio/DetectedMeta";
 import { TrackAudioProvider } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioSection } from "@/components/track-audio/TrackAudioSection";
+import { PinButton } from "@/components/pins/PinButton";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { TrackArtists } from "@/components/track/TrackArtists";
 import { TrackExplicitToggle } from "@/components/track/TrackExplicitToggle";
@@ -255,6 +256,7 @@ export default async function TrackPage({
                 )}
                 {archived && <ArchivedFlag />}
                 {archived && canEdit && <UnarchiveAction {...trackRef} />}
+                <PinButton kind="track" id={trackId} title={track.title} />
               </>
             }
           >

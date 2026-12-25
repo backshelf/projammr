@@ -4,6 +4,7 @@ import { arrangedList, optionsOf } from "../options.js";
 
 /** The sidebar's sections, in song-first order. */
 export const SIDEBAR_SECTIONS = [
+  "pinned",
   "collections",
   "tracks",
   "studio",
@@ -90,6 +91,7 @@ export const settings = [
       kind: "custom",
       component: "ordered-list",
       options: optionsOf({
+        pinned: "Pinned",
         collections: "Collections",
         tracks: "Tracks",
         studio: "Studio / DAW",

@@ -18,6 +18,7 @@ import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { MusicPlayerProvider } from "@/components/music-player/MusicPlayerProvider";
 import { NowPlayingHost } from "@/components/music-player/NowPlayingHost";
 import { playerInitial } from "@/components/music-player/player-initial";
+import { PinsProvider } from "@/components/pins/PinsProvider";
 import { AppPullToRefresh } from "@/components/pwa/AppPullToRefresh";
 import { ClearImageCache } from "@/components/pwa/ClearImageCache";
 import { AppSidebar } from "@/components/sidebar/AppSidebar";
@@ -82,62 +83,64 @@ export default async function AppLayout({
         <DeepLinkProvider>
           <PoliciesProvider policies={policies}>
             <CurrentProjectProvider shell={shellProject}>
-              <MusicPlayerProvider
-                initial={playerInitial(policies)}
-                mountNowPlaying={false}
-              >
-                <JobsProvider>
-                  <CommandPaletteProvider>
-                    <AppSidebarProvider
-                      defaultOpen={
-                        cookieStore.get("sidebar_state")?.value !== "false"
-                      }
-                      // The wrapper is the body's flex item; its own `min-h-svh`
-                      // would overrun the body when something sits above it.
-                      className={"min-h-0 flex-1"}
-                    >
-                      <RailStateProvider
-                        initialCollapsed={railCollapsedFromCookie(
-                          cookieStore.get(RAIL_COOKIE)?.value
-                        )}
+              <PinsProvider>
+                <MusicPlayerProvider
+                  initial={playerInitial(policies)}
+                  mountNowPlaying={false}
+                >
+                  <JobsProvider>
+                    <CommandPaletteProvider>
+                      <AppSidebarProvider
+                        defaultOpen={
+                          cookieStore.get("sidebar_state")?.value !== "false"
+                        }
+                        // The wrapper is the body's flex item; its own `min-h-svh`
+                        // would overrun the body when something sits above it.
+                        className={"min-h-0 flex-1"}
                       >
-                        <CommandProvider>
-                          <DockBridgeProvider>
-                            <a
-                              href={"#main-content"}
-                              className={
-                                "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
-                              }
-                            >
-                              Skip to content
-                            </a>
-                            <ShortcutsOverlay />
-                            <AppSidebar
-                              hasCurrentProject={shellProject.id != null}
-                            />
-                            <MusicPlayer />
-                            <NowPlayingHost />
-                            <FloatingSidebarReveal />
-                            <Dock />
-                            <CommandPaletteMount />
-                            <main
-                              id={"main-content"}
-                              tabIndex={-1}
-                              className={
-                                "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
-                              }
-                            >
-                              <ClientCommandBar edge="top" />
-                              <AppPullToRefresh>{children}</AppPullToRefresh>
-                              <ClientCommandBar edge="bottom" />
-                            </main>
-                          </DockBridgeProvider>
-                        </CommandProvider>
-                      </RailStateProvider>
-                    </AppSidebarProvider>
-                  </CommandPaletteProvider>
-                </JobsProvider>
-              </MusicPlayerProvider>
+                        <RailStateProvider
+                          initialCollapsed={railCollapsedFromCookie(
+                            cookieStore.get(RAIL_COOKIE)?.value
+                          )}
+                        >
+                          <CommandProvider>
+                            <DockBridgeProvider>
+                              <a
+                                href={"#main-content"}
+                                className={
+                                  "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
+                                }
+                              >
+                                Skip to content
+                              </a>
+                              <ShortcutsOverlay />
+                              <AppSidebar
+                                hasCurrentProject={shellProject.id != null}
+                              />
+                              <MusicPlayer />
+                              <NowPlayingHost />
+                              <FloatingSidebarReveal />
+                              <Dock />
+                              <CommandPaletteMount />
+                              <main
+                                id={"main-content"}
+                                tabIndex={-1}
+                                className={
+                                  "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
+                                }
+                              >
+                                <ClientCommandBar edge="top" />
+                                <AppPullToRefresh>{children}</AppPullToRefresh>
+                                <ClientCommandBar edge="bottom" />
+                              </main>
+                            </DockBridgeProvider>
+                          </CommandProvider>
+                        </RailStateProvider>
+                      </AppSidebarProvider>
+                    </CommandPaletteProvider>
+                  </JobsProvider>
+                </MusicPlayerProvider>
+              </PinsProvider>
             </CurrentProjectProvider>
           </PoliciesProvider>
         </DeepLinkProvider>

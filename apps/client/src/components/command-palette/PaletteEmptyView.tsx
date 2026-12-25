@@ -4,7 +4,9 @@ import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
 import { emptyQueryGroups } from "@/components/command-palette/empty-groups";
 import {
   searchResultKey,
+  type PaletteCollectionItem,
   type PaletteRecents,
+  type PaletteTrackItem,
   type SearchScopeId,
 } from "@/components/command-palette/local-search";
 import {
@@ -29,6 +31,7 @@ import {
 import type { PrefixCommand } from "@/components/command-palette/prefix/types";
 import type { TabQuickJump } from "@/components/command-palette/tab-shortcuts";
 import type { SearchResult } from "@/components/command-palette/use-search";
+import type { PinnedItem } from "@/components/sidebar/sidebar-lists";
 import type { ListedCommand } from "@/components/commands/types";
 import type { PaletteEmptyGroup } from "@/lib/policies/shell";
 import type { ParsedRoute } from "@/lib/route-parser";
@@ -47,6 +50,8 @@ type PaletteEmptyViewProps = {
   projectId: number | undefined;
   recents: PaletteRecents | undefined;
   listedRecents: PaletteRecents | undefined;
+  /** The viewer's own pins, which the recents leave out. */
+  pinned: PinnedItem<PaletteTrackItem, PaletteCollectionItem>[];
   recentCollections: NonNullable<PaletteRecents["collections"]>;
   recentTracks: NonNullable<PaletteRecents["tracks"]>;
   recentSessions: NonNullable<PaletteRecents["sessions"]>;
@@ -71,6 +76,7 @@ export function PaletteEmptyView({
   projectId,
   recents,
   listedRecents,
+  pinned,
   recentCollections,
   recentTracks,
   recentSessions,
@@ -94,6 +100,7 @@ export function PaletteEmptyView({
     (command) => !command.palette.hidden && !jumped.has(command.id)
   );
   const emptyQuery = emptyQueryGroups(paletteEmptyGroups, {
+    pinned: pinned.length,
     actions: emptyQueryActions.length,
     "recent-tracks": recentTracks.length,
     "recent-sessions": recentSessions.length,
@@ -101,47 +108,104 @@ export function PaletteEmptyView({
     typed: typedExamples.length,
   });
 
+  const collectionRow = (col: PaletteCollectionItem, itemValue: string) => {
+    const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
+    return (
+      <PlayableRow
+        key={itemValue}
+        playLabel={`Play ${col.title}`}
+        onPlay={
+          canPlay
+            ? () =>
+                onPlay({
+                  kind: "collection",
+                  id: col.id,
+                  title: col.title,
+                })
+            : undefined
+        }
+      >
+        <CommandItem
+          value={itemValue}
+          onSelect={() =>
+            onSelectRoute({ kind: "collection", collectionId: col.id })
+          }
+          className={canPlay ? "pr-10" : undefined}
+        >
+          <RecordSleeve artwork={col.artwork} kind="collection" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium text-ink">
+              {col.title}
+            </span>
+            <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
+              {count}
+            </span>
+          </span>
+        </CommandItem>
+      </PlayableRow>
+    );
+  };
+
+  const trackRow = (track: PaletteTrackItem, itemValue: string) => {
+    const meta = [
+      track.artists?.length ? track.artists.join(", ") : null,
+      track.collectionTitle,
+      track.bpm ? `${track.bpm} BPM` : null,
+      track.musicalKey,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <PlayableRow
+        key={itemValue}
+        playLabel={`Play ${track.title}`}
+        onPlay={
+          canPlay
+            ? () =>
+                onPlay({
+                  kind: "track",
+                  id: track.id,
+                  title: track.title,
+                })
+            : undefined
+        }
+      >
+        <CommandItem
+          value={itemValue}
+          onSelect={() => onSelectRoute({ kind: "track", trackId: track.id })}
+          className={canPlay ? "pr-10" : undefined}
+        >
+          <RecordSleeve artwork={track.artwork} kind="track" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium text-ink">
+              {track.title}
+            </span>
+            {meta && (
+              <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
+                {meta}
+              </span>
+            )}
+          </span>
+        </CommandItem>
+      </PlayableRow>
+    );
+  };
+
   const emptyGroup: Record<PaletteEmptyGroup, ReactNode> = {
+    pinned: (
+      <CommandGroup heading="Pinned">
+        {pinned.map((item) =>
+          item.kind === "track"
+            ? trackRow(item.row, `pinned-track-${item.row.id}`)
+            : collectionRow(item.row, `pinned-collection-${item.row.id}`)
+        )}
+      </CommandGroup>
+    ),
     collections: (
       <CommandGroup heading="Collections">
-        {recentCollections.map((col) => {
-          const itemValue = `recent-collection-${col.id}`;
-          const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
-          return (
-            <PlayableRow
-              key={itemValue}
-              playLabel={`Play ${col.title}`}
-              onPlay={
-                canPlay
-                  ? () =>
-                      onPlay({
-                        kind: "collection",
-                        id: col.id,
-                        title: col.title,
-                      })
-                  : undefined
-              }
-            >
-              <CommandItem
-                value={itemValue}
-                onSelect={() =>
-                  onSelectRoute({ kind: "collection", collectionId: col.id })
-                }
-                className={canPlay ? "pr-10" : undefined}
-              >
-                <RecordSleeve artwork={col.artwork} kind="collection" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">
-                    {col.title}
-                  </span>
-                  <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-                    {count}
-                  </span>
-                </span>
-              </CommandItem>
-            </PlayableRow>
-          );
-        })}
+        {recentCollections.map((col) =>
+          collectionRow(col, `recent-collection-${col.id}`)
+        )}
       </CommandGroup>
     ),
     typed: (
@@ -174,53 +238,9 @@ export function PaletteEmptyView({
     )),
     "recent-tracks": (
       <CommandGroup heading="Recent tracks">
-        {recentTracks.map((track) => {
-          const itemValue = `recent-track-${track.id}`;
-          const meta = [
-            track.artists?.length ? track.artists.join(", ") : null,
-            track.collectionTitle,
-            track.bpm ? `${track.bpm} BPM` : null,
-            track.musicalKey,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <PlayableRow
-              key={itemValue}
-              playLabel={`Play ${track.title}`}
-              onPlay={
-                canPlay
-                  ? () =>
-                      onPlay({
-                        kind: "track",
-                        id: track.id,
-                        title: track.title,
-                      })
-                  : undefined
-              }
-            >
-              <CommandItem
-                value={itemValue}
-                onSelect={() =>
-                  onSelectRoute({ kind: "track", trackId: track.id })
-                }
-                className={canPlay ? "pr-10" : undefined}
-              >
-                <RecordSleeve artwork={track.artwork} kind="track" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">
-                    {track.title}
-                  </span>
-                  {meta && (
-                    <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-                      {meta}
-                    </span>
-                  )}
-                </span>
-              </CommandItem>
-            </PlayableRow>
-          );
-        })}
+        {recentTracks.map((track) =>
+          trackRow(track, `recent-track-${track.id}`)
+        )}
       </CommandGroup>
     ),
     "recent-sessions": (

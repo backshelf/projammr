@@ -46881,6 +46881,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -47308,6 +47309,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "recent-tracks",
                                   "recent-sessions",
                                   "collections",
@@ -60609,6 +60611,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -60688,6 +60691,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -60717,6 +60721,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -60746,6 +60751,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -66101,6 +66107,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "recent-tracks",
                                   "recent-sessions",
                                   "collections",
@@ -66177,6 +66184,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -66203,6 +66211,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -66229,6 +66238,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -88311,6 +88321,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -88390,6 +88401,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -88419,6 +88431,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -88448,6 +88461,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -93803,6 +93817,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "recent-tracks",
                                   "recent-sessions",
                                   "collections",
@@ -93879,6 +93894,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -93905,6 +93921,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -93931,6 +93948,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -103639,6 +103657,7 @@
                         "id": {
                           "type": "string",
                           "enum": [
+                            "pinned",
                             "collections",
                             "tracks",
                             "studio",
@@ -104060,6 +104079,7 @@
                         "id": {
                           "type": "string",
                           "enum": [
+                            "pinned",
                             "recent-tracks",
                             "recent-sessions",
                             "collections",
@@ -120096,6 +120116,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "collections",
                                   "tracks",
                                   "studio",
@@ -120175,6 +120196,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -120204,6 +120226,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -120233,6 +120256,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "collections",
                                       "tracks",
                                       "studio",
@@ -125588,6 +125612,7 @@
                               "id": {
                                 "type": "string",
                                 "enum": [
+                                  "pinned",
                                   "recent-tracks",
                                   "recent-sessions",
                                   "collections",
@@ -125664,6 +125689,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -125690,6 +125716,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",
@@ -125716,6 +125743,7 @@
                                   "id": {
                                     "type": "string",
                                     "enum": [
+                                      "pinned",
                                       "recent-tracks",
                                       "recent-sessions",
                                       "collections",

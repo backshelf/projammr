@@ -405,7 +405,13 @@ async function ProjectHomeBody({
               canEdit={canEdit}
             />
           ),
-          quiet: <QuietSection projectId={projectId} today={todayPromise} />,
+          quiet: (
+            <QuietSection
+              projectId={projectId}
+              today={todayPromise}
+              canEdit={canEdit}
+            />
+          ),
           jobs: <JobsSection />,
           overview: (
             <EmptySection

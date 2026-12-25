@@ -16,6 +16,7 @@ import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { PinButton } from "@/components/pins/PinButton";
 import { AddTrackMenu } from "@/components/track/AddTrackMenu";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
 import { CollectionKeys } from "@/components/collection/CollectionKeys";
@@ -265,6 +266,11 @@ export default async function CollectionPage({
             <NowPlayingFlag
               owner={{ kind: "collection", id: collectionId }}
               projectId={projectId}
+            />
+            <PinButton
+              kind="collection"
+              id={collectionId}
+              title={collection.title}
             />
           </>
         }

@@ -1,7 +1,4 @@
-import { ArtSwatch } from "@/components/art/ArtSwatch";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
-import type { Artwork } from "@workspace/api/api";
-import { useFormat } from "@workspace/ui/components/format-provider";
 import { SidebarMenu, SidebarMenuItem } from "@workspace/ui/components/sidebar";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -9,18 +6,27 @@ export type RecentItem = {
   id: number;
   label: string;
   href: string;
-  /** Omit to show no spine (notes and sessions carry no artwork of their own). */
-  swatch?: Artwork | null;
   /** Secondary context line shown quietly beneath the title (e.g. linked track on notes). */
   badge?: string | null;
-  /** When the set behind it was last saved, for the row's hover text. */
-  savedAt?: string | null;
 };
 
+/** The link to the whole of what a short list shows the start of. */
+export function ShowAllItem({ href, label }: { href: string; label: string }) {
+  return (
+    <SidebarMenuItem className="pt-0.5">
+      <SidebarNavLink
+        href={href}
+        className="h-6 text-micro text-ink-faint hover:text-ink"
+      >
+        {label}
+      </SidebarNavLink>
+    </SidebarMenuItem>
+  );
+}
+
 /**
- * The sidebar's short recent list under a section heading. The server already
- * orders tracks by when they were last worked on and notes by their last edit,
- * so the list is the newest slice followed by the link to the full listing.
+ * The sidebar's short list of notes under their section heading: the newest
+ * slice followed by the link to the full listing.
  */
 export function RecentlyEdited({
   items,
@@ -31,7 +37,6 @@ export function RecentlyEdited({
   hrefAll: string;
   allLabel: string;
 }) {
-  const format = useFormat();
   if (items.length === 0) return null;
 
   return (
@@ -40,18 +45,9 @@ export function RecentlyEdited({
         <SidebarMenuItem key={item.id}>
           <SidebarNavLink
             href={item.href}
-            title={[
-              item.label,
-              item.badge,
-              item.savedAt && `Last save ${format.relative(item.savedAt)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            title={item.badge ? `${item.label} · ${item.badge}` : item.label}
             className={cn(item.badge && "h-auto items-start py-1.5")}
           >
-            {item.swatch !== undefined && (
-              <ArtSwatch artwork={item.swatch} variant="spine" />
-            )}
             {item.badge ? (
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate leading-snug">{item.label}</span>
@@ -65,14 +61,7 @@ export function RecentlyEdited({
           </SidebarNavLink>
         </SidebarMenuItem>
       ))}
-      <SidebarMenuItem className="pt-0.5">
-        <SidebarNavLink
-          href={hrefAll}
-          className="h-6 text-micro text-ink-faint hover:text-ink"
-        >
-          {allLabel}
-        </SidebarNavLink>
-      </SidebarMenuItem>
+      <ShowAllItem href={hrefAll} label={allLabel} />
     </SidebarMenu>
   );
 }

@@ -14,6 +14,7 @@ import {
   PanelRightOpen,
   LibraryPlus,
   Pencil,
+  PinFilled,
   Play as PlayIcon,
   TrackNext,
   PlaylistAdd,
@@ -95,6 +96,8 @@ export type RowActionsConfig = {
     onSetTrackNumber: (trackNumber: number) => Promise<boolean>;
   };
   onAddToCollection?: (collectionId: number) => void;
+  /** Pins the row to the viewer's own sidebar and palette, or takes it off. */
+  pin?: { pinned: boolean; onToggle: () => void };
   /** Open the row in the side panel with its title editor active. */
   onRename?: () => void;
   onCopyLink?: () => void;
@@ -255,7 +258,7 @@ export function ActionItems({
     onMove,
     onDelete,
   } = config;
-  const { actions } = config;
+  const { actions, pin } = config;
 
   // A bulk target has no single row to play, open, rename or link to.
   const single = target.count === 1;
@@ -277,6 +280,7 @@ export function ActionItems({
     hasPriority ||
     hasReorder ||
     hasCollections ||
+    (pin && single) ||
     (onRename && single) ||
     (onCopyLink && single) ||
     (onDownload && single) ||
@@ -374,6 +378,12 @@ export function ActionItems({
             ))}
           </SubContent>
         </Sub>
+      )}
+      {pin && single && (
+        <Item onSelect={() => pin.onToggle()}>
+          <PinFilled />
+          {pin.pinned ? "Unpin" : "Pin"}
+        </Item>
       )}
       {onRename && single && (
         <Item onSelect={() => onRename()}>

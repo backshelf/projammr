@@ -8,12 +8,30 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import type { ComponentProps } from "react";
+import {
+  Fragment,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
+const browserApiPut = mock();
+const browserApiDelete = mock();
 mock.module("@/lib/browser-api", () => ({
-  browserApi: { GET: browserApiGet },
+  browserApi: {
+    GET: browserApiGet,
+    PUT: browserApiPut,
+    DELETE: browserApiDelete,
+  },
+}));
+const toast = { success: mock(), error: mock() };
+mock.module("sonner", () => ({ toast }));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: ({ title }: { title?: string }) => (
+    <button type="button">{`Play ${title}`}</button>
+  ),
 }));
 
 const routeState: {
@@ -82,6 +100,8 @@ const { SidebarProvider } = await import("@workspace/ui/components/sidebar");
 const { TooltipProvider } = await import("@workspace/ui/components/tooltip");
 const { CurrentProjectProvider } =
   await import("@/components/layout/CurrentProjectProvider");
+const { PinsProvider } = await import("@/components/pins/PinsProvider");
+const { PinButton } = await import("@/components/pins/PinButton");
 const { SidebarDataProvider } =
   await import("@/components/sidebar/SidebarDataProvider");
 const { AppSidebarGroup } =
@@ -138,7 +158,11 @@ function shellProject(id: number | null) {
   return held;
 }
 
-function sidebarGroup(currentProjectId: number | null, renderId = "first") {
+function sidebarGroup(
+  currentProjectId: number | null,
+  renderId = "first",
+  Pins: ComponentType<{ children: ReactNode }> = Fragment
+) {
   return (
     <TooltipProvider>
       <PoliciesProvider policies={EXPANDED_POLICIES}>
@@ -146,7 +170,9 @@ function sidebarGroup(currentProjectId: number | null, renderId = "first") {
           <SidebarProvider>
             <CurrentProjectProvider shell={shellProject(currentProjectId)}>
               <SidebarDataProvider renderId={renderId}>
-                <AppSidebarGroup />
+                <Pins>
+                  <AppSidebarGroup />
+                </Pins>
               </SidebarDataProvider>
             </CurrentProjectProvider>
           </SidebarProvider>
@@ -210,6 +236,10 @@ function defaultDesktopHandler(
         return okResponse([SAMPLE_NOTE]);
       case "/api/projects/{id}/today":
         return okResponse(SAMPLE_TODAY);
+      case "/api/projects/{id}/pins":
+        return okResponse([]);
+      case "/api/projects/{id}/statuses":
+        return okResponse([]);
       default:
         return errorResponse(404, "unexpected");
     }
@@ -243,6 +273,77 @@ describe("AppSidebarGroup", () => {
     expect(
       container.querySelector('[data-slot="sidebar-groups-skeleton"]')
     ).not.toBeNull();
+  });
+
+  /** The titles listed under a section heading, without its "Show all". */
+  const listed = (heading: string) => {
+    const group = screen
+      .getByText(heading)
+      .closest<HTMLElement>('[data-slot="sidebar-group"]')!;
+    return within(group)
+      .queryAllByRole("link")
+      .map((link) => link.textContent)
+      .filter(
+        (text) => text && text !== heading && !text.startsWith("Show all")
+      );
+  };
+
+  it("lists pins first, in pin order, and leaves pinned tracks out of the recent ones", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () =>
+          okResponse([
+            SAMPLE_TRACK,
+            { ...SAMPLE_TRACK, id: 22, title: "Reef" },
+          ]),
+        "/api/projects/{id}/pins": () =>
+          okResponse([
+            { kind: "track", id: 22 },
+            { kind: "collection", id: 11 },
+            { kind: "track", id: 999 },
+          ]),
+      })
+    );
+    render(sidebarGroup(7, "first", PinsProvider));
+
+    await waitFor(() =>
+      expect(listed("Pinned")).toEqual(["Reef", "Summer EP"])
+    );
+    expect(listed("Recent tracks")).toEqual(["Low Tide"]);
+    expect(
+      screen
+        .getByText("Pinned")
+        .compareDocumentPosition(screen.getByText("Collections"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows a new pin at once and takes it back when the server refuses it", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(defaultDesktopHandler());
+    let answer = (_: unknown) => {};
+    browserApiPut.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    render(
+      sidebarGroup(7, "first", ({ children }) => (
+        <PinsProvider>
+          {children}
+          <PinButton kind="track" id={21} title="Low Tide" />
+        </PinsProvider>
+      ))
+    );
+    await waitFor(() => expect(listed("Recent tracks")).toEqual(["Low Tide"]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(listed("Pinned")).toEqual(["Low Tide"]);
+    expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
+
+    await act(async () => answer(errorResponse(500)));
+    await waitFor(() => expect(screen.queryByText("Pinned")).toBeNull());
+    expect(toast.error).toHaveBeenCalledWith("Could not pin “Low Tide”");
   });
 
   it("renders skeleton first and loads collections, tracks, studio counters, and notes on desktop", async () => {

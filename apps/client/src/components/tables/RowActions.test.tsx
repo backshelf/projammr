@@ -83,6 +83,24 @@ describe("ActionItems playback wiring", () => {
     ).toBeTruthy();
   });
 
+  it("pins one row, not a selection, and says which way it goes", () => {
+    const onToggle = mock();
+    renderMenu({ pin: { pinned: false, onToggle } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    renderMenu({ pin: { pinned: true, onToggle }, onCopyLink: mock() });
+    expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy();
+
+    cleanup();
+    renderMenu(
+      { pin: { pinned: false, onToggle }, onDelete: mock() },
+      { count: 2, label: "tracks" }
+    );
+    expect(screen.queryByRole("menuitem", { name: "Pin" })).toBeNull();
+  });
+
   it("omits single-row playback items on multi-row selections", () => {
     renderMenu(
       {

@@ -12,7 +12,7 @@ export type PaletteStatus = {
   percentage: number;
 };
 
-type PaletteCollectionItem = {
+export type PaletteCollectionItem = {
   id: number;
   title: string;
   trackCount: number;

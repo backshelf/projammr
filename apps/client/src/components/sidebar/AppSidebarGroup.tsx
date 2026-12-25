@@ -1,10 +1,13 @@
 "use client";
 
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { usePins } from "@/components/pins/PinsProvider";
+import { pinnedItems } from "@/components/sidebar/sidebar-lists";
 import { useSidebarData } from "@/components/sidebar/SidebarDataProvider";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import {
   SidebarCollections,
+  SidebarPinned,
   SidebarRecentNotes,
   SidebarRecentTracks,
 } from "@/components/sidebar/SidebarRecents";
@@ -14,7 +17,6 @@ import {
 } from "@/components/sidebar/SidebarSections";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { samplesPageHref } from "@/lib/samples-graph";
-import { distinctArtwork } from "@/lib/art";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -73,6 +75,7 @@ export function AppSidebarGroup() {
     loaded: state,
     retry: handleRetry,
   } = useSidebarData();
+  const pins = usePins();
   const samplesDefaults = useShellPolicy().inventoryDefaults.samples;
 
   if (!state) {
@@ -101,11 +104,31 @@ export function AppSidebarGroup() {
     unassignedCount,
     missingSampleCount,
   } = state;
+  const pinned = pinnedItems(
+    pins?.pins ?? [],
+    isActionError(allTracks) ? [] : allTracks,
+    isActionError(collections) ? [] : collections
+  );
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-3.5 pt-2.5 pb-4">
       <SidebarSections
         sections={{
+          ...(pinned.length > 0
+            ? {
+                pinned: {
+                  label: "Pinned",
+                  hint: "Yours",
+                  children: (
+                    <SidebarPinned
+                      pinned={pinned}
+                      projectId={projectId}
+                      projectImage={projectImage}
+                    />
+                  ),
+                },
+              }
+            : {}),
           collections: {
             label: "Collections",
             ...(canEdit
@@ -158,17 +181,9 @@ export function AppSidebarGroup() {
               />
             ) : (
               <SidebarRecentTracks
-                tracks={allTracks.map((track) => ({
-                  id: track.id,
-                  label: track.title,
-                  href: hrefFromParsedRoute(
-                    { kind: "track", trackId: track.id },
-                    projectId
-                  ),
-                  swatch: distinctArtwork(track.artwork, projectImage),
-                  archivedAt: track.archivedAt,
-                  savedAt: track.lastSaveAt,
-                }))}
+                tracks={allTracks}
+                projectId={projectId}
+                projectImage={projectImage}
                 hrefAll={hrefFromParsedRoute({ kind: "track-all" }, projectId)}
                 allLabel="Show all tracks"
               />

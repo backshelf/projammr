@@ -36,6 +36,8 @@ import {
   type PaletteCommand,
   type PlayTarget,
 } from "@/components/command-palette/palette-types";
+import { usePins } from "@/components/pins/PinsProvider";
+import { pinnedItems } from "@/components/sidebar/sidebar-lists";
 import { PaletteEmptyView } from "@/components/command-palette/PaletteEmptyView";
 import { PaletteSearchResults } from "@/components/command-palette/PaletteSearchResults";
 import {
@@ -209,12 +211,26 @@ export function CommandPalette({
     projectId !== undefined && recents?.projectId === projectId
       ? recents
       : undefined;
+  const pins = usePins();
+  const pinned = useMemo(
+    () =>
+      listedRecents
+        ? pinnedItems(
+            pins?.pins ?? [],
+            listedRecents.indexTracks ?? listedRecents.tracks,
+            listedRecents.collections ?? []
+          )
+        : [],
+    [pins, listedRecents]
+  );
   const recentCollections = useMemo(
     () =>
       projectId !== undefined
-        ? (listedRecents?.collections ?? []).slice(0, 4)
+        ? (listedRecents?.collections ?? [])
+            .filter(({ id }) => !pins?.isPinned({ kind: "collection", id }))
+            .slice(0, 4)
         : [],
-    [projectId, listedRecents]
+    [projectId, listedRecents, pins]
   );
   const recentTracks = useMemo(
     () => (projectId !== undefined ? (listedRecents?.tracks ?? []) : []),
@@ -427,6 +443,13 @@ export function CommandPalette({
   // Map every playable row's `cmdk` item value to its play target for `⌘↵`.
   const playTargetByValue = useMemo(() => {
     const map = new Map<string, PlayTarget>();
+    for (const { kind, row } of pinned) {
+      map.set(`pinned-${kind}-${row.id}`, {
+        kind,
+        id: row.id,
+        title: row.title,
+      });
+    }
     for (const col of recentCollections) {
       map.set(`recent-collection-${col.id}`, {
         kind: "collection",
@@ -473,6 +496,7 @@ export function CommandPalette({
   }, [
     listedRecents?.collections,
     listedRecents?.indexTracks,
+    pinned,
     recentCollections,
     recentTracks,
     visibleCollections,
@@ -750,6 +774,7 @@ export function CommandPalette({
                 projectId={projectId}
                 recents={recents}
                 listedRecents={listedRecents}
+                pinned={pinned}
                 recentCollections={recentCollections}
                 recentTracks={recentTracks}
                 recentSessions={recentSessions}

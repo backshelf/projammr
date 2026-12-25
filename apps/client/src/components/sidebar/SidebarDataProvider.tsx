@@ -8,6 +8,7 @@ import type {
   NoteSummary,
   Project,
   ProjectToday,
+  Status,
   TrackSummary,
 } from "@workspace/api/api";
 import {
@@ -42,6 +43,8 @@ type LoadedSidebarData =
       collections: CollectionSummary[] | ActionError;
       tracks: TrackSummary[] | ActionError;
       notes: NoteSummary[] | ActionError;
+      /** Empty when they could not be read: only the row menus' "Set status" needs them. */
+      statuses: Status[];
       unassignedCount: number;
       missingSampleCount: number;
     };
@@ -167,6 +170,13 @@ export function SidebarDataProvider({
         browserApi.GET("/api/notes", { signal }),
         "Failed to load notes"
       );
+      const statusesPromise = safeGet<Status[]>(
+        browserApi.GET("/api/projects/{id}/statuses", {
+          params: { path },
+          signal,
+        }),
+        "Failed to load statuses"
+      );
       const todayPromise = projectPromise.then((proj) =>
         !isActionError(proj) && roleSatisfies(proj.role, "editor")
           ? safeGet<ProjectToday>(
@@ -179,12 +189,13 @@ export function SidebarDataProvider({
           : null
       );
 
-      const [project, collections, allTracks, allNotes, today] =
+      const [project, collections, allTracks, allNotes, statuses, today] =
         await Promise.all([
           projectPromise,
           collectionsPromise,
           tracksPromise,
           notesPromise,
+          statusesPromise,
           todayPromise,
         ]);
 
@@ -212,6 +223,7 @@ export function SidebarDataProvider({
         collections,
         tracks: allTracks,
         notes: allNotes,
+        statuses: isActionError(statuses) ? [] : statuses,
         unassignedCount:
           today && !isActionError(today) ? today.unassignedSets.total : 0,
         missingSampleCount:

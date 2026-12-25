@@ -13,6 +13,7 @@ import {
 } from "@/components/command-palette/palette-data";
 import type { SettingResult } from "@/components/command-palette/settings-results";
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
+import { usePins } from "@/components/pins/PinsProvider";
 import {
   recentSessions,
   recentTracks,
@@ -59,6 +60,7 @@ export function CommandPaletteMount() {
   const shell = useShellPolicy();
 
   const activeProjectId = useCurrentProjectId();
+  const pins = usePins();
 
   const [load] = useState(createPaletteLoader);
   const [loaded, setLoaded] = useState<
@@ -112,7 +114,12 @@ export function CommandPaletteMount() {
 
     return {
       ...recents,
-      tracks: recentTracks(recents.tracks, shell).map(toTrackItem),
+      tracks: recentTracks(
+        recents.tracks.filter(
+          ({ id }) => !pins?.isPinned({ kind: "track", id })
+        ),
+        shell
+      ).map(toTrackItem),
       sessions: recentSessions(recents.sessions, shell).map((session) => ({
         ...session,
         artwork: session.artwork ?? null,
@@ -122,7 +129,7 @@ export function CommandPaletteMount() {
       notes: [...notes],
       projects: [...projects],
     };
-  }, [recents, notes, projects, shell]);
+  }, [recents, notes, projects, shell, pins]);
 
   const [everOpened, setEverOpened] = useState(false);
   if (open && !everOpened) setEverOpened(true);

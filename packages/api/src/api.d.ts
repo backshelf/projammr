@@ -322,6 +322,12 @@ export type CustomFieldEdit =
 export type Activity =
   operations["getApiProjectsByIdActivity"]["responses"][200]["content"]["application/json"][number];
 
+/** A track or collection the caller keeps at the top of their sidebar and palette. */
+export type Pin =
+  operations["getApiProjectsByIdPins"]["responses"][200]["content"]["application/json"][number];
+
+export type PinKind = Pin["kind"];
+
 export type SavedView =
   operations["getApiProjectsByIdSavedViews"]["responses"][200]["content"]["application/json"][number];
 
