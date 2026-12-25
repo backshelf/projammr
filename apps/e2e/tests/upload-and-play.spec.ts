@@ -8,23 +8,20 @@ test("upload audio to a track and play it", async ({ page, request }) => {
   });
   await page.goto(`/project/${projectId}/track/${trackId}`);
 
-  await page.getByRole("button", { name: "Add a track audio" }).click();
-  const dialog = page.getByRole("dialog", { name: "Track audios" });
-  // The drop zone's file input is hidden; the drop zone around it is the
-  // control a person uses.
+  const firstVersion = page.getByRole("button", {
+    name: /Drop the first version here/,
+  });
+  await expect(firstVersion).toBeVisible();
+  // The box's file input is hidden; the box around it is the control a person
+  // uses.
   // Long enough that the player is still playing when the checks below run on
   // a slow runner; a two-second tone can end first.
-  await dialog.locator("input[type=file]").setInputFiles({
+  await firstVersion.locator("input[type=file]").setInputFiles({
     name: "tone.wav",
     mimeType: "audio/wav",
     buffer: Buffer.from(toneWav(10)),
   });
-  // Uploaded and linked as the track's first version.
-  await expect(
-    dialog.getByRole("checkbox", { name: /tone\.wav/ })
-  ).toBeChecked();
-  await dialog.getByRole("button", { name: /^Save 1 version/ }).click();
-  await expect(dialog).toBeHidden();
+  // Uploaded and made the track's first version, with nothing to save.
   await expect(
     page.getByRole("button", { name: "Choose a version" })
   ).toContainText("tone.wav");

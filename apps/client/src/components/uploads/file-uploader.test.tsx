@@ -8,6 +8,7 @@ import {
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import type { UploadPlan } from "./use-upload-queue";
 
 const toastError = mock();
 mock.module("sonner", () => ({
@@ -55,6 +56,26 @@ mock.module("@/hooks/use-project-role", () => ({
 }));
 
 const { FileUploader } = await import("./FileUploader");
+const { UploadRows, useUploadQueue } = await import("./use-upload-queue");
+
+/** A queue with a caller's own last step, as the version uploads have. */
+function QueueHarness({ finish }: { finish: UploadPlan["finish"] }) {
+  const queue = useUploadQueue(7);
+  return (
+    <MotionProvider>
+      <input
+        type="file"
+        onChange={(event) =>
+          void queue.upload([...event.target.files!], {
+            finish,
+            finishingLabel: "ADDING VERSION",
+          })
+        }
+      />
+      <UploadRows queue={queue} />
+    </MotionProvider>
+  );
+}
 
 /** Drives one file into the drop zone's input and waits for the row to show. */
 async function drop(props: Parameters<typeof FileUploader>[0]) {
@@ -304,10 +325,10 @@ describe("FileUploader attach", () => {
     await waitFor(() => expect(view.queryByText("take.wav")).toBeNull());
   });
 
-  it("holds the row in attaching until onUploaded settles and retries only onUploaded on failure", async () => {
+  it("holds the row until the last step settles, and retries only that step on failure", async () => {
     let resolveFirstAttach!: (value: { error: string }) => void;
     let resolveSecondAttach!: (value: undefined) => void;
-    const onUploaded = mock()
+    const finish = mock()
       .mockImplementationOnce(
         () =>
           new Promise<{ error: string }>((resolve) => {
@@ -321,11 +342,14 @@ describe("FileUploader attach", () => {
           })
       );
 
-    const view = await drop({ attachTo: "track", parentId: 3, onUploaded });
+    const view = render(<QueueHarness finish={finish} />);
+    fireEvent.change(view.container.querySelector("input[type=file]")!, {
+      target: { files: [new File(["x"], "take.wav", { type: "audio/wav" })] },
+    });
     const status = view.getByRole("status");
 
     await waitFor(() =>
-      expect(view.getByText("ATTACHING TO TRACK")).not.toBeNull()
+      expect(view.getByText("ADDING VERSION")).not.toBeNull()
     );
     expect(
       view.container.querySelector("[data-state=processing]")
@@ -350,9 +374,9 @@ describe("FileUploader attach", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Retry" }));
 
-    await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(2));
     expect(uploadAsset).toHaveBeenCalledTimes(1);
-    expect(onUploaded.mock.calls[1]?.[0]).toEqual({ id: 5, name: "take.wav" });
+    expect(finish.mock.calls[1]?.[0]).toEqual({ id: 5, name: "take.wav" });
     expect(status.textContent).toBe("Retrying attach for take.wav");
 
     await act(async () => {

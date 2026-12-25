@@ -8,21 +8,37 @@ import type { Formatters } from "@workspace/ui/lib/formatters";
  */
 export type VersionRowAudio = {
   lufs?: number | null;
-  asset: { localFileCreatedAt?: string | null; createdAt: string };
+  asset: DatedAudioFile;
 };
+
+type DatedAudioFile = { localFileCreatedAt?: string | null; createdAt: string };
+
+/**
+ * When an audio file was made: the date it carries from the DAW where it has
+ * one, which is what its maker recognises, else when it reached the app.
+ */
+export const audioDate = (file: DatedAudioFile) =>
+  new Date(file.localFileCreatedAt ?? file.createdAt);
+
+/** How long a file counts as recent enough that the hour tells it apart. */
+const RECENT_MS = 7 * 86_400_000;
 
 /**
  * The meta of one version — "−16.3 LUFS · 14 Sept 2026" — as the version menu
  * and the phone sheet both say it. The loudness is missing until the scan has
- * run, and the date is the one the file carries from the DAW where it has one.
+ * run. A version from the last week carries its time too: several bounces a day
+ * is how a mix gets finished.
  */
 export function versionRowLine(
   audio: VersionRowAudio,
-  format: Formatters
+  format: Formatters,
+  now: number = Date.now()
 ): string {
-  const when = format.date(
-    audio.asset.localFileCreatedAt ?? audio.asset.createdAt
-  );
+  const made = audioDate(audio.asset);
+  const when =
+    now - made.getTime() < RECENT_MS
+      ? format.dateTime(made)
+      : format.date(made);
   return audio.lufs == null
     ? when
     : `${format.lufs(audio.lufs)} LUFS · ${when}`;
@@ -60,30 +76,76 @@ export function duplicateOfVersion<T extends { id: number; version: number }>(
   return audios.find((audio) => audio.id === duplicateOfId)?.version ?? null;
 }
 
+/**
+ * What removing a version costs, as the sentence a confirm opens with: "Its 6
+ * comments will be deleted. ", or nothing for a version nobody commented on.
+ */
+export function commentsLost({
+  commentCount,
+}: {
+  commentCount: number;
+}): string {
+  if (commentCount === 0) return "";
+  return commentCount === 1
+    ? "Its 1 comment will be deleted. "
+    : `Its ${commentCount} comments will be deleted. `;
+}
+
 type BouncedFrom = NonNullable<TrackAudioWithAsset["bouncedFrom"]>;
 
-/** The commit a version was bounced from, which only a bounce recorded by a commit has. */
-type FromCommit = Pick<BouncedFrom, "sessionId" | "saveId"> & {
-  commit: NonNullable<BouncedFrom["commit"]>;
-};
+/** Commit messages nobody wrote: what bringing a set into dit leaves behind. */
+const AUTOMATIC_MESSAGES: ReadonlySet<string> = new Set([
+  "Brought into dit",
+  "Initial commit",
+]);
 
-const fromCommitOf = (
-  bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined
-): FromCommit | null =>
-  bouncedFrom?.commit
-    ? {
-        sessionId: bouncedFrom.sessionId,
-        saveId: bouncedFrom.saveId,
-        commit: bouncedFrom.commit,
-      }
-    : null;
-
-/** "from commit 'added strings'"; null for a version no commit recorded. */
-export function fromCommitLabel(
+/**
+ * Where a version was bounced from: "from Coast Road.als", with the commit's
+ * message when a person wrote one. Null for a version no set recorded.
+ */
+export function fromSetLabel(
   bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined
 ): string | null {
-  const from = fromCommitOf(bouncedFrom);
-  return from ? `from commit '${from.commit.message}'` : null;
+  if (!bouncedFrom) return null;
+  const message = bouncedFrom.commit?.message;
+  return message && !AUTOMATIC_MESSAGES.has(message)
+    ? `from ${bouncedFrom.sessionName}, '${message}'`
+    : `from ${bouncedFrom.sessionName}`;
+}
+
+/** The query that opens the track's Studio history on a session's branch. */
+const historyQuery = (
+  { sessionId }: BouncedFrom,
+  { branch }: NonNullable<BouncedFrom["commit"]>
+) =>
+  new URLSearchParams({
+    studio: "history",
+    session: String(sessionId),
+    branch,
+  });
+
+/** What the set has gained since the version was bounced; null for nothing. */
+export function newerCommitsLabel(
+  bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined
+): string | null {
+  const commits = bouncedFrom?.newer?.commits;
+  if (!commits) return null;
+  return commits === 1
+    ? "Set has 1 newer commit since this bounce"
+    : `Set has ${commits} newer commits since this bounce`;
+}
+
+/** The track's Studio history comparing the bounce with the set's newest commit. */
+export function newerCommitsHref(
+  bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined,
+  { projectId, trackId }: { projectId: number; trackId: number }
+): string | null {
+  if (!bouncedFrom?.commit || !bouncedFrom.newer) return null;
+  const query = historyQuery(bouncedFrom, bouncedFrom.commit);
+  query.set("from", String(bouncedFrom.saveId));
+  query.set("to", String(bouncedFrom.newer.saveId));
+  const track = hrefFromParsedRoute({ kind: "track", trackId }, projectId);
+  return `${track}?${query}`;
 }
 
 /**
@@ -95,15 +157,10 @@ export function fromCommitHref(
   bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined,
   { projectId, trackId }: { projectId: number; trackId: number }
 ): string | null {
-  const from = fromCommitOf(bouncedFrom);
-  if (!from) return null;
-  const query = new URLSearchParams({
-    studio: "history",
-    session: String(from.sessionId),
-    branch: from.commit.branch,
-    to: String(from.saveId),
-  });
-  if (from.commit.kind === "checkpoint") query.set("checkpoints", "1");
+  if (!bouncedFrom?.commit) return null;
+  const query = historyQuery(bouncedFrom, bouncedFrom.commit);
+  query.set("to", String(bouncedFrom.saveId));
+  if (bouncedFrom.commit.kind === "checkpoint") query.set("checkpoints", "1");
   const track = hrefFromParsedRoute({ kind: "track", trackId }, projectId);
   return `${track}?${query}`;
 }

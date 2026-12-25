@@ -22,6 +22,7 @@ import { ClearImageCache } from "@/components/pwa/ClearImageCache";
 import { AppSidebar } from "@/components/sidebar/AppSidebar";
 import { AppSidebarProvider } from "@/components/sidebar/AppSidebarProvider";
 import { FloatingSidebarReveal } from "@/components/sidebar/SidebarReveal";
+import { PageDropGuard } from "@/components/uploads/page-drop";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import { parseId } from "@/lib/route-pattern";
 import { cachedPolicies } from "@/lib/policies/server";
@@ -110,6 +111,7 @@ export default async function AppLayout({
                             Skip to content
                           </a>
                           <ShortcutsOverlay />
+                          <PageDropGuard />
                           <AppSidebar
                             hasCurrentProject={currentProjectId != null}
                             currentProjectId={currentProjectId}

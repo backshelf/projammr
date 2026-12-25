@@ -2005,13 +2005,19 @@ description, scope?, load, matches, renderRow, link, linkedLabel })` — the gen
 link it" shell behind `track/LinkNoteAction` and `notebook/LinkNoteDialog`. `track/AddTrackMenu` (collection "+")
 = New track (`TrackForm` dialog) | Existing track (`TrackPicker`).
 
-**Uploads and attachments** (`uploads/`, `attachments/`): `FileUploader` (→ `uploadAsset` → `attachAssetTo` for
-every kind including project when `attachTo` + `parentId` are given, or the caller's own `onUploaded`, which may hand
-back a job id to follow; with neither, one `router.refresh()`, which is Settings → Files: project files attach to
-nothing. A failed attach marks the row as an error like a failed upload. The in-flight row is a tile of the
-attachment shape, built from `AppAttachment`'s exported `TILE`/`TILE_KIND`/`TILE_NAME`) and `ImageUploader` (→
-`uploadImage` → `setImageOnParent`; hidden from viewers without `canEdit`, coarse pointers get a "Change" pill, and cover removal confirms via `ConfirmDeleteDialog`) both keep their row past the byte transfer
-when there is a job to follow (`onUploaded`'s return, or `POST /images/upload`'s `variantsJobId`): `useTrackedJob`
+**Uploads and attachments** (`uploads/`, `attachments/`): `use-upload-queue.tsx`'s `useUploadQueue(projectId)` →
+`{ uploads, upload(files, plan), retry, dismiss }` sends files one after another; an `UploadPlan` says what happens
+once the bytes are up (`finish`, which may hand back a job id to follow or an `ActionError`), what the row says
+meanwhile (`finishingLabel`) and whether the row goes when done (`leaves`). `Retry` repeats only the step that
+failed. `UploadRows({ queue })` draws them with one live region; keep it mounted while files go up. The row is a tile
+of the attachment shape, built from `AppAttachment`'s exported `TILE`/`TILE_KIND`/`TILE_NAME`. `FileUploader` is the
+drop zone over a queue whose plan is `attach-plan.ts`'s `attachPlan(attachTo, parentId)` (→ `attachAssetTo`; with no
+parent, a route refresh, which is Settings → Files: project files attach to nothing). `page-drop.tsx`:
+`PageDropGuard`, mounted once in the app shell, catches files dropped outside every drop zone, so the browser never
+opens one in the app's place; a page takes them with `usePageDrop({ label, onFiles }, enabled)`, and a page behind a
+dialog takes nothing. `ImageUploader` (→
+`uploadImage` → `setImageOnParent`; hidden from viewers without `canEdit`, coarse pointers get a "Change" pill, and cover removal confirms via `ConfirmDeleteDialog`) and the queue both keep their row past the byte transfer
+when there is a job to follow (`finish`'s return, or `POST /images/upload`'s `variantsJobId`): `useTrackedJob`
 (`use-tracked-job.ts`) subscribes to it with `JobsProvider`'s `useJob`, falling back to one direct `clientGetJob`
 read (`shouldFetchTrackedJob`) once `useJobsLoaded()` says the map has done its first real read and still does not
 carry the id — a job the server reused already done, or one whose whole queued-to-done life fell between two
@@ -2019,7 +2025,7 @@ fallback polls, otherwise never appears on the map at all. An optional second `r
 tracking without a new job id, for a caller (`DownloadAssetDialog`) whose own repeat request can hand back the very
 same id as before. `upload-row.ts` (`uploadRowPhase`, `uploadRowText`) derives the row's phase (`uploading` →
 `following` → `done`/`failed`) and caption from the same `describeJobRow` the tray reads — a failed job's row shows
-its error and does not auto-close, and `uploadRowShouldClose` removes a row from `FileUploader`'s list once a job it
+its error and does not auto-close, and `uploadRowShouldClose` removes a row from the queue once a job it
 followed settles and lingers out (its linger already gave the row its few seconds of visible completion). With
 nothing to follow, the result is silent as before: the done row (or slot) stays as its own confirmation.
 `DownloadAssetDialog` reads a queued conversion (`POST /assets/{id}/convert`) the same way — `useTrackedJob` +
@@ -2030,8 +2036,8 @@ can repeat it (downloads are fetch → blob, never `<a href>`). `AttachmentList`
 `AttachedAsset[]` and lays one `AppAttachment` tile per asset in a container-query grid whose rows meet on each
 tile's bottom hairline. The tile is a kind slot (image thumbnail, music or file glyph), the wrapped name,
 `ProvenanceGlyph` beside `provenanceLine` in `LABEL` caps, the `FingerprintMark` in faint ink when the file has
-one, and the size; play and the menu are `IconButton`s behind `rowPlay`. The menu is download, Details, "play/queue and "Add as track audio" via `linkTrackAudios` (the only toast left here,
-since the result lands in the masthead, not the attachments list), then delete, through the `attachment` delete
+one, and the size; play and the menu are `IconButton`s behind `rowPlay`. The menu is download, Details, play/queue and "Add as version" via `linkTrackAudios` (the only toast left here,
+since the result lands in the masthead, not the attachments list; a file that is already one, `version`, wears its `VersionBadge` instead, from the session read's `trackVersions`, and the track page leaves its versions out of the list), then delete, through the `attachment` delete
 gate's `ConfirmDeleteDialog` ("Delete {name}?", the file coming off everything it is attached to and any track
 version made from it going too), silent once confirmed, which disables the menu while it runs. Details opens a controlled `AssetProvenancePopover` anchored around the menu button through
 `useMenuDetails` (`AssetProvenance.tsx`), which opens it from the menu's `onOpenChangeComplete(false)`, once the
@@ -2748,14 +2754,14 @@ re-exports the registry's own lookup) and the `open-lab` action; hotkeys `l`, `h
 **Track audio and loudness** (`track-audio/`, `loudness/`): `GET /api/tracks/{id}` returns `audios` +
 `primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `selected`,
 `setSelectedAudioId`, `comments`, `reloadComments`, `commentMarks`, `registerScrollTarget`, `scrollToComment`,
-`commentsOpen`. `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, compact `FromCommitLink`; right zone: `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
+`commentsOpen`. `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
 version's `analysisVersion` is null or behind `@workspace/dsp/version`'s `ANALYSIS_VERSION`, not just `lufs ==
 null` — a version already carrying loudness can still be due a newer analysis); switching versions while playing → `playAt(swapVersion(…), store.getProgress())`.
 `TrackAudioDropdown` (also `NowPlaying` and `AudioCompareControls`) is a `DropdownMenu` under a pointer and a
-`BottomSheet` titled "Versions" below the phone breakpoint (`useIsMobile`), where each row stacks name over meta,
+`BottomSheet` titled "Versions" below the phone breakpoint (`useIsMobile`), where
 the star is an `IconButton size="touch"` beside the row, and choosing a version closes the sheet. Both shells share
 `track-audio/version-rows.ts` (`versionRowLine` "−16.3 LUFS · 14 Sept 2026", `byNewest`, `primaryStarLabel`) and the
-`VersionRowBody` in the component; the selected row carries `aria-current`. A version bounced from a commit also says "from commit 'added strings'" (`fromCommitLabel`, plain text in both shells, a second line in the row); the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
+`VersionRowBody` in the component; the selected row carries `aria-current`. Each row gives the badge and filename a line to themselves, then loudness, date (with the time for a version under a week old) and the set it was bounced from (`fromSetLabel`: "from Coast Road.als, 'added strings'"), then the version's label and note. "Upload new version…" comes first and "Manage versions…" last, where the caller passes `onUpload`/`onManage`; the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
 `AudioCompareControls` (meta row): idle, a "Compare" `TrackAudioDropdown` of the other versions →
 `startCompare(toPlayable(other))` + `play()`; while `useCompare()`'s A side is the selected version, a visually
 hidden `role="status"` line per phase, then `ComparePhase` (a `Meter` and "Preparing comparison · v4 62%", or the
@@ -2791,9 +2797,19 @@ measure)` pick the right instance, `T` being the caller's own knowledge of the m
 `clientGetTrackAudioDiff(id, otherId)` is a plain, unretried read (a 404 is a real answer, not a queued job) behind
 `useTrackAudioDiff(id, otherId)`, which resets to null during render on a new pair rather than in an effect.
 `ANALYSIS_KINDS` lives in `track-audio/analysis-kinds.ts`, shared by the loader and `AudioAnalysisWatcher`.
-`TrackAudioDialog`: candidate audios, `FileUploader`, link/unlink (`actions/track-audios.ts`); a candidate's bin
-goes through the `audioVersion` delete gate, its `ConfirmDeleteDialog` nested inside the dialog's popup and naming
-the version the file plays as, when it is one.
+**Adding a version** (`VersionUploads.tsx`): `TrackVersionsProvider` wraps the track page in `TrackAudioProvider` and the
+uploads; `useVersionUploads()` (null elsewhere and for a viewer) → `{ queue, openPicker, uploadVersions, sortFiles,
+editWords }`. An uploaded file is attached to the track and linked as a version at once, several in `lastModified`
+order. The page moves to it when it was on the primary or on the last arrival with the comments shut, else a toast
+offers "View it". One audio file dropped on the page is a version; several, or audio dropped on the attachments
+(`sortFiles`), are asked about, since only the person knows a bounce from a stem. `VersionWordsDialog` edits a
+version's label and note.
+`TrackAudioDialog` ("Versions", behind "Manage versions…"): versions newest first, then the track's and its sets'
+other audio with "Add as version". Every action applies at once. Removing a version and deleting its file are separate
+menu items behind the `audioVersion` delete gate, each `ConfirmDeleteDialog` nested inside the dialog's popup and
+naming the version and the comments that go with it (`commentsLost`).
+`AnalysisStatus` stands in for a loudness not yet known: "measuring…" while a job is on the version, else "Not
+analysed" with "Analyse now" for an editor, where `project-audio.autoAnalyse` is off or the last analysis failed.
 `AudioAnalysisWatcher({ eachJob })` is `useJobsDrain(ANALYSIS_KINDS, …)` (`audio_analysis`/`audio_backfill`) →
 `router.refresh()`, plus a refresh per finished job through `useJobsFinish` with `eachJob` (the track section, so its
 spectrogram image and detected key and BPM land while a backfill still runs; the collection page, while runtime,
@@ -2839,7 +2855,7 @@ cover, identity and both meters with captions open, so phones and most laptop wi
 `spectrumWindow`, so every curve in a block shares one 48 dB scale.
 `track/TrackWaveform` is the wave's container: `ActiveWave` when its asset is current (progress written to the
 wave's `--played` by `useProgressFrames` through `playedBars`, lit against each bar's `--i` in `motion.css`;
-click/touch-drag scrub via `useTimelineScrub` with `touch-pan-y`, `WaveHoverGhost`, `WaveMarks`, keyboard seek; the elapsed/remaining clock), else `IdleWave` (also carries `WaveMarks` + `WaveHoverGhost` and seeks & plays immediately via `playAt`). It draws with `@workspace/ui/components/waveform`'s parts (`waveSurface`, `WaveBars`, `WaveStack`, `WaveMarks`) and `@workspace/ui/lib/waveform-bars` (`barCountFor(width)` — `clamp(24, width/4, 160)`, `MAX_BARS` — plus
+click/touch-drag scrub via `useTimelineScrub` with `touch-pan-y`, `WaveHoverGhost`, `WaveMarks`, keyboard seek; the elapsed/remaining clock), else `IdleWave` (the same clock at zero, so Play moves nothing; also carries `WaveMarks` + `WaveHoverGhost` and seeks & plays immediately via `playAt`). It draws with `@workspace/ui/components/waveform`'s parts (`waveSurface`, `WaveBars`, `WaveStack`, `WaveMarks`) and `@workspace/ui/lib/waveform-bars` (`barCountFor(width)` — `clamp(24, width/4, 160)`, `MAX_BARS` — plus
 `peakCeiling(...series)` and `toBars(peaks, count, scale?)`); the bar count is resize-observed per instance
 (`useWaveBars`), which is the one thing the static `Waveform` in `@workspace/ui` does not do. The caller always
 passes `peaks`, plus optional `comparePeaks` (drawn static behind at 60 % opacity, same bar count) and a shared
@@ -2870,14 +2886,12 @@ circle's tables use) — and answers with a lowercase `scale`. Every key a perso
 from its two halves (`keyParts` splits a detected key string), and the circle's ring labels by `spokeLabel` in
 `format.keyNotation`.
 
-**Rail: detected key/BPM and duplicates**: `DetectedMeta` (track rail) replaces the KEY·BPM `RailBlock` when a
-field is empty: the primary version's detection with a `detected` hint, a `?` under 0.1 confidence
-(`LoudnessUnit`'s fine/coarse tooltip-or-popover pattern), and — when the track has a main session — an `Adopt`
-action. `adopt-detected.ts`'s `adoptKeyPatches`/`adoptTempoPatch` build the fields `DetectedMeta` merges into one
-`patchEntityFields("session", id, body)` mutation (`entities/mutations.ts`):
-a track's key/tempo are derived from its main session's `rootNote`/`scale`/`tempo`
-(`deriveTrackMusicMeta`, `apps/server/src/entities/track/queries.ts`), not a field on the track itself, so adopting
-writes there and the rail reads it back through the same derivation. `version-rows.ts`'s
+**Rail: key/BPM and duplicates**: `DetectedMeta` (track rail) shows what the track's own `rootNote`/`scale`/`tempo` say,
+else its main session's (`deriveTrackMusicMeta`, `apps/server/src/entities/track/queries.ts`), else the primary
+version's detection with a `detected` hint, a `?` under 0.1 confidence (`LoudnessUnit`'s fine/coarse
+tooltip-or-popover pattern) and an `Adopt` action. Editing and adopting both patch the track
+(`patchEntityFields("track", id, body)`; `adopt-detected.ts` builds the body), so no session is needed and a typed value
+wins over all else; clearing it, offered only for a typed one, falls back again. `version-rows.ts`'s
 `duplicateFlagLabel`/`duplicateOfVersion` and `DuplicateFlag` (a `StatusChip flag`) show "same audio as v3" on
 `TrackAudioDropdown`'s rows and `TrackAudioSection`'s version trigger when `duplicateOfId` is set; the tracks table
 carries the same fact as `ListTrack.duplicateOfVersion`, resolved server-side from the primary audio's

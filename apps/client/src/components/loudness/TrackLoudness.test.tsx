@@ -22,6 +22,8 @@ mock.module("@/components/loudness/LiveLoudnessScale", () => ({
   ),
 }));
 
+mock.module("@/actions/track-audios", () => ({ analyseTrackAudio: mock() }));
+
 let mockTrackAudio: {
   audios: TrackAudioWithAsset[];
   selected: TrackAudioWithAsset | null;
@@ -48,6 +50,7 @@ describe("loudness components", () => {
       version: 1,
       lufs: null,
       truePeakDb: null,
+      analysisOutstanding: true,
       asset: { name: "v1.wav" },
     } as unknown as TrackAudioWithAsset;
     mockTrackAudio = { audios: [unmeasured], selected: unmeasured };

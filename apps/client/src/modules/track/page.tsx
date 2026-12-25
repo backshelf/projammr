@@ -54,8 +54,9 @@ import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { SharingRail } from "@/components/sharing/SharingRail";
 import { StatusDropdown } from "@/components/status/StatusDropdown";
 import { DetectedMeta } from "@/components/track-audio/DetectedMeta";
-import { TrackAudioProvider } from "@/components/track-audio/TrackAudioContext";
+
 import { TrackAudioSection } from "@/components/track-audio/TrackAudioSection";
+import { TrackVersionsProvider } from "@/components/track-audio/VersionUploads";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { TrackArtists } from "@/components/track/TrackArtists";
 import { TrackExplicitToggle } from "@/components/track/TrackExplicitToggle";
@@ -139,6 +140,12 @@ export default async function TrackPage({
   const canEdit = roleSatisfies(project.role, "editor");
   const archived = track.archivedAt !== null;
   const trackRef = { projectId, trackId, title: track.title };
+  // The versions have the masthead to themselves; listing their files again
+  // here would offer to delete a version under another name.
+  const versionFiles = new Set(track.audios.map((audio) => audio.assetId));
+  const attachments = track.attachments.filter(
+    (asset) => !versionFiles.has(asset.id)
+  );
 
   const createdAt = new Date(track.createdAt);
   const updatedAt = new Date(track.updatedAt);
@@ -180,7 +187,8 @@ export default async function TrackPage({
           projectId={projectId}
           track={{ id: track.id, title: track.title, archived }}
         />
-        <TrackAudioProvider
+        <TrackVersionsProvider
+          trackId={trackId}
           audios={track.audios}
           primaryAudio={track.primaryAudio}
         >
@@ -310,13 +318,13 @@ export default async function TrackPage({
                   attachments: (
                     <EmptySection
                       label={"ATTACHMENTS"}
-                      empty={track.attachments.length === 0}
+                      empty={attachments.length === 0}
                       add={canEdit ? "Attachment" : undefined}
                     >
                       <section>
                         <SectionHead>ATTACHMENTS</SectionHead>
                         <AttachmentList
-                          attachments={track.attachments}
+                          attachments={attachments}
                           attachTo={"track"}
                           parentId={trackId}
                           trackId={trackId}
@@ -555,7 +563,7 @@ export default async function TrackPage({
               </RailBlock>
             )}
           </RightSideBlur>
-        </TrackAudioProvider>
+        </TrackVersionsProvider>
       </EntitySurfaceProvider>
     </ArtProvider>
   );
