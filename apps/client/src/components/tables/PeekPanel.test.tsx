@@ -381,7 +381,11 @@ describe("PeekPanel details and activity", () => {
           commentId: 4,
           user: { id: "u", name: "Ada" },
           entityName: "Blue Hour",
-          comment: { excerpt: "Hats are too loud", positionMs: null },
+          comment: {
+            excerpt: "Hats are too loud",
+            positionMs: null,
+            version: null,
+          },
         },
       ],
     });

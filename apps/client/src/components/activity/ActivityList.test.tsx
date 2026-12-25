@@ -279,7 +279,11 @@ describe("the other entries", () => {
           change({
             action: "commented",
             commentId: 42,
-            comment: { excerpt: "Too quiet here", positionMs: 112_000 },
+            comment: {
+              excerpt: "Too quiet here",
+              positionMs: 112_000,
+              version: 3,
+            },
           }),
           change({ id: 2, action: "deleted", entityName: "Gone", entityId: 9 }),
         ])
@@ -288,7 +292,7 @@ describe("the other entries", () => {
     expect(screen.getByText("Too quiet here")).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "1:52" }).getAttribute("href")
-    ).toBe("/project/5/track/7?comment=42");
+    ).toBe("/project/5/track/7?version=3&t=112&comment=42");
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
       ["Intro", "1:52"]
     );

@@ -17,6 +17,8 @@ export const newCommentSchema = commentSchema
     excerpt: z.string(),
     /** Null when whoever wrote it has no account. */
     author: z.string().nullable(),
+    /** The track's version it was left on, null for one on anything else. */
+    version: z.number().nullable(),
     entityType: activityTargetSchema,
     entityId: z.number(),
     entityName: z.string(),
@@ -46,6 +48,7 @@ export async function getNewComments(
       targetId: comments.targetId,
       author: users.name,
       trackId: tracks.id,
+      version: trackAudios.version,
       entityName: sql<
         string | null
       >`coalesce(${tracks.title}, ${collections.title}, ${sessions.name}, ${projects.name})`,
@@ -105,6 +108,7 @@ export async function getNewComments(
           createdAt: row.createdAt,
           excerpt: excerpt(row.content),
           author: row.author,
+          version: row.version,
           entityName: row.entityName,
           ...target,
         },

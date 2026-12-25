@@ -34,8 +34,8 @@ export type Clause = {
   before: string;
   after?: string;
   line: string;
-  /** Titles too many to print in the sentence, kept behind a disclosure. */
-  titles?: string[];
+  /** What a count stands for, too many to print, kept behind a disclosure. */
+  counted?: { noun: string; names: string[] };
 };
 
 type Change = { from: unknown; to: unknown };
@@ -119,7 +119,7 @@ function listClauses(change: Change, noun: string): Clause[] {
       {
         before: `${verb} ${what} ${link}`,
         line: `${capital(verb)} ${what}`,
-        titles: titles.length > 1 ? titles : undefined,
+        counted: titles.length > 1 ? { noun, names: titles } : undefined,
       },
     ];
   };
@@ -137,7 +137,7 @@ const tracklist: Wording = (change) => {
     {
       before: "reordered the tracks of",
       line: "Reordered the tracks",
-      titles: titleList(change.to),
+      counted: { noun: "track", names: titleList(change.to) },
     },
   ];
 };

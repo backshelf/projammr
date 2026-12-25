@@ -3,6 +3,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { entityModule } from "@/entities";
 import { clientGetProjectFeed } from "@/lib/client-api";
+import { commentHref } from "@/lib/comment-href";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import type {
   EntityKind,
@@ -22,6 +23,7 @@ import {
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { NativeSelect } from "@workspace/ui/components/native-select";
 import { formatTimecode } from "@workspace/ui/lib/format";
+import { keyedByContent } from "@workspace/ui/lib/keyed";
 import { type ReactNode, useRef, useState } from "react";
 import { Chronology, ChronologyEntry } from "./Chronology";
 import {
@@ -109,19 +111,18 @@ function Subject({
 
 const DETAIL = "mt-[0.1875rem] block text-ink-soft";
 
-/** The titles behind "added 4 tracks", folded until asked for. */
-function Titles({ titles }: { titles: string[] }) {
+/** The names behind "added 4 tracks", folded until asked for. */
+function Counted({ noun, names }: NonNullable<Clause["counted"]>) {
   return (
     <Collapsible defaultOpen={false}>
       <CollapsibleTrigger className="flex items-center gap-1.5 text-ink-soft motion-ink hover:text-ink coarse:min-h-11">
         <CollapsibleChevron />
-        Show the tracks
+        Show the {noun}s
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="list-none py-1 pl-4.5 text-ink-soft">
-          {titles.map((title, index) => (
-            // Titles repeat, and the list never changes under its reader.
-            <li key={index}>{title || "A track since deleted"}</li>
+          {keyedByContent(names, (name) => name).map(({ key, item }) => (
+            <li key={key}>{item || `A ${noun} since deleted`}</li>
           ))}
         </ul>
       </CollapsibleContent>
@@ -164,10 +165,12 @@ function WorkSentence({
 function ChangeSentence({
   entry,
   href,
+  projectId,
   context,
 }: {
   entry: FeedChange;
   href: string | undefined;
+  projectId: number;
   context: WordingContext;
 }) {
   const who = entry.user?.name ?? "Someone";
@@ -186,9 +189,18 @@ function ChangeSentence({
         {href ? (
           <AppLink
             href={
-              entry.commentId != null
-                ? `${href}?comment=${entry.commentId}`
-                : href
+              entry.commentId === null
+                ? href
+                : commentHref(
+                    {
+                      id: entry.commentId,
+                      entityType: entry.entityType,
+                      entityId: entry.entityId,
+                      version: entry.comment.version,
+                      positionMs: entry.comment.positionMs,
+                    },
+                    projectId
+                  )
             }
             className={LINK_CLASS}
           >
@@ -212,12 +224,12 @@ function ChangeSentence({
           {entry.comment.excerpt}
         </span>
       )}
-      {only?.titles && <Titles titles={only.titles} />}
+      {only?.counted && <Counted {...only.counted} />}
       {!only &&
         clauses.map((clause) => (
           <div key={clause.line}>
             <span className={DETAIL}>{clause.line}</span>
-            {clause.titles && <Titles titles={clause.titles} />}
+            {clause.counted && <Counted {...clause.counted} />}
           </div>
         ))}
     </>
@@ -275,7 +287,7 @@ export function ActivityList({
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   /** The read whose answer is wanted; an earlier one's is dropped. */
-  const asked = useRef(0);
+  const askedRef = useRef(0);
 
   if (opened !== feed) {
     setOpened(feed);
@@ -283,7 +295,7 @@ export function ActivityList({
   }
 
   const read = async (wanted: FeedKind | "all", before?: string) => {
-    const ask = ++asked.current;
+    const ask = ++askedRef.current;
     setLoading(true);
     setFailed(false);
     const page = await clientGetProjectFeed(projectId, {
@@ -294,7 +306,7 @@ export function ActivityList({
       limit: OLDER_PAGE,
       tz: format.timeZone,
     }).catch(() => null);
-    if (ask !== asked.current) return;
+    if (ask !== askedRef.current) return;
     setLoading(false);
     if (page === null || isActionError(page)) {
       setFailed(true);
@@ -361,7 +373,12 @@ export function ActivityList({
                 {entry.kind === "work" ? (
                   <WorkSentence entry={entry} href={href} />
                 ) : (
-                  <ChangeSentence entry={entry} href={href} context={context} />
+                  <ChangeSentence
+                    entry={entry}
+                    href={href}
+                    projectId={projectId}
+                    context={context}
+                  />
                 )}
               </ChronologyEntry>
             );

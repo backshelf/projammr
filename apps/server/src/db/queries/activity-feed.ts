@@ -1,9 +1,10 @@
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { excerpt } from "../../lib/excerpt.js";
 import { db } from "../index.js";
 import { comments } from "../schema/comments.js";
 import { publicUserMask } from "../schema/auth.js";
+import { trackAudios } from "../schema/tracks.js";
 import { ENTITIES } from "../../entities/index.js";
 import { activityTargetSchema, type ActivityTarget } from "./activity.js";
 
@@ -65,7 +66,12 @@ export const nameKey = (entityType: ActivityTarget, entityId: number) =>
  */
 async function resolveComments(
   ids: number[]
-): Promise<Map<number, { excerpt: string; positionMs: number | null }>> {
+): Promise<
+  Map<
+    number,
+    { excerpt: string; positionMs: number | null; version: number | null }
+  >
+> {
   if (ids.length === 0) return new Map();
 
   const rows = await db
@@ -73,14 +79,22 @@ async function resolveComments(
       id: comments.id,
       content: comments.content,
       positionMs: comments.positionMs,
+      version: trackAudios.version,
     })
     .from(comments)
+    .leftJoin(
+      trackAudios,
+      and(
+        eq(comments.targetType, "track_audio"),
+        eq(trackAudios.id, comments.targetId)
+      )
+    )
     .where(inArray(comments.id, ids));
 
   return new Map(
-    rows.map((row) => [
-      row.id,
-      { excerpt: excerpt(row.content), positionMs: row.positionMs },
+    rows.map(({ id, content, ...at }) => [
+      id,
+      { excerpt: excerpt(content), ...at },
     ])
   );
 }

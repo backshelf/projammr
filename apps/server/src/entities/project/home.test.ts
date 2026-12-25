@@ -212,6 +212,7 @@ describe("the new list", () => {
       expect.objectContaining({
         excerpt: "Too loud here",
         positionMs: 62_000,
+        version: 1,
         author: owner.name,
         entityType: "track",
         entityId: track,
