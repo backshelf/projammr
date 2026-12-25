@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { expectLabelInName } from "@workspace/test/label-in-name";
 import type { ComponentProps } from "react";
 import type { HubNavSection } from "@/components/settings-hub/HubNav";
 
 const push = mock();
+const prefetch = mock();
 
 // `mock.module` is not hoisted: it must run before `HubNav` is imported, since
 // that import is what evaluates `next/link` and `next/navigation`.
@@ -25,7 +32,7 @@ mock.module("next/link", () => ({
 }));
 
 mock.module("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, prefetch }),
 }));
 
 const { HubNav } = await import("@/components/settings-hub/HubNav");
@@ -74,6 +81,7 @@ describe("HubNav", () => {
   afterEach(() => {
     cleanup();
     push.mockClear();
+    prefetch.mockClear();
   });
 
   it("expands only the active desktop section by default and toggles others on demand", () => {
@@ -122,5 +130,19 @@ describe("HubNav", () => {
     });
     expectLabelInName(projectTrigger);
     expect(projectTrigger.textContent).toContain("Members");
+  });
+
+  it("prefetches desktop settings links on hover intent", () => {
+    render(<HubNav sections={sections} place={{ section: "personal" }} />);
+
+    const desktopNav = screen.getByRole("navigation", { name: "Settings" });
+    const projectLink = within(desktopNav).getByRole("link", {
+      name: "Project",
+    });
+    fireEvent.mouseEnter(projectLink);
+    fireEvent.mouseEnter(projectLink);
+
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith("/settings/project/1");
   });
 });
