@@ -51,7 +51,7 @@ export const CollectionForm = ({
   const fields: FieldSpec<CollectionFormDraft>[] = [
     {
       name: "title",
-      label: "Title",
+      label: "Title (required)",
       type: "title",
       placeholder: "Up All Night",
     },
@@ -99,8 +99,9 @@ export const CollectionForm = ({
     ...customFieldDefaults(customFields),
   };
 
-  const { form, onSubmit } = useEntityForm({
+  const { form, onSubmit, discardDraft, restored } = useEntityForm({
     fields,
+    draftKey: `collection:${projectId}`,
     defaultValues,
     submit: (data: CollectionFormValues) =>
       createCollection({
@@ -124,6 +125,8 @@ export const CollectionForm = ({
       fields={fields}
       submitLabel="Create collection"
       busyLabel="Creating…"
+      discardDraft={discardDraft}
+      restored={restored}
     />
   );
 };

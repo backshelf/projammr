@@ -32,9 +32,11 @@ mock.module("@workspace/ui/hooks/use-hydrated", () => ({
 
 const { ProjectForm, validateLinks } = await import("./ProjectForm");
 const { disclosureHasError } = await import("./components/EntityForm");
+const { dropFormDraft } = await import("./components/form-drafts");
 
 afterEach(() => {
   cleanup();
+  dropFormDraft("project");
   createProject.mockClear();
   push.mockClear();
   refresh.mockClear();
@@ -62,6 +64,46 @@ describe("ProjectForm", () => {
     expect(createProject).not.toHaveBeenCalled();
   });
 
+  it("says nothing about a link nobody has typed in yet, and creates without it", async () => {
+    await renderProjectForm();
+    fireEvent.change(screen.getByLabelText("Name (required)"), {
+      target: { value: "My Project" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    });
+    expect(screen.queryByText("Name this link")).toBeNull();
+    expect(
+      screen.queryByText("Enter a web address, such as example.com")
+    ).toBeNull();
+
+    await submit();
+    expect(createProject).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "My Project", links: [] })
+    );
+  });
+
+  it("takes an address without its https://", async () => {
+    await renderProjectForm();
+    fireEvent.change(screen.getByLabelText("Name (required)"), {
+      target: { value: "My Project" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Bandcamp" },
+    });
+    fireEvent.change(screen.getByLabelText("URL"), {
+      target: { value: "nightbus.bandcamp.com" },
+    });
+    await submit();
+
+    expect(createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        links: [{ name: "Bandcamp", url: "https://nightbus.bandcamp.com" }],
+      })
+    );
+  });
+
   it("blocks submit for a blank link name or invalid link URL", async () => {
     await renderProjectForm();
 
@@ -70,13 +112,13 @@ describe("ProjectForm", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Add link" }));
     fireEvent.change(screen.getByLabelText("URL"), {
-      target: { value: "not-a-url" },
+      target: { value: "not a url" },
     });
     await submit();
 
     expect(screen.getByText("Name this link")).toBeTruthy();
     expect(
-      screen.getByText("Enter a valid URL, including https://")
+      screen.getByText("Enter a web address, such as example.com")
     ).toBeTruthy();
     expect(createProject).not.toHaveBeenCalled();
   });
@@ -112,8 +154,12 @@ describe("ProjectForm", () => {
       { name: "Bad Data", url: "data:text/html,<script>" },
       { name: "Good HTTPS", url: "https://bandcamp.com/album" },
     ]);
-    expect(errors["links.0.url"]).toBe("Enter a valid URL, including https://");
-    expect(errors["links.1.url"]).toBe("Enter a valid URL, including https://");
+    expect(errors["links.0.url"]).toBe(
+      "Enter a web address, such as example.com"
+    );
+    expect(errors["links.1.url"]).toBe(
+      "Enter a web address, such as example.com"
+    );
     expect(errors["links.2.url"]).toBeUndefined();
 
     const fields = [

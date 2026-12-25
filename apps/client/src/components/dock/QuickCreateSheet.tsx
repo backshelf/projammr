@@ -6,6 +6,7 @@ import {
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
+import { useCurrentRoute } from "@/hooks/use-current-route";
 import { hrefFromParsedRoute, NEW_NOTE_HREF } from "@/lib/utils";
 import { Disc, FileMusic, Music, Notebook, Plus } from "@backshelf/icons";
 import { SheetClose } from "@workspace/ui/components/sheet";
@@ -21,6 +22,12 @@ export function QuickCreateSheet({
   projectId: number | null;
   canEdit: boolean;
 }) {
+  // A new track made from inside a collection starts with it chosen; the form
+  // offers to change it or leave it out.
+  const route = useCurrentRoute()?.route;
+  const collectionId =
+    route && "collectionId" in route ? route.collectionId : undefined;
+
   return (
     <BottomSheet
       title={"Quick create"}
@@ -40,7 +47,10 @@ export function QuickCreateSheet({
         <>
           <SheetClose asChild nativeButton={false}>
             <AppLink
-              href={hrefFromParsedRoute({ kind: "track-new" }, projectId)}
+              href={hrefFromParsedRoute(
+                { kind: "track-new", collectionId },
+                projectId
+              )}
               className={SHEET_ROW}
             >
               <Music className={"size-5 shrink-0 text-ink-soft"} />

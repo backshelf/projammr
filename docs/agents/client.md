@@ -1950,14 +1950,18 @@ resolves every form through `forms/components/field-resolver.ts`'s `fieldKindRes
 receives values already coerced to their kind's type rather than the raw strings react-hook-form holds. After a
 create it does what the shell policy's `afterCreate` says: `open` pushes `createdHref(record)`; `stay` goes
 `router.back()`; `add-another` resets the form to `defaultValues` and focuses its first field (in an effect,
-since `reset` drops the refs `setFocus` needs); the last two toast an "Open" action linking to the record.
-`EntityForm({ id, form, onSubmit, onCancel?, fields: FieldSpec[], submitLabel, busyLabel })` renders its own `<form
+since `reset` drops the refs `setFocus` needs); the last two toast an "Open" action linking to the record. A
+form also opens with its first field focused, except on a touch device. With a `draftKey` it keeps what a
+half-filled form held when it was left (`forms/components/form-drafts.ts`, in memory, so a reload or a
+sign-out forgets it) and opens on it next time with a "Start again"; creating, Cancel and Start again drop it,
+and `ignoreDraft` skips it for a form opened prefilled. Pass its `discardDraft` and `restored` to `EntityForm`.
+`EntityForm({ id, form, onSubmit, onCancel?, discardDraft?, restored?, fields: FieldSpec[], submitLabel, busyLabel })` renders its own `<form
 noValidate>` — the browser's own constraint validation on an `inputType="url"` (or similarly patterned)
 input blocks the submit event before react-hook-form ever sees it, silently defeating a field-kind's or a
 custom spec's own message, so native validation is off everywhere and the resolver is the only source of
 errors. `FieldSpec` = `FormController` props | `{kind:"field-kind", field: FieldKindName, config?, label,
 hint?, required?, statuses?: Promise<Status[]>}` (`field: "status"` is the pipeline picker) | `{kind:"pair",
-fields}` | `{kind:"disclosure", key, label, mobileOnly?, fields}` (`FormDisclosure`, folding secondary fields on mobile and opening automatically on error) | `{kind:"custom", key, render, validate?: (value: unknown) => Record<string,string>}`. A
+fields}` | `{kind:"disclosure", key, label, fields}` (`FormDisclosure`, folding secondary fields and opening automatically on error) | `{kind:"when", name, test, field}` (shown, checked and submitted only while `name`'s raw value passes `test`: `TrackForm`'s position, once a collection is chosen) | `{kind:"custom", key, render, validate?: (value: unknown) => Record<string,string>}`. A
 `field-kind` row is the `Field`/`FieldLabel htmlFor`/`FieldDescription`/`FieldError` wrapper `FormController`
 renders, with the kind's own `DraftInput` (never its `Editor`, which cancels on blur) in place of a
 `FormController` type; the label's own id joins into the input's `aria-labelledby`, and the description's
@@ -1976,14 +1980,15 @@ sharing `validateDraft`'s loop, since a `field-kind` spec array also carries spe
 (`pair`, `custom`, a non-title `field`). A `custom` spec's own `validate` runs against its raw form value and
 nests its messages into `errors` by field path (react-hook-form's own `set` helper, since react-hook-form
 ignores field-level `rules` once a resolver is set) — `ProjectForm`'s `links` field array is the one caller,
-validating a blank name ("Name this link") and a bad URL ("Enter a valid URL, including https://") with
-`z.url()` inside the validator itself. Forms take ids (`projectId`, optional `collectionId`/`trackId`),
+validating a blank name ("Name this link") and a bad URL ("Enter a web address, such as example.com") with
+`z.url()` inside the validator itself; a missing `https://` is added on submit and a wholly blank row is skipped. Forms take ids (`projectId`, optional `collectionId`/`trackId`),
 never a fetched entity; submit → server action → toast → the shell policy's `afterCreate` (see `useEntityForm`). A
 `field-kind` row gets one message per kind ("Required", "Must be a number", "Must be a date
 (YYYY-MM-DD)"), the same text a table cell gives, and artists post `[]` for a blank field (not `[""]`,
 `createTrack`'s own `split` never runs on an empty string). All four forms and `EntityForm` are
 `"use client"`, and `DraftRow.tsx` already imports `@/fields` from a client boundary. `TrackForm
-initialTitle` / `SessionForm initialName` are prefilled by the palette. `SessionForm`'s DAW field is a
+initialTitle` / `SessionForm initialName` are prefilled by the palette. `TrackForm collections` adds the
+collection picker, starting on `collectionId`; without it (`AddTrackMenu`'s dialog) `collectionId` is fixed. `SessionForm`'s DAW field is a
 `field: "suggest"` kind whose `config.suggestions` comes from `entities/session/daw-suggestions.ts`'s
 `dawSuggestions(daws)` — the same list `entities/session/table.tsx`'s `editableCells.dawName` uses, so the
 form and the table's inline cell never drift; it always submits `daw: "manual"` — a manually created session

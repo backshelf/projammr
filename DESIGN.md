@@ -728,7 +728,7 @@ marks rather than a toolbar.
 - `InlinePropertyEditor` edits a value in place in the rail; it takes a `displayValue` for a stored form that is
   not the readable one, and a `hint` line that stays inside the field so it never reads as the next label.
 - `InlineTitleEditor` renders the masthead title as an editable `<h1>` with a hover pencil (and stacks full-width 44px Save / Cancel buttons on mobile instead of icon buttons).
-- `EntityForm` supports `FormDisclosure` (`kind: "disclosure"`, `mobileOnly?: boolean` so secondary metadata can fold on phones and stay flat on desktop, auto-opening on validation error) and `onCancel`.
+- `EntityForm` supports `FormDisclosure` (`kind: "disclosure"`: the fields few people fill stay folded at every width, opening on a validation error) and `onCancel`. What a form needs comes first and unfolded; a required label ends in "(required)".
 
 ### Status
 

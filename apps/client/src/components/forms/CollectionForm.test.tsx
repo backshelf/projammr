@@ -31,11 +31,13 @@ mock.module("@workspace/ui/hooks/use-hydrated", () => ({
 }));
 
 const { CollectionForm } = await import("./CollectionForm");
+const { dropFormDraft } = await import("./components/form-drafts");
 const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 
 afterEach(() => {
   cleanup();
+  dropFormDraft("collection:1");
   createCollection.mockClear();
   push.mockClear();
   toastSuccess.mockClear();
@@ -93,7 +95,7 @@ describe("CollectionForm", () => {
       /shipped/i
     );
 
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Title (required)"), {
       target: { value: "Up All Night" },
     });
     await submit();
@@ -103,16 +105,18 @@ describe("CollectionForm", () => {
     );
   });
 
-  it("leaves the status blank when the default one is gone from the project", async () => {
+  it("starts with the project's first status when the default one is gone", async () => {
     await renderWithDefault(99);
 
-    expect(screen.getByText("— none —")).toBeTruthy();
+    expect(document.getElementById("statusId")?.textContent).toMatch(
+      /shipped/i
+    );
   });
 
   it("shows 'Must be a date (YYYY-MM-DD)' for an invalid release date", async () => {
     await renderCollectionForm();
 
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Title (required)"), {
       target: { value: "Up All Night" },
     });
 
@@ -146,7 +150,7 @@ describe("CollectionForm", () => {
         />
       );
     });
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Title (required)"), {
       target: { value: "Night Drive EP" },
     });
     fireEvent.change(screen.getByLabelText("Catalogue no."), {

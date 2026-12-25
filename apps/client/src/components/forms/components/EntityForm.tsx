@@ -5,6 +5,11 @@ import {
   fieldKindResolver,
   unwrapStatuses,
 } from "@/components/forms/components/field-resolver";
+import {
+  dropFormDraft,
+  formDraft,
+  keepFormDraft,
+} from "@/components/forms/components/form-drafts";
 import { FormFoot, FormRow } from "@/components/forms/components/FormLayout";
 import { fieldKind } from "@/fields";
 import type { FieldConfig, FieldKind, FieldKindName } from "@/fields/types";
@@ -48,6 +53,7 @@ import {
   type Path,
   useForm,
   type UseFormReturn,
+  useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -73,6 +79,8 @@ function ClientBlockEditor(props: BlockEditorProps) {
  * `blocknote` lazy-loads the rich editor on the client only where an entity
  * form needs it; `field-kind` renders one of the field kinds' own draft input,
  * validated by its own `parse`; `pair` puts two short fields on one row;
+ * `when` shows, checks and submits a field only while another's raw value
+ * passes its test; `disclosure` folds the fields few people fill;
  * `custom` hands the form to the caller for anything else (a field array),
  * with an optional `validate` the resolver runs on the field's own raw value.
  */
@@ -107,8 +115,14 @@ export type FieldSpec<T extends FieldValues> =
       kind: "disclosure";
       key: string;
       label: string;
-      mobileOnly?: boolean;
       fields: FieldSpec<T>[];
+    }
+  | {
+      kind: "when";
+      /** The field whose raw value decides. */
+      name: Path<T>;
+      test: (raw: unknown) => boolean;
+      field: FieldSpec<T>;
     }
   | {
       kind: "custom";
@@ -149,9 +163,20 @@ export function useEntityForm<
   onStay?: () => void;
   /** Runs after a successful creation (for example refreshing shell chrome). */
   onCreated?: (result: R) => void;
+  /**
+   * What names this form among the others, so leaving it half filled keeps
+   * what it held for when it is opened again. Without it nothing is kept.
+   */
+  draftKey?: string;
+  /** Starts from `defaultValues` even where a draft was kept. */
+  ignoreDraft?: boolean;
 }): {
   form: UseFormReturn<TRaw, unknown, TOut>;
   onSubmit: (data: TOut) => Promise<void>;
+  /** Empties the form and forgets its draft. */
+  discardDraft: () => void;
+  /** Whether the form opened on a kept draft it still holds. */
+  restored: boolean;
 } {
   const {
     fields,
@@ -161,24 +186,50 @@ export function useEntityForm<
     createdHref,
     onStay,
     onCreated,
+    draftKey,
+    ignoreDraft = false,
   } = props;
   const router = useRouter();
   const { afterCreate } = useShellPolicy();
+  // Read once, on mount. A full page load has no drafts, on the server or in
+  // the browser, so this never disagrees with the server's markup.
+  const [kept] = useState(() =>
+    draftKey === undefined || ignoreDraft ? undefined : formDraft(draftKey)
+  );
+  const [restored, setRestored] = useState(kept !== undefined);
   const form = useForm<TRaw, unknown, TOut>({
     resolver: fieldKindResolver(fields),
     mode: "onTouched",
-    defaultValues,
+    defaultValues: (kept as DefaultValues<TRaw> | undefined) ?? defaultValues,
   });
+
+  const keepDraft = useEffectEvent((key: string, values: FieldValues) =>
+    keepFormDraft(key, values, defaultValues as FieldValues)
+  );
+  useEffect(() => {
+    if (draftKey === undefined) return;
+    return form.subscribe({
+      formState: { values: true },
+      callback: ({ values }) => keepDraft(draftKey, values),
+    });
+  }, [draftKey, form]);
+  const discardDraft = () => {
+    form.reset(defaultValues as TRaw);
+    if (draftKey !== undefined) dropFormDraft(draftKey);
+    setRestored(false);
+  };
 
   // An emptied form starts again on its first field. `reset` drops the field
   // refs `setFocus` reaches for, so the focus waits for the render after it.
   const [emptied, setEmptied] = useState(0);
   const focusFirstField = useEffectEvent(() => {
+    // On a phone, opening the form should not throw the keyboard over it.
+    if (emptied === 0 && window.matchMedia("(pointer: coarse)").matches) return;
     const first = firstFieldName(fields);
     if (first) form.setFocus(first);
   });
   useEffect(() => {
-    if (emptied > 0) focusFirstField();
+    focusFirstField();
   }, [emptied]);
 
   const onSubmit = async (data: TOut) => {
@@ -187,6 +238,8 @@ export function useEntityForm<
       toast.error((result as ActionError).error);
       return;
     }
+    if (draftKey !== undefined) dropFormDraft(draftKey);
+    setRestored(false);
     const record = result as R;
     const href = createdHref(record);
 
@@ -211,7 +264,7 @@ export function useEntityForm<
     onCreated?.(record);
   };
 
-  return { form, onSubmit };
+  return { form, onSubmit, discardDraft, restored };
 }
 
 /** The first field a form's specs render, the one a fresh form starts on. */
@@ -227,6 +280,7 @@ function firstFieldName<T extends FieldValues>(
         break;
       }
       case "custom":
+      case "when":
         break;
       default:
         return spec.name;
@@ -255,6 +309,8 @@ function FieldSpecRow<T extends FieldValues>({
       );
     case "disclosure":
       return <FormDisclosure spec={spec} form={form} />;
+    case "when":
+      return <WhenRow spec={spec} form={form} />;
     case "custom":
       return <>{spec.render(form)}</>;
     default:
@@ -263,6 +319,50 @@ function FieldSpecRow<T extends FieldValues>({
       }
       return <FormController control={form.control} {...spec} />;
   }
+}
+
+function WhenRow<T extends FieldValues>({
+  spec,
+  form,
+}: {
+  spec: Extract<FieldSpec<T>, { kind: "when" }>;
+  form: UseFormReturn<T>;
+}) {
+  const raw = useWatch({ control: form.control, name: spec.name });
+  return spec.test(raw) ? <FieldSpecRow spec={spec.field} form={form} /> : null;
+}
+
+/**
+ * A block editor that follows the form. The editor reads its value once, when
+ * it mounts, so a value it did not write itself (a kept draft put back, or the
+ * form emptied) mounts a fresh one.
+ */
+function ResettableBlockEditor({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (json: string) => void;
+  placeholder?: string;
+  ariaLabel: string;
+}) {
+  const [held, setHeld] = useState({ value, mount: 0 });
+  if (held.value !== value) setHeld({ value, mount: held.mount + 1 });
+
+  return (
+    <ClientBlockEditor
+      key={held.mount}
+      value={value}
+      onChange={(json: string) => {
+        setHeld((was) => ({ ...was, value: json }));
+        onChange(json);
+      }}
+      placeholder={placeholder}
+      ariaLabel={ariaLabel}
+    />
+  );
 }
 
 function BlockNoteFieldRow<T extends FieldValues>({
@@ -297,9 +397,9 @@ function BlockNoteFieldRow<T extends FieldValues>({
               className
             )}
           >
-            <ClientBlockEditor
+            <ResettableBlockEditor
               value={field.value || ""}
-              onChange={(json: string) => field.onChange(json)}
+              onChange={field.onChange}
               placeholder={blocknotePlaceholder || placeholder}
               ariaLabel={label}
             />
@@ -318,6 +418,8 @@ function specKey<T extends FieldValues>(spec: FieldSpec<T>): string {
     case "disclosure":
     case "custom":
       return spec.key;
+    case "when":
+      return specKey(spec.field);
     default:
       return String(spec.name);
   }
@@ -331,6 +433,7 @@ export function disclosureHasError<T extends FieldValues>(
     if (spec.kind === "pair" || spec.kind === "disclosure") {
       return disclosureHasError(spec.fields, errors);
     }
+    if (spec.kind === "when") return disclosureHasError([spec.field], errors);
     if (spec.kind === "custom") {
       return (
         errors[spec.key] != null ||
@@ -363,8 +466,7 @@ function FormDisclosure<T extends FieldValues>({
         aria-expanded={shown}
         className={cn(
           LABEL,
-          "flex min-h-11 w-full items-center justify-between py-3 text-left text-ink-soft hover:text-ink",
-          spec.mobileOnly && "md:hidden"
+          "flex min-h-11 w-full items-center justify-between py-3 text-left text-ink-soft hover:text-ink"
         )}
       >
         <span>{spec.label}</span>
@@ -376,7 +478,7 @@ function FormDisclosure<T extends FieldValues>({
           )}
         />
       </button>
-      <div className={cn(!shown && "hidden", spec.mobileOnly && "md:contents")}>
+      <div className={cn(!shown && "hidden")}>
         {spec.fields.map((child) => (
           <FormRow
             key={specKey(child)}
@@ -528,6 +630,8 @@ export function EntityForm<
   submitLabel,
   busyLabel,
   onCancel,
+  discardDraft,
+  restored = false,
 }: {
   id: string;
   form: UseFormReturn<TRaw, unknown, TOut>;
@@ -536,6 +640,10 @@ export function EntityForm<
   submitLabel: string;
   busyLabel: string;
   onCancel?: () => void;
+  /** From `useEntityForm`: Cancel is a decision, so it keeps no draft. */
+  discardDraft?: () => void;
+  /** From `useEntityForm`: says the form was left like this. */
+  restored?: boolean;
 }) {
   const router = useRouter();
   const isSubmitting = form.formState.isSubmitting;
@@ -551,6 +659,22 @@ export function EntityForm<
       id={id}
       className="flex flex-col"
     >
+      {restored && (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-ink-soft"
+        >
+          This is what you had when you left.
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={discardDraft}
+          >
+            Start again
+          </Button>
+        </p>
+      )}
       {fields.map((spec) =>
         spec.kind === "disclosure" ? (
           <FormDisclosure
@@ -574,7 +698,11 @@ export function EntityForm<
         <Button
           type="button"
           variant="ghost"
-          onClick={() => (onCancel ? onCancel() : router.back())}
+          onClick={() => {
+            discardDraft?.();
+            if (onCancel) onCancel();
+            else router.back();
+          }}
           disabled={isSubmitting}
         >
           Cancel

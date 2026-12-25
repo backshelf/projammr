@@ -16,11 +16,26 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+let params: { projectId?: string; route?: string[] } = {};
+mock.module("next/navigation", () => ({ useParams: () => params }));
+
 const { QuickCreateSheet } = await import("./QuickCreateSheet");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  params = {};
+});
 
 describe("QuickCreateSheet", () => {
+  it("starts a new track in the collection it was opened from", () => {
+    params = { projectId: "4", route: ["collection", "9"] };
+    render(<QuickCreateSheet projectId={4} canEdit />);
+
+    expect(
+      screen.getByRole("link", { name: "New Track" }).getAttribute("href")
+    ).toBe("/project/4/collection/9/track/new");
+  });
+
   it("shows project creation links only to editors while keeping New Note for viewers", () => {
     const { rerender } = render(<QuickCreateSheet projectId={4} canEdit />);
     expect(
