@@ -17,19 +17,20 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const user = sessionUser(await getCachedSession());
-
-  if (!user) {
-    redirect("/");
-  }
-
-  const [me, heatmap, instance] = await Promise.all([
+  const [session, me, heatmap, instance] = await Promise.all([
+    getCachedSession(),
     cachedMe(),
     cachedFormatters().then(({ timeZone }) =>
       getMyHeatmap(yearHeatmapQuery(timeZone))
     ),
     cachedInstance(),
   ]);
+  const user = sessionUser(session);
+
+  if (!user) {
+    redirect("/");
+  }
+
   loaded(me);
 
   // An instance this page could not read is assumed to have mail: the mailed

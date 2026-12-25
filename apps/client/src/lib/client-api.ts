@@ -32,7 +32,6 @@ import {
   PlayableTrackAudio,
   ProjectSave,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -477,17 +476,6 @@ export const clientGetTrackRepos = async (
   });
 
   return toActionResult(res, "Failed to load track repositories");
-};
-
-/** Project-wide sample usage inventory, lazy-loaded for Gear & Samples. */
-export const clientGetProjectSamples = async (
-  projectId: number
-): Promise<SampleUsage[] | ActionError> => {
-  const res = await browserApi.GET("/api/projects/{id}/samples", {
-    params: { path: { id: String(projectId) } },
-  });
-
-  return toActionResult(res, "Failed to load project samples");
 };
 
 /** Project track summaries (for unassigned set triage). */

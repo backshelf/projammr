@@ -41,8 +41,8 @@ mock.module("@/components/music-player/NowPlayingHost", () => ({
   NowPlayingHost: () => null,
 }));
 
-mock.module("@/components/lab/MatchEqSync", () => ({
-  MatchEqSync: () => null,
+mock.module("@/components/lab/MatchEqSyncHost", () => ({
+  MatchEqSyncHost: () => null,
 }));
 
 mock.module("@/lib/policies/provider", () => ({

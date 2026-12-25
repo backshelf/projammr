@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./select";
+import { ModalScopeProvider } from "../lib/modal-scope";
 import { MotionProvider } from "./motion-provider";
 
 afterEach(cleanup);
@@ -59,5 +60,46 @@ describe("Select", () => {
 
     rerender(<ItemsSelect value="b" />);
     expect(triggerText()).toBe("Beta");
+  });
+
+  it("pushes modal scope while open, releases on close and unmount, and respects modalScope={false}", () => {
+    const release = mock();
+    const push = mock(() => release);
+
+    const renderSelect = (open: boolean, modalScope?: boolean) => (
+      <MotionProvider>
+        <ModalScopeProvider push={push}>
+          <Select items={items} open={open}>
+            <SelectTrigger>
+              <SelectValue placeholder="Choose a key" />
+            </SelectTrigger>
+            <SelectContent modalScope={modalScope}>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ModalScopeProvider>
+      </MotionProvider>
+    );
+
+    const { rerender, unmount } = render(renderSelect(false));
+    expect(push).not.toHaveBeenCalled();
+
+    rerender(renderSelect(true));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderSelect(false));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    rerender(renderSelect(true, false));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderSelect(true));
+    expect(push).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });

@@ -77,3 +77,47 @@ export async function* prefetchStream<T, R>(
     queue.length = 0;
   }
 }
+
+/**
+ * Consumes `source` while prefetching one item ahead whenever `shouldPrefetch`
+ * returns true for the current item. Suppresses unhandled rejections on the
+ * prefetched step and closes the iterator in `finally` if `onItem` throws.
+ */
+export async function forEachPrefetched<T>(
+  source: AsyncIterable<T>,
+  shouldPrefetch: (current: T) => boolean,
+  onItem: (item: T) => Promise<void>
+): Promise<void> {
+  const iterator = source[Symbol.asyncIterator]();
+  let done = false;
+
+  const pullNext = (): Promise<IteratorResult<T>> => {
+    const promise = iterator.next();
+    promise.catch(() => {});
+    return promise;
+  };
+
+  try {
+    let pending: Promise<IteratorResult<T>> | null = pullNext();
+    for (;;) {
+      const step = await pending;
+      pending = null;
+      if (step.done) {
+        done = true;
+        break;
+      }
+      const item = step.value;
+      if (shouldPrefetch(item)) {
+        pending = pullNext();
+      }
+      await onItem(item);
+      if (pending === null) {
+        pending = pullNext();
+      }
+    }
+  } finally {
+    if (!done && iterator.return) {
+      await iterator.return().catch(() => {});
+    }
+  }
+}

@@ -97,6 +97,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Seek back",
       group: "Playback",
       keys: ["ArrowLeft"],
+      allowRepeat: true,
       run: seekBy(-1, false),
     },
     {
@@ -104,6 +105,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Seek forward",
       group: "Playback",
       keys: ["ArrowRight"],
+      allowRepeat: true,
       run: seekBy(1, false),
     },
     {
@@ -111,6 +113,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Jump back",
       group: "Playback",
       keys: ["shift+ArrowLeft"],
+      allowRepeat: true,
       run: seekBy(-1, true),
     },
     {
@@ -118,6 +121,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Jump forward",
       group: "Playback",
       keys: ["shift+ArrowRight"],
+      allowRepeat: true,
       run: seekBy(1, true),
     },
     {
@@ -146,6 +150,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Volume down",
       group: "Playback",
       keys: ["-"],
+      allowRepeat: true,
       when: (ctx) => ctx.currentTrack !== null,
       run: stepVolume(-1),
     },
@@ -154,6 +159,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Volume up",
       group: "Playback",
       keys: ["="],
+      allowRepeat: true,
       when: (ctx) => ctx.currentTrack !== null,
       run: stepVolume(1),
     },
@@ -162,6 +168,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Speed down",
       group: "Playback",
       keys: ["<"],
+      allowRepeat: true,
       when: (ctx) => ctx.currentTrack !== null,
       run: stepSpeed(-1),
     },
@@ -170,6 +177,7 @@ export const PLAYER_COMMANDS = defineCommands(
       label: "Speed up",
       group: "Playback",
       keys: [">"],
+      allowRepeat: true,
       when: (ctx) => ctx.currentTrack !== null,
       run: stepSpeed(1),
     },

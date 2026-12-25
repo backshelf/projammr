@@ -643,6 +643,68 @@ fn a_repo_bound_on_another_instance_has_no_link_and_asks_for_no_projects() {
 }
 
 #[test]
+fn failed_bind_is_recorded_on_repo_row_and_cleared_when_repo_binds() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    reducer.set_auth(Auth {
+        state: AuthState::SignedIn,
+        host: Some("https://projammr.example".to_string()),
+        pending: None,
+    });
+    reducer.apply(&DaemonEvent::RepoTracked { repo: repo() });
+    assert!(!reducer.snapshot().repos[0].bound);
+    assert_eq!(reducer.snapshot().repos[0].failed_bind, None);
+
+    reducer.record_failed_bind(&repo(), "Summer EP".to_string(), "offline".to_string());
+    assert!(!reducer.snapshot().repos[0].bound);
+    assert_eq!(
+        reducer.snapshot().repos[0].failed_bind,
+        Some(crate::snapshot::FailedBind {
+            project: "Summer EP".to_string(),
+            message: "offline".to_string(),
+        })
+    );
+
+    *fake.1.lock().unwrap() = RepoFacts {
+        hub: Some(HubRepo {
+            instance: "https://projammr.example".to_string(),
+            repo_id: 9,
+        }),
+        ..RepoFacts::default()
+    };
+    reducer.repo_bound(&repo());
+    assert!(reducer.snapshot().repos[0].bound);
+    assert_eq!(reducer.snapshot().repos[0].failed_bind, None);
+}
+
+#[test]
+fn remove_repo_and_relocate_repo_update_snapshot_rows() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    let old = PathBuf::from("/Volumes/SSD/Old Project");
+    let moved = PathBuf::from("/Volumes/SSD2/Moved Project");
+
+    reducer.apply(&DaemonEvent::RepoUnreachable {
+        repo: old.clone(),
+        message: "No such file or directory".to_string(),
+    });
+    assert_eq!(reducer.snapshot().repos.len(), 1);
+    assert!(reducer.snapshot().repos[0].unreachable.is_some());
+
+    reducer.relocate_repo(&old, &moved);
+    assert_eq!(reducer.snapshot().repos.len(), 1);
+    assert_eq!(
+        reducer.snapshot().repos[0].path,
+        moved.display().to_string()
+    );
+    assert_eq!(reducer.snapshot().repos[0].name, "Moved Project");
+    assert_eq!(reducer.snapshot().repos[0].unreachable, None);
+
+    reducer.remove_repo(&moved);
+    assert!(reducer.snapshot().repos.is_empty());
+}
+
+#[test]
 fn a_restore_link_waits_in_the_snapshot_until_it_is_let_go() {
     let fake = Arc::new(Fake::default());
     let mut reducer = reducer_with(&fake);

@@ -73,6 +73,8 @@ const STUB_CONTEXT = {} as ActionContext;
 const DataTableModule = await import("./DataTable");
 export const { DataTable } = DataTableModule;
 const { usePageTableState } = DataTableModule;
+const { preloadGridTable } = await import("./parts/Grid");
+await preloadGridTable();
 export const { ProjectProvider } = await import("@/hooks/use-project-role");
 const { useDataTableState } = await import("./data-table-context");
 const { createDataTableHelper } =

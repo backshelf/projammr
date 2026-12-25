@@ -13,8 +13,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 /** How far a section that is waiting sits below where it comes to rest. */
 const RISE = 12;
 
-/** Stable initial resting style so React re-renders do not overwrite waiting styles. */
-const INITIAL_STYLE = { opacity: 1, transform: "none" } as const;
+/** Referentially stable resting styles so React re-renders never overwrite
+ *  imperative waiting or arrival styles on the section element. */
+const REST_STYLE = { opacity: 1, transform: "none" } as const;
 
 /** How much of the section has to be in the canvas before it arrives, and how
  *  far short of the bottom edge that counts: it arrives as the reader reaches
@@ -58,29 +59,49 @@ export function SectionArrival({
     section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
-    let controls: ReturnType<typeof animate>[] = [];
+    let stopOpacity: { stop: () => void } | undefined;
+    let stopY: { stop: () => void } | undefined;
+
     // The observer stops watching a section it has reported, so the arrival
     // runs once: a section the reader scrolls back past stays as it is.
-    const stopObserving = inView(
+    const stopInView = inView(
       section,
       () => {
         delete section.dataset.arrival;
-        controls = [animate(section, { opacity: [0, 1] }, FADE.move)];
+        stopOpacity = animate(0, 1, {
+          ...FADE.move,
+          onUpdate: (value) => {
+            section.style.opacity = String(value);
+          },
+          onComplete: () => {
+            section.style.opacity = "1";
+          },
+        });
         if (rise) {
-          controls.push(animate(section, { y: [rise, 0] }, SPRING.surface));
+          stopY = animate(rise, 0, {
+            ...SPRING.surface,
+            onUpdate: (value) => {
+              section.style.transform =
+                value === 0 ? "none" : `translateY(${value}px)`;
+            },
+            onComplete: () => {
+              section.style.transform = "none";
+            },
+          });
         }
       },
       { root: canvas, ...REACHED }
     );
 
     return () => {
-      stopObserving();
-      for (const control of controls) control.stop();
+      stopInView();
+      stopOpacity?.stop();
+      stopY?.stop();
     };
   }, [root, rise]);
 
   return (
-    <section ref={ref} className={className} style={INITIAL_STYLE}>
+    <section ref={ref} className={className} style={REST_STYLE}>
       {children}
     </section>
   );
