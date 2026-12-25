@@ -176,6 +176,7 @@ pub struct FakeClock(pub Arc<AtomicI64>);
 impl FakeClock {
     pub fn set(&self, ms: i64) {
         self.0.store(ms, Ordering::SeqCst);
+        crate::daemon::beat::notify_clock_changed();
     }
 }
 

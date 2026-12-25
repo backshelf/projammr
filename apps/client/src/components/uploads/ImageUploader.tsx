@@ -85,6 +85,135 @@ function CoverActionSheet({
   );
 }
 
+type DragRootProps = Pick<
+  React.ComponentProps<"div">,
+  "onDragOver" | "onDragLeave" | "onDrop"
+>;
+
+function dragContainerProps({
+  uploading,
+  dragging,
+  rootProps,
+  slot,
+}: {
+  uploading: boolean;
+  dragging: boolean;
+  rootProps: DragRootProps;
+  slot?: string;
+}) {
+  return {
+    "data-slot": slot,
+    "data-state": uploading ? "uploading" : undefined,
+    "data-drag": dragging || undefined,
+    onDragOver: rootProps.onDragOver,
+    onDragLeave: rootProps.onDragLeave,
+    onDrop: rootProps.onDrop,
+  };
+}
+
+function CoverTriggerButton({
+  kind,
+  hasImage,
+  coarsePointer,
+  uploading,
+  uploadLabel,
+  onOpenPicker,
+  onOpenActions,
+  className,
+  children,
+}: {
+  kind: ParentKind;
+  hasImage: boolean;
+  coarsePointer: boolean;
+  uploading: boolean;
+  uploadLabel: string | null;
+  onOpenPicker: () => void;
+  onOpenActions: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const actionLabel = hasImage
+    ? coarsePointer
+      ? `Manage ${kind} cover`
+      : `Replace ${kind} cover`
+    : `Upload ${kind} cover`;
+
+  return (
+    <button
+      type="button"
+      onClick={coarsePointer && hasImage ? onOpenActions : onOpenPicker}
+      disabled={uploading}
+      title={actionLabel}
+      aria-label={
+        uploading ? (uploadLabel ?? `Uploading ${kind} image`) : actionLabel
+      }
+      className={cn(
+        "group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:focus-ring disabled:cursor-default",
+        className
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function UploadOverlay({
+  uploading,
+  className,
+  loaderClassName,
+  idleContent,
+}: {
+  uploading: boolean;
+  className: string;
+  loaderClassName: string;
+  idleContent: React.ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "absolute inset-0 z-1 flex items-center justify-center text-paper opacity-0 motion-reveal",
+        "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
+        className,
+        uploading && "opacity-100"
+      )}
+    >
+      {uploading ? (
+        <Loader className={cn("animate-spin", loaderClassName)} aria-hidden />
+      ) : (
+        idleContent
+      )}
+    </span>
+  );
+}
+
+function FinePointerRemoveButton({
+  className,
+  iconClassName,
+  label,
+  onClick,
+}: {
+  className: string;
+  iconClassName: string;
+  label: string;
+  onClick: (event: React.MouseEvent) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "absolute z-2 flex items-center justify-center text-paper opacity-0 motion-reveal",
+        "outline-none focus-visible:focus-ring",
+        "group-focus-within/art:opacity-100 group-hover/art:opacity-100",
+        className
+      )}
+      onClick={onClick}
+      aria-label={label}
+    >
+      <X className={iconClassName} aria-hidden />
+    </button>
+  );
+}
+
 /**
  * The square cover slot. On a fine pointer it is the dashed drop box, empty
  * or holding the image, with Replace and Remove on hover and keyboard focus.
@@ -216,22 +345,17 @@ export function ImageUploader({
   });
 
   const displayImage = currentImage ?? fallbackImage ?? null;
-  const statusRegion = (
-    <span role="status" aria-live="polite" className="sr-only">
-      {liveStatus}
-    </span>
+  const hasCurrentImage = Boolean(currentImage);
+  const sleeveFrame = cn(
+    "relative size-36 shrink-0 overflow-hidden rounded-md shadow-float phone:size-20",
+    displayImage
+      ? "bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)]"
+      : "border border-dashed border-[color-mix(in_oklab,var(--ink)_26%,transparent)] bg-[color-mix(in_oklab,var(--paper)_28%,transparent)] backdrop-blur-xs",
+    uploading && "shimmer-surface"
   );
 
-  if (variant === "sleeve") {
-    const sleeveFrame = cn(
-      "relative size-36 shrink-0 overflow-hidden rounded-md shadow-float phone:size-20",
-      displayImage
-        ? "bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)]"
-        : "border border-dashed border-[color-mix(in_oklab,var(--ink)_26%,transparent)] bg-[color-mix(in_oklab,var(--paper)_28%,transparent)] backdrop-blur-xs",
-      uploading && "shimmer-surface"
-    );
-
-    if (!canEdit) {
+  if (!canEdit) {
+    if (variant === "sleeve") {
       if (!displayImage) return null;
       return (
         <div className={sleeveFrame}>
@@ -247,14 +371,56 @@ export function ImageUploader({
       );
     }
 
+    if (variant === "thumb") {
+      return (
+        <div
+          className={cn(
+            "relative size-12 shrink-0 overflow-hidden rounded-md border border-rule bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center",
+            uploading && "shimmer-surface"
+          )}
+          aria-hidden={!currentImage}
+        >
+          {currentImage && (
+            <Image
+              src={imageUrl(currentImage, 256)}
+              alt={`${kind} cover`}
+              fill
+              sizes="3rem"
+              style={{ objectFit: "cover" }}
+            />
+          )}
+        </div>
+      );
+    }
+
+    if (!currentImage) return null;
     return (
+      <div className="relative aspect-square w-full max-w-56 overflow-hidden rounded-lg">
+        <Image
+          src={imageUrl(currentImage, 1024)}
+          alt={`${kind} image`}
+          fill
+          sizes="14rem"
+          style={{ objectFit: "cover" }}
+          priority
+        />
+      </div>
+    );
+  }
+
+  const usesDropZone = variant === "card" && !coarsePointer && !hasCurrentImage;
+
+  let content: React.ReactNode;
+
+  if (variant === "sleeve") {
+    content = (
       <div
-        data-slot="masthead-cover-uploader"
-        data-state={uploading ? "uploading" : undefined}
-        data-drag={dragging || undefined}
-        onDragOver={rootProps.onDragOver}
-        onDragLeave={rootProps.onDragLeave}
-        onDrop={rootProps.onDrop}
+        {...dragContainerProps({
+          uploading,
+          dragging,
+          rootProps,
+          slot: "masthead-cover-uploader",
+        })}
         className={cn(
           "group/art motion-ink",
           sleeveFrame,
@@ -262,29 +428,15 @@ export function ImageUploader({
           "data-[drag]:border-[color-mix(in_oklab,var(--art)_75%,var(--rule-strong))]"
         )}
       >
-        <button
-          type="button"
-          onClick={
-            coarsePointer && currentImage ? () => setActionsOpen(true) : open
-          }
-          disabled={uploading}
-          title={
-            currentImage
-              ? coarsePointer
-                ? `Manage ${kind} cover`
-                : `Replace ${kind} cover`
-              : `Upload ${kind} cover`
-          }
-          aria-label={
-            uploading
-              ? (label ?? `Uploading ${kind} image`)
-              : currentImage
-                ? coarsePointer
-                  ? `Manage ${kind} cover`
-                  : `Replace ${kind} cover`
-                : `Upload ${kind} cover`
-          }
-          className="group/replace relative flex size-full cursor-pointer flex-col items-center justify-center gap-1.5 outline-none focus-visible:focus-ring disabled:cursor-default"
+        <CoverTriggerButton
+          kind={kind}
+          hasImage={hasCurrentImage}
+          coarsePointer={coarsePointer}
+          uploading={uploading}
+          uploadLabel={label}
+          onOpenPicker={open}
+          onOpenActions={() => setActionsOpen(true)}
+          className="flex-col gap-1.5"
         >
           {displayImage ? (
             <Image
@@ -303,94 +455,39 @@ export function ImageUploader({
               </span>
             </>
           )}
-          <span
-            className={cn(
-              "absolute inset-0 z-1 flex flex-col items-center justify-center gap-1 opacity-0 motion-reveal",
-              "bg-[color-mix(in_oklab,var(--ink)_62%,transparent)] text-paper",
-              "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
-              uploading && "opacity-100"
-            )}
-          >
-            {uploading ? (
-              <Loader className="size-5 animate-spin" aria-hidden />
-            ) : (
+          <UploadOverlay
+            uploading={uploading}
+            className="flex-col gap-1 bg-[color-mix(in_oklab,var(--ink)_62%,transparent)]"
+            loaderClassName="size-5"
+            idleContent={
               <>
                 <Upload className="size-4" aria-hidden />
                 <span className="font-sub text-micro tracking-[0.08em] uppercase phone:hidden">
-                  {currentImage ? "Replace" : "Upload"}
+                  {hasCurrentImage ? "Replace" : "Upload"}
                 </span>
               </>
-            )}
-          </span>
-        </button>
-        {!coarsePointer && currentImage && !uploading && (
-          <button
-            type="button"
-            className={cn(
-              "hit-target-24 absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
-              "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
-              "outline-none hover:bg-ink focus-visible:focus-ring",
-              "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
-            )}
+            }
+          />
+        </CoverTriggerButton>
+        {!coarsePointer && hasCurrentImage && !uploading && (
+          <FinePointerRemoveButton
+            className="hit-target-24 top-1.5 right-1.5 size-5 rounded-sm bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] hover:bg-ink"
+            iconClassName="size-3"
+            label={`Remove ${kind} cover`}
             onClick={handleRemove}
-            aria-label={`Remove ${kind} cover`}
-          >
-            <X className="size-3" aria-hidden />
-          </button>
-        )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
-        {statusRegion}
-        {coarsePointer && currentImage && (
-          <CoverActionSheet
-            kind={kind}
-            open={actionsOpen}
-            onOpenChange={setActionsOpen}
-            onReplace={open}
-            onRemove={() => setConfirmRemoveOpen(true)}
           />
         )}
-        <ConfirmDeleteDialog
-          open={confirmRemoveOpen}
-          onOpenChange={setConfirmRemoveOpen}
-          title={`Remove ${kind} cover?`}
-          description="The artwork will be unlinked from this page."
-          confirmLabel="Remove"
-          onConfirm={removeCover}
-        />
       </div>
     );
-  }
-
-  if (variant === "thumb") {
-    const thumbSurface = cn(
-      "relative size-12 shrink-0 overflow-hidden rounded-md border border-rule bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center",
-      uploading && "shimmer-surface"
-    );
-
-    if (!canEdit) {
-      return (
-        <div className={thumbSurface} aria-hidden={!currentImage}>
-          {currentImage && (
-            <Image
-              src={imageUrl(currentImage, 256)}
-              alt={`${kind} cover`}
-              fill
-              sizes="3rem"
-              style={{ objectFit: "cover" }}
-            />
-          )}
-        </div>
-      );
-    }
-
-    return (
+  } else if (variant === "thumb") {
+    content = (
       <div
-        data-slot="rail-cover-uploader"
-        data-state={uploading ? "uploading" : undefined}
-        data-drag={dragging || undefined}
-        onDragOver={rootProps.onDragOver}
-        onDragLeave={rootProps.onDragLeave}
-        onDrop={rootProps.onDrop}
+        {...dragContainerProps({
+          uploading,
+          dragging,
+          rootProps,
+          slot: "rail-cover-uploader",
+        })}
         className={cn(
           "group/art relative size-12 shrink-0 rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
           currentImage ? "border-rule" : "border-dashed border-rule-strong",
@@ -399,29 +496,15 @@ export function ImageUploader({
           "data-[state=uploading]:shimmer-surface"
         )}
       >
-        <button
-          type="button"
-          onClick={
-            coarsePointer && currentImage ? () => setActionsOpen(true) : open
-          }
-          disabled={uploading}
-          title={
-            currentImage
-              ? coarsePointer
-                ? `Manage ${kind} cover`
-                : `Replace ${kind} cover`
-              : `Upload ${kind} cover`
-          }
-          aria-label={
-            uploading
-              ? (label ?? `Uploading ${kind} image`)
-              : currentImage
-                ? coarsePointer
-                  ? `Manage ${kind} cover`
-                  : `Replace ${kind} cover`
-                : `Upload ${kind} cover`
-          }
-          className="group/replace relative flex size-full cursor-pointer items-center justify-center overflow-hidden rounded-[calc(var(--radius-md)-1px)] outline-none focus-visible:focus-ring disabled:cursor-default"
+        <CoverTriggerButton
+          kind={kind}
+          hasImage={hasCurrentImage}
+          coarsePointer={coarsePointer}
+          uploading={uploading}
+          uploadLabel={label}
+          onOpenPicker={open}
+          onOpenActions={() => setActionsOpen(true)}
+          className="overflow-hidden rounded-[calc(var(--radius-md)-1px)]"
         >
           {currentImage ? (
             <Image
@@ -434,77 +517,25 @@ export function ImageUploader({
           ) : (
             <Photo className="size-4 text-ink-soft/75" aria-hidden />
           )}
-          <span
-            className={cn(
-              "absolute inset-0 z-1 flex items-center justify-center opacity-0 motion-reveal",
-              "bg-[color-mix(in_oklab,var(--ink)_58%,transparent)] text-paper",
-              "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
-              uploading && "opacity-100"
-            )}
-          >
-            {uploading ? (
-              <Loader className="size-4 animate-spin" aria-hidden />
-            ) : (
-              <Upload className="size-4" aria-hidden />
-            )}
-          </span>
-        </button>
-        {!coarsePointer && currentImage && !uploading && (
-          <button
-            type="button"
-            className={cn(
-              "hit-target-24 absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
-              "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
-              "outline-none hover:bg-ink focus-visible:focus-ring",
-              "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
-            )}
+          <UploadOverlay
+            uploading={uploading}
+            className="bg-[color-mix(in_oklab,var(--ink)_58%,transparent)]"
+            loaderClassName="size-4"
+            idleContent={<Upload className="size-4" aria-hidden />}
+          />
+        </CoverTriggerButton>
+        {!coarsePointer && hasCurrentImage && !uploading && (
+          <FinePointerRemoveButton
+            className="hit-target-24 top-0.5 right-0.5 size-4 rounded-sm bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] hover:bg-ink"
+            iconClassName="size-2.5"
+            label={`Remove ${kind} cover`}
             onClick={handleRemove}
-            aria-label={`Remove ${kind} cover`}
-          >
-            <X className="size-2.5" aria-hidden />
-          </button>
-        )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
-        {statusRegion}
-        {coarsePointer && currentImage && (
-          <CoverActionSheet
-            kind={kind}
-            open={actionsOpen}
-            onOpenChange={setActionsOpen}
-            onReplace={open}
-            onRemove={() => setConfirmRemoveOpen(true)}
           />
         )}
-        <ConfirmDeleteDialog
-          open={confirmRemoveOpen}
-          onOpenChange={setConfirmRemoveOpen}
-          title={`Remove ${kind} cover?`}
-          description="The artwork will be unlinked from this page."
-          confirmLabel="Remove"
-          onConfirm={removeCover}
-        />
       </div>
     );
-  }
-
-  if (!canEdit) {
-    if (!currentImage) return null;
-    return (
-      <div className="relative aspect-square w-full max-w-56 overflow-hidden rounded-lg">
-        <Image
-          src={imageUrl(currentImage, 1024)}
-          alt={`${kind} image`}
-          fill
-          sizes="14rem"
-          style={{ objectFit: "cover" }}
-          priority
-        />
-      </div>
-    );
-  }
-
-  if (coarsePointer && currentImage) {
-    return (
+  } else if (coarsePointer && currentImage) {
+    content = (
       <div
         className="flex flex-col items-center gap-2"
         data-state={uploading ? "uploading" : undefined}
@@ -552,22 +583,10 @@ export function ImageUploader({
             Change
           </button>
         )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
-        {statusRegion}
-        <ConfirmDeleteDialog
-          open={confirmRemoveOpen}
-          onOpenChange={setConfirmRemoveOpen}
-          title={`Remove ${kind} cover?`}
-          description="The artwork will be unlinked from this page."
-          confirmLabel="Remove"
-          onConfirm={removeCover}
-        />
       </div>
     );
-  }
-
-  if (coarsePointer) {
-    return (
+  } else if (coarsePointer) {
+    content = (
       <div className="flex flex-col items-center gap-2">
         <button
           type="button"
@@ -587,20 +606,12 @@ export function ImageUploader({
         {!uploading && (
           <span className="text-micro text-ink-soft">{formatsHint}</span>
         )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
-        {statusRegion}
       </div>
     );
-  }
-
-  if (currentImage) {
-    return (
+  } else if (currentImage) {
+    content = (
       <div
-        data-state={uploading ? "uploading" : undefined}
-        data-drag={dragging || undefined}
-        onDragOver={rootProps.onDragOver}
-        onDragLeave={rootProps.onDragLeave}
-        onDrop={rootProps.onDrop}
+        {...dragContainerProps({ uploading, dragging, rootProps })}
         className={cn(
           "group/art relative aspect-square w-full max-w-56 overflow-hidden rounded-lg border border-dashed border-rule-strong text-ink-soft motion-ink",
           "hover:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
@@ -627,68 +638,75 @@ export function ImageUploader({
             style={{ objectFit: "cover" }}
             priority
           />
-          <span
-            className={cn(
-              "absolute inset-0 z-1 flex items-center justify-center opacity-0 motion-reveal",
-              "bg-[color-mix(in_oklab,var(--ink)_55%,transparent)] text-paper",
-              "font-sub text-small tracking-[0.1em] uppercase",
-              "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
-              uploading && "opacity-100"
-            )}
-          >
-            {uploading ? (
-              <Loader className="size-5 animate-spin" />
-            ) : (
-              <span>Replace</span>
-            )}
-          </span>
+          <UploadOverlay
+            uploading={uploading}
+            className="bg-[color-mix(in_oklab,var(--ink)_55%,transparent)] font-sub text-small tracking-[0.1em] uppercase"
+            loaderClassName="size-5"
+            idleContent={<span>Replace</span>}
+          />
         </button>
         {!uploading && (
-          <button
-            type="button"
-            className={cn(
-              "absolute top-1.5 right-1.5 z-2 flex size-6 items-center justify-center rounded-full",
-              "bg-[color-mix(in_oklab,var(--ink)_45%,transparent)] text-paper opacity-0 motion-reveal",
-              "hover:bg-[color-mix(in_oklab,var(--ink)_65%,transparent)]",
-              "outline-none focus-visible:focus-ring",
-              "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
-            )}
+          <FinePointerRemoveButton
+            className="top-1.5 right-1.5 size-6 rounded-full bg-[color-mix(in_oklab,var(--ink)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--ink)_65%,transparent)]"
+            iconClassName="size-3.5"
+            label="Remove image"
             onClick={handleRemove}
-            aria-label="Remove image"
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
+          />
         )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
-        {statusRegion}
       </div>
+    );
+  } else {
+    content = (
+      <DropZone
+        onFiles={([file]) => file && void handleUpload(file)}
+        accept={IMAGE_ACCEPT}
+        disabled={uploading}
+        data-state={uploading ? "uploading" : undefined}
+        className={cn(
+          "group/art relative flex aspect-square w-full max-w-56 flex-col items-center justify-center gap-2 overflow-hidden p-4 text-center",
+          "data-[state=uploading]:shimmer-surface"
+        )}
+      >
+        {uploading ? (
+          <>
+            <Loader className="size-5 animate-spin" aria-hidden />
+            <span className={dropZoneLabel}>{label}</span>
+          </>
+        ) : (
+          <>
+            <Photo className="size-5" />
+            <span className={dropZoneLabel}>Drop an image</span>
+            <span className="text-micro text-ink-soft">{formatsHint}</span>
+          </>
+        )}
+      </DropZone>
     );
   }
 
   return (
-    <DropZone
-      onFiles={([file]) => file && void handleUpload(file)}
-      accept={IMAGE_ACCEPT}
-      disabled={uploading}
-      data-state={uploading ? "uploading" : undefined}
-      className={cn(
-        "group/art relative flex aspect-square w-full max-w-56 flex-col items-center justify-center gap-2 overflow-hidden p-4 text-center",
-        "data-[state=uploading]:shimmer-surface"
+    <>
+      {content}
+      {!usesDropZone && <input {...inputProps} accept={IMAGE_ACCEPT} />}
+      <span role="status" aria-live="polite" className="sr-only">
+        {liveStatus}
+      </span>
+      {variant !== "card" && coarsePointer && hasCurrentImage && (
+        <CoverActionSheet
+          kind={kind}
+          open={actionsOpen}
+          onOpenChange={setActionsOpen}
+          onReplace={open}
+          onRemove={() => setConfirmRemoveOpen(true)}
+        />
       )}
-    >
-      {statusRegion}
-      {uploading ? (
-        <>
-          <Loader className="size-5 animate-spin" aria-hidden />
-          <span className={dropZoneLabel}>{label}</span>
-        </>
-      ) : (
-        <>
-          <Photo className="size-5" />
-          <span className={dropZoneLabel}>Drop an image</span>
-          <span className="text-micro text-ink-soft">{formatsHint}</span>
-        </>
-      )}
-    </DropZone>
+      <ConfirmDeleteDialog
+        open={confirmRemoveOpen}
+        onOpenChange={setConfirmRemoveOpen}
+        title={`Remove ${kind} cover?`}
+        description="The artwork will be unlinked from this page."
+        confirmLabel="Remove"
+        onConfirm={removeCover}
+      />
+    </>
   );
 }

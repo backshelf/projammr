@@ -7,6 +7,7 @@ import {
   SHEET_ROW,
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
+import { ReadOnlyBlocks } from "@/components/editing/ReadOnlyBlocks";
 import { AppLink } from "@/components/navigation/AppLink";
 import { NOTE_SCOPE, type NoteSurface } from "@/components/commands/notebook";
 import { useCommandScope } from "@/components/commands/provider";
@@ -36,6 +37,7 @@ import {
   parseInitialValue,
 } from "@workspace/ui/lib/block-document";
 import { Button } from "@workspace/ui/components/button";
+import { useSectionRevealed } from "@workspace/ui/components/layout/empty-section";
 import { REVEAL_FOCUS } from "@workspace/ui/lib/reveal-focus";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import {
@@ -54,6 +56,7 @@ import dynamic from "next/dynamic";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -95,6 +98,10 @@ type NoteEditorParts = {
   status: ReactNode;
   /** The `⋯` menu holding every action the note allows. */
   menu: ReactNode;
+  /** Explicit Edit button when the surface is resting in static read mode. */
+  editAction: ReactNode;
+  /** True once BlockNoteEditor is active for this session. */
+  editing: boolean;
   /** The editing surface itself. */
   editor: ReactNode;
 };
@@ -253,10 +260,31 @@ function NoteEditorSession({
   }, [hasUnsavedWork]);
 
   const rights = row?.can ?? DRAFT_RIGHTS;
+  const canEdit = rights.write;
+  const revealed = useSectionRevealed();
+  // Mount BlockNote eagerly on the dedicated notebook surface or when an empty
+  // track lyrics section was just revealed from the add line; keep resting
+  // track pages and read-only viewers on lightweight static blocks.
+  const [editing, setEditing] = useState(
+    () => canEdit && (surface === "notebook" || revealed)
+  );
+  const isEditing = editing && canEdit;
+  const enterEdit = useCallback(() => {
+    if (canEdit) setEditing(true);
+  }, [canEdit]);
+
   // Pinning and linking are the author's alone, as deleting is.
   const isAuthor = rights.delete;
   const noteId = queue.identity?.id ?? null;
   const lyricsMode = mount.variant === "lyrics";
+  const staticBlocks = useMemo(
+    () => (isEditing ? null : parseInitialValue(mount.value)),
+    [isEditing, mount.value]
+  );
+  const isEmpty = useMemo(
+    () => (staticBlocks ? isBlankDocument(staticBlocks) : false),
+    [staticBlocks]
+  );
 
   async function setMode(next: boolean) {
     let blocks = readBlocksRef.current();
@@ -496,36 +524,73 @@ function NoteEditorSession({
     </DropdownMenu>
   );
 
+  const editAction =
+    canEdit && !isEditing ? (
+      <button
+        type="button"
+        onClick={enterEdit}
+        className="cursor-pointer rounded-sm text-micro text-ink-soft transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden coarse:min-h-11 coarse:px-2"
+      >
+        Edit
+      </button>
+    ) : null;
+
   const editor = (
     // No explicit width: `.doc-surface` bleeds into the gutter with a
     // negative inline margin, and a 100% width would pin its right edge.
     <div
-      className={"doc doc-surface min-h-40 flex-1"}
+      className={cn(
+        "doc min-h-40 flex-1",
+        canEdit && "doc-surface",
+        canEdit && !isEditing && "cursor-text"
+      )}
       data-variant={mount.variant}
       {...REVEAL_FOCUS}
+      onClick={
+        canEdit && !isEditing
+          ? (event) => {
+              if ((event.target as HTMLElement).closest("a, button")) return;
+              enterEdit();
+            }
+          : undefined
+      }
     >
-      <BlockNoteEditor
-        key={mount.variant}
-        variant={mount.variant}
-        value={mount.value}
-        onDocumentDirty={(readBlocks) => {
-          readBlocksRef.current = readBlocks;
-          queue.queue(
-            { body: () => readBlocks() as NonNullable<NoteEdit["body"]> },
-            1500
-          );
-        }}
-        editable={rights.write && state !== "conflict"}
-        theme={resolvedTheme === "dark" ? "dark" : "light"}
-        placeholder={rights.write ? PLACEHOLDER[surface] : " "}
-        ariaLabel={ARIA_LABEL[surface]}
-      />
+      {isEditing ? (
+        <BlockNoteEditor
+          key={mount.variant}
+          variant={mount.variant}
+          value={mount.value}
+          onDocumentDirty={(readBlocks) => {
+            readBlocksRef.current = readBlocks;
+            queue.queue(
+              { body: () => readBlocks() as NonNullable<NoteEdit["body"]> },
+              1500
+            );
+          }}
+          editable={rights.write && state !== "conflict"}
+          theme={resolvedTheme === "dark" ? "dark" : "light"}
+          placeholder={rights.write ? PLACEHOLDER[surface] : " "}
+          ariaLabel={ARIA_LABEL[surface]}
+        />
+      ) : isEmpty ? (
+        canEdit ? (
+          <button
+            type="button"
+            onClick={enterEdit}
+            className="w-full cursor-text rounded-sm text-left text-body text-ink-faint italic focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden"
+          >
+            {PLACEHOLDER[surface]}
+          </button>
+        ) : null
+      ) : (
+        <ReadOnlyBlocks blocks={staticBlocks!} lyricsMode={lyricsMode} />
+      )}
     </div>
   );
 
   return (
     <>
-      {layout({ status, menu, editor })}
+      {layout({ status, menu, editAction, editing: isEditing, editor })}
       {noteId && (
         <LinkNoteDialog
           open={linking}

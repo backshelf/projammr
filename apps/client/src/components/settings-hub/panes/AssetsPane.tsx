@@ -8,23 +8,25 @@ import { AssetsTable } from "@/components/tables/AssetsTable";
 import { FileUploader } from "@/components/uploads/FileUploader";
 import { cachedFormatters } from "@/lib/formatters";
 import { redirectIfUnauthorized } from "@/lib/loaded";
+import { cachedProjectRepos } from "@/lib/server-data";
 import { parseTableQuery } from "@/lib/table-params";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { Separator } from "@workspace/ui/components/separator";
-import { Suspense } from "react";
 import type { HubPane, HubPaneProps } from "./types";
 
 async function Assets({ project, searchParams }: HubPaneProps) {
   if (!project) return null;
   const query = parseTableQuery(searchParams);
-  const [result, storage, format] = await Promise.all([
+  const [result, storage, repos, format] = await Promise.all([
     getAssetsForProject(project.id, { page: 1, q: query.q, sort: query.sort }),
     getProjectStorage(project.id),
+    cachedProjectRepos(project.id),
     cachedFormatters(),
   ]);
   if (isActionError(result)) redirectIfUnauthorized(result);
   if (isActionError(storage)) redirectIfUnauthorized(storage);
+  if (isActionError(repos)) redirectIfUnauthorized(repos);
 
   return (
     <div className="space-y-4">
@@ -40,9 +42,7 @@ async function Assets({ project, searchParams }: HubPaneProps) {
       ) : (
         <SettingsStorage storage={storage} format={format} />
       )}
-      <Suspense fallback={null}>
-        <ProjectRepos projectId={project.id} format={format} />
-      </Suspense>
+      <ProjectRepos projectId={project.id} repos={repos} format={format} />
       <FileUploader />
       <DuplicateAudioAudit projectId={project.id} />
       <Separator />

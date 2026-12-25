@@ -140,13 +140,15 @@ html[data-lyrics-rhymes="off"]
 /* Section labels take the heading treatment above and carry their stats. The
    space belongs between a section and the lines before it, so the first
    section in the document does without it. */
-.doc[data-variant="lyrics"] .bn-block-content[data-content-type="section"] {
+.doc[data-variant="lyrics"] [data-content-type="section"] {
   margin-top: 1.5em;
 }
 
 .doc[data-variant="lyrics"]
-  .bn-block-outer:first-child
-  .bn-block-content[data-content-type="section"] {
+  :is(
+    .bn-block-outer:first-child .bn-block-content[data-content-type="section"],
+    > [data-content-type="section"]:first-child
+  ) {
   margin-top: 0;
 }
 

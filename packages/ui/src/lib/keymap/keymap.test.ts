@@ -163,6 +163,163 @@ describe("dispatch & targets", () => {
       expect(ran().slice(before), role).toEqual(["play", "open"]);
     }
   });
+
+  it("supports per-binding allowRepeat while consuming non-repeating bound keys and leaving unbound or typing targets uncanceled", () => {
+    let volumeEnabled = false;
+    const { keymap, ran } = setup([
+      binding({ id: "down", keys: ["ArrowDown"], allowRepeat: true }),
+      binding({ id: "play", keys: ["space"] }),
+      binding({
+        id: "volume",
+        keys: ["-"],
+        allowRepeat: true,
+        when: () => volumeEnabled,
+      }),
+      binding({
+        id: "grid.down",
+        keys: ["ArrowRight"],
+        scope: "grid",
+        allowRepeat: true,
+      }),
+      binding({ id: "close", keys: ["Escape"], allowInInput: true }),
+      binding({
+        id: "input.step",
+        keys: ["ArrowUp"],
+        allowInInput: true,
+        allowRepeat: true,
+      }),
+    ]);
+
+    // allowRepeat: true runs on repeat and consumes the event.
+    const downFirst = keydown("ArrowDown");
+    const downRepeat = keydown("ArrowDown", { repeat: true });
+    keymap.dispatch(downFirst);
+    keymap.dispatch(downRepeat);
+    expect(downRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ran()).toEqual(["down", "down"]);
+
+    // Bound key without allowRepeat consumes repeat without running again.
+    const playFirst = keydown(" ");
+    const playRepeat = keydown(" ", { repeat: true });
+    keymap.dispatch(playFirst);
+    keymap.dispatch(playRepeat);
+    expect(playRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ran()).toEqual(["down", "down", "play"]);
+
+    // Inactive scope or false `when` guard leaves repeated events uncanceled.
+    const gatedRepeat = keydown("-", { repeat: true });
+    const scopedRepeat = keydown("ArrowRight", { repeat: true });
+    keymap.dispatch(gatedRepeat);
+    keymap.dispatch(scopedRepeat);
+    expect(gatedRepeat.preventDefault).not.toHaveBeenCalled();
+    expect(scopedRepeat.preventDefault).not.toHaveBeenCalled();
+
+    volumeEnabled = true;
+    const activeGatedRepeat = keydown("-", { repeat: true });
+    keymap.dispatch(activeGatedRepeat);
+    expect(activeGatedRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ran()).toEqual(["down", "down", "play", "volume"]);
+
+    // Unbound keys remain uncanceled on repeat.
+    const unboundRepeat = keydown("q", { repeat: true });
+    keymap.dispatch(unboundRepeat);
+    expect(unboundRepeat.preventDefault).not.toHaveBeenCalled();
+
+    // Typing targets leave non-allowInInput repeats uncanceled so native repeat works.
+    const inputArrowDown = keydown("ArrowDown", {
+      repeat: true,
+      target: { tagName: "INPUT" },
+    });
+    const inputSpace = keydown(" ", {
+      repeat: true,
+      target: { tagName: "TEXTAREA" },
+    });
+    keymap.dispatch(inputArrowDown);
+    keymap.dispatch(inputSpace);
+    expect(inputArrowDown.preventDefault).not.toHaveBeenCalled();
+    expect(inputSpace.preventDefault).not.toHaveBeenCalled();
+
+    // allowInInput bindings consume repeats and only re-run when allowRepeat is true.
+    const inputEscRepeat = keydown("Escape", {
+      repeat: true,
+      target: { tagName: "INPUT" },
+    });
+    const inputStepRepeat = keydown("ArrowUp", {
+      repeat: true,
+      target: { tagName: "INPUT" },
+    });
+    keymap.dispatch(inputEscRepeat);
+    keymap.dispatch(inputStepRepeat);
+    expect(inputEscRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(inputStepRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ran()).toEqual(["down", "down", "play", "volume", "input.step"]);
+
+    // allowRepeat: false overrides keymap-level repeat: true.
+    const optOut = setup(
+      [binding({ id: "mute", keys: ["m"], allowRepeat: false })],
+      { repeat: true }
+    );
+    const muteRepeat = keydown("m", { repeat: true });
+    optOut.keymap.dispatch(keydown("m"));
+    optOut.keymap.dispatch(muteRepeat);
+    expect(muteRepeat.preventDefault).toHaveBeenCalledTimes(1);
+    expect(optOut.ran()).toEqual(["mute"]);
+  });
+
+  it("blocks repeated digits from mutating counts and repeated chord openers from starting, completing, or breaking chords", () => {
+    const { keymap, press, ran, runs } = setup([
+      binding({ id: "down", keys: ["j"], countable: true, allowRepeat: true }),
+      binding({ id: "top", keys: ["g g"] }),
+      binding({ id: "tracks", keys: ["g t"] }),
+      binding({ id: "seek5", keys: ["5"], yieldsToCount: true }),
+    ]);
+
+    // Holding a digit does not append extra digits to the pending count.
+    press("5");
+    const repeatDigit = keydown("5", { repeat: true });
+    keymap.dispatch(repeatDigit);
+    expect(repeatDigit.preventDefault).toHaveBeenCalledTimes(1);
+    expect(keymap.state().count).toBe(5);
+    expect(ran()).toEqual([]);
+
+    // First j consumes count 5; subsequent held j repeats step by 1.
+    press("j");
+    const repeatJ = keydown("j", { repeat: true });
+    keymap.dispatch(repeatJ);
+    expect(repeatJ.preventDefault).toHaveBeenCalledTimes(1);
+    expect(runs).toEqual([
+      ["down", { count: 5, combo: "j" }],
+      ["down", { count: 1, combo: "j" }],
+    ]);
+
+    // A repeated digit with no pending count does not start a count buffer.
+    keymap.dispatch(keydown("3", { repeat: true }));
+    expect(keymap.state().count).toBeNull();
+
+    // Holding a chord opener neither completes `g g` nor breaks the pending chord.
+    press("g");
+    const repeatOpener = keydown("g", { repeat: true });
+    keymap.dispatch(repeatOpener);
+    expect(repeatOpener.preventDefault).toHaveBeenCalledTimes(1);
+    expect(keymap.state().pending).toEqual(["g"]);
+    expect(ran()).toEqual(["down", "down"]);
+
+    // Repeating an unbound key while a chord is pending does not break it or consume it.
+    const repeatUnbound = keydown("q", { repeat: true });
+    keymap.dispatch(repeatUnbound);
+    expect(repeatUnbound.preventDefault).not.toHaveBeenCalled();
+    expect(keymap.state().pending).toEqual(["g"]);
+
+    // The pending chord can still be completed by a real second press.
+    press("t");
+    expect(ran()).toEqual(["down", "down", "tracks"]);
+
+    // A repeated chord opener with no pending chord does not open a new chord.
+    const loneRepeatOpener = keydown("g", { repeat: true });
+    keymap.dispatch(loneRepeatOpener);
+    expect(loneRepeatOpener.preventDefault).toHaveBeenCalledTimes(1);
+    expect(keymap.state().pending).toEqual([]);
+  });
 });
 
 describe("chords", () => {

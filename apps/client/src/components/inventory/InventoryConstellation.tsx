@@ -1,6 +1,6 @@
 "use client";
 
-import { useInventorySearch } from "@/components/inventory/inventory-search-context";
+import { useInventoryGraphQuery } from "@/components/inventory/inventory-search-context";
 import { AppLink } from "@/components/navigation/AppLink";
 import type { LinkComponent } from "@workspace/ui/components/anchor";
 import { ConstellationPlaceholder } from "@workspace/ui/components/constellation/constellation-frame";
@@ -25,7 +25,7 @@ const NoteLink: LinkComponent = (props) => (
 
 /**
  * An inventory page's web: the settled drawing the server laid out, lit by
- * the page's search as the rows below are filtered by it.
+ * the page's debounced search once typing pauses.
  */
 export function InventoryConstellation({
   data,
@@ -35,12 +35,12 @@ export function InventoryConstellation({
   /** What a screen reader hears in place of the drawing: the page's lede. */
   label: string;
 }) {
-  const { query } = useInventorySearch();
+  const graphQuery = useInventoryGraphQuery();
   return (
     <Constellation
       data={data}
       label={label}
-      highlight={query}
+      highlight={graphQuery}
       link={NoteLink}
     />
   );

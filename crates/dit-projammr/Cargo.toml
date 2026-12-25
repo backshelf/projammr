@@ -11,19 +11,16 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
-dirs.workspace = true
 dit-cli.workspace = true
 dit-core.workspace = true
 dit-daemon.workspace = true
 dit-daws.workspace = true
 dit-ipc.workspace = true
-getrandom.workspace = true
 lofty = "0.26.0"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 strsim = "0.11"
-thiserror.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
