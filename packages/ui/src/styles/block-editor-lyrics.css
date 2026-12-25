@@ -181,3 +181,11 @@ html[data-lyrics-rhymes="off"]
     margin-top: 0.125rem;
   }
 }
+
+/* The toolbar's heading names only the gutter columns that are shown. */
+html[data-lyrics-syllables="off"] [data-legend="syllables"],
+html[data-lyrics-rhymes="off"] [data-legend="rhymes"],
+html[data-lyrics-syllables="off"][data-lyrics-rhymes="off"]
+  [data-slot="lyrics-legend"] {
+  display: none;
+}
