@@ -71,6 +71,7 @@ const track = (
   ({
     id,
     title: `Track ${id}`,
+    artists: [],
     artwork: withArtwork ? artwork : null,
     trackAudio: { id: audioId, assetId: audioId + 100, trackId: id },
   }) as Sharelink["tracks"][number];

@@ -36,6 +36,7 @@ export function EntityPageSkeleton({
     <div
       className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
       data-rail-collapsed={railCollapsed ? "true" : undefined}
+      role="status"
       aria-busy
       aria-label={label}
     >

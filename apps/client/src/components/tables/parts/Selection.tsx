@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayList } from "@/components/music-player/PlayList";
 import type { BulkLabelChange } from "@/entities/api";
 import { fieldWriteBody } from "@/fields/custom-field";
 import { toastActionResult } from "@/lib/action-toast";
@@ -122,7 +123,9 @@ export function Selection(): ReactNode {
     setMoveTarget,
     actions,
     data,
+    topLevelRows,
   } = useDataTable<RowData>();
+  const playList = usePlayList();
   const { undoWindowMs } = useFeedbackPolicy();
   const [pendingMutation, setPendingMutation] =
     useState<PendingBulkMutation | null>(null);
@@ -154,6 +157,14 @@ export function Selection(): ReactNode {
   const selectedCount = selectAllMatching ? totalRows : selectedIds.length;
   const showBar =
     enableSelection && (selectedIds.length > 0 || selectAllMatching);
+
+  // The ticked rows in the order they show, whatever order they were ticked in.
+  const playable = () =>
+    selectAllMatching
+      ? undefined
+      : topLevelRows
+          .map((row) => rowIdOf(row.original))
+          .filter((id): id is number => id !== undefined && selected.has(id));
 
   const scopeParams: Record<string, string> | undefined = bulkSelection.all
     ? Object.fromEntries(
@@ -260,6 +271,10 @@ export function Selection(): ReactNode {
             canSelectAllMatching={canSelectAllMatching}
             onSelectAllMatching={() => setSelectAllMatching(true)}
             onClear={clearSelection}
+            onPlay={playList ? () => playList.play(playable()) : undefined}
+            onEnqueue={
+              playList ? () => playList.enqueue(playable()) : undefined
+            }
             statuses={orderedStatuses}
             collections={bulkCollections}
             labels={bulkLabels}

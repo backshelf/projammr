@@ -2,9 +2,10 @@ import { getCustomFields } from "@/actions/custom-fields";
 import { SettingsFields } from "@/components/settings/SettingsFields";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { isActionError } from "@workspace/api/lib/action-result";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Fields({ project }: HubPaneProps) {
+/** The project's custom fields on tracks and collections. */
+export async function FieldsPane({ project }: HubPaneProps) {
   if (!project) return null;
   const [trackFields, collectionFields] = await Promise.all([
     getCustomFields(project.id, "track"),
@@ -25,13 +26,3 @@ async function Fields({ project }: HubPaneProps) {
     />
   );
 }
-
-/** The project's custom fields on tracks and collections. */
-export const FieldsPane: HubPane = {
-  id: "fields",
-  section: "project",
-  label: "Fields",
-  order: 27,
-  minRole: "viewer",
-  Content: Fields,
-};

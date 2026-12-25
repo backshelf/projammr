@@ -83,9 +83,7 @@ describe("AssetActionsMenu", () => {
         asset={audioAsset}
         playable={makePlayable(audioAsset)}
         audioExtraItems={
-          <DropdownMenuItem onSelect={onExtra}>
-            Add as track audio
-          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onExtra}>Add as version</DropdownMenuItem>
         }
         destructiveItem={
           <DropdownMenuItem variant="destructive" onSelect={onDelete}>
@@ -106,13 +104,11 @@ describe("AssetActionsMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Play next" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Add to queue" })).toBeTruthy();
     expect(
-      screen.getByRole("menuitem", { name: "Add as track audio" })
+      screen.getByRole("menuitem", { name: "Add as version" })
     ).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
 
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Add as track audio" })
-    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add as version" }));
     expect(onExtra).toHaveBeenCalledTimes(1);
 
     await openMenu("bounce.wav");
@@ -126,9 +122,7 @@ describe("AssetActionsMenu", () => {
         asset={textAsset}
         playable={makePlayable(textAsset)}
         audioExtraItems={
-          <DropdownMenuItem onSelect={onExtra}>
-            Add as track audio
-          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onExtra}>Add as version</DropdownMenuItem>
         }
       />,
       { wrapper: MotionProvider }
@@ -138,7 +132,7 @@ describe("AssetActionsMenu", () => {
     expect(screen.queryAllByRole("separator")).toHaveLength(0);
     expect(screen.queryByRole("menuitem", { name: "Play" })).toBeNull();
     expect(
-      screen.queryByRole("menuitem", { name: "Add as track audio" })
+      screen.queryByRole("menuitem", { name: "Add as version" })
     ).toBeNull();
 
     // Non-audio with destructive item -> 1 separator

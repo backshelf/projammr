@@ -11,7 +11,7 @@ import { streaks } from "@workspace/ui/lib/heatmap";
 import { useEffect, useState } from "react";
 
 /**
- * The cross-project save-activity grid on the profile page. Unfiltered — the
+ * The cross-project save-activity grid on the Account page. Unfiltered — the
  * `/me/heatmap` route takes no filters — and `/me/heatmap` carries per-day
  * project counts only, so the caption reports the peak projects touched in a
  * single day rather than claiming a cross-window distinct total.

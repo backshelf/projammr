@@ -41,7 +41,7 @@ export default async function manifest(): Promise<AppManifest> {
     name: brand.name,
     short_name: brand.name,
     description:
-      "Project management for music — tracks, sessions and collections.",
+      "Project management for music — collections, tracks and Ableton sets.",
     start_url: "/",
     scope: "/",
     display: "standalone",

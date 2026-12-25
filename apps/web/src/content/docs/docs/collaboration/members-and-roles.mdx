@@ -18,12 +18,12 @@ that, send a [share link](/docs/collaboration/share-links/).
 
 Each role can do everything the one above it can, plus more.
 
-| Role       | What it adds                                                                                                                                                |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Viewer** | Open and play everything in the project; read its activity and member list; comment, and edit or delete their own comments.                                 |
-| **Editor** | Create, change and delete collections, tracks and sessions; upload audio; create share links; push sessions and bounces into the project with [dit](/dit/). |
-| **Admin**  | Invite people, change members' roles, and remove members.                                                                                                   |
-| **Owner**  | Delete the project and hand ownership to someone else.                                                                                                      |
+| Role       | What it adds                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Viewer** | Open and play everything in the project; read its activity and member list; comment, and edit or delete their own comments.                         |
+| **Editor** | Create, change and delete collections, tracks and sets; upload audio; create share links; push sets and bounces into the project with [dit](/dit/). |
+| **Admin**  | Invite people, change members' roles, and remove members.                                                                                           |
+| **Owner**  | Delete the project and hand ownership to someone else.                                                                                              |
 
 A project has one owner: whoever created it, until they transfer it.
 
@@ -33,7 +33,7 @@ project cannot tell it exists: its pages answer as not found.
 ## See who is in a project
 
 Open **Settings** from the sidebar and choose **Project**, then **Members**. It lists every member with their
-role; admins and the owner also see the invite form and the pending invites there.
+role; admins and the owner also see everyone's email address, the invite form and the pending invites there.
 
 <Screenshot
   id="members"
@@ -42,8 +42,8 @@ role; admins and the owner also see the invite form and the pending invites ther
 
 ## Change a role
 
-Admins and the owner can change a member's role with the menu on their row: **admin**, **editor** or
-**viewer**. Two limits apply:
+Admins and the owner can change a member's role with the role menu on their row, which says what each role
+can do: **admin**, **editor** or **viewer**. Two limits apply:
 
 - You can give a role no higher than your own. An admin can make someone an admin; only the owner has the
   owner's actions.
@@ -51,14 +51,14 @@ Admins and the owner can change a member's role with the menu on their row: **ad
 
 ## Remove a member
 
-Admins and the owner can remove a member with the bin icon on their row. They lose access to the project
+Admins and the owner can remove a member with **Remove from project** in the `…` menu on their row. They lose access to the project
 straight away. The same limits apply: you cannot remove someone who outranks you, and the owner cannot be
 removed.
 
 ## Transfer ownership
 
-The owner can hand the project to another member with the crown icon on that member's row. Projammr asks you to
-confirm, because the change is not yours to undo: the other member becomes the owner, you become an admin, and
+The owner can hand the project to another member with **Make owner** in the `…` menu on that member's row; the
+project's **Danger zone** links there too. Projammr asks you to confirm, because the change is not yours to undo: the other member becomes the owner, you become an admin, and
 only the new owner can transfer it back.
 
 <Aside type="caution">
@@ -71,9 +71,9 @@ the only owner of a project other people are still in.
 
 ## Leave a project
 
-Any member can leave a project, whatever their role. Press Leave on your own row in Settings → Project → Members, or choose
+Any member but its owner can leave a project. Press Leave on your own row in Settings → Project → Members, or choose
 Leave project in the project menu at the top of the sidebar, and confirm. You lose access straight away and only
 an invite gets you back.
 
-The owner cannot leave while they are the only owner: [transfer ownership](#transfer-ownership) to another member
-first, then leave.
+The owner is told why there is no Leave for them: [transfer ownership](#transfer-ownership) to another member
+first, then leave. With nobody else in the project, archive or delete it instead.

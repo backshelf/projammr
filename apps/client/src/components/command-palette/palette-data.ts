@@ -174,7 +174,7 @@ async function readProject(projectId: number): Promise<ProjectReads> {
         browserApi.GET("/api/projects/{id}/sessions/summary", {
           params: { path },
         }),
-        "Failed to load sessions"
+        "Failed to load sets"
       ),
       safeGet<Status[]>(
         browserApi.GET("/api/projects/{id}/statuses", { params: { path } }),

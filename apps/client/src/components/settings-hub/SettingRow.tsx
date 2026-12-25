@@ -27,12 +27,11 @@ import { useSettingRow, type RowStatus } from "./row-state";
 import type { RowView } from "./row-view";
 
 /** How each source reads on a row. */
-const SOURCE_WORDS: Record<SettingSource, string> = {
+const SOURCE_WORDS: Record<Exclude<SettingSource, "default">, string> = {
   user: "Yours",
   project: "Project",
   instance: "Instance",
   env: "Environment",
-  default: "Default",
 };
 
 const LOCK_WORDS: Record<SettingLockScope, string> = {
@@ -43,7 +42,7 @@ const LOCK_WORDS: Record<SettingLockScope, string> = {
 /**
  * One setting at the scope it writes: its label and what it does, a control
  * that saves on change, and a line of facts the server decided — where the
- * value comes from, whether this scope holds its own (with a Reset), the lock
+ * value comes from once anyone has chosen it, whether this scope holds its own (with a Reset), the lock
  * that pins it, whether the server runs with it yet, and a brief "Saved" once
  * a change lands. A refused change shows why beneath the row, and the control
  * goes back to the saved value.
@@ -157,45 +156,49 @@ function RowFacts({
   const { source, modified, lockedBy, editable, resettable } = view;
   /** This scope's own value is the one in force. */
   const own = modified && !lockedBy;
+  /** Where the value comes from, said only once someone has chosen one. */
+  const chosen = source !== "default";
 
   return (
-    <div className="mt-1.5 flex flex-col gap-1">
+    <div className="flex flex-col gap-1">
       <div
         className={cn(
           LABEL,
-          "flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-faint"
+          "flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-faint has-[>:not(:empty)]:mt-1.5"
         )}
       >
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 motion-ink",
-            own && "text-ink"
-          )}
-        >
-          <AnimatePresence initial={false}>
-            {own && (
-              <m.span
-                key="own"
-                aria-hidden
-                className="size-1.5 rounded-full bg-current"
-                initial={{ scale: 0 }}
-                animate={{ scale: 1, transition: SPRING.control }}
-                exit={{ scale: 0, transition: LEAVE.quick }}
-              />
+        {chosen && (
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 motion-ink",
+              own && "text-ink"
             )}
-          </AnimatePresence>
-          <span className="sr-only">Value from </span>
-          <AnimatePresence initial={false} mode="popLayout">
-            <m.span
-              key={source}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: FADE.quick }}
-              exit={{ opacity: 0, transition: LEAVE.quick }}
-            >
-              {SOURCE_WORDS[source]}
-            </m.span>
-          </AnimatePresence>
-        </span>
+          >
+            <AnimatePresence initial={false}>
+              {own && (
+                <m.span
+                  key="own"
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-current"
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1, transition: SPRING.control }}
+                  exit={{ scale: 0, transition: LEAVE.quick }}
+                />
+              )}
+            </AnimatePresence>
+            <span className="sr-only">Value from </span>
+            <AnimatePresence initial={false} mode="popLayout">
+              <m.span
+                key={source}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: FADE.quick }}
+                exit={{ opacity: 0, transition: LEAVE.quick }}
+              >
+                {SOURCE_WORDS[source]}
+              </m.span>
+            </AnimatePresence>
+          </span>
+        )}
         {resettable && (
           <button
             type="button"

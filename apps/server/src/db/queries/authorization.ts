@@ -3,14 +3,14 @@ import {
   INVITE_ROLES,
   type InviteRole,
 } from "@workspace/settings/groups/project-sharing";
-import { and, count, eq, getColumns, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
 import { publicUserColumns, publicUserSchema, users } from "../schema/auth.js";
 import { rawMemberRoleEnum } from "../schema/enums.js";
-import { members, memberSchema } from "../schema/projects.js";
+import { memberColumns, members, memberSchema } from "../schema/projects.js";
 import { statuses } from "../schema/statuses.js";
 
 export type MemberRole = (typeof rawMemberRoleEnum)[number];
@@ -294,6 +294,11 @@ export const projectMemberSchema = memberSchema.extend({
   user: publicUserSchema.nullable(),
 });
 
+/** A member as the project's admins read them, who invited them by address. */
+export const projectMemberWithEmailSchema = memberSchema.extend({
+  user: publicUserSchema.extend({ email: z.string().optional() }).nullable(),
+});
+
 /**
  * Ownership is not handed out through member management — it moves only by
  * transfer, so the role a member can be set to stops one rung below.
@@ -302,9 +307,17 @@ export const updateMemberRoleSchema = z.object({
   role: z.enum(INVITE_ROLES),
 });
 
-export async function getProjectMembers(projectId: number) {
+export async function getProjectMembers(
+  projectId: number,
+  { withEmail = false }: { withEmail?: boolean } = {}
+) {
   return db
-    .select({ ...getColumns(members), user: publicUserColumns })
+    .select({
+      ...memberColumns,
+      user: withEmail
+        ? { ...publicUserColumns, email: users.email }
+        : publicUserColumns,
+    })
     .from(members)
     .leftJoin(users, eq(members.userId, users.id))
     .where(eq(members.projectId, projectId));

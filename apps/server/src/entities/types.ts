@@ -112,7 +112,12 @@ export interface EntityList {
     actorId: string,
     held?: HeldValues
   ): Promise<{ updated: number }>;
-  bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
+  /** Deletes the selection, as {@link EntityModule.remove} does one row, and answers the ids that went. */
+  bulkDelete(
+    projectId: number,
+    selection: BulkSelection,
+    actorId: string
+  ): Promise<number[]>;
   /** The ids a selection resolves to, ordered by id. Ids outside `projectId` are excluded silently. */
   selectIds(
     projectId: number,
@@ -270,7 +275,11 @@ export interface EntityModule extends CommentTarget {
   row(id: number, tx?: Tx): Promise<EntityRow | undefined>;
   create(data: unknown, actor: { userId: string }, tx?: Tx): Promise<EntityRow>;
   update(id: number, patch: unknown, tx?: Tx): Promise<EntityRow>;
-  remove(id: number): Promise<EntityRow>;
+  /**
+   * Deletes a row as `actorId`: into its project's trash for a kind that has
+   * one (`PROJECT_TRASH_KINDS`), for good otherwise.
+   */
+  remove(id: number, actorId: string | null): Promise<EntityRow>;
   /** The foreign ids a create or patch body names must sit in `projectId`. */
   assertWritable(body: unknown, projectId: number): Promise<void>;
   /** Every id must name a row of this entity inside `projectId`; else 404. */

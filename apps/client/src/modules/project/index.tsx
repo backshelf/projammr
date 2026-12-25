@@ -1,10 +1,12 @@
 import { cachedProject, cachedRepo } from "@/lib/server-data";
 import { parseTableQuery } from "@/lib/table-params";
+import FeedbackPage from "@/modules/project/feedback";
 import ProjectPage from "@/modules/project/page";
 import PluginsPage from "@/modules/project/plugins";
 import RepoPage from "@/modules/project/repo";
 import ReposPage from "@/modules/project/repos";
 import SamplesPage from "@/modules/project/samples";
+import TrashPage from "@/modules/project/trash";
 import { flagOr, routeModule } from "@/modules/route-module";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -20,6 +22,12 @@ export const projectRoutes = {
         query={parseTableQuery(searchParams)}
         library={flagOr(searchParams.library, undefined)}
       />
+    ),
+  }),
+  feedback: routeModule<"feedback">({
+    title: "Feedback",
+    Page: ({ route, searchParams }) => (
+      <FeedbackPage projectId={route.projectId} searchParams={searchParams} />
     ),
   }),
   plugins: routeModule<"plugins">({
@@ -49,5 +57,9 @@ export const projectRoutes = {
     Page: ({ route, searchParams }) => (
       <SamplesPage projectId={route.projectId} searchParams={searchParams} />
     ),
+  }),
+  trash: routeModule<"trash">({
+    title: "Trash",
+    Page: ({ route }) => <TrashPage projectId={route.projectId} />,
   }),
 };

@@ -33,8 +33,9 @@ import type { Job } from "../schema/jobs.js";
 import { assertInProject, projectScope, type Scope } from "./authorization.js";
 import {
   enqueueJobsOnce,
-  labelsBySubject,
+  subjectsById,
   registerJobHandler,
+  type JobSubject,
 } from "./jobs.js";
 import { offsetOf, pageResponseSchema } from "./pagination.js";
 import {
@@ -424,12 +425,12 @@ async function findOutstandingImageVariants() {
   );
 }
 
-async function imageNames(ids: number[]): Promise<Map<number, string>> {
+async function imageSubjects(ids: number[]): Promise<Map<number, JobSubject>> {
   const rows = await db
-    .select({ id: images.id, name: images.name })
+    .select({ id: images.id, label: images.name })
     .from(images)
     .where(inArray(images.id, ids));
-  return new Map(rows.map((image) => [image.id, image.name]));
+  return new Map(rows.map(({ id, label }) => [id, { label }]));
 }
 
 registerJobHandler(
@@ -454,6 +455,6 @@ registerJobHandler(
   {
     label: "Resizing image",
     outstanding: findOutstandingImageVariants,
-    subjectLabels: labelsBySubject(imageNames),
+    subjects: subjectsById(imageSubjects),
   }
 );

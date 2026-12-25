@@ -78,7 +78,6 @@ import {
 } from "@/components/track/TrackStudioRailBlock";
 import { runningOrder } from "@/components/track/running-order";
 import { TrackWorkHeatmap } from "@/components/work-heatmap/TrackWorkHeatmap";
-import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
@@ -430,14 +429,16 @@ export default async function TrackPage({
                   detectedBpm={track.primaryAudio?.bpm ?? null}
                   bpmConfidence={track.primaryAudio?.bpmConfidence ?? null}
                 />
-                <RailBlock>
-                  <TrackLabelsSection
-                    projectId={projectId}
-                    trackId={trackId}
-                    labels={track.labels}
-                    projectLabels={projectLabels}
-                  />
-                </RailBlock>
+                {(canEdit || track.labels.length > 0) && (
+                  <RailBlock>
+                    <TrackLabelsSection
+                      projectId={projectId}
+                      trackId={trackId}
+                      labels={track.labels}
+                      projectLabels={projectLabels}
+                    />
+                  </RailBlock>
+                )}
                 {track.audios.length > 0 && (
                   <>
                     <RailBlock>
@@ -511,14 +512,7 @@ export default async function TrackPage({
                 </RailBlock>
                 {canEdit && (
                   <RailBlock>
-                    <LifecycleRailActions
-                      {...trackRef}
-                      archived={archived}
-                      loss={DELETION_LOSS.track(1, {
-                        versions: track.audios.length,
-                        attachments: track.attachments.length,
-                      })}
-                    />
+                    <LifecycleRailActions {...trackRef} archived={archived} />
                   </RailBlock>
                 )}
               </>
@@ -541,36 +535,46 @@ export default async function TrackPage({
               />
             </RailBlock>
             <TrackStudioRailBlock studio={track.studio} />
-            <RailBlock>
-              <RailLabel
-                action={
-                  canEdit ? (
-                    <LinkToDialog
-                      targetKind="track"
-                      targetId={trackId}
-                      defaultTab="collection"
-                      linkedCollectionIds={track.collections?.map((c) => c.id)}
-                    />
-                  ) : undefined
-                }
-              >
-                COLLECTIONS
-              </RailLabel>
-              <TrackCollections
-                projectId={projectId}
-                trackId={trackId}
-                title={track.title}
-                collections={(track.collections ?? []).map(({ id, title }) => ({
-                  id,
-                  title,
-                }))}
-                viaCollectionId={collectionId}
-              />
-            </RailBlock>
+            {(canEdit || (track.collections?.length ?? 0) > 0) && (
+              <RailBlock>
+                <RailLabel
+                  action={
+                    canEdit ? (
+                      <LinkToDialog
+                        targetKind="track"
+                        targetId={trackId}
+                        defaultTab="collection"
+                        linkedCollectionIds={track.collections?.map(
+                          (c) => c.id
+                        )}
+                      />
+                    ) : undefined
+                  }
+                >
+                  COLLECTIONS
+                </RailLabel>
+                <TrackCollections
+                  projectId={projectId}
+                  trackId={trackId}
+                  title={track.title}
+                  collections={(track.collections ?? []).map(
+                    ({ id, title }) => ({
+                      id,
+                      title,
+                    })
+                  )}
+                  viaCollectionId={collectionId}
+                />
+              </RailBlock>
+            )}
             {canEdit && (
               <RailBlock>
                 <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
-                  <SharingRail entityType="track" entityId={trackId} />
+                  <SharingRail
+                    entityType="track"
+                    entityId={trackId}
+                    projectId={projectId}
+                  />
                 </Suspense>
               </RailBlock>
             )}

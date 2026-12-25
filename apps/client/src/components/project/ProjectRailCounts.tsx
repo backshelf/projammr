@@ -53,7 +53,8 @@ export async function ProjectRailCounts({
           "collection"
         )} · ${pluralizeCount(trackCount, "track")}`}
       />
-      <RailBlock grid>
+      {/* The byline, a line above on a phone, says the same. */}
+      <RailBlock grid className="phone:hidden">
         <div>
           <RailLabel>COLLECTIONS</RailLabel>
           <MetadataItem>

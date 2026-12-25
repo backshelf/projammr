@@ -50,7 +50,7 @@ export default function MainToggle({
               variant="icon"
               size="touch"
               aria-pressed={main}
-              aria-label="Main session"
+              aria-label="Main set"
               disabled={pending}
               onClick={() => toggle(!main)}
             >
@@ -74,7 +74,7 @@ export default function MainToggle({
         MAIN
       </RailLabel>
       <p className="text-small text-ink-soft">
-        The session that carries this track&apos;s work.
+        The set that carries this track&apos;s work.
       </p>
     </div>
   );

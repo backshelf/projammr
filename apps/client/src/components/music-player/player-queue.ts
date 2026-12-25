@@ -151,6 +151,19 @@ export const removeAt = (q: Queue, qIndex: number): Queue => {
   return { tracks, keys, nextKey: q.nextKey, order, pos };
 };
 
+/** `q` with everything after the current track dropped; the current one and its history stay. */
+export const clearUpcoming = (q: Queue): Queue => {
+  if (q.pos < 0 || q.pos === q.order.length - 1) return q;
+  const kept = q.order.slice(0, q.pos + 1);
+  return {
+    tracks: kept.map((index) => q.tracks[index]!),
+    keys: kept.map((index) => q.keys[index]!),
+    nextKey: q.nextKey,
+    order: identity(kept.length),
+    pos: q.pos,
+  };
+};
+
 export const moveItem = (q: Queue, fromQIndex: number, toQIndex: number) => {
   const from = q.order.indexOf(fromQIndex);
   const to = q.order.indexOf(toQIndex);

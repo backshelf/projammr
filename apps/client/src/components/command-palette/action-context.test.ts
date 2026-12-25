@@ -40,8 +40,10 @@ mock.module("@/entities/mutations", () => ({
 const toastError = mock();
 mock.module("sonner", () => ({ toast: { error: toastError } }));
 
-const { PREFIX_COMMANDS, labAuditionOn, resultHref } =
+const { matchActions, PREFIX_COMMANDS, labAuditionOn, resultHref } =
   await import("./action-context");
+const { INSTALL_COMMAND_ID, PALETTE_COMMANDS } =
+  await import("@/components/commands/palette");
 const { getTrackLabels } = await import("@/actions/tracks");
 
 const CURRENT_TRACK = { asset: { id: 1 } } as ActionContext["currentTrack"];
@@ -69,6 +71,7 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     duration: 0,
     coarsePointer: false,
     setShortcutsOpen: () => {},
+    setInstallOpen: () => {},
     palette: {} as ActionContext["palette"],
     nowPlaying: {} as ActionContext["nowPlaying"],
     openLab: () => {},
@@ -234,6 +237,7 @@ describe("pitch command", () => {
       localRow("-2"),
       makeContext({
         playerActions: partial<ActionContext["playerActions"]>({
+          setLabBypass: () => {},
           setPitch: (v: number) => void set.push(v),
         }),
       })
@@ -287,10 +291,11 @@ describe("lab command and labAuditionOn", () => {
       localRow("mono"),
       makeContext({
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { stereo?: typeof stereo }) => {
             if (patch.stereo) stereo = patch.stereo;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(stereo).toBe("mono");
@@ -310,10 +315,11 @@ describe("lab command and labAuditionOn", () => {
           }),
         } as unknown as ActionContext["player"],
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { device?: string | null }) => {
             if ("device" in patch) device = patch.device ?? null;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(device).toBeNull();
@@ -461,7 +467,19 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1#comments");
+    ).toBe("/project/1?comment=78");
+    // A comment on the song is not one on a version, whose panel it would open.
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 80,
+          parentType: "track",
+          parentId: 3,
+        }),
+        1
+      )
+    ).toBe("/project/1/track/3?songComment=80");
     expect(
       resultHref(
         searchResult({
@@ -472,7 +490,7 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1/session/12?setComment=79#comments");
+    ).toBe("/project/1/session/12?setComment=79");
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );
@@ -734,4 +752,15 @@ describe("theme command", () => {
     command.run(localRow("sepia"), ctx);
     expect(set).toEqual(["dark"]);
   });
+});
+
+describe("matchActions", () => {
+  it.each(["install", "home screen"])(
+    "answers %s with how to install the app",
+    (query) => {
+      expect(matchActions(PALETTE_COMMANDS, query)[0]?.id).toBe(
+        INSTALL_COMMAND_ID
+      );
+    }
+  );
 });

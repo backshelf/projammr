@@ -112,7 +112,7 @@ describe("SettingsLabels", () => {
     );
     expect(deleteLabel).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/comes off every track, collection and session/)
+      screen.getByText(/comes off every track, collection and set/)
     ).toBeTruthy();
 
     await act(async () => {

@@ -10,6 +10,7 @@ import {
   toggleLabAudition,
   type LabAuditionKey,
 } from "@/lib/dsp/lab-auditions";
+import { heardLab } from "@/lib/dsp/lab-settings";
 import { Flask } from "@backshelf/icons";
 
 /** A track's Audio section while it shows the compare controls. */
@@ -33,10 +34,11 @@ function toggleLabView({ nowPlaying }: ActionContext) {
 }
 
 function toggleAudition(key: LabAuditionKey) {
-  return (ctx: ActionContext) =>
-    ctx.playerActions.setAudition(
-      toggleLabAudition(ctx.player.getSnapshot().lab.settings, key)
-    );
+  return (ctx: ActionContext) => {
+    const heard = heardLab(ctx.player.getSnapshot().lab);
+    ctx.playerActions.setLabBypass(false);
+    ctx.playerActions.setAudition(toggleLabAudition(heard, key));
+  };
 }
 
 /**
@@ -80,8 +82,8 @@ export const LAB_COMMANDS = [
     ],
     { alsoIn: [NOW_PLAYING_SCOPE] }
   ),
-  // The sheet's Lab shows the compare a track page started, so `v` swaps it
-  // from inside the now-playing sheet too; its surface is still the page's push.
+  // The sheet shows the compare a track page started, on that page or away
+  // from it, so `v` swaps it from inside the sheet too.
   ...defineCommands(
     TRACK_AUDIO_SCOPE,
     [

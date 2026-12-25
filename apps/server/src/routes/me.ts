@@ -4,14 +4,28 @@ import { Hono } from "hono";
 import { deleteCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { auth, type AuthedEnv } from "../auth.js";
+import { auth, mcpServed, type AuthedEnv } from "../auth.js";
 import { db } from "../db/index.js";
 import { isUniqueViolation } from "../db/unique-violation.js";
 import {
   deletionPlan,
   deletionPlanSchema,
 } from "../db/queries/account-deletion.js";
+import {
+  connectedAppsSchema,
+  disconnectApp,
+  listConnectedApps,
+} from "../db/queries/connected-apps.js";
+import {
+  acceptReceivedInvite,
+  declineReceivedInvite,
+  listReceivedInvites,
+  membershipHistory,
+  membershipHistorySchema,
+  receivedInviteSchema,
+} from "../db/queries/invites.js";
 import { addPin, removePin } from "../db/queries/pins.js";
+import { recordVisit } from "../db/queries/project-visits.js";
 import { getSaveHeatmap, userHeatmapDaySchema } from "../db/queries/saves.js";
 import {
   getProjectsForUser,
@@ -24,8 +38,9 @@ import {
 } from "../db/queries/search.js";
 import { users, userSchema, type InstanceRole } from "../db/schema/auth.js";
 import { pinKindSchema } from "../db/schema/pins.js";
+import { epochDate } from "../db/schema/sessions.js";
 import { emailEnabled } from "../lib/env.js";
-import { describer, respond, validator } from "../lib/http.js";
+import { describer, idParam, respond, validator } from "../lib/http.js";
 import { isSupportedTimeZone } from "../lib/timezone.js";
 
 const { describe, describeRaw } = describer("Account");
@@ -125,6 +140,37 @@ app.get(
 );
 
 app.get(
+  "/apps",
+  describe(
+    "The apps the signed-in user has let into their account through the consent page, the latest to sign in first",
+    { schema: connectedAppsSchema, description: "Connected apps fetched" }
+  ),
+  async (c) =>
+    respond(c, connectedAppsSchema, {
+      enabled: mcpServed,
+      apps: await listConnectedApps(c.get("user").id),
+    })
+);
+
+app.delete(
+  "/apps/:clientId",
+  describeRaw(
+    "Disconnect an app from the signed-in user's account. It is turned away from its next request on, and has to ask again to come back.",
+    { status: 204, description: "Disconnected" },
+    400,
+    404
+  ),
+  validator("param", z.object({ clientId: z.string().min(1) })),
+  async (c) => {
+    const { clientId } = c.req.valid("param");
+    if (!(await disconnectApp(c.get("user").id, clientId))) {
+      throw new HTTPException(404, { message: "That app is not connected" });
+    }
+    return c.body(null, 204);
+  }
+);
+
+app.get(
   "/projects",
   describe("Get a list of the currently logged-in user's projects", {
     schema: projectsForUserSchema,
@@ -136,6 +182,72 @@ app.get(
       projectsForUserSchema,
       await getProjectsForUser(c.get("user").id)
     )
+);
+
+const receivedInvitesSchema = z.array(receivedInviteSchema);
+const joinedSchema = z.object({ projectId: z.number().int() });
+
+app.get(
+  "/invites",
+  describe(
+    "The open invites sent to the signed-in user's address, for projects they are not in. An address nobody has verified counts only for an account that is in a project with whoever sent the invite and has not changed since.",
+    { schema: receivedInvitesSchema, description: "Invites fetched" }
+  ),
+  async (c) =>
+    respond(
+      c,
+      receivedInvitesSchema,
+      await listReceivedInvites(c.get("user").id)
+    )
+);
+
+app.get(
+  "/membership-history",
+  describe(
+    "Whether the signed-in user has joined a project before, for an account that is in none now",
+    { schema: membershipHistorySchema, description: "History fetched" }
+  ),
+  async (c) =>
+    respond(
+      c,
+      membershipHistorySchema,
+      await membershipHistory(c.get("user").id)
+    )
+);
+
+app.post(
+  "/invites/:id/accept",
+  describe(
+    "Accept an invite from the signed-in user's own list",
+    { schema: joinedSchema, description: "The project joined" },
+    400,
+    404,
+    409,
+    410
+  ),
+  idParam(),
+  async (c) => {
+    const { projectId } = await acceptReceivedInvite(
+      c.req.valid("param").id,
+      c.get("user")
+    );
+    return respond(c, joinedSchema, { projectId });
+  }
+);
+
+app.post(
+  "/invites/:id/decline",
+  describeRaw(
+    "Decline an invite from the signed-in user's own list. Whoever sent it sees that it was declined, and may send it again.",
+    { status: 204, description: "Declined" },
+    400,
+    404
+  ),
+  idParam(),
+  async (c) => {
+    await declineReceivedInvite(c.req.valid("param").id, c.get("user").id);
+    return c.body(null, 204);
+  }
 );
 
 const searchResultsSchema = z.array(searchResultSchema);
@@ -179,6 +291,32 @@ app.put(
   async (c) => {
     const { kind, id } = c.req.valid("param");
     await addPin(c.get("user").id, kind, id);
+    return c.body(null, 204);
+  }
+);
+
+app.put(
+  "/visits/:projectId",
+  describeRaw(
+    "Note that the signed-in user has read a project's home, as `GET " +
+      "/projects/{id}/today` answered it at `readAt` (epoch milliseconds). " +
+      "What that read counts as new is counted from the end of their " +
+      "previous visit. Any member may.",
+    { status: 204, description: "Noted" },
+    400,
+    404
+  ),
+  validator(
+    "param",
+    z.object({ projectId: z.coerce.number().int().positive() })
+  ),
+  validator("json", z.object({ readAt: epochDate })),
+  async (c) => {
+    await recordVisit(
+      c.get("user").id,
+      c.req.valid("param").projectId,
+      c.req.valid("json").readAt
+    );
     return c.body(null, 204);
   }
 );

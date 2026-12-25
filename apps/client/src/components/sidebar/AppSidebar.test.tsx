@@ -15,6 +15,9 @@ mock.module("@/lib/session", () => ({
 mock.module("@/lib/server-data", () => ({
   cachedShellData: () => never(),
 }));
+mock.module("@/lib/received-invites", () => ({
+  cachedReceivedInvites: () => never(),
+}));
 mock.module("@/components/music-player/MusicPlayer", () => ({
   MusicPlayer: () => null,
 }));
@@ -117,7 +120,7 @@ describe("AppSidebar", () => {
     expect(fallback?.getAttribute("aria-hidden")).toBe("true");
     expect(
       fallback?.querySelectorAll('[data-slot="sidebar-menu-item"]').length
-    ).toBe(3);
+    ).toBe(4);
     expect(
       fallback?.querySelectorAll("a, button, input, select, textarea").length
     ).toBe(0);

@@ -1,6 +1,7 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { basename, extname } from "node:path";
+import { extname } from "node:path";
 import { z } from "zod";
 import type { AuthType } from "../auth.js";
 import {
@@ -8,17 +9,25 @@ import {
   commentWithUserSchema,
 } from "../db/queries/comments.js";
 import {
+  assertDownloads,
   createShareComment,
   deleteShareComment,
   editShareCommentSchema,
   getShareComments,
   getSharelink,
   newShareCommentSchema,
+  recordShareOpen,
   resolveSharelinkCoverTrack,
+  resolveSharelinkDownloads,
   resolveSharelinkStreamTrack,
+  type ShareVisitor,
   sharelinkWithTracksSchema,
+  unlockSharelink,
   updateShareComment,
 } from "../db/queries/sharelinks.js";
+import { uniqueEntryName } from "../lib/archive.js";
+import { clientAddress } from "../lib/client-address.js";
+import { betterAuthUrl } from "../lib/env.js";
 import { describer, idValue, params, respond, validator } from "../lib/http.js";
 import {
   ensureVariantKey,
@@ -26,10 +35,14 @@ import {
   VARIANT_CONTENT_TYPES,
   VARIANT_WIDTHS,
 } from "../lib/images.js";
-import { fileResponse } from "../lib/serve-file.js";
+import { contentDisposition, fileResponse } from "../lib/serve-file.js";
+import { unlockCookieName, UNLOCK_MS } from "../lib/share-password.js";
 import { readStoredStream } from "../lib/storage.js";
+import { streamOf } from "../lib/stream.js";
+import { zipChunks, type ZipEntry } from "../lib/zip.js";
 import { guestAccess, guestOrMember } from "../middleware/authenticated.js";
-import { rateLimit } from "../middleware/rate-limit.js";
+import { rateLimit, spendToken } from "../middleware/rate-limit.js";
+import { logComment } from "./activity-log.js";
 
 const { describe, describeRaw } = describer("Share page");
 
@@ -43,10 +56,21 @@ const { describe, describeRaw } = describer("Share page");
  * comment queries' own author-only check), never project membership — a guest
  * wrote it, so a guest edits or deletes it. `routes/sharelinks.ts` holds the
  * share link's own management (list, options, create, patch, delete,
- * snapshot), gated at `authenticated`, which never sees a guest at all. Paths
- * are unchanged from before the split; only which router answers them moved.
+ * snapshot), gated at `authenticated`, which never sees a guest at all.
+ *
+ * Every route passes its `visitor` to the query layer, whose one row read
+ * (`getSharelinkRow`) is where a link that is off, expired or locked behind a
+ * password turns them away, files and comments included.
  */
 const app = new Hono<{ Variables: AuthType }>();
+
+const unlockOf = (c: Context) =>
+  getCookie(c, unlockCookieName(c.req.param("token") ?? ""));
+
+const visitorOf = (c: Context): ShareVisitor => ({
+  userId: (c.get("user") as AuthType["user"])?.id ?? null,
+  unlock: unlockOf(c),
+});
 
 const commentThreadSchema = z.array(commentWithRepliesSchema);
 
@@ -60,28 +84,21 @@ const safeFilename = (value: string) =>
   value.replace(/["\\\r\n]/g, "").replace(/[/\\]/g, "-");
 
 /**
- * What a download is saved as. A snapshot names the file after the title it
- * froze, keeping the real extension, so the name the file was uploaded under
- * never reaches a guest; every other share keeps the uploaded name.
+ * What a download is saved as: the track's title with the file's real
+ * extension. The name it was uploaded under is the team's, and never reaches
+ * a guest.
  */
-function downloadFilename(
-  shareType: "snapshot" | "connected",
-  title: string | undefined,
-  name: string | undefined
-) {
-  if (shareType === "snapshot" && title?.trim()) {
-    return safeFilename(`${title.trim()}${extname(name ?? "")}`);
-  }
-  return safeFilename(basename(name ?? "audio"));
-}
+const downloadFilename = (title: string | undefined, name = "") =>
+  safeFilename(`${title?.trim() || "Untitled"}${extname(name)}`);
 
 app.get(
   "/:token",
   guestAccess,
   rateLimit("share-read"),
   describe(
-    "Get a share link. Its details and the tracks it currently grants.",
+    "Get a share link. Its details and the tracks it currently grants. A link with a password answers 403 `password_required`, here and on every route below, until the visitor unlocks it.",
     { schema: sharelinkWithTracksSchema },
+    403,
     404,
     410
   ),
@@ -89,8 +106,69 @@ app.get(
     respond(
       c,
       sharelinkWithTracksSchema,
-      await getSharelink(c.req.param("token"))
+      await getSharelink(c.req.param("token"), visitorOf(c))
     )
+);
+
+const unlockSchema = z.object({ password: z.string().min(1).max(128) });
+
+app.post(
+  "/:token/unlock",
+  guestAccess,
+  describeRaw(
+    "Give a share link's password. A right one sets a signed cookie that opens the link and everything it serves for a week, or until the password changes; a wrong one is a 403 `wrong_password`.",
+    { status: 204, description: "Unlocked" },
+    400,
+    403,
+    404,
+    410,
+    429
+  ),
+  validator("json", unlockSchema),
+  async (c) => {
+    const token = c.req.param("token");
+    // Metered per address, never per user: a guest account costs nothing to
+    // make, so keying on one would hand out fresh attempts. And per link, for
+    // many addresses together. The address comes first: a try it refuses takes
+    // nothing from the link's allowance, which everyone shares.
+    spendToken("share-unlock", clientAddress(c));
+    spendToken("share-unlock-link", token);
+
+    const unlock = await unlockSharelink(token, c.req.valid("json").password);
+    if (unlock !== null) {
+      setCookie(c, unlockCookieName(token), unlock, {
+        // The share page, its media proxies and the API's own paths all read it.
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: betterAuthUrl.startsWith("https://"),
+        maxAge: UNLOCK_MS / 1000,
+      });
+    }
+    return c.body(null, 204);
+  }
+);
+
+/** Whatever fetches a page to preview or index it, rather than to hear it. */
+const ROBOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly/i;
+
+app.post(
+  "/:token/opened",
+  guestAccess,
+  rateLimit("share-read"),
+  describeRaw(
+    "Count a visit to a share. Sent by the share page once it is on someone's screen; a visit by the project's own members or by a link preview robot is not counted. Only a total and the time of the last visit are kept.",
+    { status: 204, description: "Counted, or left out" },
+    403,
+    404,
+    410
+  ),
+  async (c) => {
+    if (!ROBOT.test(c.req.header("user-agent") ?? "")) {
+      await recordShareOpen(c.req.param("token"), visitorOf(c));
+    }
+    return c.body(null, 204);
+  }
 );
 
 app.get(
@@ -113,23 +191,65 @@ app.get(
     const { id, download } = c.req.valid("query");
     const { sharelink, track } = await resolveSharelinkStreamTrack(
       c.req.param("token"),
-      id
+      id,
+      visitorOf(c)
     );
 
     const wantsDownload = download !== undefined;
-    if (wantsDownload && !sharelink.isDownloadsEnabled) {
-      throw new HTTPException(403, {
-        message: "Downloads are not enabled for this share",
-      });
-    }
+    if (wantsDownload) assertDownloads(sharelink);
 
     const { assetPath, type, name } = track;
     if (!assetPath || !type) throw new HTTPException(404);
 
     return fileResponse(c, assetPath, {
       type,
-      filename: downloadFilename(sharelink.shareType, track.title, name),
+      filename: downloadFilename(track.title, name),
       attachment: wantsDownload,
+    });
+  }
+);
+
+/** The files of a share as zip entries, numbered in the order they play. */
+function* downloadEntries(
+  files: { title: string; assetPath: string; fileName: string }[]
+): Generator<ZipEntry> {
+  const used = new Set<string>();
+  const digits = String(files.length).length;
+  for (const [index, file] of files.entries()) {
+    const number = String(index + 1).padStart(Math.max(2, digits), "0");
+    const name = uniqueEntryName(
+      safeFilename(`${number} ${file.title}${extname(file.fileName)}`),
+      used
+    );
+    used.add(name);
+    yield { name, data: readStoredStream(file.assetPath) };
+  }
+}
+
+app.get(
+  "/:token/download",
+  guestAccess,
+  rateLimit("share-stream"),
+  describeRaw(
+    "Download everything the share plays as one zip, numbered in its order. 403 when the link does not allow downloads.",
+    { description: "The zip" },
+    403,
+    404,
+    410
+  ),
+  async (c) => {
+    const { title, files } = await resolveSharelinkDownloads(
+      c.req.param("token"),
+      visitorOf(c)
+    );
+    if (files.length === 0) throw new HTTPException(404);
+    return c.body(streamOf(zipChunks(downloadEntries(files))), 200, {
+      "Content-Type": "application/zip",
+      "Content-Disposition": contentDisposition(
+        "attachment",
+        `${safeFilename(title)}.zip`
+      ),
+      "Cache-Control": "private, no-store",
     });
   }
 );
@@ -165,7 +285,8 @@ app.get(
     const { id } = c.req.valid("param");
     const { artwork } = await resolveSharelinkCoverTrack(
       c.req.param("token"),
-      id
+      id,
+      visitorOf(c)
     );
     if (!artwork) throw new HTTPException(404);
 
@@ -197,7 +318,7 @@ app.get(
   guestAccess,
   rateLimit("share-read"),
   describe(
-    "Get the comments on one of the share's tracks",
+    "Get the comments on one of the share's tracks that the reader may see: their own with every reply, other guests' on this link unless it keeps guests apart, and the team's only when the link shows them",
     { schema: commentThreadSchema },
     400,
     404,
@@ -211,7 +332,8 @@ app.get(
       await getShareComments(
         c.req.param("token"),
         c.req.valid("query").id,
-        c.get("user")?.id ?? null
+        c.get("user")?.id ?? null,
+        unlockOf(c)
       )
     )
 );
@@ -230,17 +352,16 @@ app.post(
     410
   ),
   validator("json", newShareCommentSchema),
-  async (c) =>
-    respond(
-      c,
-      commentWithUserSchema,
-      await createShareComment(
-        c.req.param("token"),
-        c.get("user")!.id,
-        c.req.valid("json")
-      ),
-      201
-    )
+  async (c) => {
+    const comment = await createShareComment(
+      c.req.param("token"),
+      c.get("user")!.id,
+      c.req.valid("json"),
+      unlockOf(c)
+    );
+    await logComment(c, comment, comment.projectId);
+    return respond(c, commentWithUserSchema, comment, 201);
+  }
 );
 
 app.patch(
@@ -266,7 +387,8 @@ app.patch(
         c.req.param("token"),
         c.get("user")!.id,
         c.req.valid("param").id,
-        c.req.valid("json")
+        c.req.valid("json"),
+        unlockOf(c)
       )
     )
 );
@@ -289,7 +411,8 @@ app.delete(
     await deleteShareComment(
       c.req.param("token"),
       c.get("user")!.id,
-      c.req.valid("param").id
+      c.req.valid("param").id,
+      unlockOf(c)
     );
     return c.body(null, 204);
   }

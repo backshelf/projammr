@@ -21,13 +21,12 @@ import {
   trackSchema,
 } from "../../db/schema/tracks.js";
 import { defineEntity, defineList, projectIdOfScopedRow } from "../shared.js";
+import { trashEntities, trashEntity } from "../../db/queries/trash.js";
 import type { AttachmentJoin } from "../types.js";
 import { trackFilterSchema } from "./filters.js";
 import {
-  bulkDeleteTracks,
   bulkUpdateTracks,
   createTrack,
-  deleteTrack,
   duplicateTrack,
   getTrack,
   getTrackRow,
@@ -145,7 +144,8 @@ export const track = defineEntity({
   create: (data: TrackCreate, _actor, tx) =>
     createTrack({ ...data, artists: data.artists?.map(String) }, tx),
   update: (id, patch: Partial<NewTrack>, tx) => updateTrack(id, patch, tx),
-  remove: deleteTrack,
+  remove: async (id, actorId) =>
+    trashEntity("track", await getTrackRow(id), actorId),
   projectIdOfRow: projectIdOfScopedRow,
   assertWritable: async (body, projectId) => {
     await assertStatusUsable(body.statusId, projectId);
@@ -168,7 +168,13 @@ export const track = defineEntity({
       actorId,
       held
     ) => bulkUpdateTracks(projectId, selection, patch, actorId, held),
-    bulkDelete: bulkDeleteTracks,
+    bulkDelete: async (projectId, selection, actorId) =>
+      trashEntities(
+        "track",
+        projectId,
+        await selectTrackIds(projectId, selection),
+        actorId
+      ),
     selectIds: selectTrackIds,
   }),
   mcpDetail: {

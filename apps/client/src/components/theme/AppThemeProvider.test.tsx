@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { Theme } from "@workspace/settings/appearance";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
-import { createRoot } from "react-dom/client";
+import { Suspense, use } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { THEME_STORAGE_KEY } from "@/lib/theme/script";
 import { stubColorScheme } from "@/lib/theme/test-support";
 
@@ -263,5 +265,45 @@ describe("AppThemeProvider's d key", () => {
     });
     expect(unbound.theme.theme).toBe("light");
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppThemeProvider while a page hydrates", () => {
+  it("keeps the server's markup below it when a system theme resolves first", async () => {
+    stubColorScheme(true);
+    // The page's code, which the server has and the browser is still loading.
+    let code: Promise<void> | null = null;
+    function Page() {
+      if (code) use(code);
+      return <input aria-label="Page" />;
+    }
+    const element = (
+      <AppThemeProvider bindThemeHotkey={false}>
+        {/* React looks below for context to update only past an element. */}
+        <main>
+          <Suspense fallback={null}>
+            <Page />
+          </Suspense>
+        </main>
+      </AppThemeProvider>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.append(container);
+    const sent = container.querySelector("input");
+    expect(sent).not.toBeNull();
+
+    const loading = Promise.withResolvers<void>();
+    code = loading.promise;
+    const reactRoot = await act(async () => hydrateRoot(container, element));
+    try {
+      expect(themeClasses()).toEqual(["dark"]);
+      expect(container.querySelector("input")).toBe(sent);
+      await act(async () => loading.resolve());
+      expect(container.querySelector("input")).toBe(sent);
+    } finally {
+      await act(async () => reactRoot.unmount());
+      container.remove();
+    }
   });
 });

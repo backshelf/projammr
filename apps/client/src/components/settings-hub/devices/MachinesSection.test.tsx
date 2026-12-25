@@ -208,7 +208,10 @@ describe("MachinesSection's rows", () => {
     expect(
       within(studio).getByRole("link", { name: "Demos" }).getAttribute("href")
     ).toBe("/project/4/repo/8");
-    const folders = within(studio).getByRole("list", { name: "Never here" });
+    unfold(/^Folders you told/);
+    const folders = within(studio).getByRole("list", {
+      name: "Folders you told dit to ignore",
+    });
     expect(within(folders).getByText("/Users/s/Bounces")).toBeTruthy();
 
     const laptop = row("Laptop");
@@ -217,9 +220,15 @@ describe("MachinesSection's rows", () => {
     expect(within(laptop).queryByText("online")).toBeNull();
     expect(within(laptop).queryByText(/^Open:/)).toBeNull();
     expect(within(laptop).queryByText("Pushed")).toBeNull();
-    expect(within(laptop).queryByText("Never here")).toBeNull();
+    expect(
+      within(laptop).queryByText("Folders you told dit to ignore")
+    ).toBeNull();
   });
 });
+
+/** Unfolds the list of ignored files or folders. */
+const unfold = (heading: RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name: heading }));
 
 describe("MachinesSection's Not a bounce files", () => {
   const files = [
@@ -237,18 +246,22 @@ describe("MachinesSection's Not a bounce files", () => {
     },
   ];
 
-  it("lists them once, above the machines, falling back to fingerprint when unnamed", () => {
+  it("folds them once under the machines, with their count, falling back to fingerprint when unnamed", () => {
     mount(list([machine(), machine({ id: LAPTOP, name: "Laptop" })], files));
+    expect(screen.queryByText("Night v3.wav")).toBeNull();
+    unfold(/^Files you told dit to ignore\s*2$/);
 
-    const bounces = screen.getByRole("list", { name: "Not a bounce" });
-    expect(screen.getAllByRole("list", { name: "Not a bounce" })).toHaveLength(
-      1
-    );
+    const bounces = screen.getByRole("list", {
+      name: "Files you told dit to ignore",
+    });
+    expect(
+      screen.getAllByRole("list", { name: "Files you told dit to ignore" })
+    ).toHaveLength(1);
     expect(within(bounces).getByText("Night v3.wav")).toBeTruthy();
     expect(within(bounces).getByText("dit:200:def")).toBeTruthy();
     expect(
       bounces.compareDocumentPosition(row("Studio Mac")) &
-        Node.DOCUMENT_POSITION_FOLLOWING
+        Node.DOCUMENT_POSITION_PRECEDING
     ).toBeTruthy();
   });
 
@@ -257,9 +270,10 @@ describe("MachinesSection's Not a bounce files", () => {
     DELETE.mockResolvedValue(done());
     served = list([machine()], [files[1]!]);
 
+    unfold(/^Files you told/);
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove Night v3.wav from Not a bounce",
+        name: "Stop ignoring Night v3.wav",
       })
     );
     await settle();
@@ -280,9 +294,10 @@ describe("MachinesSection's Not a bounce files", () => {
     DELETE.mockResolvedValue(done());
     served = list([machine()]);
 
+    unfold(/^Folders you told/);
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove /Users/s/Bounces from Never here",
+        name: "Stop ignoring /Users/s/Bounces",
       })
     );
     await settle();
@@ -301,9 +316,10 @@ describe("MachinesSection's Not a bounce files", () => {
       response: new Response(null, { status: 404 }),
     });
 
+    unfold(/^Files you told/);
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove Night v3.wav from Not a bounce",
+        name: "Stop ignoring Night v3.wav",
       })
     );
     await settle();
@@ -313,13 +329,26 @@ describe("MachinesSection's Not a bounce files", () => {
   });
 });
 
+describe("Connecting another machine", () => {
+  it("is offered under the machines", () => {
+    mount(list([machine()]));
+    expect(
+      screen
+        .getByRole("link", { name: "Connect another machine" })
+        .getAttribute("href")
+    ).toBe("/device");
+  });
+});
+
 describe("Removing a machine", () => {
   it("asks first, then removes it and reads the list again", async () => {
     mount(list([machine(), machine({ id: LAPTOP, name: "Laptop" })]));
     DELETE.mockResolvedValue(done());
     served = list([machine({ id: LAPTOP, name: "Laptop" })]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Studio Mac" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove machine Studio Mac" })
+    );
     const dialog = screen.getByRole("alertdialog");
     expect(within(dialog).getByText("Remove Studio Mac?")).toBeTruthy();
     expect(
@@ -329,7 +358,9 @@ describe("Removing a machine", () => {
     ).toBeTruthy();
     expect(DELETE).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove machine" })
+    );
     await settle();
 
     expect(DELETE.mock.calls[0]).toEqual([
@@ -347,7 +378,9 @@ describe("Removing a machine", () => {
     DELETE.mockResolvedValue(done());
     served = list([]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Studio Mac" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove machine Studio Mac" })
+    );
     await settle();
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -362,10 +395,12 @@ describe("Removing a machine", () => {
       response: new Response(null, { status: 403 }),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Studio Mac" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove machine Studio Mac" })
+    );
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Remove",
+        name: "Remove machine",
       })
     );
     await settle();

@@ -120,6 +120,21 @@ describe("Description", () => {
     expect(mountedEditorCount).toBe(0);
   });
 
+  it("gives Edit a touch-sized hit area on a touchscreen", () => {
+    render(
+      <Description
+        entityType="collection"
+        entityId={1}
+        text={SAMPLE_DOC}
+        label="NOTES"
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getByRole("button", { name: "Edit" }).className).toContain(
+      "coarse:after:-inset-3.5"
+    );
+  });
+
   it("lazy-mounts BlockNoteEditor on edit intent and tracks save state, retry, and beforeunload", async () => {
     render(
       <Description

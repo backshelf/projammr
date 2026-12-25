@@ -198,6 +198,14 @@ export const relations = defineRelations(tables, (r) => ({
       from: r.comments.resolvedBy,
       to: r.users.id,
     }),
+    sharelink: r.one.sharelinks({
+      from: r.comments.sharelinkId,
+      to: r.sharelinks.id,
+    }),
+    mentions: r.many.users({
+      from: r.comments.id.through(r.commentMentions.commentId),
+      to: r.users.id.through(r.commentMentions.userId),
+    }),
   },
   notes: {
     track: r.one.tracks({

@@ -12,6 +12,7 @@ export const PROJECTS_HREF = "/projects";
 /** The signed-in user's notebook — notes are not scoped to a project. */
 export const NOTES_HREF = "/notes";
 export const NEW_NOTE_HREF = "/notes/new";
+export const NOTES_TRASH_HREF = "/notes/trash";
 export const noteHref = (id: number): string => `/notes/${id}`;
 
 /** Whether a pathname addresses the notebook, rather than merely starting like it. */

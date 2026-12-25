@@ -2,9 +2,11 @@ import { toActionResult } from "@workspace/api/lib/action-result";
 import type { ActionError } from "@workspace/api/lib/action-result";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import type {
+  EntityKind,
   HeatmapDay,
   MachineList,
   MyProject,
+  ProjectFeed,
   UserHeatmapDay,
 } from "@workspace/api/api";
 
@@ -35,6 +37,31 @@ export type HeatmapFilters = {
   collectionId?: number;
   labelId?: number;
   daw?: string;
+};
+
+export type FeedQuery = {
+  /** One thing in the project, when it is not the whole of it. */
+  entityType?: EntityKind;
+  entityId?: number;
+  kind?: "work" | "created" | "updated" | "comments" | "archived" | "deleted";
+  /** A page's `next`: the page before it. */
+  before?: string;
+  limit: number;
+  /** The zone a day's saves are cut in. */
+  tz: string;
+};
+
+/** A page of what happened in a project, newest first. */
+export const projectFeed = async (
+  api: ApiClient,
+  projectId: number,
+  query: FeedQuery
+): Promise<ProjectFeed | ActionError> => {
+  const res = await api.GET("/api/projects/{id}/feed", {
+    params: { path: { id: String(projectId) }, query },
+  });
+
+  return toActionResult(res, "Failed to load activity");
 };
 
 /** The projects the signed-in user belongs to. */

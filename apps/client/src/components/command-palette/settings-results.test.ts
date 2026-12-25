@@ -24,14 +24,19 @@ mock.module("@workspace/settings", () => ({
     ),
 }));
 
-const { settingResults } = await import("./settings-results");
+const { matchScoredSettingResults, settingResults } =
+  await import("./settings-results");
+
+/** The setting rows alone, without the hub's pages. */
+const rowsFor = (...args: Parameters<typeof settingResults>) =>
+  settingResults(...args).filter((result) => result.kind === "setting");
 
 const keysFor = (isAdmin: boolean): string[] =>
-  settingResults({ isAdmin, project: null }).map(({ key }) => key);
+  rowsFor({ isAdmin, project: null }).map(({ key }) => key);
 
 describe("settingResults", () => {
   it("routes each personal setting to its group anchor and lists each setting once", () => {
-    const results = settingResults({ isAdmin: false, project: null });
+    const results = rowsFor({ isAdmin: false, project: null });
     expect(results.length).toBeGreaterThan(0);
     for (const { key, href } of results) {
       const { group } = SETTINGS[key as keyof typeof SETTINGS];
@@ -46,7 +51,7 @@ describe("settingResults", () => {
     expect(keysFor(false)).not.toContain("instance-access.registration");
     expect(keysFor(false)).not.toContain("editor.trace");
 
-    const adminResults = settingResults({ isAdmin: true, project: null });
+    const adminResults = rowsFor({ isAdmin: true, project: null });
     expect(
       adminResults.find(({ key }) => key === "instance-access.registration")
         ?.href
@@ -58,7 +63,7 @@ describe("settingResults", () => {
     expect(keysFor(false)).not.toContain("project-defaults.trackStatusId");
 
     const project = { id: 7, name: "Low Tide", role: "viewer" as const };
-    const withProject = settingResults({ isAdmin: false, project });
+    const withProject = rowsFor({ isAdmin: false, project });
     expect(
       withProject.find(({ key }) => key === "project-defaults.trackStatusId")
         ?.href
@@ -67,9 +72,41 @@ describe("settingResults", () => {
     );
 
     const personalHrefs = (p: typeof project | null) =>
-      settingResults({ isAdmin: false, project: p })
+      rowsFor({ isAdmin: false, project: p })
         .map(({ href }) => href)
         .filter((href) => href.startsWith("/settings/personal/"));
     expect(personalHrefs(project)).toEqual(personalHrefs(null));
+  });
+
+  it("adds the hub's pages the caller can open, less those a command opens already", () => {
+    const pagesFor = (role: "viewer" | "owner") =>
+      settingResults({
+        isAdmin: false,
+        project: { id: 7, name: "Low Tide", role },
+      })
+        .filter(({ kind }) => kind === "page")
+        .map(({ href }) => href);
+
+    expect(pagesFor("owner")).toContain("/settings/project/7/danger");
+    expect(pagesFor("viewer")).not.toContain("/settings/project/7/danger");
+    expect(pagesFor("viewer")).toContain(
+      "/settings/personal/account#account-password"
+    );
+    // "Members" is a Go to command.
+    expect(pagesFor("owner")).not.toContain("/settings/project/7/members");
+  });
+
+  it("ranks a setting most people never touch below every other match", () => {
+    const labels = matchScoredSettingResults(
+      settingResults({ isAdmin: false, project: null }),
+      "speed"
+    ).map(({ entry }) => entry);
+    const advanced = labels.map(
+      (entry) => entry.kind === "setting" && entry.advanced
+    );
+    expect(advanced).toContain(true);
+    expect(advanced).toEqual(
+      advanced.toSorted((a, b) => Number(a) - Number(b))
+    );
   });
 });

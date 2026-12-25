@@ -120,6 +120,7 @@ function JobRowLayout({
           {repeats > 1 && (
             <span
               className={"shrink-0 text-ink tabular-nums"}
+              role="img"
               aria-label={`failed ${repeats} times`}
             >
               ×{repeats}

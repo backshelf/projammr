@@ -47,7 +47,7 @@ export const settings = [
     group: "layout",
     label: "Recent items",
     description:
-      "How many recently edited tracks, sessions and notes the sidebar and the palette list.",
+      "How many recently edited tracks, sets and notes the sidebar and Search list.",
     keywords: ["recent", "history", "sidebar", "palette"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(0).max(20),
@@ -60,7 +60,7 @@ export const settings = [
     group: "layout",
     label: "Leave archived out of recents",
     description:
-      "Archived tracks, and their sessions, stay out of the recently edited lists.",
+      "Archived tracks, and their sets, stay out of the recently edited lists.",
     keywords: ["archived", "recent", "hide"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -79,13 +79,14 @@ export const settings = [
       z.object({
         id: z.enum(SIDEBAR_SECTIONS),
         shown: z.boolean(),
-        collapsed: z.boolean(),
+        // Null until the viewer folds or unfolds it: the sidebar decides.
+        collapsed: z.boolean().nullable(),
       })
     ),
     default: SIDEBAR_SECTIONS.map((id) => ({
       id,
       shown: true,
-      collapsed: id === "studio",
+      collapsed: id === "studio" ? null : false,
     })),
     control: {
       kind: "custom",

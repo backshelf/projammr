@@ -23,6 +23,7 @@ test("a comment left at the playhead shows its timecode and jumps back to it", a
   // Playing loads the audio into the player, which gives a comment a playhead
   // to pin to; pausing straight away leaves the playhead where the keys put it.
   await page
+    .getByRole("main")
     .getByRole("button", { name: "Play Mix notes track", exact: true })
     .click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();

@@ -62,9 +62,8 @@ function useArchiveCommand(
  */
 export function LifecycleRailActions({
   archived,
-  loss,
   ...row
-}: ArchivableRef & { archived: boolean; loss: string }) {
+}: ArchivableRef & { archived: boolean }) {
   const archive = useArchiveCommand(COMMANDS[row.kind].archive, row);
 
   return (
@@ -75,7 +74,7 @@ export function LifecycleRailActions({
           Archive {row.kind}
         </SectionAction>
       )}
-      <DeleteEntityAction {...row} loss={loss} />
+      <DeleteEntityAction {...row} />
     </div>
   );
 }

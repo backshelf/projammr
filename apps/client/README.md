@@ -78,7 +78,6 @@ src/app/layout.tsx                          Root: fonts, metadata, theme, motion
 src/app/(app)/layout.tsx                    The signed-in shell: sidebar, player, dock, palette, hotkeys, jobs
 src/app/(app)/page.tsx                      "/": sign in, or redirect to the current project, or the project list
 src/app/(app)/sign-in, consent             Sign-in page and the OAuth consent page the MCP flow lands on
-src/app/(app)/profile/page.tsx
 src/app/(app)/settings/…                    The settings hub: personal, project, instance and device sections
 src/app/(app)/admin/[[...tab]]/page.tsx     Redirects the old admin URLs into the hub's instance section
 src/app/(app)/invite/[token]/page.tsx       Public invite acceptance
@@ -99,7 +98,7 @@ never build a `/project/...` string by hand; use `hrefFromParsedRoute` or the `r
 A project's settings live in the settings hub at `/settings/project/:projectId`; its URLs come from
 `src/lib/settings/href.ts`.
 
-`src/proxy.ts` (Next 16's name for middleware) redirects `/project/*`, `/notes/*`, `/profile`, `/settings` and
+`src/proxy.ts` (Next 16's name for middleware) redirects `/project/*`, `/notes/*`, `/settings` and
 `/admin` to `/` when there is no session cookie.
 
 ## Data flow

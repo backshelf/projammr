@@ -17,7 +17,8 @@ import {
   newRepoObjectScopes,
   projectScope,
   recomputeUsage,
-  repoBytes,
+  partsOf,
+  storageParts,
   usageFor,
   userScope,
 } from "./storage-usage.js";
@@ -111,7 +112,10 @@ describe("storage caps", () => {
         userScope(owner.userId),
       ]);
       const used = await usageFor(projectScope(suite.projectId));
-      expect(await repoBytes(suite.projectId)).toBe(40);
+      expect(
+        partsOf(await storageParts(suite.projectId), suite.projectId)
+          .repositoryBytes
+      ).toBe(40);
       stubInstancePolicy({ limits: { projectCapGb: gigabytes(used + 10) } });
 
       const fresh = randomUUID().replaceAll("-", "");

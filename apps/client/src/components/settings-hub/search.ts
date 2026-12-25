@@ -31,15 +31,24 @@ export type ScoredSetting<E> = {
   strong: boolean;
 };
 
+/** A setting as a search reads it: its key, and where the hub lists it. */
+export type SearchableSetting = {
+  key: SettingKey;
+  group?: string;
+  /** In a group most people never touch, which ranks below every other. */
+  advanced?: boolean;
+};
+
 /**
  * Scores and ranks settings by relevance:
- * `label (1.0) > keywords (0.8) > group (0.65) > description (0.35)`.
+ * `label (1.0) > keywords (0.8) > group (0.65) > description (0.35)`, the
+ * advanced ones after all the others.
  *
  * Short queries (`< 4` chars) require word-prefix hits inside descriptions so
  * random substrings buried in help text don't pollute command palette results.
  * Ties preserve the input array order.
  */
-export function scoreSettings<E extends { key: SettingKey; group?: string }>(
+export function scoreSettings<E extends SearchableSetting>(
   entries: readonly E[],
   query: string
 ): ScoredSetting<E>[] {
@@ -70,7 +79,12 @@ export function scoreSettings<E extends { key: SettingKey; group?: string }>(
     }
   }
 
-  scored.sort((a, b) => b.item.score - a.item.score || a.index - b.index);
+  const last = ({ item }: { item: ScoredSetting<E> }) =>
+    Number(item.entry.advanced ?? false);
+  scored.sort(
+    (a, b) =>
+      last(a) - last(b) || b.item.score - a.item.score || a.index - b.index
+  );
   return scored.map(({ item }) => item);
 }
 
@@ -78,9 +92,52 @@ export function scoreSettings<E extends { key: SettingKey; group?: string }>(
  * The entries whose setting matches `query`, ranked by match quality across
  * label, keywords, group, and description. A blank query matches nothing.
  */
-export function searchSettings<E extends { key: SettingKey; group?: string }>(
+export function searchSettings<E extends SearchableSetting>(
   entries: readonly E[],
   query: string
 ): E[] {
   return scoreSettings(entries, query).map(({ entry }) => entry);
+}
+
+/**
+ * The hub pages, and the parts of them, whose label or keywords match
+ * `query`, best first. A page and its parts can all match one word, so a part
+ * shows only where it matches better than the page it is in.
+ */
+export function searchPages<
+  P extends {
+    label: string;
+    keywords: readonly string[];
+    section: string;
+    page?: string;
+  },
+>(pages: readonly P[], query: string): P[] {
+  const trimmed = query.trim();
+  if (trimmed === "") return [];
+  const scored = pages.map((page) => ({
+    page,
+    score: scoreMultiField(
+      [
+        { text: page.label, weight: 1, strong: true },
+        ...(trimmed.length === 1
+          ? []
+          : page.keywords.map((text) => ({ text, weight: 0.8, strong: true }))),
+      ],
+      trimmed
+    ).score,
+  }));
+  const wholeScore = new Map(
+    scored
+      .filter(({ page }) => page.page === undefined)
+      .map(({ page, score }) => [`${page.section}/${page.label}`, score])
+  );
+  return scored
+    .filter(
+      ({ page, score }) =>
+        score > 0 &&
+        (page.page === undefined ||
+          score > (wholeScore.get(`${page.section}/${page.page}`) ?? 0))
+    )
+    .sort((a, b) => b.score - a.score)
+    .map(({ page }) => page);
 }

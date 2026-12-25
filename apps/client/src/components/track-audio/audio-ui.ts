@@ -14,8 +14,8 @@ export const AUDIO_PILL = cn(
   "[&_svg]:size-[0.8125rem]"
 );
 
-/** The comments pill's text, which is also its accessible name: it names the
- *  version, so the thread is never mistaken for the track's own comments. */
+/** The comments panel's name: it says which version, so the thread is never
+ *  mistaken for the track's own comments. */
 export const versionCommentsLabel = (
   count: number,
   version: number,

@@ -81,6 +81,9 @@ describe("savePairLabel", () => {
   });
 });
 
+const UNCHANGED =
+  "No track, device, clip or setting changes between these saves.";
+
 describe("SaveDiffCard", () => {
   const saves = {
     before: { at: "2026-06-14T18:32:00+10:00", machine: "Studio iMac" },
@@ -143,16 +146,25 @@ describe("SaveDiffCard", () => {
     expect(staticCard).not.toContain('<button type="button"');
     expect(staticCard).not.toContain("tabindex=");
 
-    expect(render(diffSave(meta(), meta(), ABLETON))).toContain(
-      "Nothing recorded changed between these saves."
-    );
+    expect(render(diffSave(meta(), meta(), ABLETON))).toContain(UNCHANGED);
+    // A card about the set as it is leaves out a change block with nothing in it.
+    const quiet = render(diffSave(meta(), meta(), ABLETON), {
+      changesHeading: "Since the previous save",
+    });
+    expect(quiet).not.toContain(UNCHANGED);
+    expect(quiet).not.toContain("Since the previous save");
+    expect(
+      render(diffSave(meta(), meta({ tempo: "128" }), ABLETON), {
+        changesHeading: "Since the previous save",
+      })
+    ).toContain("Since the previous save");
 
     const first = render(diffSave(null, meta(), ABLETON), {
       saves: { before: null, after: saves.after },
     });
     expect(first).toContain("first save seen");
     expect(first).not.toContain("data-mark=");
-    expect(first).not.toContain("Nothing recorded changed");
+    expect(first).not.toContain(UNCHANGED);
 
     const tempoOnly = render(
       diffSave(meta(), meta({ tempo: "130" }), ["tempo"])

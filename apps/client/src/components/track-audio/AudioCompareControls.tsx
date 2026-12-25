@@ -12,11 +12,11 @@ import type { CompareState } from "@/components/music-player/player-store";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { AUDIO_PILL } from "@/components/track-audio/audio-ui";
 import { ChangeStrip } from "@/components/track-audio/ChangeStrip";
+import { CompareSwitch } from "@/components/track-audio/CompareSwitch";
 import {
   compareAnnouncement,
   compareControlsView,
   compareStripProps,
-  hearSideLabel,
   loudnessMatchable,
   unmatchedCompareLine,
 } from "@/components/track-audio/compare-view";
@@ -24,19 +24,18 @@ import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown"
 import { ArrowsLeftRight, X } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
-import { SegmentedPill } from "@workspace/ui/components/segmented-pill";
+
 import { Meter } from "@workspace/ui/components/table";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useMemo } from "react";
 
-const SIDES = ["a", "b"] as const;
-
 /**
  * Compares the selected version against another one on the Lab. Idle, it is
  * a "Compare" menu of the other versions; while the comparison prepares, a
- * meter with its progress; once ready, the A · B swap, the loudness match and
- * a way out. `v` swaps from anywhere on the page.
+ * meter with its progress; once ready, the swap between the two named
+ * versions, the loudness match and a way out. `v` swaps from anywhere on the
+ * page.
  */
 export function AudioCompareControls({
   audios,
@@ -77,6 +76,7 @@ export function AudioCompareControls({
         audios={others}
         selectedAudioId={selected.id}
         onSelect={start}
+        pickOnly
       >
         <button type="button" className={AUDIO_PILL}>
           <ArrowsLeftRight />
@@ -98,29 +98,19 @@ export function AudioCompareControls({
   return (
     <div className="flex max-w-full flex-wrap items-center gap-2">
       <span role="status" className="sr-only">
-        {compareAnnouncement(comparing)}
+        {compareAnnouncement(comparing, versions.a)}
       </span>
 
       {comparing.phase === "ready" ? (
         <>
-          <SegmentedPill
-            aria-label="Compare versions"
-            options={SIDES.map((side) => ({
-              value: side,
-              label: side.toUpperCase(),
-              "aria-label": hearSideLabel(side, versions[side]),
-            }))}
-            value={comparing.active}
-            onValueChange={(side) => {
-              if (side !== comparing.active) actions.swapCompare();
-            }}
-          />
+          <CompareSwitch comparing={comparing} version={versions.a} />
 
           {comparing.unmatched ? (
             <span className="text-micro text-ink-soft tabular-nums">
               {unmatchedCompareLine(
                 selected.lufs,
-                comparing.b.trackAudio?.lufs
+                comparing.b.trackAudio?.lufs,
+                versions
               )}
             </span>
           ) : (

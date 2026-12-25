@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
+  INSTALL_COMMAND_ID,
   KEYBOARD_SHORTCUTS_COMMAND_ID,
   PALETTE_COMMANDS,
   PALETTE_SCOPE,
@@ -35,5 +36,25 @@ describe("command-palette binding", () => {
     expect(search.alsoIn).toBeUndefined();
     expect(shortcuts.allowInInput).toBeFalsy();
     expect(shortcuts.alsoIn).toBeUndefined();
+  });
+});
+
+describe("install command", () => {
+  const command = PALETTE_COMMANDS.find((c) => c.id === INSTALL_COMMAND_ID)!;
+  const when = (coarsePointer: boolean) =>
+    command.when!({ coarsePointer } as unknown as CommandContext);
+  let media: ReturnType<typeof spyOn<Window, "matchMedia">> | undefined;
+  afterEach(() => media?.mockRestore());
+
+  it("is offered on a touchscreen until the app is on its home screen", () => {
+    expect(when(true)).toBe(true);
+    expect(when(false)).toBe(false);
+    media = spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(display-mode: standalone)",
+        }) as MediaQueryList
+    );
+    expect(when(true)).toBe(false);
   });
 });

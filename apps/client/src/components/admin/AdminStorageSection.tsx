@@ -1,6 +1,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
+import { StoragePartsLine } from "@/components/settings/StoragePartsLine";
+import { INLINE_LINK } from "@workspace/ui/lib/shell";
 import { settingsHref } from "@/lib/settings/href";
-import { hrefFromParsedRoute } from "@/lib/utils";
 import type { AdminStorage, StorageReport } from "@workspace/api/api";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -14,7 +15,7 @@ import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { Meter } from "@workspace/ui/components/table";
 
 /** Instance-wide storage: the total, then what each project and each
- *  account is using. Uncapped scopes show the figure alone — a meter that
+ *  account is using, and what a project's is made of. Uncapped scopes show the figure alone — a meter that
  *  could never move is noise, as `SettingsStorage` already treats it. Sizes
  *  are written in the viewer's `format`. */
 export function AdminStorageSection({
@@ -76,9 +77,7 @@ function StorageRows({
   empty,
   format,
 }: {
-  scopes: (Omit<StorageReport, "repositoryBytes"> & {
-    repositoryBytes?: number;
-  })[];
+  scopes: readonly StorageReport[];
   empty: string;
   format: Formatters;
 }) {
@@ -97,20 +96,15 @@ function StorageRows({
             <RowMain>
               <RowTitle title={label}>
                 {href ? (
-                  <AppLink
-                    href={href}
-                    className="motion-ink hover:text-art hover:underline"
-                  >
+                  <AppLink href={href} className={INLINE_LINK}>
                     {label}
                   </AppLink>
                 ) : (
                   label
                 )}
               </RowTitle>
-              {scope.repositoryBytes != null && scope.repositoryBytes > 0 && (
-                <span className="text-small text-ink-soft tabular-nums">
-                  Repositories {format.bytes(scope.repositoryBytes, 1)}
-                </span>
+              {scope.parts && (
+                <StoragePartsLine parts={scope.parts} format={format} />
               )}
               {scope.limitBytes != null && (
                 <Meter
@@ -136,13 +130,14 @@ function StorageRows({
   );
 }
 
+/** Where a scope's files can be looked through: a project's Assets, biggest first, or the accounts. */
 function storageScopeHref(
   scope: Pick<StorageReport, "scopeKind" | "scopeId">
 ): string | null {
   if (scope.scopeKind === "project") {
     const projectId = Number(scope.scopeId);
     return Number.isInteger(projectId) && projectId > 0
-      ? hrefFromParsedRoute({ kind: "project" }, projectId)
+      ? `${settingsHref({ section: "project", projectId, group: "assets" })}?sort=size.desc`
       : null;
   }
   if (scope.scopeKind === "user") {

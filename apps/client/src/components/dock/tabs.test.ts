@@ -20,6 +20,7 @@ const activeTabs = (ctx: TabContext) =>
 describe("TABS", () => {
   it("lights exactly one tab for each covered route and none for uncovered or unknown routes", () => {
     const cases: [string, DockTabId[]][] = [
+      ["feedback", ["home"]],
       ["collection/all", ["collections"]],
       ["collection/3", ["collections"]],
       ["collection/3/track/9", ["collections"]],
@@ -32,6 +33,7 @@ describe("TABS", () => {
       ["plugins", ["studio"]],
       ["samples", ["studio"]],
       ["repos", ["studio"]],
+      ["trash", ["studio"]],
       ["repo/1", ["studio"]],
       ["nonsense", []],
     ];

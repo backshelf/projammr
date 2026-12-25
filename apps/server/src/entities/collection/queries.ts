@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -19,7 +20,7 @@ import {
   VERSIONS_TO_PLAY,
   type VersionToPlay,
 } from "@workspace/settings/groups/playback";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
 import {
   recordActivity,
   recordActivityDiffs,
@@ -53,7 +54,6 @@ import {
   archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
-  deleteSelected,
   facetCounts,
   type Facets,
   type GroupKey,
@@ -90,8 +90,12 @@ import {
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
-  audioOwnersForTracks,
-  audioOwnerSchema,
+  collectionHasPlayableAudio,
+  trackHasPlayableAudio,
+} from "../../db/queries/playable.js";
+import {
+  getPlayableAudios,
+  playableAudioSchema,
 } from "../../db/queries/track-audios.js";
 import {
   assets,
@@ -115,6 +119,7 @@ import {
 } from "../../db/schema/priority-levels.js";
 import { statuses, statusSchema } from "../../db/schema/statuses.js";
 import { trackAudios, tracks, trackSchema } from "../../db/schema/tracks.js";
+import { trash } from "../../db/schema/trash.js";
 import { collectionFilterSchema } from "./filters.js";
 
 /** A track as a collection's tracklist carries it, without its documents. */
@@ -131,16 +136,23 @@ const getCollectionSchema = withFieldValues(
     tracks: z.array(tracklistTrackSchema),
     comments: z.array(commentSchema),
     labels: z.array(labelSchema),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
   })
 );
 
 /**
- * A track as a listed collection draws it in its sub-rows: a link, a cover and
- * a priority badge.
+ * A track as a listed collection draws it in its sub-rows: a link, a cover, a
+ * status and a priority badge.
  */
 const listCollectionTrackSchema = trackSchema
   .pick({ id: true, title: true, image: true })
-  .extend({ priority: priorityLevelSchema });
+  .extend({
+    status: statusSchema.nullable(),
+    priority: priorityLevelSchema,
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
+  });
 
 /**
  * A collection as a listing returns it. The notes document, the comment
@@ -153,6 +165,8 @@ export const listCollectionSchema = withFieldValues(
     priority: priorityLevelSchema,
     tracks: z.array(listCollectionTrackSchema),
     labels: z.array(labelSchema),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
     /** How many of the collection's tracks have a finished status. */
     finishedTrackCount: z.number(),
     /** The newest save across the collection's tracks, null with none. */
@@ -176,6 +190,7 @@ export async function getCollection(
     where: {
       id: collectionId,
     },
+    extras: { hasPlayableAudio: (c) => collectionHasPlayableAudio(c.id) },
     with: {
       attachments: attachmentsWithUploadedBy,
       status: true,
@@ -188,7 +203,7 @@ export async function getCollection(
           notesText: false,
         },
       },
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
   });
 
@@ -256,16 +271,7 @@ export async function getTracksInCollection(
     .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
 }
 export const collectionPrimaryAudiosSchema = z.array(
-  assetSchema.extend({
-    trackId: z.number(),
-    trackNumber: z.number().nullable(),
-    trackAudio: z.object({
-      id: z.number(),
-      version: z.number(),
-      isPrimary: z.boolean(),
-    }),
-    owner: audioOwnerSchema.nullable(),
-  })
+  playableAudioSchema.extend({ trackNumber: z.number().nullable() })
 );
 
 export const collectionPrimaryAudiosQuerySchema = z.object({
@@ -287,43 +293,25 @@ export async function getCollectionPrimaryAudios(
   collectionId: number,
   version: VersionToPlay
 ): Promise<CollectionPrimaryAudio[]> {
-  const candidate = alias(trackAudios, "candidate_audio");
-  const pickedAudioId = db
-    .select({ id: candidate.id })
-    .from(candidate)
-    .where(eq(candidate.trackId, tracks.id))
-    .orderBy(
-      ...(version === "primary" ? [desc(candidate.isPrimary)] : []),
-      desc(candidate.version)
-    )
-    .limit(1);
-
-  const rows = await db
+  const members = await db
     .select({
-      asset: { ...getColumns(assets) },
-      trackId: tracks.id,
+      trackId: collectionTracks.trackId,
       trackNumber: collectionTracks.trackNumber,
-      trackAudio: {
-        id: trackAudios.id,
-        version: trackAudios.version,
-        isPrimary: trackAudios.isPrimary,
-      },
     })
     .from(collectionTracks)
-    .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
-    .innerJoin(trackAudios, eq(trackAudios.id, pickedAudioId))
-    .innerJoin(assets, eq(assets.id, trackAudios.assetId))
     .where(eq(collectionTracks.collectionId, collectionId))
-    .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
-
-  const owners = await audioOwnersForTracks(rows.map((r) => r.trackId));
-
-  return rows.map((r) => ({
-    ...r.asset,
-    trackId: r.trackId,
-    trackNumber: r.trackNumber,
-    trackAudio: r.trackAudio,
-    owner: owners.get(r.trackId) ?? null,
+    .orderBy(
+      sql`${collectionTracks.trackNumber} NULLS LAST`,
+      collectionTracks.trackId
+    );
+  const numbers = new Map(members.map((m) => [m.trackId, m.trackNumber]));
+  const audios = await getPlayableAudios(
+    members.map((m) => m.trackId),
+    version
+  );
+  return audios.map((audio) => ({
+    ...audio,
+    trackNumber: numbers.get(audio.trackId) ?? null,
   }));
 }
 
@@ -765,10 +753,30 @@ export async function duplicateCollection(
   return copy;
 }
 
-export async function deleteCollection(
-  collectionId: number
+/**
+ * Deletes a collection in the trash for good; one that is not there, or has
+ * not been since before `trashedBefore`, is a 404 and is left alone. Its
+ * entry is locked first, so a restore either comes before and keeps the
+ * collection or finds it gone.
+ */
+export async function purgeCollection(
+  collectionId: number,
+  trashedBefore?: Date
 ): Promise<Collection> {
-  return db.transaction(async (tx) => {
+  return withTrash(async (tx) => {
+    const [entry] = await tx
+      .select({ id: trash.id })
+      .from(trash)
+      .where(
+        and(
+          eq(trash.collectionId, collectionId),
+          trashedBefore && lt(trash.trashedAt, trashedBefore)
+        )
+      )
+      .for("update");
+    if (!entry)
+      throw new HTTPException(404, { message: "Collection not found" });
+
     await cleanupDeletedEntities(tx, "collection", collectionId);
     const [result] = await tx
       .delete(collections)
@@ -870,6 +878,50 @@ async function applyTrackNumbers(
     .select()
     .from(collectionTracks)
     .where(eq(collectionTracks.collectionId, collectionId));
+}
+
+/**
+ * Puts a restored track back in a running order at the number it held, moving
+ * what has taken that number since, and everything after it, up by one. False
+ * when the collection is gone or in another project.
+ */
+export async function placeTrackInCollection(
+  tx: Tx,
+  projectId: number,
+  collectionId: number,
+  trackId: number,
+  trackNumber: number | null
+): Promise<boolean> {
+  const [collection] = await tx
+    .select({ projectId: collections.projectId })
+    .from(collections)
+    .where(eq(collections.id, collectionId))
+    .for("no key update");
+  if (collection?.projectId !== projectId) return false;
+
+  const members = await lockTrackNumbers(tx, collectionId);
+  if (
+    trackNumber != null &&
+    members.some((member) => member.trackNumber === trackNumber)
+  ) {
+    await applyTrackNumbers(
+      tx,
+      collectionId,
+      new Map(
+        members.map((member) => [
+          member.trackId,
+          member.trackNumber != null && member.trackNumber >= trackNumber
+            ? member.trackNumber + 1
+            : member.trackNumber,
+        ])
+      )
+    );
+  }
+  await tx
+    .insert(collectionTracks)
+    .values({ collectionId, trackId, trackNumber })
+    .onConflictDoNothing();
+  return true;
 }
 
 /** Body of `PATCH /collections/:id/tracks/:trackId/number`. */
@@ -1053,6 +1105,8 @@ export const collectionTrackSummarySchema = z.array(
     image: z.string().nullable(),
     archivedAt: z.date().nullable(),
     artwork: artworkSchema.nullable(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   })
 );
 
@@ -1081,6 +1135,7 @@ export async function getCollectionTrackSummaries(
       archivedAt: tracks.archivedAt,
       projectId: tracks.projectId,
       collectionImage: collections.image,
+      hasPlayableAudio: trackHasPlayableAudio(tracks.id),
     })
     .from(collectionTracks)
     .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
@@ -1102,6 +1157,7 @@ export async function getCollectionTrackSummaries(
     image: row.image,
     archivedAt: row.archivedAt,
     artwork: artwork[i] ?? null,
+    hasPlayableAudio: row.hasPlayableAudio,
   }));
 }
 
@@ -1334,18 +1390,24 @@ export async function getCollectionsPage(
       db.select({ value: count() }).from(collections).where(where),
     ]);
     const rowCount = countRows[0]?.value ?? 0;
-    // See `listCollectionSchema`: the sub-rows draw a link, a cover and a
-    // priority badge per track, and nothing on the collection page's own tabs.
+    // See `listCollectionSchema`: the sub-rows draw a link, a cover, a status
+    // and a priority badge per track, and nothing on the collection page's own
+    // tabs.
     const hydrated = await hydratePage(ids, (ids) =>
       db.query.collections.findMany({
         where: { id: { in: ids } },
         columns: { notes: false, notesText: false },
+        extras: { hasPlayableAudio: (c) => collectionHasPlayableAudio(c.id) },
         with: {
           status: true,
           priority: { columns: priorityLevelColumns },
           tracks: {
             columns: { id: true, title: true, image: true },
-            with: { priority: { columns: priorityLevelColumns } },
+            extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
+            with: {
+              status: true,
+              priority: { columns: priorityLevelColumns },
+            },
           },
         },
       })
@@ -1512,16 +1574,6 @@ export async function setCollectionsArchived(
   };
 }
 
-export async function bulkDeleteCollections(
-  projectId: number,
-  selection: BulkSelection
-): Promise<number[]> {
-  const where = await collectionSelectionWhere(projectId, selection);
-  return deleteSelected("collection", (tx) =>
-    tx.delete(collections).where(where).returning({ id: collections.id })
-  );
-}
-
 export const collectionSummarySchema = collectionSchema
   .pick({
     id: true,
@@ -1533,7 +1585,12 @@ export const collectionSummarySchema = collectionSchema
     updatedAt: true,
     archivedAt: true,
   })
-  .extend({ trackCount: z.number(), artwork: artworkSchema.nullable() });
+  .extend({
+    trackCount: z.number(),
+    artwork: artworkSchema.nullable(),
+    /** Whether any track in the collection has a version to play. */
+    hasPlayableAudio: z.boolean(),
+  });
 
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
@@ -1544,17 +1601,21 @@ export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 export async function getCollectionSummaries(
   projectId: number
 ): Promise<CollectionSummary[]> {
+  const columns = {
+    id: collections.id,
+    title: collections.title,
+    image: collections.image,
+    projectId: collections.projectId,
+    statusId: collections.statusId,
+    releaseDate: collections.releaseDate,
+    updatedAt: collections.updatedAt,
+    archivedAt: collections.archivedAt,
+  };
   const rows = await db
     .select({
-      id: collections.id,
-      title: collections.title,
-      image: collections.image,
-      projectId: collections.projectId,
-      statusId: collections.statusId,
-      releaseDate: collections.releaseDate,
-      updatedAt: collections.updatedAt,
-      archivedAt: collections.archivedAt,
+      ...columns,
       trackCount: sql<number>`count(${collectionTracks.trackId})::int`,
+      hasPlayableAudio: collectionHasPlayableAudio(collections.id),
     })
     .from(collections)
     .leftJoin(
@@ -1562,7 +1623,8 @@ export async function getCollectionSummaries(
       eq(collectionTracks.collectionId, collections.id)
     )
     .where(eq(collections.projectId, projectId))
-    .groupBy(collections.id)
+    // Every column by name: a view has no primary key to stand for the rest.
+    .groupBy(...Object.values(columns))
     .orderBy(collections.title);
 
   const artwork = await artworkForProjectRows(projectId, rows);

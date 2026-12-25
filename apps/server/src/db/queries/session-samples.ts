@@ -16,6 +16,21 @@ import { sessions } from "../schema/sessions.js";
 import { tracks } from "../schema/tracks.js";
 
 /**
+ * A file inside the DAW's own application folder, wherever it is installed:
+ * "…/Ableton Live 12 Suite.app/Contents/App-Resources/Builtin/…" on a Mac and
+ * "…\Live 12 Suite\Resources\Builtin\…" on Windows.
+ */
+const BUILT_IN = /[/\\](?:App-)?Resources[/\\]Builtin[/\\]/i;
+
+/**
+ * What a sample is kept as. A file the DAW ships with is a library sample, not
+ * one that lives outside the project: every install has it and nothing would
+ * collect it.
+ */
+const storedKind = ({ path, kind }: SessionSample): SampleKind =>
+  BUILT_IN.test(path) ? "library" : kind;
+
+/**
  * The list as it is stored: a path listed twice keeps the last entry's kind
  * and status, at the last entry's place.
  */
@@ -48,7 +63,7 @@ export async function replaceSessionSamples(
     sessionId,
     projectId,
     path: sample.path,
-    kind: sample.kind,
+    kind: storedKind(sample),
     status: sample.status,
     position,
   }));
@@ -159,6 +174,7 @@ export const sampleSessionSchema = z.object({
   id: z.number(),
   name: z.string(),
   daw: z.string(),
+  dawName: z.string().nullable(),
   updatedAt: z.date(),
   trackId: z.number().nullable(),
   trackTitle: z.string().nullable(),
@@ -181,12 +197,13 @@ export async function getSessionsBySample(
     id: number;
     name: string;
     daw: string;
+    daw_name: string | null;
     updated_at_utc: string;
     track_id: number | null;
     track_title: string | null;
     status: SampleStatus;
   }>(sql`
-    select s.id, s.name, s.daw,
+    select s.id, s.name, s.daw, s.daw_name,
            to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as updated_at_utc,
            s.track_id, tr.title as track_title, ss.status
     from ${sessionSamples} ss
@@ -201,6 +218,7 @@ export async function getSessionsBySample(
     id: row.id,
     name: row.name,
     daw: row.daw,
+    dawName: row.daw_name,
     // Raw SQL bypasses drizzle's timestamp mapping: the column comes back as
     // an ISO string spelt in UTC, which parses to the stored instant whatever
     // zone the process runs in.

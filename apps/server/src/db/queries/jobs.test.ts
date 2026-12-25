@@ -1103,11 +1103,13 @@ describe("job names", () => {
     expect(await getJob(analysis!.id)).toMatchObject({
       label: "Analysing audio",
       subjectLabel: "job-2.wav",
+      trackId: expect.any(Number),
     });
     // A backfill's file count is only known once it has run.
     expect(await getJob(backfill.id)).toMatchObject({
       label: "Analysing project audio",
       subjectLabel: null,
+      trackId: null,
     });
 
     held.open();

@@ -8,7 +8,10 @@ import { assets } from "../schema/assets.js";
 import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
 import { members, projects } from "../schema/projects.js";
-import { sharelinkSnapshotTrackAudios } from "../schema/sharelinks.js";
+import {
+  sharelinks,
+  sharelinkSnapshotTrackAudios,
+} from "../schema/sharelinks.js";
 import {
   LAZY_TRACK_AUDIO_COLUMNS,
   sharedTrackAudioColumns,
@@ -26,7 +29,6 @@ import {
   listSharelinks,
   resolveSharelinkCoverTrack,
   resolveSharelinkStreamTrack,
-  revokeSharelink,
   updateShareComment,
   updateSharelink,
   updateSharelinkTracks,
@@ -128,13 +130,13 @@ describe("sharelink lifecycle invariants", () => {
 
     const link = await createSharelink(
       "connected",
-      {
-        entityType: "track",
-        entityId: trackId,
-        expiresAt: new Date(Date.now() - 1000),
-      },
+      { entityType: "track", entityId: trackId },
       editor.userId
     );
+    await db
+      .update(sharelinks)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(sharelinks.token, link.token));
     expect(await status(() => getSharelink(link.token))).toBe(410);
 
     await updateSharelink(link.token, editor.userId, {
@@ -184,7 +186,7 @@ describe("sharelink lifecycle invariants", () => {
       trackAudioId: primaryTrackAudioId,
       content: "Written before the revoke",
     });
-    await revokeSharelink(link.token, editor.userId);
+    await updateSharelink(link.token, editor.userId, { enabled: false });
 
     const [row] = await db
       .select({ id: comments.id })

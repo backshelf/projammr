@@ -28,9 +28,11 @@ import { useRouter } from "next/navigation";
 export function FileUploader({
   attachTo,
   parentId,
+  onAttached,
 }: {
   attachTo?: AttachTo;
   parentId?: number;
+  onAttached?: () => void;
 }) {
   const format = useFormat();
   const { id: projectId } = useProject();
@@ -45,7 +47,7 @@ export function FileUploader({
 
   const plan: UploadPlan =
     attachTo && parentId
-      ? attachPlan(attachTo, parentId)
+      ? attachPlan(attachTo, parentId, onAttached)
       : {
           finish: async () => {
             router.refresh();

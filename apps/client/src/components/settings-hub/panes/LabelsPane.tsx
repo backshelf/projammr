@@ -4,9 +4,10 @@ import { SettingsLabels } from "@/components/settings/SettingsLabels";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Labels({ project }: HubPaneProps) {
+/** The project's label vocabulary. */
+export async function LabelsPane({ project }: HubPaneProps) {
   if (!project) return null;
   const result = await getLabels(project.id);
   if (isActionError(result)) {
@@ -24,13 +25,3 @@ async function Labels({ project }: HubPaneProps) {
 
   return <SettingsLabels projectId={project.id} labels={result} />;
 }
-
-/** The project's label vocabulary. */
-export const LabelsPane: HubPane = {
-  id: "labels",
-  section: "project",
-  label: "Labels",
-  order: 20,
-  minRole: "viewer",
-  Content: Labels,
-};

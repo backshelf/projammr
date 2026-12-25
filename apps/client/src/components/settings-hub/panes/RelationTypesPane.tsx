@@ -5,9 +5,10 @@ import { redirectIfUnauthorized } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function RelationTypes({ project }: HubPaneProps) {
+/** The project's own relation types: what a track relation can be named. */
+export async function RelationTypesPane({ project }: HubPaneProps) {
   if (!project) return null;
   const result = await getRelationTypes(project.id);
   if (isActionError(result)) {
@@ -31,13 +32,3 @@ async function RelationTypes({ project }: HubPaneProps) {
     />
   );
 }
-
-/** The project's own relation types: what a track relation can be named. */
-export const RelationTypesPane: HubPane = {
-  id: "relation-types",
-  section: "project",
-  label: "Relation types",
-  order: 23,
-  minRole: "viewer",
-  Content: RelationTypes,
-};

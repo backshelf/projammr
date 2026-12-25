@@ -111,6 +111,9 @@ function dragContainerProps({
   };
 }
 
+/** What an empty cover shows, and the name its button goes by. */
+const ADD_COVER = "Add cover";
+
 function CoverTriggerButton({
   kind,
   hasImage,
@@ -136,7 +139,7 @@ function CoverTriggerButton({
     ? coarsePointer
       ? `Manage ${kind} cover`
       : `Replace ${kind} cover`
-    : `Upload ${kind} cover`;
+    : ADD_COVER;
 
   return (
     <button
@@ -452,7 +455,7 @@ export function ImageUploader({
             <>
               <Photo className="size-5 text-ink-soft/80" aria-hidden />
               <span className="px-1 text-center font-sub text-micro tracking-[0.08em] text-ink-soft/90 uppercase">
-                Add cover
+                {ADD_COVER}
               </span>
             </>
           )}
@@ -463,7 +466,10 @@ export function ImageUploader({
             idleContent={
               <>
                 <Upload className="size-4" aria-hidden />
-                <span className="font-sub text-micro tracking-[0.08em] uppercase phone:hidden">
+                <span
+                  aria-hidden
+                  className="font-sub text-micro tracking-[0.08em] uppercase phone:hidden"
+                >
                   {hasCurrentImage ? "Replace" : "Upload"}
                 </span>
               </>
@@ -601,7 +607,7 @@ export function ImageUploader({
               {label}
             </>
           ) : (
-            "Add cover"
+            ADD_COVER
           )}
         </button>
         {!uploading && (

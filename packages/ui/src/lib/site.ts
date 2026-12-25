@@ -81,6 +81,7 @@ export const DOCS = {
   guide: `${SITE.url}/docs/guide/`,
   dit: `${SITE.url}/docs/dit/`,
   installDit: `${SITE.url}/docs/dit/installing-and-signing-in/`,
+  resetLink: `${SITE.url}/docs/self-hosting/operations/#print-a-password-reset-link`,
   https: `${SITE.url}/docs/self-hosting/https/`,
   linkReach: `${SITE.url}/docs/collaboration/share-links/#who-can-open-your-links`,
 } as const;

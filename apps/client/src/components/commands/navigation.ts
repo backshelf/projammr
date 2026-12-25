@@ -1,12 +1,14 @@
 import { defineCommands, GLOBAL } from "@/components/commands/define";
 import type { ActionContext } from "@/components/commands/types";
 import type { ParsedRoute } from "@/lib/route-parser";
-import { SETTINGS_HREF, settingsHref } from "@/lib/settings/href";
+import { DIT_SETUP_HREF } from "@/lib/dit";
+import { ACCOUNT_HREF, SETTINGS_HREF, settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
   NEW_PROJECT_HREF,
   NOTES_HREF,
+  NOTES_TRASH_HREF,
   PROJECTS_HREF,
 } from "@/lib/utils";
 import {
@@ -18,12 +20,14 @@ import {
   FolderPlus,
   GitBranch,
   Laptop,
+  Message,
   LayoutGrid,
   Music,
   Notebook as NotebookIcon,
   Plug,
   Settings as SettingsIcon,
   Tag,
+  Trash,
   UserCircle,
   Users,
   Waveform,
@@ -84,12 +88,24 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
   },
   {
     id: "go-to-sessions",
-    label: "Sessions",
+    label: "Sets",
     group: "Go to",
     keys: ["g s"],
     when: inProject,
     run: goTo({ kind: "session-all" }),
-    palette: { icon: Disc },
+    palette: {
+      icon: Disc,
+      keywords: "sessions ableton live daw project files",
+    },
+  },
+  {
+    id: "go-to-feedback",
+    label: "Feedback",
+    group: "Go to",
+    keys: ["g f"],
+    when: inProject,
+    run: goTo({ kind: "feedback" }),
+    palette: { icon: Message, keywords: "open comments unread replies" },
   },
   {
     id: "go-to-archived-tracks",
@@ -136,6 +152,14 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: GitBranch },
   },
   {
+    id: "go-to-trash",
+    label: "Trash",
+    group: "Go to",
+    when: canEditInProject,
+    run: goTo({ kind: "trash" }),
+    palette: { icon: Trash },
+  },
+  {
     id: "go-to-settings",
     label: "Settings",
     group: "Go to",
@@ -150,6 +174,13 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g n"],
     run: (ctx) => ctx.router.push(NOTES_HREF),
     palette: { icon: NotebookIcon },
+  },
+  {
+    id: "go-to-deleted-notes",
+    label: "Recently deleted notes",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(NOTES_TRASH_HREF),
+    palette: { icon: Trash },
   },
   {
     id: "go-to-projects",
@@ -172,7 +203,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     group: "Go to",
     when: inProject,
     run: goToProjectSettings("members"),
-    palette: { icon: Users, keywords: "invite people team roles" },
+    palette: { icon: Users, keywords: "people team roles collaborators" },
+  },
+  {
+    id: "invite-someone",
+    label: "Invite someone",
+    group: "New",
+    when: canEditInProject,
+    run: goToProjectSettings("members"),
+    palette: { icon: Users, keywords: "add member collaborator" },
   },
   {
     id: "go-to-statuses",
@@ -191,21 +230,28 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: Tag, keywords: "edit label tags" },
   },
   {
+    id: "go-to-machines",
+    label: "Machines",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(settingsHref({ section: "devices" })),
+    palette: { icon: Laptop, keywords: "devices computers dit" },
+  },
+  {
     id: "go-to-connect-dit",
     label: "Connect dit",
     group: "Go to",
-    run: (ctx) => ctx.router.push(settingsHref({ section: "devices" })),
+    run: (ctx) => ctx.router.push(DIT_SETUP_HREF),
     palette: {
       icon: Laptop,
-      keywords: "install download desktop app devices machines",
+      keywords: "download dit install desktop app another machine computer",
     },
   },
   {
-    id: "go-to-profile",
-    label: "Profile",
+    id: "go-to-account",
+    label: "Account",
     group: "Go to",
-    run: (ctx) => ctx.router.push("/profile"),
-    palette: { icon: UserCircle, keywords: "account name email password" },
+    run: (ctx) => ctx.router.push(ACCOUNT_HREF),
+    palette: { icon: UserCircle, keywords: "profile" },
   },
   {
     id: "new-track",
@@ -227,12 +273,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
   },
   {
     id: "new-session",
-    label: "Session",
+    label: "Set",
     group: "New",
     keys: ["n s"],
     when: canEditInProject,
     run: goTo({ kind: "session-new" }),
-    palette: { icon: Disc },
+    palette: {
+      icon: Disc,
+      keywords: "sessions ableton live daw project files",
+    },
   },
   {
     id: "new-note",

@@ -5,6 +5,7 @@ export default function Loading() {
   return (
     <div
       className="grid h-full min-h-full place-items-center overflow-y-auto bg-paper-sunk pt-[calc(var(--gutter)+env(safe-area-inset-top))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+max(env(safe-area-inset-bottom),var(--dock,0px))+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))] [[data-offline]_&]:pt-(--gutter)"
+      role="status"
       aria-busy
       aria-label="Loading invite"
     >

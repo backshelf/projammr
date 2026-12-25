@@ -72,6 +72,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
           activeSessions: expect.any(Number),
           unassignedSets: expect.any(Number),
           missingSamples: expect.any(Number),
+          hasSets: expect.any(Boolean),
         });
       }
     );
@@ -95,6 +96,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     });
 
     // Seed active tracks, an archived track, unassigned session, dismissed
@@ -244,6 +246,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       activeSessions: activeSessionsPage.rowCount,
       unassignedSets: 1,
       missingSamples: 2,
+      hasSets: true,
     };
 
     expect(expected).toEqual({
@@ -253,6 +256,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       activeSessions: 3,
       unassignedSets: 1,
       missingSamples: 2,
+      hasSets: true,
     });
     expect(helperCounts).toEqual(expected);
     expect(routeCounts).toEqual(expected);
@@ -284,6 +288,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
         activeSessions: 1,
         unassignedSets: 0,
         missingSamples: 0,
+        hasSets: true,
       });
 
       const sqls = executedSql(querySpy.mock.calls);

@@ -21,6 +21,7 @@ import {
   objectRecord,
   removeObjects,
 } from "../../test/dit-objects.js";
+import { directoryModesApply } from "../../test/directory-modes.js";
 import { setupSuite } from "../../test/fixtures.js";
 import { holdTransaction } from "../../test/held-transaction.js";
 import {
@@ -962,8 +963,8 @@ describe("removeUnnamedObjectFiles", () => {
     await storeObjects([{ hash: stuck.hash, bytes: stuck.frame }]);
     const stuckKey = objectKey(stuck.hash);
 
-    if (process.platform === "win32") {
-      // Windows NTFS ignores POSIX directory modes on unlink, so intercept
+    if (!directoryModesApply) {
+      // The directory's mode would not stop the unlink, so intercept
       // `remove` for `stuck`'s key to simulate an unlink failure while letting
       // `absent` run the real path.
       const backend = storageBackend();

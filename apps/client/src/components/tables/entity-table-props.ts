@@ -6,7 +6,7 @@ import type {
   SavedViewsConfig,
 } from "@/components/tables/generic-table-types";
 import { ENTITY_API, selectionScopeOf } from "@/entities/api";
-import { DELETION_LOSS } from "@/entities/deletion-copy";
+import { DELETE_CONFIRM } from "@/entities/deletion-copy";
 import type {
   EntityTableChild,
   EntityTableDefinition,
@@ -173,6 +173,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       ),
     onCellSave: mutations.onCellSave,
     emptyText: `No ${nouns.plural} yet`,
+    emptyDescription: entity.meaning,
     noMatchText: `No ${nouns.plural} match`,
     entityLabel: nouns.singular,
     pinnedColumnId: pinnedIdentityColumn ? identityField : undefined,
@@ -215,7 +216,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
     onBulkDelete: mutations.onBulkDelete,
     deleteKind: definition.kind,
     deleteCopy: (count: number) => ({
-      description: DELETION_LOSS[definition.kind](count),
+      ...DELETE_CONFIRM[definition.kind](count),
       ...parts.deleteCopy?.(count),
     }),
     onBulkSetLabels: mutations.onBulkSetLabels,

@@ -79,8 +79,8 @@ export interface SettingGroup {
   /** Sorts groups within a section, lowest first; ties fall back to `id`. */
   readonly order: number;
   /**
-   * Tuning most instances never touch: the hub shows the group folded under
-   * its head until it is opened, with a way to reset every key in it at once.
+   * Tuning most people never touch: the hub lists the group under "Advanced",
+   * after the section's others, and its search ranks it below them.
    */
   readonly advanced?: boolean;
 }
@@ -103,6 +103,8 @@ export interface SettingDefinition<
   readonly description: string;
   /** Extra words the hub's search matches besides the label and description. */
   readonly keywords: readonly string[];
+  /** One of the few most people change: a personal setting the hub also gathers on its first page. */
+  readonly common?: true;
   /** The scopes the key accepts, highest first: the order the resolver walks. */
   readonly scopes: readonly SettingScope[];
   /**

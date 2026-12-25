@@ -439,7 +439,7 @@ desktop (collapsible via the rail header trigger or `⌘]`, showing the entity's
 ```
 ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scroll container
 ├─ MastheadArt · MastheadScrim · MastheadDither ← absolute, behind everything (cover-sampled glyph matrix)
-├─ Masthead        (area head)  EdgeBarcode (collections & tracks, top-right flush) · crumbs · eyebrow (+ //) · title · byline · [player row]
+├─ Masthead        (area head)  EdgeBarcode (collections & tracks, top-right flush) · crumbs · eyebrow (//) · title · byline · [player row]
 ├─ BODY            (area body)  sections in this order:
 │    notes/description → primary table → relations/links → attachments
 │    → comments → activity
@@ -486,10 +486,12 @@ Tables keep all their real columns at every width and scroll horizontally inside
 column pinned.
 
 `stack:` and `phone:` are custom variants in `packages/ui` globals, so a component says which layout change it is
-making rather than restating a pixel width. `phone:` sits on Tailwind's `md` floor, which is also where
-`useIsMobile` switches (`MOBILE_BREAKPOINT` in `hooks/use-mobile.ts`), so there is exactly one phone tier. The two
-token overrides that cannot be a utility (the ultrawide `--column`/`--rail` step and the phone `--art-blur` step)
-stay as raw `@media` in the stylesheet.
+making rather than restating a pixel width. `phone:` is a window under 768px, or a touchscreen on its side under
+31.25rem tall and 960px wide, so turning a phone never swaps its chrome for the sidebar. `md:` is everything else, and
+`useIsMobile` asks the same question (`MOBILE_QUERY` in `hooks/use-mobile.ts`), so there is exactly one phone tier.
+The ultrawide `--column`/`--rail` step cannot be a utility and stays a raw `@media` in the stylesheet. `short:` is a phone on its side (landscape, under 31.25rem tall): the
+now-playing sheet sets its pane and its controls next to each other there. Its cover is the largest square its row
+leaves room for at every height, and the loudness block folds away on a phone too short to show both.
 
 A piece of gear that is set at several widths lays itself out by **container query** instead, against its own
 width rather than the viewport's: the save diff card is `@container/save-diff` (its readouts go to two columns at
@@ -504,11 +506,12 @@ under `coarse:`.
 
 ### Phone chrome
 
-Below 768px the sidebar is gone and three pieces replace it. `TopStrip` (project switcher or back affordance on the left, `+` `QuickCreateSheet` trigger and account menu on the right, `min-h-11`) sits in normal flow above the page so it never covers a masthead. `TabBar` (five sections across the bottom of a project: `Home · Collections · Tracks · Notes · Search`, plus opt-in `Studio`) and `MiniPlayer` (the playing track) share one fixed container, `Dock`, so the two never race for the bottom edge, and `Dock` renders nothing when neither has anything to show.
+On a phone the sidebar is gone and three pieces replace it. `TopStrip` (project switcher or back affordance on the left, `+` `QuickCreateSheet` trigger and account menu on the right, `min-h-11`) sits in normal flow above the page so it never covers a masthead. `TabBar` (five sections across the bottom of a project: `Home · Collections · Tracks · Notes · Search`, plus opt-in `Studio`) and `MiniPlayer` (the playing track) share one fixed container, `Dock`, so the two never race for the bottom edge, and `Dock` renders nothing when neither has anything to show.
 
 Three tokens carry the reservation: `--tabbar` and `--miniplayer` are zero until `Dock` flags their row present on
 `body` (`data-tabbar`, `data-miniplayer`); the rows themselves use the constant `--tabbar-height` and
-`--miniplayer-height`, so they never depend on that flag. `--dock` sums both plus the bottom safe-area inset, the
+`--miniplayer-height`, so they never depend on that flag. Both are shorter on a phone's side, where a tab sets its
+icon and label in a row. `--dock` sums both plus the bottom safe-area inset, the
 one number every phone-width scroll container pads by (`PAGE`, `PAGE_WIDE`, `CANVAS`). When the soft keyboard is up (`body[data-keyboard]`), `Dock` hides and `--tabbar`, `--miniplayer`, and `--dock` collapse to `0px`.
 
 ### The panel (dit)
@@ -699,7 +702,7 @@ hairlines over fills, bare icons, weight and ink for emphasis.
 - **Primary** (`{components.button-primary}`): ink fill, paper text; hover drops to 80% ink.
 - **Outline / Ghost** (`{components.button-ghost}`): hairline or no border; hover takes a muted plate.
 - **Destructive** (`{components.button-destructive}`): danger text on a 10% danger tint (20% dark), and it goes
-  through `ConfirmDeleteDialog`.
+  through `ConfirmDeleteDialog`. A move to the trash loses nothing, so its confirm button is a primary one.
 - **Focus:** the border shifts to `--ring` (the art accent) with a 2px ring at 30%. **Active:** a 1px press
   (`translate-y-px`), the one tactile nudge.
 - The shadcn base still sets button text with `text-xs/relaxed`; the scale equivalent is `text-small`.
@@ -816,7 +819,10 @@ Gear for the backfill window, built from `Rows`, `Progress`, `Checkbox`, `Combob
   content is unchanged. A section with nothing to add stays off the line: one with an `emptyLabel` (a session's
   Structure and History) keeps its label and that line in place; otherwise it renders nothing, so a viewer sees no add
   line at all. In the notes and artwork row, a folded column gives up its cell.
-- **Activity** is a `CollapsibleSection`, collapsed by default: the page's history, not its content.
+- **Activity** is a `CollapsibleSection`, collapsed by default: the page's history, not its content. A project's home
+  opens it, near the top: there, what happened is the content.
+- **New, Continue and Activity** on a project's home share two columns where each gets 22rem and stack where they do
+  not, New first. On a phone the home's details rail follows the body, so New sits straight under the masthead.
 
 ### Settings hub
 
@@ -865,11 +871,12 @@ momentary bar over the baseline (under the ticks, so measurements stay readable)
 recent momentary level, and a full-height ink needle with a 5px head for the short-term level. Above the ruler,
 `M`, `S` and `Peak` figures in `text-micro` update about six times a second, so they read with the scale and never
 with whatever sits below it; the now-playing sheet captions that row `LOUDNESS` and gathers the figures at the
-right, the rails leave it uncaptioned with `Peak` pushed right. During an A/B comparison an `A`/`B` label leads
-the figures and the inaudible side draws as an `ink/30` needle. The levels come from an AudioWorklet that
+right, the rails leave it uncaptioned with `Peak` pushed right. During an A/B comparison the heard side and its
+version (`B v1`) lead the figures and the inaudible side draws as an `ink/30` needle. The levels come from an AudioWorklet that
 measures each source before its gain (BS.1770 K-weighting, R 128's 400ms and 3s windows), so a loudness-matched
 comparison still shows the masters' real difference. Measuring means routing playback through Web Audio, and a
-phone will not play with the screen off once it is routed, so the player only starts measuring for a surface the
+phone will not play with the screen off once it is routed, so there the row gives the stored `LUFS` figure unless live
+analysis on touch is on. Elsewhere the player only starts measuring for a surface the
 listener has opened: the now-playing sheet and an A/B comparison. A scale on an entity page, and the room's
 breath, show the live level when the sheet has already asked and rest at the stored figure when it has not. The block opens in height rather than appearing, and under
 reduced motion only the figures move. The now-playing sheet shows the same scale under the identity, in the
@@ -899,7 +906,7 @@ instrument in; the rails carry the spectrum at every size.
 
 ### Strips
 
-`MeasureStack` (`components/track-audio/`) sits under the track waveform inside a collapsible `HeightReveal` disclosed by an `Analysis` toggle in the version metadata bar (starting from the viewer's `visuals.strips` setting, `[]` by default so the masthead opens clean until asked). Inside it sits a legend row of `TogglePill`s choosing which measurements to show — a chart legend rather than a row of switches, so a pressed pill stays outlined and says it is on with a filled `--art` swatch instead of a full art fill — each pill wrapped in a `Tooltip` naming what it draws in plain language, then hairline-separated `StripRow` tracks (16px caption eyebrow above a `px-2`-aligned seek surface) sharing the waveform's bar grid so a moment lines up the same way in every strip as it does in the wave above them. Each strip seeks via `useTimelineScrub` (preserving vertical touch scroll with `touch-pan-y`) and keyboard arrows, and displays a hairline hover ghost + measurement readout. While the version under the strips is the one playing, a 1px `--art` playhead runs through every strip (`MeasureStack` writes `playhead.style.transform` directly once per frame). Every strip fetches its own measure only while its pill is on, and toggling a pill re-renders the stack alone, never the waveform beside it.
+`MeasureStack` (`components/track-audio/`) sits under the track waveform inside a collapsible `HeightReveal` disclosed by an `Analysis` toggle in the version metadata bar (starting from the viewer's `visuals.strips` setting, `[]` by default so the masthead opens clean until asked; asked with none chosen, it draws loudness). Inside it sits a legend row of `TogglePill`s choosing which measurements to show — a chart legend rather than a row of switches, so a pressed pill stays outlined and says it is on with a filled `--art` swatch instead of a full art fill — each pill wrapped in a `Tooltip` naming what it draws in plain language, then hairline-separated `StripRow` tracks (16px caption eyebrow above a `px-2`-aligned seek surface) sharing the waveform's bar grid so a moment lines up the same way in every strip as it does in the wave above them. Each strip seeks via `useTimelineScrub` (preserving vertical touch scroll with `touch-pan-y`) and keyboard arrows, and displays a hairline hover ghost + measurement readout. While the version under the strips is the one playing, a 1px `--art` playhead runs through every strip (`MeasureStack` writes `playhead.style.transform` directly once per frame). Every strip fetches its own measure only while its pill is on, and toggling a pill re-renders the stack alone, never the waveform beside it.
 
 - **`LoudnessStrip`** (`h-14 phone:h-12`): the short-term curve as an `art/20` area under a 1px ink line on the same −28..0 LUFS domain `LoudnessScale` draws, with `-6`, reference, and `-24` gridlines, top ticks marking measured/clipping segments, and LUFS delta hover readout.
 - **`SpectrogramStrip`** (`h-24 phone:h-20`, expandable to `h-44`): renders the 160-band log-frequency grayscale PNG into a DPR-scaled `<canvas>` coloured through a 256-entry OKLCH LUT anchored on the active `--art` (`spectrogram-lut.ts`, `[-68, -6]` dB, gamma `1.35`, transparent silence, dark-on-paper / light-on-dark ramps, `0.75 * max + 0.25 * mean` downsampling). Includes a `100 / 1k / 10k` frequency grid, `50..16k` edge ticks, and a hover crosshair (`time · Hz (note) · dB`).
@@ -920,8 +927,10 @@ ring leaves.
 
 The plugins and samples pages draw the sets and what they use as one node-link web (`Constellation`,
 `packages/ui/src/components/constellation/`), full width of the column between the head and the rows, a hairline
-above and below and nothing else around it: no card, no border, no legend, the grain showing through. It is
-`min(70vh, 720px)` tall on desktop and 60vh on a phone, so the rows below always show. The web is furniture: ink dots
+above and below and nothing else around it: no card, no border, the grain showing through. It sits in a fold headed
+MAP, closed until the viewer opens it and then as they last left it, so the list is what the page opens on; a search
+folds it away until the box is empty. One line under the head says what joins what and what the marks stand for; a
+project with a single set has no map. It is `min(70vh, 720px)` tall on desktop and 60vh on a phone. The web is furniture: ink dots
 on paper. A set is a small filled circle in faint ink; a device or sample is a filled square in soft ink, larger
 with the square root of how many sets use it within a narrow band, so a hub reads as larger and never as a slab. A
 sample Live cannot find is a `--warn` square, the one place the amber belongs here (dit calls it "Can't
@@ -930,7 +939,7 @@ ink and rising in alpha with the item's rarity, so gear few sets share draws bri
 chain (anything in more than 40 % of the page's sets, and at least five) is not drawn: it sits under the web as a
 wrapping row of `TOGGLE_PILL` chips ("Echo · 476 sets") after a `LABEL` "Stock chain", with "Show stock chain" /
 "Hide stock chain" at the end. Labels are the body mono at label size in soft ink with a paper halo; the hubs name
-themselves at the fitted zoom and more names come in as the camera closes. The focal moment is the hover: one node,
+themselves at the fitted zoom and more names come in as the camera closes; a web of up to 24 nodes names them all. The focal moment is the hover: one node,
 its edges and its neighbours light in `--art` while the rest of the room drops to 22 %; a neighbourhood of up to 40
 names every neighbour. The held node's name, meta and count sit in a `FloatingNote` beside it, and a click pins it
 into a popover that adds the link out ("Open set", "Show row"); the node itself never navigates. Hue appears only
@@ -941,24 +950,31 @@ moves. Under reduced motion the camera moves at once. Without WebGL the web is o
 ### Audio (signature)
 
 - **Waveform & version bar** (`Waveform` and its parts in `packages/ui/src/components/waveform.tsx`; the player's container is the client's `TrackWaveform`): 160 square 2px bars with `justify-content: space-between` so gaps absorb slack; played bars take `--art`; comment marks sit above with a drop-line (`data-resolved` pins stay softly visible as 8px hairline stems, and `clusterMarks` collapses pins within `0.025` width into count badges). Hovering or keyboard-focusing a pin shows a `FloatingNote` above it with the author, timecode and comment excerpt; touch leaves the pin's tap-to-open behaviour unchanged. Both `ActiveWave` and `IdleWave` carry `WaveMarks` and `WaveHoverGhost` and scrub via `useTimelineScrub`. Under the waveform sits a 2-zone metadata bar: identity/metrics (`TrackAudioDropdown`, icon-only pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, date) on the left, and `New version` · `Analysis` · compare · comments · overflow on the right; the version's label and note, and the set it came from, follow on their own lines.
-- **Audio comments** (`AudioCommentPanel`): a `Popover` on desktop or bottom `Sheet` (`max-h-[55dvh]`) on phones anchored to the audio meta row, headed by the `VersionBadge`, because threads belong to one version; mirrored in `TrackCommentsSection`'s `vN Mix notes` / `All` / `General` body tabs. `CommentCompose` adds a `Stamp` timecode chip.
-- **Player deck** (`MusicPlayer`): docks in normal flex flow inside the desktop sidebar directly above the account footer when a track is loaded, collapses completely when idle so navigation keeps the full column, and detaches into a bottom-left glass studio deck when the sidebar hides (`FloatingSidebarReveal` keeps a standalone reopen pill when idle and collapsed). Carries a crisp 36px cover sleeve, a rich `--art` / `--art-glow` gradient wash with a 1.1s cross-fade, inline tabular timecodes flanking a squared-off studio scrubber, and a symmetric 3-zone transport (`Lab` status chip and error retry surfaced on `MiniPlayer` as well).
+- **Audio comments** (`AudioCommentPanel`): a `Popover` on desktop or bottom `Sheet` (`max-h-[55dvh]`) on phones anchored to the audio meta row, headed by the `VersionBadge`, because threads belong to one version; mirrored in `TrackCommentsSection`'s `vN Mix notes` / `All` / `General` body tabs. Opening it to read puts the focus on its heading; the composer is one line until somebody writes, and sits below the threads on phones. One `TimeChip` holds the moment, which never moves by itself. Pressing the waveform or another version leaves the panel open.
+- **Player deck** (`MusicPlayer`): docks in normal flex flow inside the desktop sidebar directly above the account footer when a track is loaded, collapses completely when idle so navigation keeps the full column, and detaches into a bottom-left glass studio deck when the sidebar hides (`FloatingSidebarReveal` keeps a standalone reopen pill when idle and collapsed). Carries a crisp 36px cover sleeve, a rich `--art` / `--art-glow` gradient wash with a 1.1s cross-fade, inline tabular timecodes flanking a squared-off studio scrubber, and a symmetric 3-zone transport. While the Lab changes the sound, a `LabStrip` under the identity says with what and turns all of it off ("Lab on: 1.15×, EQ · Turn off"); it sits over the now-playing sheet's scrubber too, and `MiniPlayer` says the same in place of its byline beside the `LAB` chip.
 - **Now playing** (`NowPlaying`): a full-screen sheet over the lava field and dither backdrop with a `+ NOW PLAYING` studio header, direct `Open track` action, two-column `lg:` sleeve + loudness/spectrum shelf, studio fader scrubber with comment ticks, hero transport, and labelled `Comments` · `Lab` · `Up next` · `vN` mode pills. On phones, `MiniPlayer` in the dock opens it.
 - **Lab** (`components/lab/`): the sheet's third pane, an `IconButton` toggle beside the `"Up next"` queue toggle in `SecondaryRow` that carries a small `--art` dot while anything in the Lab changes the sound (`useLabAltering`), headed by a sticky `Bypass` (`b`) + `Reset all` bar. Four sections in the rail's caption shape over a hairline — TIME & PITCH, RACK, HEAR IT AS, BOUNCE — quieter than the transport above them, never a bordered card, scrolling under a soft mask at both edges so no row is cut mid-line. Every parameter row is a `RackSliderRow`: a `LABEL` in one shared label column, a `Slider`, and the figure in one shared value column, so Speed, Threshold and Wet line up down the whole pane. While the Lab prepares or cannot open the file, a `Meter` or a line of ink copy takes the sliders' place (not `--danger`: it is a limit, not an error), and the rest stays editable. Each RACK module is a `RackModule`: its pill, an optional control that only means something while it runs (the reverb's room), and a body that opens in height through `HeightReveal` when the module is engaged. RACK's EQ is the one bold element: a 1.5px `--art` response line with the region between it and 0 dB washed `art/15`, so boosts and cuts read as shapes, over `LiveSpectrumScale` at its `tall` size; double-clicking empty canvas adds a peaking band, scrolling the wheel over a handle steps Q, and numbered handles fill with `--art` while dragged or focused and carry a readout (`120 Hz · −3.0 dB · Q 0.9`) beside them. The same values as fields fold away under "Bands", listing only the slots in use, with "Add band".
   `GrMeter` draws on `RulerScale`: −24..0 dB with an `art/70` bar hanging from 0, an ink hold tick and the
   figure above, the loudness meters' ballistics reused. HEAR IT AS is four labelled rows (Stereo, Monitor,
   Bands, Device) in the same label column. BOUNCE prints the version's own waveform: it waits in faint ink, the
-  render draws it in `--art` left to right as far as it has really got, downloads the FLAC locally with an opt-in
-  Upload button beside Bounce, and an uploaded bounce keeps the print and links the attachment by name. HEAR IT AS
+  render draws it in `--art` left to right as far as it has really got, and "Download with Lab effects (FLAC)" saves
+  it locally. An opt-in "Add to track" menu beside it then makes it a new version or an attachment, which keeps the
+  print and links what it became by name. HEAR IT AS
   and the compare pills build on `TogglePill` and `SegmentedPill`.
 
 ### Notes, comments, activity and diffs
 
 - **Notes** (`Description` wrapping BlockNote in `.doc`): proportional sans prose (`--font-doc: var(--font-body)`, defaulting to `IBM Plex Sans` and following `data-font="mono | serif"`) at the measure in `--ink-soft`, label-shape headings, `--art` underlined links, `1px solid var(--rule)` inline `<code>` in `--font-mono`, blockquotes with an `--art` left rule, checklists ticked in `--art`, a hover surface, and a placeholder so it reads as editable. Lyrics sections reserve `padding-right: 9rem` on phones so the mono syllable/rhyme gutter never clips prose, and `EditorAccessoryBar` (`packages/ui/src/components/block-editor/accessory-bar.tsx`) pins a fixed mobile toolbar above the soft keyboard (`+ Section`, `Rhymes`, `Synonyms`, `Checklist`, `Bold`, `Italic`, `Undo/Redo`). Under a cursor the same lookups are quiet `text-micro` text buttons on a line above the lyric, each with its key, opposite the gutter's `syllables rhyme` heading. A conflict between two versions is a `--warn` left-hairline notice on sunk paper above the text (`NoteConflict`), never a lock. `.doc` is the only place the editor's tree is styled; its `!important` declarations are what it takes to beat BlockNote's stylesheet. `NotebookShell` opens a split desktop index (`DesktopNoteIndex` auto-opening the latest note) alongside `NoteList`.
 - **Comments** (`CommentList`): avatar (initials on 22% art), name, relative time, threaded replies indented,
-  bare-text actions in `text-micro`.
-- **Activity** (`ActivityFeed`): a hairline down the left, one row per event, **with detail** (status `from → to`,
-  field before and after, entity names). No avatars, no bullets.
+  bare-text actions in `text-micro`. A comment the reader has not seen says `New` in `--art`. A guest wears a
+  `Guest` tag ahead of the name, outside it, so no chosen name can stand in for a member's.
+- **Unread** (`UnreadCount`, `UnreadMark`): a count on `--art`, or a dot where a number has no room, always with its
+  words for a screen reader. No bells, banners or toasts.
+- **Open feedback** (`FeedbackThreads`): threads grouped under what they are about, each with its version, moment,
+  author and opening line; the whole row leads to the comment, and `Resolve` stands beside it.
+- **Activity** (`ActivityFeed`): a hairline down the left, one sentence per event ("Ellis moved the track Intro from
+  Writing to Mixing"), a day's saves and versions on a track as one. Several edits made at once go one to a line in
+  soft ink. Never a field name, an id or `from → to`. No avatars, no bullets.
 - **Diffs** (`packages/ui/src/components/session-structure/`): additions take `--art`; removals are faint ink with a line-through;
   a scalar reads as `from → to` with `from` soft and `to` in ink. `DiffChipList` renders each `DiffChip` as a
   12px Tabler glyph plus text, never a filled or bordered chip: the glyph names the kind of change, the colour
@@ -1255,7 +1271,6 @@ before 2026-09-13). Recorded so nobody "fixes" these back.
 | Waveform sweep timed from page load                                   | Timed from bar mount                                                                                 | Peaks arrive by fetch                                            |
 | Fixed bottom bar player spanning the content                          | Bottom-left glass card under the sidebar                                                             | Later product decision                                           |
 | `--font-body` / `--font-display` names                                | `--font-mono` / `--font-heading`                                                                     | Kept so existing utilities worked during migration               |
-| Activity feed with comment excerpts                                   | No excerpts; comments are not recorded as activity                                                   | Server does not log them                                         |
 
 ## Files
 

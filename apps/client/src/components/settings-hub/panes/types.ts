@@ -12,6 +12,15 @@ export type HubPaneProps = {
   searchParams: Record<string, string | string[] | undefined>;
 };
 
+/** One part of a pane that a search finds by its own name. */
+type HubPaneTopic = {
+  label: string;
+  /** The id of the element it scrolls to, which carries `data-setting-row`. */
+  anchor: string;
+  /** Extra words a search matches besides the label. */
+  keywords: readonly string[];
+};
+
 /**
  * A whole component a section shows as one of its pages, beside the groups
  * the registry declares: a list editor, a table, a form of its own. It is
@@ -19,15 +28,25 @@ export type HubPaneProps = {
  * `/settings/<section>/<id>` (the project's id before it in the Project
  * section).
  */
-export type HubPane = {
+export type HubPaneInfo = {
   /** The pane's URL segment; unique among its section's groups and panes. */
   id: string;
   section: SettingSection;
   label: string;
+  /** What the page is for, under its title. */
+  description?: string;
   /** Sorts the pane among its section's groups and panes, lowest first; ties by id. */
   order: number;
   /** The lowest project role that sees the pane. Counts in the Project section only. */
   minRole?: MemberRole;
-  /** A server component; it loads its own data. */
-  Content: (props: HubPaneProps) => ReactNode | Promise<ReactNode>;
+  /** Extra words a search matches besides the label. */
+  keywords: readonly string[];
+  topics?: readonly HubPaneTopic[];
+  /** The palette command that already opens it, so the palette does not list it twice. */
+  command?: string;
 };
+
+/** What a pane shows: a server component that loads its own data. */
+export type HubPaneContent = (
+  props: HubPaneProps
+) => ReactNode | Promise<ReactNode>;

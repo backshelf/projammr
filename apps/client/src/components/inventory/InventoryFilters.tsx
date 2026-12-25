@@ -1,6 +1,7 @@
 "use client";
 
 import { useInventorySearchInput } from "@/components/inventory/inventory-search-context";
+import { Check } from "@backshelf/icons";
 import { Input } from "@workspace/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -121,6 +122,7 @@ export function InventoryFilters({
           data-pending={isPending ? "" : undefined}
           className="self-start data-pending:opacity-75 sm:self-auto"
         >
+          {optimisticLibrary && <Check aria-hidden />}
           {library.label}
         </TogglePill>
       )}

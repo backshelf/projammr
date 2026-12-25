@@ -16,7 +16,7 @@ import {
   AuthSuccess,
   LoginSubmit,
 } from "@workspace/ui/lib/auth-forms";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -28,10 +28,9 @@ export const loginSchema = z.object({
 
 /** Password recovery, offered under the password field: a link where the
  *  instance can mail one, or a line naming who can hand one out where it
- *  can't. Absent renders neither — the invite and share sign-in flows, which
- *  pass no instance state at all. */
+ *  can't. Absent renders neither. */
 export type LoginRecovery =
-  { kind: "link"; href: string } | { kind: "message"; text: string };
+  { kind: "link"; href: string } | { kind: "message"; text: ReactNode };
 
 export type LoginFormProps = {
   onSuccess?: (data: AuthSuccess) => void;
@@ -131,7 +130,7 @@ export const LoginForm = ({
             label={"Password"}
           />
           {recovery && (
-            <p className={"text-right text-micro text-ink-soft"}>
+            <p className={"text-right text-micro text-pretty text-ink-soft"}>
               {recovery.kind === "link" ? (
                 <a href={recovery.href} className={"motion-ink hover:text-ink"}>
                   Forgot password?

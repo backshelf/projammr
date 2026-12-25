@@ -1,5 +1,7 @@
 "use client";
 
+import { TrackPlayList } from "@/components/music-player/PlayList";
+import { useDataTableState } from "@/components/tables/data-table-context";
 import { DataTable, usePageTableState } from "@/components/tables/DataTable";
 import {
   assembleEntityTableProps,
@@ -9,13 +11,16 @@ import {
 } from "@/components/tables/entity-table-props";
 import { useRememberedLayout } from "@/components/tables/use-remembered-layout";
 import { useSavedViews } from "@/components/tables/use-saved-views";
+import { PlayAllButton } from "@/components/tables/parts/PlayAllButton";
 import { useTableLocalState } from "@/components/tables/use-table-local-state";
 import { entityModule } from "@/entities";
 import {
   type EntityTableChild,
   type EntityTableContext,
   type EntityTableRow,
+  type EntityTableScope,
 } from "@/entities/table-types";
+import { pageQueryOf } from "@/entities/track/api";
 import { entityTable } from "@/entities/tables";
 import { useEntityMutations } from "@/hooks/use-entity-mutations";
 import { useProjectRole } from "@/hooks/use-project-role";
@@ -24,7 +29,7 @@ import { BUILT_IN_VIEW_QUERY } from "@/lib/default-view";
 import { useSetting } from "@/lib/settings/provider";
 import { EMBEDDED_PLACE } from "@/lib/table-layout";
 import type { TableEntityKind } from "@workspace/api/api";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 /**
  * Any entity kind's table. The kind's definition supplies the columns, the
@@ -174,9 +179,15 @@ export function EntityTable<K extends TableEntityKind>({
       kind={kind}
       projectId={projectId}
       layout={layout}
+      scope={scope}
     />
   ) : (
-    <PageEntityTable<K> {...tableProps} kind={kind} projectId={projectId} />
+    <PageEntityTable<K>
+      {...tableProps}
+      kind={kind}
+      projectId={projectId}
+      scope={scope}
+    />
   );
 }
 
@@ -188,8 +199,13 @@ export function EntityTable<K extends TableEntityKind>({
 function PageEntityTable<K extends TableEntityKind>({
   kind,
   projectId,
+  scope,
   ...props
-}: EntityTableRootProps<K> & { kind: K; projectId: number }) {
+}: EntityTableRootProps<K> & {
+  kind: K;
+  projectId: number;
+  scope: EntityTableScope[K];
+}) {
   const urlState = useRememberedLayout(
     usePageTableState(props.serverPage, BUILT_IN_VIEW_QUERY),
     { kind, projectId, place: kind }
@@ -201,10 +217,13 @@ function PageEntityTable<K extends TableEntityKind>({
       urlState={urlState}
       hotkeys="page"
     >
-      <EntityTableLayout<K>
-        entityLabel={props.entityLabel}
-        serverPage={props.serverPage}
-      />
+      <EntityPlayList kind={kind} projectId={projectId} scope={scope}>
+        <EntityTableLayout<K>
+          entityLabel={props.entityLabel}
+          serverPage={props.serverPage}
+          playAll={kind === "track"}
+        />
+      </EntityPlayList>
     </DataTable>
   );
 }
@@ -218,11 +237,13 @@ function EmbeddedEntityTable<K extends TableEntityKind>({
   kind,
   projectId,
   layout,
+  scope,
   ...props
 }: EntityTableRootProps<K> & {
   kind: K;
   projectId: number;
   layout?: string;
+  scope: EntityTableScope[K];
 }) {
   const localState = useRememberedLayout(useTableLocalState(layout), {
     kind,
@@ -235,11 +256,39 @@ function EmbeddedEntityTable<K extends TableEntityKind>({
       {...props}
       localState={localState}
     >
-      <EntityTableLayout<K>
-        entityLabel={props.entityLabel}
-        serverPage={props.serverPage}
-      />
+      <EntityPlayList kind={kind} projectId={projectId} scope={scope}>
+        <EntityTableLayout<K>
+          entityLabel={props.entityLabel}
+          serverPage={props.serverPage}
+        />
+      </EntityPlayList>
     </DataTable>
+  );
+}
+
+/** A track table's rows as something to play down, in the view on screen. */
+function EntityPlayList<K extends TableEntityKind>({
+  kind,
+  projectId,
+  scope,
+  children,
+}: {
+  kind: K;
+  projectId: number;
+  scope: EntityTableScope[K];
+  children: ReactNode;
+}) {
+  const { urlState } = useDataTableState();
+  if (kind !== "track") return children;
+  const tracks = scope as EntityTableScope["track"] | undefined;
+  return (
+    <TrackPlayList
+      projectId={projectId}
+      collectionId={tracks?.collectionId}
+      query={() => pageQueryOf(urlState.viewParams(), tracks)}
+    >
+      {children}
+    </TrackPlayList>
   );
 }
 
@@ -247,10 +296,16 @@ function EmbeddedEntityTable<K extends TableEntityKind>({
 function EntityTableLayout<K extends TableEntityKind>({
   entityLabel,
   serverPage,
-}: Pick<EntityTableRootProps<K>, "entityLabel" | "serverPage">) {
+  playAll = false,
+}: Pick<EntityTableRootProps<K>, "entityLabel" | "serverPage"> & {
+  /** Offers the whole list to play, where no masthead above it does. */
+  playAll?: boolean;
+}) {
   return (
     <>
-      <DataTable.Toolbar<EntityTableRow[K], EntityTableChild[K]>>
+      <DataTable.Toolbar<EntityTableRow[K], EntityTableChild[K]>
+        play={playAll && <PlayAllButton />}
+      >
         <DataTable.SavedViews<EntityTableRow[K], EntityTableChild[K]> />
         <DataTable.ExportCsv<EntityTableRow[K], EntityTableChild[K]>
           name={`${entityLabel}s`}

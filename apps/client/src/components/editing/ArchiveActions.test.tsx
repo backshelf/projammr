@@ -41,8 +41,19 @@ mock.module("@/lib/action-toast", () => ({ toastActionResult }));
 
 let deleteAnswer: "ok" | "fail" = "ok";
 const deletePaths: unknown[] = [];
+const restores: unknown[] = [];
 mock.module("@/lib/browser-api", () => ({
   browserApi: {
+    POST: async (_path: string, { body }: { body: unknown }) => {
+      restores.push(body);
+      return {
+        data: {
+          restored: [{ kind: "track", id: 42 }],
+          lost: { collections: 0, sessions: 0, lyrics: 0 },
+        },
+        response: new Response(),
+      };
+    },
     DELETE: (path: string, init: unknown) => {
       deletePaths.push({ path, init });
       return Promise.resolve(
@@ -67,10 +78,9 @@ mock.module("next/navigation", () => ({
   useRouter: () => router,
 }));
 
-const toastSuccess = mock();
 const toastError = mock();
 mock.module("sonner", () => ({
-  toast: { success: toastSuccess, error: toastError },
+  toast: { error: toastError },
 }));
 
 const { LifecycleRailActions, UnarchiveAction } =
@@ -82,7 +92,6 @@ const trackRef = {
   id: 42,
   title: "Demo",
 };
-const track = { ...trackRef, loss: "Goes with its 3 audio versions." };
 
 afterEach(() => {
   cleanup();
@@ -92,18 +101,18 @@ afterEach(() => {
     toastActionResult,
     push,
     refresh,
-    toastSuccess,
     toastError,
   ]) {
     fn.mockClear();
   }
   deletePaths.length = 0;
+  restores.length = 0;
   deleteAnswer = "ok";
 });
 
 async function confirmDelete() {
   fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
-  const confirm = await screen.findByRole("button", { name: "Delete" });
+  const confirm = await screen.findByRole("button", { name: "Move to trash" });
   await act(async () => {
     fireEvent.click(confirm);
   });
@@ -112,7 +121,7 @@ async function confirmDelete() {
 describe("LifecycleRailActions", () => {
   it("archives a live track, hides Archive when already archived, and unarchives via UnarchiveAction", async () => {
     const { rerender } = render(
-      <LifecycleRailActions {...track} archived={false} />
+      <LifecycleRailActions {...trackRef} archived={false} />
     );
 
     await act(async () => {
@@ -130,7 +139,7 @@ describe("LifecycleRailActions", () => {
       DEFAULT_FEEDBACK.undoWindowMs
     );
 
-    rerender(<LifecycleRailActions {...track} archived />);
+    rerender(<LifecycleRailActions {...trackRef} archived />);
     expect(screen.queryByRole("button", { name: "Archive track" })).toBeNull();
 
     rerender(<UnarchiveAction {...trackRef} />);
@@ -151,7 +160,7 @@ describe("LifecycleRailActions", () => {
       title: "Shelved EP",
     };
     const { rerender } = render(
-      <LifecycleRailActions {...row} loss="Tracks stay." archived={false} />
+      <LifecycleRailActions {...row} archived={false} />
     );
 
     await act(async () => {
@@ -174,14 +183,14 @@ describe("LifecycleRailActions", () => {
   });
 
   it("confirms before deleting, then lands on the tracks list without refreshing the deleted page", async () => {
-    render(<LifecycleRailActions {...track} archived={false} />);
+    render(<LifecycleRailActions {...trackRef} archived={false} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
     expect(await screen.findByText("Delete Demo?")).toBeTruthy();
-    expect(screen.getByText(track.loss)).toBeTruthy();
+    expect(screen.getByText(/can be restored for 30 days/)).toBeTruthy();
     expect(deletePaths).toHaveLength(0);
 
-    const confirm = screen.getByRole("button", { name: "Delete" });
+    const confirm = screen.getByRole("button", { name: "Move to trash" });
     await act(async () => {
       fireEvent.click(confirm);
     });
@@ -189,20 +198,26 @@ describe("LifecycleRailActions", () => {
     expect(deletePaths).toEqual([
       { path: "/api/tracks/{id}", init: { params: { path: { id: "42" } } } },
     ]);
-    expect(toastSuccess).toHaveBeenCalledWith("Deleted Demo");
+    const [result, undoWindowMs] = toastActionResult.mock.lastCall!;
+    expect(result.message).toBe("Moved Demo to the trash");
+    expect(undoWindowMs).toBe(DEFAULT_FEEDBACK.undoWindowMs);
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/project/7/track/all");
     expect(refresh).not.toHaveBeenCalled();
+
+    expect(await result.undo()).toEqual({ ok: true, message: "Restored Demo" });
+    expect(restores).toEqual([{ items: [{ kind: "track", id: 42 }] }]);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("stays on the page with an error toast when the delete fails", async () => {
     deleteAnswer = "fail";
-    render(<LifecycleRailActions {...track} archived={false} />);
+    render(<LifecycleRailActions {...trackRef} archived={false} />);
 
     await confirmDelete();
 
     expect(toastError).toHaveBeenCalledWith("Could not delete Demo: Nope");
-    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(toastActionResult).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -215,7 +230,7 @@ describe("the delete key", () => {
     return render(
       <CommandRegistry commands={ENTITY_COMMANDS} context={CONTEXT}>
         <EntitySurfaceProvider previousHref={null} nextHref={null}>
-          <LifecycleRailActions {...track} archived={false} />
+          <LifecycleRailActions {...trackRef} archived={false} />
         </EntitySurfaceProvider>
       </CommandRegistry>
     );
@@ -242,7 +257,7 @@ describe("the delete key", () => {
     expect(deletePaths).toHaveLength(0);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
     });
     expect(deletePaths).toHaveLength(1);
     expect(push).toHaveBeenCalledWith("/project/7/track/all");
@@ -251,7 +266,7 @@ describe("the delete key", () => {
   it("does nothing on a page without the entity provider", () => {
     render(
       <CommandRegistry commands={ENTITY_COMMANDS} context={CONTEXT}>
-        <LifecycleRailActions {...track} archived={false} />
+        <LifecycleRailActions {...trackRef} archived={false} />
       </CommandRegistry>
     );
 

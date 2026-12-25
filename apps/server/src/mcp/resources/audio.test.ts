@@ -112,7 +112,7 @@ const fixtureAudit: AudioAudit = {
       code: "no_audio",
       severity: "info",
       trackId: 2,
-      message: '"No Takes Yet" has no audio version.',
+      message: '"No Takes Yet" has no version.',
     },
     {
       code: "missing_file",

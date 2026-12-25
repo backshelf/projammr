@@ -50,7 +50,7 @@ describe("OpenInDawButton", () => {
   it("renders nothing on coarse touch pointers where desktop deep-links cannot run", () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

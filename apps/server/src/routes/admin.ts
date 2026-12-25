@@ -20,7 +20,8 @@ import { lastStorageAudit } from "../db/queries/storage-audit.js";
 import {
   allUsageReports,
   instanceUsedBytes,
-  repositoryBytesByProject,
+  partsOf,
+  storageParts,
   sharedRepoStorage,
 } from "../db/queries/storage-usage.js";
 import {
@@ -58,7 +59,7 @@ const sweepSummarySchema = z
 const instanceStorageSchema = z.object({
   /** Every project's files plus the avatars, which belong to no project. */
   usedBytes: z.number(),
-  /** Each project with what it pays of the repo objects in `repositoryBytes`. */
+  /** Each project, with what its bytes are in `parts`. */
   projects: z.array(projectStorageReportSchema),
   users: z.array(storageReportSchema),
   /** What holding repo objects once saves: projects sharing and bytes not charged twice. */
@@ -80,12 +81,12 @@ app.get(
     404
   ),
   async (c) => {
-    const [usedBytes, reports, audit, repositoryBytes, sharing, sweep] =
+    const [usedBytes, reports, audit, parts, sharing, sweep] =
       await Promise.all([
         instanceUsedBytes(),
         allUsageReports(),
         lastStorageAudit(),
-        repositoryBytesByProject(),
+        storageParts(),
         sharedRepoStorage(),
         lastSaveContentSweep(),
       ]);
@@ -96,7 +97,7 @@ app.get(
         .filter((report) => report.scopeKind === "project")
         .map((report) => ({
           ...report,
-          repositoryBytes: repositoryBytes.get(Number(report.scopeId)) ?? 0,
+          parts: partsOf(parts, Number(report.scopeId)),
         })),
       users: reports.filter((report) => report.scopeKind === "user"),
       sharing,

@@ -47,6 +47,7 @@ mock.module("@/actions/admin", () => ({
   createResetLink: createResetLinkMock,
 }));
 
+const { hasUndo, undoLast } = await import("@/lib/action-toast");
 const { AdminUsersTable } = await import("./AdminUsersTable");
 
 const USERS_PAGE: InstanceUsersPage = {
@@ -87,22 +88,34 @@ afterEach(() => {
   createResetLinkMock.mockClear();
 });
 
+const item = (name: string) => screen.getByRole("menuitem", { name });
+
+/** Opens an account's menu, and picks `action` from it when one is given. */
+async function choose(user: string, action?: string) {
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: `Actions for ${user}` })
+    );
+  });
+  if (!action) return;
+  await act(async () => {
+    fireEvent.click(item(action));
+  });
+}
+
 describe("AdminUsersTable", () => {
-  it("surfaces the last-admin reason inline on desktop and relies on the written() action for refresh", async () => {
+  it("holds back what would leave no admin, and says why", async () => {
     render(<AdminUsersTable data={USERS_PAGE} />, { wrapper: MotionProvider });
 
+    await choose("Alex Admin");
     expect(
       screen.getByText("The instance needs at least one admin who can sign in.")
     ).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Make admin" }));
-    });
-
-    expect(updateInstanceUserMock).toHaveBeenCalledWith("user-2", {
-      instanceRole: "admin",
-    });
-    expect(refreshMock).not.toHaveBeenCalled();
+    expect(item("Remove admin").getAttribute("aria-disabled")).toBe("true");
+    expect(item("Disable").getAttribute("aria-disabled")).toBe("true");
+    expect(item("Create reset link").getAttribute("aria-disabled")).not.toBe(
+      "true"
+    );
   });
 
   it("renders a responsive mobile card list with an action sheet below md", async () => {
@@ -152,23 +165,37 @@ describe("AdminUsersTable", () => {
     render(<AdminUsersTable data={USERS_PAGE} />, {
       wrapper: MotionProvider,
     });
-    await act(async () => {});
 
-    const disableBtn = screen.getAllByRole("button", {
-      name: "Disable",
-    })[1] as HTMLButtonElement;
-    await act(async () => {
-      fireEvent.click(disableBtn);
-    });
-    expect(disableBtn.disabled).toBe(false);
+    const trigger = () =>
+      screen.getByRole("button", {
+        name: "Actions for Sam Member",
+      }) as HTMLButtonElement;
+    await choose("Sam Member", "Disable");
+    expect(trigger().disabled).toBe(false);
+    await choose("Sam Member", "Create reset link");
+    expect(trigger().disabled).toBe(false);
+  });
 
-    const resetBtns = screen.getAllByRole("button", {
-      name: "Create reset link",
-    }) as HTMLButtonElement[];
+  it("asks before making someone an admin, then offers Undo", async () => {
+    render(<AdminUsersTable data={USERS_PAGE} />, { wrapper: MotionProvider });
+
+    await choose("Sam Member", "Make admin");
+    expect(updateInstanceUserMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Make Sam Member an admin?")).toBeTruthy();
+
     await act(async () => {
-      fireEvent.click(resetBtns[1]!);
+      fireEvent.click(screen.getByRole("button", { name: "Make admin" }));
     });
-    expect(resetBtns[1]!.disabled).toBe(false);
+    expect(updateInstanceUserMock).toHaveBeenCalledWith("user-2", {
+      instanceRole: "admin",
+    });
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    expect(hasUndo()).toBe(true);
+    await act(async () => undoLast());
+    expect(updateInstanceUserMock).toHaveBeenLastCalledWith("user-2", {
+      instanceRole: "user",
+    });
   });
 
   it("filters users by name or email and sorts by project count", async () => {

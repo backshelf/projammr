@@ -76,9 +76,7 @@ describe("archiveTracks and unarchiveTracks", () => {
       path: "/api/tracks/bulk/archive",
       init: { body: { projectId: 7, selection: { ids: [3] } } },
     });
-    expect(undone.ok && undone.message).toBe(
-      "Archived Demo and its 2 sessions"
-    );
+    expect(undone.ok && undone.message).toBe("Archived Demo and its 2 sets");
   });
 
   it("offers no undo when nothing changed", async () => {

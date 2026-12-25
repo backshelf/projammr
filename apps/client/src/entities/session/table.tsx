@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
 import type {
   EditableCellConfig,
@@ -52,7 +53,7 @@ export const sessionTable = {
   pageQuery: pageQueryOf,
   searchedFields: (row) => [
     { column: "name", label: "name", text: row.name },
-    { column: "daw", label: "DAW", text: row.dawName ?? row.daw },
+    { column: "daw", label: "DAW", text: dawNameOf(row) },
     // Read by the search beside the name it goes by.
     { label: "DAW", text: row.daw },
     { label: "file path", text: row.localFilepath },
@@ -60,7 +61,7 @@ export const sessionTable = {
   toPeekRow: (row) => {
     const fields: (PeekField & { id: SessionPeekFieldId })[] = [
       lastSaveField(row.lastSaveAt),
-      { id: "daw", label: "DAW", value: row.dawName ?? row.daw },
+      { id: "daw", label: "DAW", value: dawNameOf(row) },
       { id: "track", label: "Track", value: row.track?.title ?? null },
       {
         id: "tempo",
@@ -79,7 +80,7 @@ export const sessionTable = {
         ),
       },
       { id: "timeSignature", label: "Time", value: row.timeSignature },
-      { id: "tracksCount", label: "DAW tracks", value: row.tracksCount },
+      { id: "tracksCount", label: "Set tracks", value: row.tracksCount },
       { id: "scenesCount", label: "Scenes", value: row.scenesCount },
       { id: "dawVersion", label: "Version", value: row.dawVersion },
       {
@@ -93,7 +94,7 @@ export const sessionTable = {
     return {
       id: row.id,
       title: row.name,
-      subtitle: row.dawName ?? row.daw,
+      subtitle: dawNameOf(row),
       flag: row.main ? "Main" : undefined,
       priority: row.priority,
       fields,
@@ -129,7 +130,7 @@ export const sessionTable = {
           param: "daw",
           options: daws.map((d) => ({
             value: d.daw,
-            label: d.dawName ?? d.daw,
+            label: dawNameOf(d),
           })),
         },
         {
@@ -202,7 +203,7 @@ export const sessionTable = {
 
     const newRow: NewRowConfig = useMemo(
       () => ({
-        entityLabel: "session",
+        entityLabel: "set",
         fields: {
           ...draftFieldsFrom(
             editableCells,
@@ -212,7 +213,7 @@ export const sessionTable = {
             {
               name: {
                 type: "text",
-                placeholder: "Session name",
+                placeholder: "Set name",
                 required: true,
               },
             }

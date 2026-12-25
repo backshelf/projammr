@@ -24,6 +24,7 @@ import { settingsProjectId } from "@/lib/settings/href";
 import type { Job, JobKind, MemberRole } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import {
   createContext,
   type ReactNode,
@@ -231,7 +232,15 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
 /** The shared job map, or `null` outside the signed-in shell. */
 export function useJobs(): JobsContextValue | null {
-  return use(JobsContext);
+  const context = use(JobsContext);
+  const hydrated = useHydrated();
+  return useMemo(
+    () =>
+      context && !hydrated
+        ? { ...context, jobsById: EMPTY_JOBS, loaded: false, canManage: false }
+        : context,
+    [context, hydrated]
+  );
 }
 
 /**

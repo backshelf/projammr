@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
-import { db } from "../index.js";
+import { db, withTrash } from "../index.js";
 import { activity } from "../schema/activity.js";
 import { comments } from "../schema/comments.js";
 import { invites, members, projects } from "../schema/projects.js";
@@ -215,12 +215,14 @@ export async function deleteAccount(
   }
 
   for (const project of deleted) {
-    await ENTITIES.project.remove(project.id);
+    await ENTITIES.project.remove(project.id, null);
   }
 
   await removeUserImages(userId, database);
 
-  await database.transaction(async (tx) => {
+  // Seeing the trash too: a trashed note goes with the account, and a comment
+  // on a trashed track outlives its author like any other.
+  await withTrash(async (tx) => {
     // The audit row belongs to the same transaction as the detaching below,
     // so a project delete that threw above leaves no row claiming a deletion
     // that never happened. It still runs well before Better Auth drops the
@@ -246,7 +248,7 @@ export async function deleteAccount(
     await tx
       .delete(notes)
       .where(and(eq(notes.authorId, userId), isNull(notes.trackId)));
-  });
+  }, database);
 
   invalidateMembershipCache(userId);
 }

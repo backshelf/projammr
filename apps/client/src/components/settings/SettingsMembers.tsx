@@ -10,6 +10,7 @@ import {
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { LinkReachNote } from "@/components/sharing/LinkReachNote";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { RoleSelect } from "@/components/settings/RoleSelect";
 import { LeaveProjectDialog } from "@/components/project/LeaveProjectDialog";
 import { copyText as writeClipboardText } from "@/lib/copy-text";
 import {
@@ -25,7 +26,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Copy as CopyIcon, Crown, Trash } from "@backshelf/icons";
+import { Copy as CopyIcon, DotsHorizontal } from "@backshelf/icons";
 import type {
   AssignableRole,
   ProjectInvite,
@@ -43,12 +44,12 @@ import { Field, FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -68,7 +69,17 @@ type RecentInvite = {
   email: string;
   token: string;
   copied: boolean;
+  /** They already had an open invite, whose link this still is. */
+  renewed: boolean;
 };
+
+/** Why an invite in the list can no longer be accepted, or null while it can. */
+const deadInvite = (invite: ProjectInvite): "declined" | "expired" | null =>
+  invite.declinedAt !== null
+    ? "declined"
+    : new Date(invite.expiresAt).getTime() <= Date.now()
+      ? "expired"
+      : null;
 
 export default function SettingsMembers({
   projectId,
@@ -98,13 +109,16 @@ export default function SettingsMembers({
   const inviteRole = useSetting("project-sharing.inviteRole");
   const inviteDays = useSetting("project-sharing.inviteDays");
   const canInvite = projectRole?.can(whoMayInvite) ?? false;
+  // Ownership moves only by transfer, which makes the old owner an admin.
+  const isOnlyOwner =
+    isOwner && members.filter(({ role }) => role === "owner").length <= 1;
   // An invite grants at most the inviter's own role.
   const invitableRoles = ASSIGNABLE_ROLES.filter(
     (role) => projectRole?.can(role) ?? false
   );
 
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
-  const [revokingInviteId, setRevokingInviteId] = useState<number | null>(null);
+  const [busyInviteId, setBusyInviteId] = useState<number | null>(null);
   const [transferTarget, setTransferTarget] = useState<ProjectMember | null>(
     null
   );
@@ -194,19 +208,19 @@ export default function SettingsMembers({
       email: invitedEmail,
       token: result.token,
       copied,
+      renewed: result.renewed,
     });
 
-    toast.success(
-      copied
-        ? `Invited ${invitedEmail} — link copied`
-        : `Invited ${invitedEmail}`
-    );
+    const done = result.renewed
+      ? `Renewed the invite for ${invitedEmail}`
+      : `Invited ${invitedEmail}`;
+    toast.success(copied ? `${done}, link copied` : done);
     form.reset({ email: "", role: data.role });
   };
 
   const handleRevoke = async (inviteId: number) => {
-    if (revokingInviteId === inviteId) return;
-    setRevokingInviteId(inviteId);
+    if (busyInviteId === inviteId) return;
+    setBusyInviteId(inviteId);
     const revokedToken = invites.find((item) => item.id === inviteId)?.token;
     try {
       const result = await revokeInvite(inviteId);
@@ -221,7 +235,28 @@ export default function SettingsMembers({
     } catch {
       toast.error("Couldn't revoke invite");
     } finally {
-      setRevokingInviteId(null);
+      setBusyInviteId(null);
+    }
+  };
+
+  /** Opens an invite again for its full time, on the link it already has. */
+  const handleRenew = async (invite: ProjectInvite) => {
+    if (busyInviteId === invite.id) return;
+    setBusyInviteId(invite.id);
+    try {
+      const result = await createInvite(projectId, {
+        email: invite.email,
+        role: invite.role as AssignableRole,
+      });
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      await copyInviteLink(result.token);
+    } catch {
+      toast.error("Couldn't renew invite");
+    } finally {
+      setBusyInviteId(null);
     }
   };
 
@@ -253,6 +288,13 @@ export default function SettingsMembers({
             {members.map((member) => {
               const user = member.user;
               const isSelf = member.userId === currentUserId;
+              const mayRemove =
+                canManage &&
+                Boolean(member.userId) &&
+                !isSelf &&
+                member.role !== "owner";
+              const mayMakeOwner =
+                isOwner && Boolean(member.userId) && member.role !== "owner";
               return (
                 <Row
                   key={member.id}
@@ -271,56 +313,34 @@ export default function SettingsMembers({
                       {user?.name ?? "Unknown user"}
                       {isSelf && <span className="text-ink-soft"> (you)</span>}
                     </RowTitle>
+                    {user?.email && <RowMeta>{user.email}</RowMeta>}
+                    {isSelf && isOnlyOwner && (
+                      <p className="mt-0.5 text-small text-pretty text-ink-soft">
+                        {members.length > 1
+                          ? "You own this project. To leave it, make someone else the owner first."
+                          : "You own this project and nobody else is in it. To be rid of it, archive or delete it under Danger zone."}
+                      </p>
+                    )}
                   </RowMain>
                   <div className="flex shrink-0 items-center gap-1.5 phone:ml-auto coarse:gap-2">
                     {canManage && member.userId && member.role !== "owner" ? (
-                      <Select
+                      <RoleSelect
                         value={member.role}
-                        onValueChange={(value) =>
-                          handleRoleChange(
-                            member.userId!,
-                            value as AssignableRole
-                          )
+                        roles={ASSIGNABLE_ROLES}
+                        onChange={(role) =>
+                          handleRoleChange(member.userId!, role)
                         }
                         disabled={pendingUserId === member.userId}
-                        items={ASSIGNABLE_ROLES.map((role) => ({
-                          value: role,
-                          label: role,
-                        }))}
-                      >
-                        <SelectTrigger
-                          className="w-28 phone:min-h-11"
-                          size="sm"
-                          aria-label={`Role for ${user?.name ?? "member"}`}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {ASSIGNABLE_ROLES.map((role) => (
-                            <SelectItem key={role} value={role}>
-                              {role}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        className="w-28 phone:min-h-11"
+                        size="sm"
+                        aria-label={`Role for ${user?.name ?? "member"}`}
+                      />
                     ) : (
                       <span className="font-sub text-micro tracking-[0.1em] text-ink-soft uppercase">
                         {member.role}
                       </span>
                     )}
-                    {isOwner && member.userId && member.role !== "owner" && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => setTransferTarget(member)}
-                        disabled={pendingUserId === member.userId}
-                        aria-label={`Transfer ownership to ${user?.name ?? "member"}`}
-                        className="shrink-0 text-ink-soft hover:text-ink fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
-                      >
-                        <Crown size={14} />
-                      </Button>
-                    )}
-                    {isSelf && (
+                    {isSelf && !isOnlyOwner && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -330,21 +350,41 @@ export default function SettingsMembers({
                         Leave
                       </Button>
                     )}
-                    {canManage &&
-                      member.userId &&
-                      !isSelf &&
-                      member.role !== "owner" && (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => removal.request(member)}
-                          disabled={pendingUserId === member.userId}
-                          aria-label={`Remove ${user?.name ?? "member"}`}
-                          className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
-                        >
-                          <Trash size={14} />
-                        </Button>
-                      )}
+                    {(mayRemove || mayMakeOwner) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={pendingUserId === member.userId}
+                            aria-label={`Actions for ${user?.name ?? "member"}`}
+                            className="shrink-0 text-ink-soft hover:text-ink coarse:size-11 coarse:after:inset-0"
+                          >
+                            <DotsHorizontal size={14} />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {mayMakeOwner && (
+                            <DropdownMenuItem
+                              onSelect={() => setTransferTarget(member)}
+                            >
+                              Make owner
+                            </DropdownMenuItem>
+                          )}
+                          {mayMakeOwner && mayRemove && (
+                            <DropdownMenuSeparator />
+                          )}
+                          {mayRemove && (
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => removal.request(member)}
+                            >
+                              Remove from project
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </div>
                 </Row>
               );
@@ -355,7 +395,9 @@ export default function SettingsMembers({
 
       {canInvite && (
         <section>
-          <SectionHead>INVITE BY EMAIL</SectionHead>
+          <SectionHead>
+            {emailEnabled ? "INVITE BY EMAIL" : "INVITE SOMEONE"}
+          </SectionHead>
           <form
             onSubmit={form.handleSubmit(handleInvite)}
             className="flex items-start gap-2 phone:flex-col phone:items-stretch"
@@ -371,39 +413,24 @@ export default function SettingsMembers({
                 <FieldError>{form.formState.errors.email.message}</FieldError>
               )}
             </Field>
-            <Select
+            <RoleSelect
               value={form.watch("role")}
-              onValueChange={(value) =>
-                form.setValue("role", value as InviteFormData["role"])
-              }
-              items={invitableRoles.map((role) => ({
-                value: role,
-                label: role,
-              }))}
-            >
-              <SelectTrigger
-                className="w-28 phone:min-h-11 phone:w-full"
-                aria-label="Invite role"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {invitableRoles.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {role}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              roles={invitableRoles}
+              onChange={(role) => form.setValue("role", role)}
+              className="w-28 phone:min-h-11 phone:w-full"
+              aria-label="Invite role"
+            />
             <Button
               type="submit"
               disabled={form.formState.isSubmitting}
               className="phone:min-h-11 phone:w-full"
             >
-              Invite
+              {emailEnabled ? "Invite" : "Create invite link"}
             </Button>
           </form>
           <p className="mt-2 text-small text-ink-soft">
+            {!emailEnabled &&
+              "Email is off here, so you'll send the link yourself. "}
             Expires in {pluralizeCount(inviteDays, "day")}
           </p>
           <LinkReachNote className="mt-1" />
@@ -417,11 +444,13 @@ export default function SettingsMembers({
                   {recentInvite.email}
                 </p>
                 <p>
+                  {recentInvite.renewed &&
+                    "They already had an invite. The link is the same as before, and any copy of it you sent still works. "}
                   {emailEnabled
                     ? "Invite email sent. You can also share the link directly."
                     : recentInvite.copied
-                      ? "Email delivery is off — invite link copied to clipboard."
-                      : "Email delivery is off — copy the invite link to share it."}
+                      ? "Invite link copied. Send it to them yourself."
+                      : "Copy the invite link and send it to them yourself."}
                 </p>
               </div>
               <Button
@@ -439,7 +468,7 @@ export default function SettingsMembers({
         </section>
       )}
 
-      {canManage && (
+      {(canManage || canInvite) && (
         <section>
           <SectionHead
             count={
@@ -459,39 +488,60 @@ export default function SettingsMembers({
             </p>
           ) : (
             <Rows>
-              {invites.map((invite) => (
-                <Row key={invite.id} className="phone:flex-wrap phone:gap-y-2">
-                  <RowMain className="phone:basis-full">
-                    <RowTitle>{invite.email}</RowTitle>
-                    <RowMeta>
-                      {invite.role} · invited by{" "}
-                      {invite.invitedByName ?? "someone"} · expires{" "}
-                      {format.date(invite.expiresAt)}
-                    </RowMeta>
-                  </RowMain>
-                  <div className="flex shrink-0 items-center gap-2 phone:w-full phone:justify-end">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => copyInviteLink(invite.token)}
-                      className="shrink-0 text-ink-soft phone:min-h-11"
-                    >
-                      <CopyIcon size={14} />
-                      Copy link
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={revokingInviteId === invite.id}
-                      onClick={() => handleRevoke(invite.id)}
-                      aria-label={`Revoke invite for ${invite.email}`}
-                      className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
-                    >
-                      <Trash size={14} />
-                    </Button>
-                  </div>
-                </Row>
-              ))}
+              {invites.map((invite) => {
+                const dead = deadInvite(invite);
+                return (
+                  <Row
+                    key={invite.id}
+                    className="phone:flex-wrap phone:gap-y-2"
+                  >
+                    <RowMain className="phone:basis-full">
+                      <RowTitle>{invite.email}</RowTitle>
+                      <RowMeta>
+                        {invite.role} · invited by{" "}
+                        {invite.invitedByName ?? "someone"} ·{" "}
+                        {dead === "declined" ? (
+                          <span className="text-warn">Declined</span>
+                        ) : dead === "expired" ? (
+                          <span className="text-warn">
+                            Expired {format.date(invite.expiresAt)}
+                          </span>
+                        ) : (
+                          `expires ${format.date(invite.expiresAt)}`
+                        )}
+                      </RowMeta>
+                    </RowMain>
+                    <div className="flex shrink-0 items-center gap-2 phone:w-full phone:justify-end">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyInviteId === invite.id}
+                        onClick={() =>
+                          dead && canInvite
+                            ? void handleRenew(invite)
+                            : void copyInviteLink(invite.token)
+                        }
+                        className="shrink-0 text-ink-soft phone:min-h-11"
+                      >
+                        <CopyIcon size={14} />
+                        {dead && canInvite
+                          ? "Renew and copy link"
+                          : "Copy link"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyInviteId === invite.id}
+                        onClick={() => handleRevoke(invite.id)}
+                        aria-label={`Revoke invite for ${invite.email}`}
+                        className="shrink-0 text-ink-soft hover:text-danger phone:min-h-11"
+                      >
+                        Revoke
+                      </Button>
+                    </div>
+                  </Row>
+                );
+              })}
             </Rows>
           )}
         </section>

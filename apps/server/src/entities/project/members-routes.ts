@@ -6,6 +6,8 @@ import {
   changeMembership,
   getProjectMembers,
   projectMemberSchema,
+  projectMemberWithEmailSchema,
+  roleSatisfies,
   transferOwnership,
   updateMemberRoleSchema,
 } from "../../db/queries/authorization.js";
@@ -15,6 +17,10 @@ import {
   inviteWithInviterSchema,
   listInvites,
 } from "../../db/queries/invites.js";
+import {
+  listProjectSharelinks,
+  managedSharelinkSchema,
+} from "../../db/queries/sharelinks.js";
 import {
   describer,
   idParam,
@@ -31,10 +37,16 @@ const { describe, describeRaw } = describer(entityTag(project));
 
 const app = new Hono<AuthedEnv>();
 
-const membersSchema = z.array(projectMemberSchema);
+const membersSchema = z.array(projectMemberWithEmailSchema);
 const memberResultSchema = projectMemberSchema.partial();
 const invitesSchema = z.array(inviteWithInviterSchema);
-const inviteResultSchema = inviteWithInviterSchema.partial();
+const inviteResultSchema = inviteWithInviterSchema
+  .extend({
+    /** The address already had an open invite, whose link still works. */
+    renewed: z.boolean(),
+  })
+  .partial();
+const sharelinksSchema = z.array(managedSharelinkSchema);
 
 /** A member is keyed by the better-auth user id, which is not an integer. */
 const memberParams = params({ id: idValue, userId: z.string().min(1) });
@@ -43,13 +55,19 @@ const transferOwnershipSchema = z.object({ userId: z.string().min(1) });
 app.get(
   "/:id/members",
   describe(
-    "List a project's members with their user details",
+    "List a project's members with their user details. Email addresses are included for admins.",
     { schema: membersSchema, description: "Members fetched successfully" },
     400
   ),
   idParam(),
   async (c) =>
-    respond(c, membersSchema, await getProjectMembers(c.req.valid("param").id))
+    respond(
+      c,
+      membersSchema,
+      await getProjectMembers(c.req.valid("param").id, {
+        withEmail: roleSatisfies(gatedRole(c), "admin"),
+      })
+    )
 );
 
 app.patch(
@@ -154,21 +172,27 @@ app.post(
 app.get(
   "/:id/invites",
   describe(
-    "List a project's pending invites. Requires admin.",
+    "List a project's pending invites, expired and declined ones included. An admin sees all of them; anyone else the project lets invite sees the ones they sent.",
     { schema: invitesSchema, description: "Invites fetched successfully" },
     400,
     403
   ),
   idParam(),
-  requireRole("admin"),
   async (c) =>
-    respond(c, invitesSchema, await listInvites(c.req.valid("param").id))
+    respond(
+      c,
+      invitesSchema,
+      await listInvites(c.req.valid("param").id, {
+        id: c.get("user").id,
+        role: gatedRole(c),
+      })
+    )
 );
 
 app.post(
   "/:id/invites",
   describe(
-    "Invite someone to a project by email. Requires the role the project lets invite (admin unless it says otherwise; 403 `forbidden` below it), and a role no higher than the caller's own. An omitted role is the project's default invite role.",
+    "Invite someone to a project by email, or renew the open invite they already have, whose link keeps working (`renewed`). Requires the role the project lets invite (admin unless it says otherwise; 403 `forbidden` below it), and a role no higher than the caller's own. An omitted role is the project's default invite role.",
     { status: 201, schema: inviteResultSchema, description: "Invite created" },
     400,
     403,
@@ -190,6 +214,24 @@ app.post(
       201
     );
   }
+);
+
+app.get(
+  "/:id/sharelinks",
+  describe(
+    "List every share link in a project, whichever track or collection it is on, turned off and expired ones included. Requires editor.",
+    { schema: sharelinksSchema, description: "Share links fetched" },
+    400,
+    403
+  ),
+  idParam(),
+  requireRole("editor"),
+  async (c) =>
+    respond(
+      c,
+      sharelinksSchema,
+      await listProjectSharelinks(c.req.valid("param").id)
+    )
 );
 
 export default app;

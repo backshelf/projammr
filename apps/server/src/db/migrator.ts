@@ -8,6 +8,7 @@ import { getMigrationsToRun } from "drizzle-orm/migrator.utils";
 import type { Pool, PoolClient } from "pg";
 import { log } from "../lib/log.js";
 import { db } from "./index.js";
+import { buildLiveViews, dropLiveViews } from "./live-views.js";
 
 /**
  * Where drizzle-kit writes migrations, relative to the server's working
@@ -206,6 +207,8 @@ export async function applyMigrations(
     // advisory lock: another replica holding `MIGRATION_LOCK` during a slow
     // pg_dump + DDL migration would otherwise time out every waiting replica.
     await client.query("set statement_timeout = 0");
+    // Migrations work on the tables, never on the views the app reads.
+    await client.query("set search_path to public");
     // A migration's `now()` lands in zoneless `timestamp` columns that hold
     // UTC, on whatever pool this was handed.
     await client.query("set time zone 'UTC'");
@@ -217,16 +220,19 @@ export async function applyMigrations(
         await dumpBeforeMigrate(pool, pending[0]!.name);
       }
 
+      await dropLiveViews(client);
       await migrate(drizzle({ client }), {
         migrationsFolder: MIGRATIONS_FOLDER,
       });
     }
+    await buildLiveViews(client);
 
     if (options?.afterMigrate) {
       await options.afterMigrate();
     }
   } finally {
     await client.query("reset statement_timeout").catch(() => {});
+    await client.query("reset search_path").catch(() => {});
     await client.query("reset time zone").catch(() => {});
     await client
       .query("select pg_advisory_unlock($1)", [MIGRATION_LOCK])

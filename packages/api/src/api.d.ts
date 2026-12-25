@@ -26,6 +26,13 @@ export type Me =
 export type MyProject =
   operations["getApiMeProjects"]["responses"][200]["content"]["application/json"][number];
 
+/** The apps the signed-in user has let into their account, and whether any may ask. */
+export type ConnectedApps =
+  operations["getApiMeApps"]["responses"][200]["content"]["application/json"];
+
+/** One of the `ConnectedApps`. */
+export type ConnectedApp = ConnectedApps["apps"][number];
+
 /**
  * What deleting the signed-in user's own account would do: the projects that
  * block it because another member still shares them, and the projects that
@@ -161,6 +168,10 @@ export type Session = Omit<
 
 export type GetSession =
   operations["getApiSessionsById"]["responses"][200]["content"]["application/json"];
+
+/** A session as its track's own list returns it, with its save stats. */
+export type TrackSession =
+  operations["getApiTracksByIdSessions"]["responses"][200]["content"]["application/json"][number];
 
 export type NewSession =
   operations["postApiSessions"]["requestBody"]["content"]["application/json"];
@@ -332,6 +343,16 @@ export type Pin =
 
 export type PinKind = Pin["kind"];
 
+/** Comment threads waiting on someone, a page of them. */
+export type FeedbackPage =
+  operations["getApiProjectsByIdFeedback"]["responses"][200]["content"]["application/json"];
+
+export type FeedbackThread = FeedbackPage["threads"][number];
+
+/** How much feedback in a project is open, and how much the caller has not seen. */
+export type FeedbackSummary =
+  operations["getApiProjectsByIdFeedbackSummary"]["responses"][200]["content"]["application/json"];
+
 export type SavedView =
   operations["getApiProjectsByIdSavedViews"]["responses"][200]["content"]["application/json"][number];
 
@@ -363,9 +384,20 @@ export type Asset =
 export type Repo =
   operations["getApiProjectsByIdRepos"]["responses"][200]["content"]["application/json"][number];
 
+/** A deleted track or collection, with who deleted it and when it goes for good. */
+export type TrashItem =
+  operations["getApiProjectsByIdTrash"]["responses"][200]["content"]["application/json"][number];
+
+/** A note in the signed-in user's own trash. */
+export type TrashedNote =
+  operations["getApiNotesTrash"]["responses"][200]["content"]["application/json"][number];
+
 /** What a project is holding, and the cap it is measured against where there is one. */
 export type ProjectStorage =
   operations["getApiProjectsByIdStorage"]["responses"][200]["content"]["application/json"];
+
+/** What a project's stored bytes are: audio, attachments, images, repositories. */
+export type StorageParts = ProjectStorage["parts"];
 
 /** One page of a project's files. */
 export type AssetsPage =
@@ -466,13 +498,22 @@ export type ProjectSave =
 export type ProjectCounts =
   operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
 
+/** What happened in a project, a page at a time, as the activity lists print it. */
+export type ProjectFeed =
+  operations["getApiProjectsByIdFeed"]["responses"][200]["content"]["application/json"];
+
+export type FeedEntry = ProjectFeed["entries"][number];
+
+/** An entry of the feed that says what somebody changed, rather than what was saved. */
+export type FeedChange = Extract<FeedEntry, { kind: "change" }>;
+
 /** How far a project has got with its first steps: audio, a save from dit, and company. */
 export type ProjectSetup =
   operations["getApiProjectsByIdSetup"]["responses"][200]["content"]["application/json"];
 
 /**
- * What a project's home page reads: the renders linked and saves made in the
- * last day, and the tracks gone quiet with their total.
+ * What a project's home page reads: what landed since the caller was last
+ * there, what was worked on last, and the tracks gone quiet with their total.
  */
 export type ProjectToday =
   operations["getApiProjectsByIdToday"]["responses"][200]["content"]["application/json"];
@@ -526,6 +567,13 @@ export type LinkTrackAudiosRequest =
 export type LinkTrackAudiosResult =
   operations["postApiTracksByIdAudios"]["responses"][201]["content"]["application/json"];
 
+/** A track listing as a play queue, and where in it to start. */
+export type PlayableTracks =
+  operations["getApiProjectsByIdTracksPlayable"]["responses"][200]["content"]["application/json"];
+
+/** One track's audio as a play queue holds it. */
+export type PlayableAudio = PlayableTracks["audios"][number];
+
 export type CollectionPrimaryAudios =
   operations["getApiCollectionsByIdAudiosPrimary"]["responses"][200]["content"]["application/json"];
 
@@ -559,10 +607,18 @@ export type Sharelink =
 
 export type SharelinkTrack = Sharelink["tracks"][number];
 
+/** A share link as the people managing it read it. */
+export type ManagedSharelink =
+  operations["getApiShare"]["responses"][200]["content"]["application/json"][number];
+
+/** What a new link can say and play: whose music it will say it is, and its
+ *  tracks. */
+export type ShareOptions =
+  operations["getApiShareOptions"]["responses"][200]["content"]["application/json"];
+
 /** One of the tracks a snapshot could freeze, with every version it could
  *  freeze it at. */
-export type ShareOption =
-  operations["getApiShareOptions"]["responses"][200]["content"]["application/json"][number];
+export type ShareOption = ShareOptions["tracks"][number];
 
 export type ShareOptionAudio = ShareOption["audios"][number];
 
@@ -580,6 +636,10 @@ export type ShareCommentThread =
 
 export type NewShareComment =
   operations["postApiShareByTokenComments"]["requestBody"]["content"]["application/json"];
+
+/** An open invite to the signed-in user's own address. */
+export type ReceivedInvite =
+  operations["getApiMeInvites"]["responses"][200]["content"]["application/json"][number];
 
 /** Public facts about the instance: what the sign-in card and the admin
  *  screen's About pane both read. */
@@ -636,8 +696,9 @@ export type AdminResetLink =
 export type AdminStorage =
   operations["getApiAdminStorage"]["responses"][200]["content"]["application/json"];
 
-/** One project's or account's usage, as the admin storage pane lists it. */
-export type StorageReport = AdminStorage["projects"][number];
+/** One project's or account's usage, as the admin storage pane lists it. Only a project's says what it is made of. */
+export type StorageReport = AdminStorage["users"][number] &
+  Partial<Pick<AdminStorage["projects"][number], "parts">>;
 
 /** A patch of settings at one scope: `{[key]: value}`, null clearing a key. */
 export type SettingsPatch =

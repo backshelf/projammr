@@ -6,7 +6,7 @@ export const group = defineGroup({
   section: "project",
   label: "Defaults",
   description:
-    "What a new track, collection or session in this project starts with, for whatever its creation leaves out.",
+    "What a new track, collection or set in this project starts with, unless you choose something else.",
   order: 70,
 });
 
@@ -15,8 +15,7 @@ export const settings = [
     key: "project-defaults.trackStatusId",
     group: "project-defaults",
     label: "New track status",
-    description:
-      "The status a new track gets when its creation names none. A status this project no longer has is skipped, and the track takes the first one in its list.",
+    description: "The status of a new track, unless you choose another.",
     keywords: ["track", "status", "default", "new"],
     scopes: ["project"],
     schema: z.number().int().positive(),
@@ -29,8 +28,7 @@ export const settings = [
     key: "project-defaults.collectionStatusId",
     group: "project-defaults",
     label: "New collection status",
-    description:
-      "The status a new collection gets when its creation names none, skipped the same way as a track's.",
+    description: "The status of a new collection, unless you choose another.",
     keywords: ["collection", "status", "default", "new"],
     scopes: ["project"],
     schema: z.number().int().positive(),
@@ -44,7 +42,7 @@ export const settings = [
     group: "project-defaults",
     label: "New track and collection labels",
     description:
-      "The labels a new track or collection carries when its creation names none. A label this project no longer has is skipped.",
+      "The labels on a new track or collection, unless you choose others.",
     keywords: ["labels", "default", "new", "track", "collection"],
     scopes: ["project"],
     schema: z.array(z.number().int().positive()),
@@ -57,8 +55,7 @@ export const settings = [
     key: "project-defaults.artists",
     group: "project-defaults",
     label: "New track artists",
-    description:
-      "The artists a new track carries when its creation leaves the field blank.",
+    description: "The artists on a new track when you leave the field blank.",
     keywords: ["artists", "default", "new", "track"],
     scopes: ["project", "instance"],
     schema: z.array(z.string()),
@@ -71,7 +68,7 @@ export const settings = [
     key: "project-defaults.explicit",
     group: "project-defaults",
     label: "New tracks explicit",
-    description: "Whether a new track is marked explicit by default.",
+    description: "Mark every new track explicit.",
     keywords: ["explicit", "default", "new", "track"],
     scopes: ["project", "instance"],
     schema: z.boolean(),
@@ -83,9 +80,9 @@ export const settings = [
   defineSetting({
     key: "project-defaults.newSessionMain",
     group: "project-defaults",
-    label: "New session becomes main",
+    label: "New set becomes main",
     description:
-      "Whether a new session linked to a track becomes that track's main session, taking over from the one before.",
+      "A set added to a track becomes its main one, in place of the one before.",
     keywords: ["session", "main", "default", "new"],
     scopes: ["project", "instance"],
     schema: z.boolean(),

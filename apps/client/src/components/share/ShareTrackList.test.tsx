@@ -39,6 +39,8 @@ const entry = (id: number, title: string): ShareEntry =>
 
 const renderList = (entries: ShareEntry[], over: Partial<ShareRoom> = {}) => {
   const room = {
+    token: "tok",
+    sharelink: { by: "Marlo", isDownloadsEnabled: false },
     entries,
     index: 0,
     loaded: false,
@@ -75,5 +77,32 @@ describe("ShareTrackList", () => {
 
     fireEvent.click(rows[0]!);
     expect(select).toHaveBeenCalledWith(0);
+  });
+
+  it("puts a download beside every track, which does not start it", () => {
+    renderList([entry(1, "First"), entry(2, "Second")], {
+      sharelink: {
+        by: "Marlo",
+        isDownloadsEnabled: true,
+      } as ShareRoom["sharelink"],
+    });
+
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/share/tok/stream?id=1&download",
+      "/share/tok/stream?id=2&download",
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: "Download Second" }));
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("names a track's artists only where they differ from the share's", () => {
+    renderList([
+      { ...entry(1, "First"), artists: "Marlo" },
+      { ...entry(2, "Second"), artists: "Marlo, Mia" },
+    ]);
+
+    expect(screen.queryByText("Marlo")).toBeNull();
+    expect(screen.getByText("Marlo, Mia")).toBeTruthy();
   });
 });

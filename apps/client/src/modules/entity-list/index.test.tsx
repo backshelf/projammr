@@ -17,6 +17,7 @@ mock.module("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
+let role = "editor";
 const cachedEffectiveSettings = mock();
 const cachedSavedViews = mock(async () => []);
 const getProjectCounts = mock<
@@ -28,6 +29,7 @@ const getProjectCounts = mock<
   activeSessions: 0,
   unassignedSets: 0,
   missingSamples: 0,
+  hasSets: false,
 }));
 const getTracksPageForProject = mock(async () => ({
   rows: [],
@@ -60,7 +62,7 @@ mock.module("@/lib/server-data", () => ({
   cachedLabels: mock(async () => []),
   cachedMe: mock(async () => ({ id: "u1" })),
   cachedPriorityLevels: mock(async () => []),
-  cachedProject: mock(async () => ({ id: 1, name: "P", role: "editor" })),
+  cachedProject: mock(async () => ({ id: 1, name: "P", role })),
   cachedRelationTypes: mock(async () => []),
   cachedSavedViews,
   cachedStatuses: mock(async () => []),
@@ -83,6 +85,7 @@ beforeEach(() => {
     activeSessions: 0,
     unassignedSets: 0,
     missingSamples: 0,
+    hasSets: false,
   });
   getTracksPageForProject.mockClear();
 });
@@ -201,6 +204,41 @@ describe("EntityList defaultViewTarget", () => {
   });
 });
 
+describe("the New button", () => {
+  const linksTo = (node: unknown, href: string): boolean => {
+    if (Array.isArray(node)) return node.some((child) => linksTo(child, href));
+    if (typeof node !== "object" || node === null) return false;
+    const { props } = node as { props?: Record<string, unknown> };
+    if (!props) return false;
+    return (
+      props.href === href ||
+      linksTo(props.children, href) ||
+      linksTo(props.action, href)
+    );
+  };
+
+  it("is there for an editor and not for a viewer", async () => {
+    cachedEffectiveSettings.mockResolvedValue(effectiveSettings({}, "v1"));
+    const offers = async (kind: "track" | "collection") =>
+      linksTo(
+        await EntityList({
+          kind,
+          projectId: 7,
+          query: { view: "board" },
+          searchParams: { view: "board" },
+        }),
+        `/project/7/${kind}/new`
+      );
+    for (const kind of ["track", "collection"] as const) {
+      role = "editor";
+      expect(await offers(kind)).toBe(true);
+      role = "viewer";
+      expect(await offers(kind)).toBe(false);
+    }
+    role = "editor";
+  });
+});
+
 describe("list size", () => {
   it("counts a searched list against the whole of its scope", async () => {
     getProjectCounts.mockResolvedValue({
@@ -210,6 +248,7 @@ describe("list size", () => {
       activeSessions: 6,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
     expect(await ENTITY_LISTS.track.total(7)).toBe(10);
     expect(await ENTITY_LISTS.track.total(7, "include")).toBe(14);
@@ -244,6 +283,7 @@ describe("collectionList.archived", () => {
       activeSessions: 6,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
     const { archived } = ENTITY_LISTS.collection;
     expect(archived!.route).toEqual({ kind: "collection-archived" });
@@ -260,6 +300,7 @@ describe("trackList.archived.count", () => {
       activeSessions: 6,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
 
     const count = await ENTITY_LISTS.track.archived!.count(7);

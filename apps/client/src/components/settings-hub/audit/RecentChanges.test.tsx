@@ -48,7 +48,6 @@ const asked = (index: number) =>
 
 function open(target: Parameters<typeof RecentChanges>[0]["target"]) {
   render(<RecentChanges target={target} />, { wrapper: MotionProvider });
-  fireEvent.click(screen.getByRole("button", { name: "Recent changes" }));
 }
 
 // Plain DOM and text queries: a role query over a full page of entries is
@@ -68,14 +67,6 @@ beforeEach(() => GET.mockReset());
 afterEach(cleanup);
 
 describe("RecentChanges", () => {
-  it("reads nothing until it is opened", () => {
-    render(<RecentChanges target={{ scope: "instance", id: "instance" }} />, {
-      wrapper: MotionProvider,
-    });
-
-    expect(GET).not.toHaveBeenCalled();
-  });
-
   it("reads a write through its control, lock/unlock changes, a removed account, and an unknown key", async () => {
     GET.mockResolvedValue(
       ok([

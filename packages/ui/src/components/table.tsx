@@ -226,18 +226,21 @@ function PinnedHead({ className, ...props }: React.ComponentProps<"th">) {
 }
 
 /** Artwork thumb + title, for the identity column. Pass the thumbnail URL as
- *  `image`; omit for the neutral placeholder. `wrapThumb` lets an app wrap
+ *  `image`; omit for the neutral tile, which carries `placeholder` (a name's
+ *  initials) when there is one. `wrapThumb` lets an app wrap
  *  the thumb alone — the client names it for the cover-to-masthead view
  *  transition, which the other surfaces that render this table have no component for. */
 function TrackCell({
   className,
   image,
+  placeholder,
   size = "sm",
   wrapThumb,
   children,
   ...props
-}: Omit<React.ComponentProps<"div">, "children"> & {
+}: Omit<React.ComponentProps<"div">, "children" | "placeholder"> & {
   image?: string | null;
+  placeholder?: string;
   size?: "sm" | "lg" | "xl";
   wrapThumb?: (thumb: React.ReactElement) => React.ReactNode;
   children: React.ReactNode;
@@ -259,7 +262,15 @@ function TrackCell({
       className={cn(thumbClass, "block object-cover")}
     />
   ) : (
-    <span aria-hidden className={thumbClass} />
+    <span
+      aria-hidden
+      className={cn(
+        thumbClass,
+        "flex items-center justify-center font-sub text-micro text-ink-soft ring-1 ring-rule ring-inset"
+      )}
+    >
+      {placeholder}
+    </span>
   );
 
   return (

@@ -245,8 +245,8 @@ export const shots: Shot[] = [
   },
   {
     id: "profile",
-    shows: "A member's own profile",
-    route: "/profile",
+    shows: "A member's own account",
+    route: "/settings/personal/account",
     viewports: ["desktop"],
   },
   {

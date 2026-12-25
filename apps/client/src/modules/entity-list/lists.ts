@@ -32,7 +32,7 @@ export type PageLoader = {
 /** What a kind's list page needs beyond what its entity module already says. */
 export type EntityListConfig<K extends TableEntityKind> = {
   kind: K;
-  /** "Every DAW session in": the page appends the project name and the count. */
+  /** "Every set in": the page appends the project name and the count. */
   ledeOpening: string;
   /**
    * Loads the page, forwarding the query params this kind's server filters
@@ -109,7 +109,7 @@ const collectionList: EntityListConfig<"collection"> = {
 
 const sessionList: EntityListConfig<"session"> = {
   kind: "session",
-  ledeOpening: "Every DAW session in",
+  ledeOpening: "Every set in",
   loadPage: (projectId, query, _archived, pageSize) =>
     getSessionsPageForProject(projectId, {
       ...sessionPageQueryOf(query),

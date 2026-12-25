@@ -159,6 +159,35 @@ export function withBranchHref(href: string, branch: string | null): string {
   return joinHref(path, params, hash);
 }
 
+/** Commit messages nobody wrote: what bringing a set into dit leaves behind. */
+const AUTOMATIC_MESSAGES: ReadonlySet<string> = new Set([
+  "Brought into dit",
+  "Initial commit",
+]);
+
+/** Whether a person wrote the message, rather than dit leaving it. */
+export const isWrittenMessage = (message: string): boolean =>
+  message.trim() !== "" && !AUTOMATIC_MESSAGES.has(message);
+
+/**
+ * The saves a set was brought in with, when a commit stands for them: the
+ * branch's first commit, with no message of the reader's own, over several
+ * saves. Their dates are the set's story, where the commit's own is only the
+ * day it was brought in. Null for any other commit.
+ */
+export function broughtIn(
+  commit: LogCommit
+): { count: number; first: string; last: string } | null {
+  const { saves, baselineSaveId, chipsKnown, message } = commit;
+  if (baselineSaveId != null || !chipsKnown) return null;
+  if (saves.length < 2 || isWrittenMessage(message)) return null;
+  return {
+    count: saves.length,
+    first: saves.at(-1)!.fileUpdatedAt,
+    last: saves[0]!.fileUpdatedAt,
+  };
+}
+
 /** The DOM id a commit's row carries, so the ruler can scroll the log to it. */
 export const commitRowId = (commitId: number) => `commit-${commitId}`;
 

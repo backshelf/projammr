@@ -10,7 +10,7 @@ import { onInvalidated } from "@/lib/mutation";
 import type { ActionError, SessionSummary } from "@workspace/api/api";
 
 const routerRefresh = mock();
-const toastSuccess = mock();
+const toastSuccess = mock<(...args: unknown[]) => number>(() => 1);
 const toastError = mock();
 
 mock.module("next/navigation", () => ({
@@ -25,26 +25,51 @@ mock.module("@/hooks/use-project-role", () => ({
   useProject: () => ({ id: 5, role: "owner" }),
 }));
 
-const SESSIONS: SessionSummary[] = [
-  {
-    id: 42,
-    name: "Midnight_v4.als",
-    daw: "Ableton Live",
-    trackId: null,
-    main: false,
-  } as unknown as SessionSummary,
-];
+const inventedSet = (over: Partial<SessionSummary>): SessionSummary => ({
+  id: 42,
+  name: "Midnight_v4.als",
+  daw: "ableton",
+  dawName: "Ableton Live",
+  trackId: null,
+  trackTitle: null,
+  main: false,
+  updatedAt: "2026-09-01T00:00:00.000Z",
+  archived: false,
+  ...over,
+});
+const FREE = inventedSet({});
+const TAKEN = inventedSet({
+  id: 41,
+  name: "Halogen 2",
+  trackId: 7,
+  trackTitle: "Halogen",
+  main: true,
+});
 
 const getSessionSummariesMock = mock<
   (projectId: number) => Promise<SessionSummary[] | ActionError>
->(async () => SESSIONS);
-const assignSessionToTrackMock = mock<
-  (sessionId: number, trackId: number) => Promise<{ ok: boolean } | ActionError>
->(async () => ({ ok: true }));
-
+>(async () => [TAKEN, FREE]);
 mock.module("@/actions/sessions", () => ({
   getSessionSummaries: getSessionSummariesMock,
-  assignSessionToTrack: assignSessionToTrackMock,
+}));
+
+const assignMock = mock<
+  (
+    api: unknown,
+    id: number,
+    body: unknown
+  ) => Promise<{ track: { id: number; title: string } } | ActionError>
+>(async () => ({ track: { id: 10, title: "Nightfall" } }));
+const sessionApi = await import("@/entities/session/api");
+mock.module("@/entities/session/api", () => ({
+  ...sessionApi,
+  assignSession: assignMock,
+}));
+const patchMock = mock<(...args: unknown[]) => Promise<{ id: number }>>(
+  async () => ({ id: 41 })
+);
+mock.module("@/entities/api", () => ({
+  ENTITY_API: { session: { patch: patchMock } },
 }));
 
 mock.module("@/actions/projects", () => ({
@@ -56,71 +81,92 @@ mock.module("@/actions/tracks", () => ({
 }));
 
 mock.module("sonner", () => ({
-  toast: Object.assign(mock(), { error: toastError, success: toastSuccess }),
+  toast: Object.assign(mock(), {
+    error: toastError,
+    success: toastSuccess,
+    dismiss: mock(),
+  }),
 }));
 
 const { SessionPicker } = await import("./pickers");
 
 describe("SessionPicker", () => {
   beforeEach(() => {
-    routerRefresh.mockClear();
     toastSuccess.mockClear();
     toastError.mockClear();
-    getSessionSummariesMock.mockClear();
-    assignSessionToTrackMock.mockClear();
-    assignSessionToTrackMock.mockImplementation(async () => ({ ok: true }));
+    assignMock.mockClear();
+    patchMock.mockClear();
   });
 
-  afterEach(() => {
-    cleanup();
+  afterEach(cleanup);
+
+  it("lists sets on no track first, and names the track the others are on", async () => {
+    render(<SessionPicker trackId={10} />);
+    await screen.findByText("Midnight_v4.als");
+    expect(
+      screen.getAllByRole("listitem").map((row) => row.textContent)
+    ).toEqual([
+      "Midnight_v4.alsAbleton Live",
+      "Halogen 2MainAbleton Live · on Halogen",
+    ]);
   });
 
-  it("invalidates track-sessions and invokes onPicked after linking a session", async () => {
+  it("links a free set at once and tells its readers", async () => {
     const invalidated = mock();
     const unsub = onInvalidated("track-sessions", invalidated);
     const onPicked = mock();
-
     try {
       render(<SessionPicker trackId={10} onPicked={onPicked} />);
+      fireEvent.click(await screen.findByText("Midnight_v4.als"));
 
-      const row = await screen.findByText("Midnight_v4.als");
-      fireEvent.click(row);
-
-      await waitFor(() => {
-        expect(assignSessionToTrackMock).toHaveBeenCalledWith(42, 10);
-      });
-      await waitFor(() => {
-        expect(invalidated).toHaveBeenCalledTimes(1);
-      });
-      expect(onPicked).toHaveBeenCalledWith(SESSIONS[0]);
-      expect(toastSuccess).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onPicked).toHaveBeenCalledWith(FREE));
+      expect(assignMock.mock.calls[0]!.slice(1)).toEqual([42, { trackId: 10 }]);
+      expect(invalidated).toHaveBeenCalledTimes(1);
+      expect(toastSuccess.mock.calls[0]![0]).toBe(
+        'Linked "Midnight_v4.als" to "Nightfall"'
+      );
     } finally {
       unsub();
     }
   });
 
-  it("does not invalidate track-sessions or invoke onPicked on assignment failure", async () => {
-    const invalidated = mock();
-    const unsub = onInvalidated("track-sessions", invalidated);
+  it("asks before taking a set off another track, and can put it back as it was", async () => {
+    render(<SessionPicker trackId={10} />);
+    fireEvent.click(await screen.findByText("Halogen 2"));
+    const question = (await screen.findByText("Move from Halogen?")).closest(
+      "[data-slot='alert-dialog-content']"
+    )!;
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(question.hasAttribute("data-closed")).toBe(true)
+    );
+    expect(assignMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Halogen 2"));
+    fireEvent.click(await screen.findByRole("button", { name: "Move set" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
+    expect(assignMock.mock.calls[0]!.slice(1)).toEqual([41, { trackId: 10 }]);
+
+    const { action } = toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: (event: unknown) => void };
+    };
+    action.onClick({ preventDefault() {} });
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    expect(patchMock.mock.calls[0]!.slice(1)).toEqual([
+      41,
+      { trackId: 7, main: true },
+    ]);
+  });
+
+  it("keeps the picker open and says why when linking fails", async () => {
     const onPicked = mock();
-    assignSessionToTrackMock.mockResolvedValueOnce({
-      error: "Failed to link",
-      status: 500,
-    });
+    assignMock.mockResolvedValueOnce({ error: "Failed to link", status: 500 });
+    render(<SessionPicker trackId={10} onPicked={onPicked} />);
+    fireEvent.click(await screen.findByText("Midnight_v4.als"));
 
-    try {
-      render(<SessionPicker trackId={10} onPicked={onPicked} />);
-
-      const row = await screen.findByText("Midnight_v4.als");
-      fireEvent.click(row);
-
-      await waitFor(() => {
-        expect(toastError).toHaveBeenCalledWith("Failed to link");
-      });
-      expect(invalidated).not.toHaveBeenCalled();
-      expect(onPicked).not.toHaveBeenCalled();
-    } finally {
-      unsub();
-    }
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Failed to link")
+    );
+    expect(onPicked).not.toHaveBeenCalled();
   });
 });

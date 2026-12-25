@@ -12,6 +12,16 @@ import {
   paginationQuerySchema,
 } from "../../db/queries/pagination.js";
 import {
+  feedQuerySchema,
+  getProjectFeed,
+  projectFeedSchema,
+} from "../../db/queries/project-feed.js";
+import {
+  getNewVersions,
+  newVersionsSchema,
+} from "../../db/queries/track-audios.js";
+import { epochDate } from "../../db/schema/sessions.js";
+import {
   getProjectSaves,
   getSaveHeatmap,
   heatmapDaySchema,
@@ -34,7 +44,8 @@ import {
 } from "../../db/queries/session-samples.js";
 import {
   projectScope,
-  repoBytes,
+  partsOf,
+  storageParts,
   reportFor,
 } from "../../db/queries/storage-usage.js";
 import { projectSchema } from "../../db/schema/projects.js";
@@ -64,10 +75,20 @@ import {
   sessionDawSchema,
 } from "../session/queries.js";
 import { entityTag } from "../shared.js";
+import { getPlayableVersions } from "../../db/queries/track-audios.js";
+import {
+  getPlayableTracks,
+  MAX_PLAYABLE,
+  playableTracksQuerySchema,
+  playableTracksSchema,
+  playableVersionsQuerySchema,
+  playableVersionsSchema,
+} from "../track/playable.js";
 import { getProjectArtists } from "../track/queries.js";
 import { project } from "./index.js";
 import jobsRoutes from "./jobs-routes.js";
 import membersRoutes from "./members-routes.js";
+import trashRoutes from "./trash-routes.js";
 import metadataRoutes from "./metadata-routes.js";
 import {
   getProjectCounts,
@@ -303,6 +324,54 @@ app.get(
     )
 );
 
+app.get(
+  "/:id/tracks/playable",
+  describe(
+    "One audio per track to play, in a listing's order. Takes the " +
+      "paginated list's filters, sort and grouping, or `ids` for the tracks " +
+      "named, in the order given. Tracks with no audio are left out. A long " +
+      `listing answers ${MAX_PLAYABLE} tracks around \`from\`, the track to ` +
+      "start at.",
+    {
+      schema: playableTracksSchema,
+      description: "Playable audios fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", playableTracksQuerySchema),
+  async (c) =>
+    respond(
+      c,
+      playableTracksSchema,
+      await getPlayableTracks(c.req.valid("param").id, c.req.valid("query"))
+    )
+);
+
+app.get(
+  "/:id/audios/playable",
+  describe(
+    "Versions of the project's tracks by id, to play. One that has been " +
+      "removed is left out, which is how a kept queue learns it is gone.",
+    {
+      schema: playableVersionsSchema,
+      description: "Playable versions fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", playableVersionsQuerySchema),
+  async (c) =>
+    respond(
+      c,
+      playableVersionsSchema,
+      await getPlayableVersions(
+        c.req.valid("param").id,
+        c.req.valid("query").ids
+      )
+    )
+);
+
 for (const [verb, archived] of [
   ["archive", true],
   ["unarchive", false],
@@ -377,10 +446,11 @@ app.get(
 app.get(
   "/:id/today",
   describe(
-    "What landed in the last day and what has gone quiet. Renders " +
-      "linked and saves made in the last 24 hours, newest first, and the " +
-      "live tracks untouched for 30 days with their total. Feeds the " +
-      "project home page.",
+    "What the project home page shows the caller. New audio versions (a " +
+      "row a track), saves and other people's comments since their last " +
+      "visit, or within the project's window on a first one; what was " +
+      "worked on last; and the live tracks gone quiet. Reading it is not a " +
+      "visit: `PUT /me/visits/{projectId}` is.",
     { schema: projectTodaySchema, description: "Today fetched successfully" },
     400
   ),
@@ -389,8 +459,35 @@ app.get(
     respond(
       c,
       projectTodaySchema,
-      await getProjectToday(c.req.valid("param").id)
+      await getProjectToday(c.req.valid("param").id, c.get("user").id)
     )
+);
+
+const MAX_NEW_VERSIONS = 200;
+const newVersionsListSchema = z.array(newVersionsSchema);
+
+app.get(
+  "/:id/new-versions",
+  describe(
+    "The live tracks given an audio version at or after `since` (epoch " +
+      "milliseconds), a row each with the newest of them, latest first. The " +
+      `whole of what \`/today\` lists the start of, up to ${MAX_NEW_VERSIONS}.`,
+    {
+      schema: newVersionsListSchema,
+      description: "New versions fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", z.object({ since: epochDate })),
+  async (c) => {
+    const { rows } = await getNewVersions(
+      c.req.valid("param").id,
+      c.req.valid("query").since,
+      MAX_NEW_VERSIONS
+    );
+    return respond(c, newVersionsListSchema, rows);
+  }
 );
 
 const pluginsSchema = z.array(pluginUsageSchema);
@@ -507,11 +604,39 @@ app.get(
 );
 
 app.get(
+  "/:id/feed",
+  describe(
+    "What happened in a project, newest first, as a person reads it: the " +
+      "activity with each day's saves and new audio versions on a track as " +
+      "one entry. `names` says what the ids in `changes` are called. Pass " +
+      "`entityType` + `entityId` for one entity, `kind` for one kind of " +
+      "entry, and `next` back as `before` for the page before.",
+    { schema: projectFeedSchema, description: "Feed fetched successfully" },
+    400
+  ),
+  idParam(),
+  validator("query", feedQuerySchema),
+  async (c) => {
+    const query = c.req.valid("query");
+    if (!isSupportedTimeZone(query.tz)) {
+      throw new HTTPException(400, {
+        message: `Unknown time zone: ${query.tz}`,
+      });
+    }
+    return respond(
+      c,
+      projectFeedSchema,
+      await getProjectFeed(c.req.valid("param").id, c.get("user").id, query)
+    );
+  }
+);
+
+app.get(
   "/:id/storage",
   describe(
-    "How much storage a project is using. Also how much of that is the " +
-      "objects its repos hold, and the cap it is measured against, where " +
-      "the instance sets one.",
+    "How much storage a project is using, what that is made of (audio, " +
+      "attachments, images and repositories), and the cap it is measured " +
+      "against, where the instance sets one.",
     { schema: projectStorageReportSchema, description: "Storage usage" },
     400
   ),
@@ -520,7 +645,7 @@ app.get(
     const { id } = c.req.valid("param");
     return respond(c, projectStorageReportSchema, {
       ...(await reportFor(projectScope(id))),
-      repositoryBytes: await repoBytes(id),
+      parts: partsOf(await storageParts(id), id),
     });
   }
 );
@@ -557,5 +682,6 @@ app.get(
 app.route("/", metadataRoutes);
 app.route("/", jobsRoutes);
 app.route("/", membersRoutes);
+app.route("/", trashRoutes);
 
 export default app;

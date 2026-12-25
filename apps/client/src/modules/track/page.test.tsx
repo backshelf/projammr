@@ -81,6 +81,10 @@ const { SharingRail } = await import("@/components/sharing/SharingRail");
 const { PageSections } = await import("@/components/layout/PageSections");
 const { AttachmentList } =
   await import("@/components/attachments/AttachmentList");
+const { TrackCollections } =
+  await import("@/components/track/TrackCollections");
+const { TrackLabelsSection } =
+  await import("@/components/track/TrackLabelsSection");
 const { default: TrackPage } = await import("./page");
 
 function findElement(
@@ -185,7 +189,11 @@ describe("TrackPage sharing rail placement", () => {
     const inMore = findElement(more, (el) => el.type === SharingRail);
 
     expect(inPrimary).toBeTruthy();
-    expect(inPrimary?.props).toEqual({ entityType: "track", entityId: 10 });
+    expect(inPrimary?.props).toEqual({
+      entityType: "track",
+      entityId: 10,
+      projectId: 1,
+    });
     expect(inMore).toBeNull();
   });
 
@@ -207,5 +215,22 @@ describe("TrackPage sharing rail placement", () => {
     };
     expect(findElement(children, (el) => el.type === SharingRail)).toBeNull();
     expect(findElement(more, (el) => el.type === SharingRail)).toBeNull();
+  });
+});
+
+describe("TrackPage empty details", () => {
+  const railOf = async (role: "viewer" | "editor") => {
+    cachedProject.mockResolvedValueOnce({ id: 1, name: "Demo", role });
+    cachedTrack.mockResolvedValueOnce({ ...sampleTrack, collections: [] });
+    const tree = await TrackPage({ projectId: 1, trackId: 10 });
+    const rail = findElement(tree, (el) => el.type === RightSideBlur);
+    return [TrackCollections, TrackLabelsSection].map(
+      (part) => findElement(rail, (el) => el.type === part) !== null
+    );
+  };
+
+  it("leaves out collections and labels a viewer has none of and cannot add", async () => {
+    expect(await railOf("viewer")).toEqual([false, false]);
+    expect(await railOf("editor")).toEqual([true, true]);
   });
 });

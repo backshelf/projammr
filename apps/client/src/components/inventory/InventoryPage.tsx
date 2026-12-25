@@ -6,9 +6,11 @@ import {
   InventoryWeb,
   type InventoryWebProps,
 } from "@/components/inventory/InventoryWeb";
+import { INVENTORY_MAP_LABEL } from "@/components/inventory/InventoryMap";
 import { InventorySearchProvider } from "@/components/inventory/inventory-search-context";
 import { ConstellationPlaceholder } from "@workspace/ui/components/constellation/constellation-frame";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
+import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { PAGE } from "@workspace/ui/lib/shell";
 import { Suspense, type ReactNode } from "react";
@@ -16,9 +18,9 @@ import { Suspense, type ReactNode } from "react";
 /**
  * A project page that inventories what its sessions use, one row per thing:
  * the head with a lede, tabs, an optional Library toggle and a search box,
- * then the web of the sets and the things they use with its stock-chain
- * strip, then the rows. The web streams in behind the head, in a frame of its
- * own height so nothing below it moves. The search lights the web's nodes and
+ * then a fold with the web of the sets and the things they use and its
+ * stock-chain strip, then the rows. The web streams in behind the head, in a
+ * frame of its own height, folded or not, so nothing below it moves. The search lights the web's nodes and
  * filters the rows; the tabs and the toggle are URL params, so the server
  * re-renders with a shorter list. The page knows nothing about what it lists:
  * `filters`, `web` and `rows` carry all of it. With nothing to list, `web` is
@@ -50,7 +52,15 @@ export function InventoryPage({
           action={<InventoryFilters {...filters} />}
         />
         {web && (
-          <Suspense fallback={<ConstellationPlaceholder />}>
+          <Suspense
+            fallback={
+              web.open ? (
+                <ConstellationPlaceholder />
+              ) : (
+                <SectionHead>{INVENTORY_MAP_LABEL}</SectionHead>
+              )
+            }
+          >
             <InventoryWeb {...web} />
           </Suspense>
         )}

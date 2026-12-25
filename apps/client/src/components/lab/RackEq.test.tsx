@@ -35,6 +35,7 @@ function makeStore(bands: EqBand[]): PlayerStore {
       trackAudio: { id: 10, version: 1, isPrimary: true, lufs: -12 },
     } as MusicPlayerTrack,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError: null,
@@ -72,12 +73,14 @@ function makeStore(bands: EqBand[]): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       setEqOn,
       setEqBand,
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };

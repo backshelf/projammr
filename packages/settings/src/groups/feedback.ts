@@ -37,13 +37,13 @@ export const DELETE_KIND_LABELS: Readonly<
   project: "Projects",
   collection: "Collections",
   track: "Tracks",
-  session: "Sessions",
+  session: "Sets",
   note: "Notes",
   status: "Statuses",
   label: "Labels",
   file: "Files",
   attachment: "Attachments",
-  audioVersion: "Audio versions",
+  audioVersion: "Versions",
   comment: "Comments",
   savedView: "Saved views",
   shareLink: "Share links",
@@ -59,8 +59,9 @@ export const DELETE_KIND_LABELS: Readonly<
 export const group = defineGroup({
   id: "feedback",
   section: "personal",
-  label: "Feedback",
-  description: "Haptics, toasts, and which deletes ask first.",
+  label: "Notices and confirmations",
+  description:
+    "The messages the app shows, which deletes ask first, and vibration on a phone.",
   order: 90,
 });
 
@@ -68,8 +69,9 @@ export const settings = [
   defineSetting({
     key: "feedback.haptics",
     group: "feedback",
-    label: "Haptics",
-    description: "A press, a tab or a toast buzzes a touch device.",
+    label: "Vibration",
+    description:
+      "A phone or tablet buzzes lightly when you press something or a notice appears.",
     keywords: ["vibrate", "vibration", "touch", "phone"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -80,8 +82,8 @@ export const settings = [
   defineSetting({
     key: "feedback.toastDuration",
     group: "feedback",
-    label: "Toast duration",
-    description: "How long a notice stays up.",
+    label: "Notices stay for",
+    description: "How long a notice stays on screen.",
     keywords: ["toast", "notification", "message"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(1).max(30),
@@ -92,8 +94,8 @@ export const settings = [
   defineSetting({
     key: "feedback.toastPosition",
     group: "feedback",
-    label: "Toast position",
-    description: "Which corner or edge notices appear at.",
+    label: "Notices appear at",
+    description: "Which corner or edge of the screen they appear at.",
     keywords: ["toast", "notification", "corner"],
     scopes: ["user", "instance"],
     schema: z.enum([
@@ -139,8 +141,8 @@ export const settings = [
   defineSetting({
     key: "feedback.undoWindow",
     group: "feedback",
-    label: "Undo window",
-    description: "How long a notice offering Undo stays up.",
+    label: "Undo stays for",
+    description: "How long you have to press Undo on a notice.",
     keywords: ["undo", "toast", "revert"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(1).max(60),

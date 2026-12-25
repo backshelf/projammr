@@ -1,15 +1,19 @@
 import { getInvitePreview } from "@/actions/members";
 import InviteFlow from "@/components/auth/InviteFlow";
+import { passwordRecovery } from "@/components/auth/password-recovery";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { AppLink } from "@/components/navigation/AppLink";
 import { cachedInstance } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
-import { PROJECTS_HREF } from "@/lib/utils";
+import { signInUrlFor } from "@/lib/next-path";
+import { ROLE_CAN } from "@/lib/roles";
+import { hrefFromParsedRoute, PROJECTS_HREF } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { cache, Suspense } from "react";
 
 type Props = {
@@ -45,41 +49,50 @@ export default async function InvitePage({ params }: Props) {
     cachedInstance(),
   ]);
   const signedIn = session.kind === "member";
+  const invitePath = `/invite/${token}`;
   const signedInEmail = signedIn ? sessionUser(session)?.email : undefined;
   const topStrip = signedIn ? (
     <Suspense fallback={<TopStripFallback />}>
       <TopStrip back />
     </Suspense>
   ) : undefined;
-  const returnAction = signedIn ? (
+  const wayOn = (
     <Button asChild className="phone:min-h-11">
-      <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+      {signedIn ? (
+        <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+      ) : (
+        <AppLink href={signInUrlFor(`/invite/${token}`)}>Sign in</AppLink>
+      )}
     </Button>
-  ) : undefined;
+  );
 
   if (isActionError(preview)) {
     // An instance that keeps invite links to accounts answers a signed-out
     // caller 401: the ordinary sign-in card is the way in.
-    if (preview.status === 401) return <SignInPrompt />;
+    if (preview.status === 401) return <SignInPrompt next={invitePath} />;
     return (
       <CenteredPageShell
         title="This invite link isn't valid"
         body="It may have been revoked, or the link is incomplete. Ask whoever invited you to send a new one."
         topStrip={topStrip}
       >
-        {returnAction}
+        {wayOn}
       </CenteredPageShell>
     );
+  }
+
+  if (preview.memberOf !== null && (preview.accepted || preview.expired)) {
+    redirect(hrefFromParsedRoute({ kind: "project" }, preview.memberOf));
   }
 
   if (preview.accepted) {
     return (
       <CenteredPageShell
         title="This invite has already been used"
-        body={`The invite to ${preview.projectName} was already accepted. If that wasn't you, ask for a new one.`}
+        body={`The invite to ${preview.projectName} was already accepted. ${signedIn ? "If that wasn't you, ask for a new one." : "If that was you, sign in to open the project."}`}
         topStrip={topStrip}
       >
-        {returnAction}
+        {wayOn}
       </CenteredPageShell>
     );
   }
@@ -91,7 +104,7 @@ export default async function InvitePage({ params }: Props) {
         body={`The invite to ${preview.projectName} is no longer valid. Ask ${preview.invitedByName ?? "whoever invited you"} to send a fresh one.`}
         topStrip={topStrip}
       >
-        {returnAction}
+        {wayOn}
       </CenteredPageShell>
     );
   }
@@ -106,7 +119,7 @@ export default async function InvitePage({ params }: Props) {
   return (
     <CenteredPageShell
       title={`Join ${preview.projectName}`}
-      body={`${inviter} invited you to ${preview.projectName} as ${role}.${signedIn && !emailMismatch ? " Accept to join." : ""}`}
+      body={`${inviter} invited you to ${preview.projectName} as ${role}.${emailMismatch ? "" : ` You can ${ROLE_CAN[preview.role]}.`}${signedIn && !emailMismatch ? " Accept to join." : ""}`}
       topStrip={topStrip}
     >
       <InviteFlow
@@ -115,6 +128,10 @@ export default async function InvitePage({ params }: Props) {
         signedIn={signedIn}
         signedInEmail={signedInEmail}
         passwordRule={isActionError(instance) ? undefined : instance}
+        recovery={passwordRecovery(
+          isActionError(instance) ? undefined : instance,
+          invitePath
+        )}
       />
     </CenteredPageShell>
   );

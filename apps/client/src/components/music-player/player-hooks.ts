@@ -4,13 +4,17 @@ import { labHasChanges } from "@/components/lab/lab-view-model";
 import {
   audibleSide,
   comparedSide,
+  heardOffsetSeconds,
+  heardTrack,
 } from "@/components/music-player/audible-side";
 import {
   PlayerSnapshot,
   PlayerStore,
 } from "@/components/music-player/player-store";
-import { settingsNeedLab } from "@/lib/dsp/lab-settings";
-import { useLabPolicy } from "@/lib/policies/provider";
+import type { MusicPlayerOwnerType } from "@/components/music-player/types";
+import { labSummary } from "@/lib/dsp/bounce-name";
+import { heardLab, labAlters } from "@/lib/dsp/lab-settings";
+import { useLabPolicy, usePlaybackPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
 import { artVarsFromAccent, type ArtVars } from "@workspace/ui/lib/art";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -34,6 +38,16 @@ export const useMusicPlayerStore = () => {
   return store;
 };
 
+/** Takes deleted rows' audio out of the queue; does nothing with no player mounted. */
+export const useRemoveOwnedAudio = () => {
+  const store = use(PlayerStoreContext);
+  return useCallback(
+    (ownerType: MusicPlayerOwnerType, ownerIds: readonly number[]) =>
+      store?.actions.removeOwned(ownerType, ownerIds),
+    [store]
+  );
+};
+
 const usePlayer = <T>(select: (snapshot: PlayerSnapshot) => T): T => {
   const store = useMusicPlayerStore();
   return useSyncExternalStore(
@@ -46,6 +60,7 @@ const usePlayer = <T>(select: (snapshot: PlayerSnapshot) => T): T => {
 const selectCurrent = (s: PlayerSnapshot) => s.current;
 const selectCurrentAssetId = (s: PlayerSnapshot) => s.current?.asset.id ?? null;
 const selectUpcoming = (s: PlayerSnapshot) => s.upcoming;
+const selectOrigin = (s: PlayerSnapshot) => s.origin;
 const selectIsPlaying = (s: PlayerSnapshot) => s.isPlaying;
 const selectDuration = (s: PlayerSnapshot) => s.duration;
 const selectLoadError = (s: PlayerSnapshot) => s.loadError;
@@ -68,17 +83,37 @@ const selectLabRetryable = (s: PlayerSnapshot) => s.lab.retryable;
 const selectLabSource = (s: PlayerSnapshot) => s.lab.source;
 const selectLabBypass = (s: PlayerSnapshot) => s.lab.bypass;
 const selectLabAltering = (s: PlayerSnapshot) =>
-  !s.lab.bypass && settingsNeedLab(s.lab.settings);
+  !s.lab.bypass && labAlters(s.lab.settings);
+const selectHeardLab = (s: PlayerSnapshot) => heardLab(s.lab);
 const selectLabTarget = (s: PlayerSnapshot) => s.lab.targetLufs;
 const selectBounce = (s: PlayerSnapshot) => s.bounce;
 const selectCompareProgress = (s: PlayerSnapshot) => s.compareProgress;
 const selectAudibleSide = (s: PlayerSnapshot) =>
   audibleSide(s.compare, s.lab.phase === "live");
 const selectComparedSide = (s: PlayerSnapshot) => comparedSide(s.compare);
+const selectHeardSide = (s: PlayerSnapshot) =>
+  s.compare?.phase === "ready" ? s.compare.active : null;
+const selectHeardOffset = (s: PlayerSnapshot) => heardOffsetSeconds(s.compare);
 
 export const useCurrentTrack = () => usePlayer(selectCurrent);
 export const useCurrentAssetId = () => usePlayer(selectCurrentAssetId);
+/**
+ * The loaded track as it sounds: at the compared version while a comparison
+ * is on B. For whatever names the version, or reads its loudness, comments or
+ * measures; the queue and the loaded file are {@link useCurrentTrack}'s.
+ */
+export const useHeardTrack = () => {
+  const current = usePlayer(selectCurrent);
+  const compare = usePlayer(selectCompare);
+  return useMemo(() => heardTrack(current, compare), [current, compare]);
+};
+/** Which side of a ready comparison is heard, or null without one. */
+export const useHeardSide = () => usePlayer(selectHeardSide);
+/** Seconds to add to the player's clock for the time in the version heard. */
+export const useHeardOffset = () => usePlayer(selectHeardOffset);
 export const useUpcoming = () => usePlayer(selectUpcoming);
+/** The collection the queue was played from, or null for any other queue. */
+export const useQueueOrigin = () => usePlayer(selectOrigin);
 export const useIsPlaying = () => usePlayer(selectIsPlaying);
 export const useDuration = () => usePlayer(selectDuration);
 /** The current asset's audio load failure, or null; `usePlayerActions().retry` reloads it. */
@@ -131,6 +166,22 @@ export const useLabDirty = () => {
 };
 /** Whether the Lab is actively altering playback (not bypassed and at least one setting away from plain). */
 export const useLabAltering = () => usePlayer(selectLabAltering);
+/**
+ * The Lab settings as they are heard, for a control outside the Lab: it shows
+ * the plain ones while the Lab is off, and turns it on when it is used.
+ */
+export const useHeardLab = () => usePlayer(selectHeardLab);
+/** Whether the Lab is on, and with what: "Lab on: 1.15×, EQ". */
+export const useLabSummary = () => {
+  const policy = useLabPolicy();
+  return usePlayer(
+    useCallback(
+      (s: PlayerSnapshot) =>
+        labSummary(s.lab, { ...policy, normaliseTargetLufs: s.lab.targetLufs }),
+      [policy]
+    )
+  );
+};
 /** The normalise target the playing track is heard at, for naming it. */
 export const useLabTarget = () => usePlayer(selectLabTarget);
 /**
@@ -148,8 +199,10 @@ export const useVolumeControllable = () => usePlayer(selectVolumeControllable);
 
 /**
  * Whether the loaded item is this owner (and, for a track, this asset). A
- * boolean selector, so a row's play control re-renders only when its own
- * answer changes rather than on every queue change.
+ * collection is loaded when the queue was played from it: one of its tracks
+ * playing on its own is not the collection playing. A boolean selector, so a
+ * row's play control re-renders only when its own answer changes rather than
+ * on every queue change.
  */
 export const useIsCurrent = (
   kind: "track" | "collection",
@@ -161,7 +214,7 @@ export const useIsCurrent = (
       (s: PlayerSnapshot) => {
         const current = s.current;
         if (!current) return false;
-        if (kind === "collection") return current.collectionId === id;
+        if (kind === "collection") return s.origin?.collectionId === id;
         return (
           current.ownerType === "track" &&
           current.ownerId === id &&
@@ -226,6 +279,18 @@ export const useAnalysis = (wanted = true) => {
   useEffect(() => {
     if (wanted) requestAnalysis();
   }, [wanted, requestAnalysis]);
+};
+
+/**
+ * Whether playing audio has live levels to show. On a touchscreen it does only
+ * while the playback policy allows live analysis, or something else (the Lab)
+ * already routes playback; a meter shows what was measured instead.
+ */
+export const useMetered = () => {
+  const coarse = useCoarsePointer();
+  const routed = useRouted();
+  const { analysisOnTouch } = usePlaybackPolicy();
+  return !coarse || routed || analysisOnTouch;
 };
 
 const selectLabLive = (s: PlayerSnapshot) => s.lab.phase === "live";

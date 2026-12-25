@@ -9,4 +9,4 @@
  * the server-rendered Danger zone pane can call it.
  */
 export const projectDeletionLossSentence = (projectName: string) =>
-  `Deleting ${projectName} permanently removes every collection, track and session in it, along with their attachments and comments. Everyone loses access, and this cannot be undone.`;
+  `Deleting ${projectName} permanently removes every collection, track and set in it, along with their attachments and comments. Everyone loses access, and this cannot be undone.`;

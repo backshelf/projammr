@@ -2,11 +2,15 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { ApiError } from "../../lib/http.js";
 import { instancePolicy } from "../../lib/instance-policy.js";
 import { db } from "../index.js";
+import { everyRowOf } from "../live-views.js";
+import { assets } from "../schema/assets.js";
 import {
   storageUsage,
+  type StorageParts,
   type StorageReport,
   type StorageScopeKind,
 } from "../schema/storage-usage.js";
+import { trackAudios, tracks } from "../schema/tracks.js";
 import { projectPolicy, projectStorageCaps } from "./project-policy.js";
 
 /** Anything that can run a statement: the pool, or a transaction on it. */
@@ -321,6 +325,8 @@ const userRepoBytes = (userId: SQL): SQL => sql`
  * hold; a user counts everything they uploaded, in any project, plus their
  * avatar and the repo objects they pushed. A file counted by both a project
  * and a user is one file seen twice, which is what the two scopes are for.
+ * What is in the trash counts: its files are still stored, and a limit that
+ * forgot them could be passed by deleting and uploading in turn.
  */
 function projectUsageSql(projectIds?: readonly number[]): SQL {
   const filter =
@@ -333,11 +339,11 @@ function projectUsageSql(projectIds?: readonly number[]): SQL {
   return sql`
     select 'project'::storage_scope as scope_kind,
            p.id::text as scope_id,
-           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.project_id = p.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from ${everyRowOf(assets)} a where a.project_id = p.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.project_id = p.id), 0)
          + coalesce((select sum(ta.spectrogram_bytes)
-                       from track_audios ta
-                       join tracks t on t.id = ta.track_id
+                       from ${everyRowOf(trackAudios)} ta
+                       join ${everyRowOf(tracks)} t on t.id = ta.track_id
                       where t.project_id = p.id), 0)
          + ${projectRepoBytes(sql`p.id`)} as bytes
       from projects p
@@ -356,7 +362,7 @@ function userUsageSql(userIds?: readonly string[]): SQL {
   return sql`
     select 'user'::storage_scope as scope_kind,
            u.id as scope_id,
-           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.created_by_user = u.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from ${everyRowOf(assets)} a where a.created_by_user = u.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.created_by_user = u.id), 0)
          + ${userRepoBytes(sql`u.id`)} as bytes
       from users u
@@ -393,14 +399,6 @@ function scopedUsageSql(only?: UsageScope[]): SQL {
   if (projectIds.length > 0) branches.push(projectUsageSql(projectIds));
   if (userIds.length > 0) branches.push(userUsageSql(userIds));
   return sql.join(branches, sql` union all `);
-}
-
-/** The bytes of the repo objects a project holds, as `ACTUAL_USAGE` counts them. */
-export async function repoBytes(projectId: number): Promise<number> {
-  const { rows } = await db.execute<{ bytes: string | number }>(
-    sql`select ${projectRepoBytes(sql`${projectId}`)} as bytes`
-  );
-  return Number(rows[0]?.bytes ?? 0);
 }
 
 /**
@@ -527,7 +525,7 @@ export async function releasingProjectUsage<T>(
     user_id: string | null;
     project_id: number | null;
   }>(sql`
-    select distinct created_by_user as user_id, null::int as project_id from assets
+    select distinct created_by_user as user_id, null::int as project_id from ${everyRowOf(assets)}
       where project_id = ${projectId} and created_by_user is not null
     union
     select distinct created_by_user, null::int from images
@@ -771,21 +769,69 @@ export async function instanceUsedBytes(
   return Number(rows[0]?.bytes ?? 0);
 }
 
-/** What each project pays for of the repo objects, by project id; projects paying nothing are absent. */
-export async function repositoryBytesByProject(): Promise<Map<number, number>> {
+const NO_PARTS: StorageParts = {
+  audioBytes: 0,
+  attachmentBytes: 0,
+  imageBytes: 0,
+  repositoryBytes: 0,
+};
+
+/**
+ * What each project's bytes are, by project id, split as `projectUsageSql`
+ * adds them up: read from the rows that own them, one pass over each table.
+ * For one project when `projectId` is given. A project storing nothing is
+ * absent; {@link partsOf} reads that as nothing.
+ */
+export async function storageParts(
+  projectId?: number
+): Promise<Map<number, StorageParts>> {
+  const only = (column: SQL) =>
+    projectId === undefined ? sql`true` : sql`${column} = ${projectId}`;
   const { rows } = await db.execute<{
     project_id: number;
+    part: keyof StorageParts;
     bytes: string | number;
   }>(sql`
-    select r.project_id, sum(o.size) as bytes
+    select a.project_id,
+           case when exists (select 1 from ${everyRowOf(trackAudios)} ta where ta.asset_id = a.id)
+                then 'audioBytes' else 'attachmentBytes' end as part,
+           sum(a.size + a.variant_bytes) as bytes
+      from ${everyRowOf(assets)} a
+     where a.project_id is not null and ${only(sql`a.project_id`)}
+     group by 1, 2
+    union all
+    select t.project_id, 'audioBytes', sum(ta.spectrogram_bytes)
+      from ${everyRowOf(trackAudios)} ta
+      join ${everyRowOf(tracks)} t on t.id = ta.track_id
+     where ${only(sql`t.project_id`)}
+     group by 1
+    union all
+    select i.project_id, 'imageBytes', sum(i.size + i.variant_bytes)
+      from images i
+     where i.project_id is not null and ${only(sql`i.project_id`)}
+     group by 1
+    union all
+    select r.project_id, 'repositoryBytes', sum(o.size)
       from repo_objects ro
       join repos r on r.id = ro.repo_id
       join objects o on o.hash = ro.object_hash
-     where ${isEarliestLink}
-     group by r.project_id
+     where ${only(sql`r.project_id`)} and ${isEarliestLink}
+     group by 1
   `);
-  return new Map(rows.map((row) => [row.project_id, Number(row.bytes)]));
+  const byProject = new Map<number, StorageParts>();
+  for (const row of rows) {
+    const parts = byProject.get(row.project_id) ?? { ...NO_PARTS };
+    parts[row.part] += Number(row.bytes);
+    byProject.set(row.project_id, parts);
+  }
+  return byProject;
 }
+
+/** One project's entry in {@link storageParts}, nothing when it stores nothing. */
+export const partsOf = (
+  parts: ReadonlyMap<number, StorageParts>,
+  projectId: number
+): StorageParts => parts.get(projectId) ?? NO_PARTS;
 
 /**
  * What storing samples once saves: `projects` is how many projects hold at

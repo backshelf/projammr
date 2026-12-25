@@ -8,7 +8,8 @@ sidebar:
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Screenshot from "@/components/Screenshot.astro";
 
-An invite brings someone into a project with the role you choose. Admins and the owner can send one; the person
+An invite brings someone into a project with the role you choose. Admins and the owner can send one, and so can
+editors if the project's **Who may invite** setting says so; the person
 accepts it with an existing Projammr account or a new one.
 
 ## Invite someone
@@ -17,28 +18,39 @@ accepts it with an existing Projammr account or a new one.
 
 1. Open **Settings** from the sidebar and choose **Project**, then **Members**.
 
-2. Under **Invite by email**, enter their email address and choose their role. The form starts on **editor**;
-   choose **viewer** for someone who should only listen and read, or **admin** for someone who should manage
+2. Under **Invite by email** (**Invite someone** when your instance cannot send email), enter their email address
+   and choose their role. The menu says what each role can do: **viewer** is for someone who should only listen,
+   read and comment, **editor** for someone who works on the music, and **admin** for someone who should manage
    the members with you.
 
-3. Choose **Invite**.
+3. Choose **Invite**, or **Create invite link**.
 
 </Steps>
 
 You can invite someone with a role up to your own, and not someone who is already a member.
 
 The invite appears under **Pending invites** with its role, who sent it and when it expires. It lasts **seven
-days**.
+days** unless the project says otherwise. Admins and the owner see every pending invite; an editor who may invite
+sees the ones they sent.
+
+Inviting the same address again renews the invite it already has, with the role you choose now. The link stays the
+same, so one you sent before still works. An invite that has expired, or that the person declined, says so in the
+list, and **Renew and copy link** opens it again.
 
 ### Getting the invite to them
 
 If your instance is set up to send email, Projammr emails the invite to the address you entered. If it is not,
 or the email does not arrive, choose **Copy link** on the pending invite and send the link yourself.
 
+Someone who already has an account at that address can also find the invite inside Projammr, on their projects page
+and in the project switcher, with **Accept** and **Decline**. That needs an address they have confirmed by email or,
+where it is not confirmed, a project the two of you are already in together. Anyone else needs the link. You are not told
+whether an address has an account.
+
 <Aside type="caution">
-  Anyone who opens an invite link and accepts it joins the project as whichever
-  account they are signed in with, so send the link only to the person it is
-  for.
+  Only an account with the address you invited can accept, but on an instance
+  that does not check email addresses anyone holding the link can register with
+  that address. Send the link only to the person it is for.
 </Aside>
 
 ### Who can open an invite link
@@ -50,19 +62,19 @@ your network.
 
 ### Cancel an invite
 
-Choose the bin icon on a pending invite to revoke it. The link stops working at once, and anyone who opens it is
+Choose **Revoke** on a pending invite. The link stops working at once, and anyone who opens it is
 told it is not valid.
 
 ## Accept an invite
 
-Opening an invite link shows a **Join** page for the project, naming who invited you and the role you are
-invited as.
+Opening an invite link shows a **Join** page for the project, naming who invited you, the role you are invited as
+and what it lets you do.
 
 <Steps>
 
 1. If you have no account on the instance, create one on that page; if you have one, sign in.
 
-2. Choose **Accept invite**. You join the project and it opens.
+2. If you were signed in already, choose **Accept invite**. You join the project and it opens.
 
 </Steps>
 
@@ -81,7 +93,8 @@ invited as.
 The invite page tells you what went wrong:
 
 - **"This invite link isn't valid"**: it was revoked, or the link was cut short when it was copied.
-- **"This invite has already been used"**: someone accepted it already.
-- **"This invite has expired"**: it is more than seven days old.
+- **"This invite has already been used"**: someone accepted it already. If that was you, sign in and the link opens
+  the project.
+- **"This invite has expired"**: its time ran out.
 
-In each case, ask whoever invited you to send a new one.
+Otherwise, ask whoever invited you to send a new one.

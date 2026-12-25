@@ -5,13 +5,13 @@ import type { RowData } from "@tanstack/react-table";
 import { Button } from "@workspace/ui/components/button";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import {
-  PINNED_CELL,
   Table,
   TableBody,
   TableHead,
   TableHeader,
   TableRow,
 } from "@workspace/ui/components/table";
+import { useCanvasRoot } from "@workspace/ui/components/layout/scroll-root";
 import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { dataTableDefaultColumn } from "@workspace/ui/lib/table-config";
 import { cn } from "@workspace/ui/lib/utils";
@@ -32,6 +32,7 @@ import { columnLabel } from "../column-label";
 import { useDataTable } from "../data-table-context";
 import { useTableAtom } from "../data-table-hook";
 import { isLeadingColumnId } from "../leading-columns";
+import { GRID_PINNED_CELL } from "../pinned-cell";
 import { shownSort, toggleShownSort } from "../shown-sort";
 import { useCellGrid } from "../use-cell-grid";
 import { CellGridProvider } from "./cell-grid-context";
@@ -208,7 +209,7 @@ function ColumnResizeHandle({
  * Keeps the head and the body, which scroll sideways in wrappers of their own,
  * at one offset, whichever of them moved: the body by hand, the head when focus
  * reaches a column that is off-screen. Marks `gridRef` while columns lie past
- * its right edge.
+ * its right edge, and once some have gone beneath the pinned ones.
  */
 function useSidewaysScroll(
   gridRef: RefObject<HTMLDivElement | null>,
@@ -230,6 +231,7 @@ function useSidewaysScroll(
         "data-more-columns",
         tableWidth - containerWidth - from.scrollLeft > 1
       );
+      grid.toggleAttribute("data-scrolled-columns", from.scrollLeft > 0);
     };
     const fromBody = follow(body, head);
     const fromHead = follow(head, body);
@@ -243,6 +245,43 @@ function useSidewaysScroll(
   }, [gridRef, tableWidth, containerWidth]);
 
   return { headRef, bodyRef };
+}
+
+/**
+ * Marks the table's root (`data-head-pinned`) while its toolbar and head are
+ * held at the top of the page with rows passing beneath them, which is when
+ * the two need a solid ground.
+ */
+function usePinnedHead(gridRef: RefObject<HTMLDivElement | null>) {
+  const canvasRoot = useCanvasRoot();
+
+  useEffect(() => {
+    const root = gridRef.current?.closest<HTMLElement>(
+      "[data-slot=data-table]"
+    );
+    const toolbar = root?.querySelector("[data-slot=table-toolbar]");
+    if (!root || !toolbar || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    // The root is measured a pixel short at the top, so a toolbar held at the
+    // very edge is always cut by it and one at rest never is.
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.rootBounds) return;
+        root.toggleAttribute(
+          "data-head-pinned",
+          entry.boundingClientRect.top < entry.rootBounds.top
+        );
+      },
+      {
+        root: canvasRoot?.current ?? null,
+        rootMargin: "-1px 0px 0px 0px",
+        threshold: [0, 1],
+      }
+    );
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [gridRef, canvasRoot]);
 }
 
 /**
@@ -317,6 +356,8 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     observer.observe(toolbar);
     return () => observer.disconnect();
   }, [gridRef]);
+
+  usePinnedHead(gridRef);
 
   // Measure the scroll container so the pinned identity column (`title`/`name`)
   // always receives at least its explicit `header.getSize()` under CSS
@@ -404,7 +445,7 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
             variant="entity"
             role="presentation"
             containerRef={headRef}
-            containerClassName="sticky top-(--table-toolbar-h,0px) z-5 overflow-x-hidden border-b-0"
+            containerClassName="sticky top-(--table-toolbar-h,0px) z-5 overflow-x-hidden border-b-0 [&_th]:bg-transparent group-data-scrolled-columns/grid:[&_[data-slot=pinned]]:bg-paper group-data-head-pinned/data-table:[&_th]:bg-paper"
             className="table-fixed"
             style={tableStyle}
           >
@@ -452,7 +493,7 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                           isLeadingColumnId(header.column.id) &&
                             "px-0 text-center [&>*]:mx-auto",
                           header.column.id === pinnedColumnId &&
-                            cn(PINNED_CELL, "z-3")
+                            cn(GRID_PINNED_CELL, "z-3")
                         )}
                         data-slot={
                           header.column.id === pinnedColumnId
@@ -532,8 +573,10 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
             role="presentation"
             containerRef={bodyRef}
             // Rows, cells and their controls stop short of the pinned toolbar
-            // and head when the keyboard scrolls them into view.
-            containerClassName="isolate border-t-0 [&_:is(tr,td,a,button,input)]:scroll-mt-[calc(var(--table-toolbar-h,0px)+3rem)]"
+            // and head when the keyboard scrolls them into view. A hovered row
+            // is tinted as a whole, so only a cell with columns beneath it
+            // needs a tint that is solid.
+            containerClassName="isolate border-t-0 [&_tbody_tr:hover_td]:bg-transparent [&_tbody_tr:hover_[data-slot=pinned]]:bg-transparent group-data-scrolled-columns/grid:[&_tbody_tr:hover_[data-slot=pinned]]:bg-[color-mix(in_oklab,var(--ink)_4%,var(--paper))] [&_:is(tr,td,a,button,input)]:scroll-mt-[calc(var(--table-toolbar-h,0px)+3rem)]"
             className="table-fixed"
             style={tableStyle}
           >

@@ -22,9 +22,9 @@ const notABounceEntry = ({ id, fileName, fingerprint }: NotABounce) => ({
 });
 
 /**
- * The caller's machines as the server last said: the files they marked "Not
- * a bounce" (shared by every machine, so listed once, first), then one row per
- * machine, or how to get a first one. The list reads the server again every
+ * The caller's machines as the server last said: one row per machine and how to
+ * connect another, or how to get a first one, then the files they marked "Not
+ * a bounce" (shared by every machine, so listed once). The list reads the server again every
  * 30 s while the page is in view, at once when it comes back into view, and
  * after every change made from here.
  *
@@ -57,13 +57,6 @@ export function MachinesSection({ initial }: { initial: MachineList | null }) {
         </p>
       ) : (
         <>
-          {list.notABounce.length > 0 && (
-            <RejectionList
-              heading="Not a bounce"
-              items={list.notABounce.map(notABounceEntry)}
-              className="mb-5"
-            />
-          )}
           {list.machines.length === 0 ? (
             <NoMachines />
           ) : (
@@ -73,13 +66,25 @@ export function MachinesSection({ initial }: { initial: MachineList | null }) {
                   <MachineRow key={machine.id} machine={machine} />
                 ))}
               </Rows>
-              <AppLink
-                href={DIT_SETUP_HREF}
-                className="mt-3 self-start text-small text-ink-soft motion-ink hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
-              >
-                Connect another computer
-              </AppLink>
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Button variant="outline" asChild>
+                  <AppLink href={DIT_SETUP_HREF}>
+                    Connect another machine
+                  </AppLink>
+                </Button>
+                <p className="text-small text-ink-soft">
+                  Download dit there and sign in.
+                </p>
+              </div>
             </>
+          )}
+          {list.notABounce.length > 0 && (
+            <RejectionList
+              heading="Files you told dit to ignore"
+              hint="dit won't offer these as versions of a track, on any of your machines."
+              items={list.notABounce.map(notABounceEntry)}
+              className="mt-8"
+            />
           )}
         </>
       )}

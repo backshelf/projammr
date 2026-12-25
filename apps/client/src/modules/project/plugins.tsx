@@ -4,6 +4,7 @@ import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { PluginRows } from "@/components/inventory/PluginRows";
 import { cachedPluginsGraph, cachedPluginsWeb } from "@/lib/inventory-data";
 import { GetDitLink } from "@/components/dit/GetDitLink";
+import { inventoryMapOpen } from "@/lib/inventory-map";
 import { loaded } from "@/lib/loaded";
 import { pluginsPageHref, type PluginOrigin } from "@/lib/plugins-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -22,6 +23,13 @@ const ORIGIN_TABS: { value: "all" | PluginOrigin; label: string }[] = [
   { value: "plugin", label: "Plugins" },
   { value: "builtin", label: "Built-in" },
 ];
+
+/** What the map's marks stand for on this page. */
+const MAP_KEY = {
+  item: "device",
+  caption: "Sets joined to the devices they use.",
+  note: "A thicker line: on more of its set tracks.",
+};
 
 const originParam = (
   value: string | string[] | undefined,
@@ -51,11 +59,13 @@ export default async function PluginsPage({
   // Every read starts together, the open row's sessions included, so an
   // expanded row arrives no later than the list it sits under. The web lays
   // itself out from the same reads once the head is on its way.
-  const [projectResult, { usage, graph }, deviceSessions] = await Promise.all([
-    cachedProject(projectId),
-    cachedPluginsGraph(projectId, origin, stock),
-    device ? getPluginSessions(projectId, device) : null,
-  ]);
+  const [projectResult, { usage, graph }, deviceSessions, mapOpen] =
+    await Promise.all([
+      cachedProject(projectId),
+      cachedPluginsGraph(projectId, origin, stock),
+      device ? getPluginSessions(projectId, device) : null,
+      inventoryMapOpen(),
+    ]);
 
   const project = loaded(projectResult);
   const { counts } = graph;
@@ -64,9 +74,8 @@ export default async function PluginsPage({
   const emptyLine =
     usage.length === 0 ? (
       <>
-        No devices yet. Track a project folder with dit to read what its
-        sessions use. <GetDitLink />, the desktop app that watches your Ableton
-        folders.
+        No devices yet. Track a project folder with dit to read what its sets
+        use. <GetDitLink />, the desktop app that watches your Ableton folders.
       </>
     ) : (
       "Nothing here."
@@ -104,6 +113,8 @@ export default async function PluginsPage({
               layout: () => cachedPluginsWeb(projectId, origin, stock),
               label: lede,
               stock,
+              open: mapOpen,
+              mapKey: MAP_KEY,
               toggleHref: pluginsPageHref(
                 projectId,
                 { origin: tab, stock: !stock, device },

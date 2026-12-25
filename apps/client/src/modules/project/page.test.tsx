@@ -127,12 +127,19 @@ const cachedCollectionSummaries = mock(async () => [
 ]);
 
 const cachedProjectToday = mock(async () => ({
+  readAt: "2026-06-10T12:00:00.000Z",
+  since: "2026-06-08T12:00:00.000Z",
+  sinceLastVisit: true,
   renders: [],
   saves: [],
-  counts: { renders: 0, saves: 0 },
+  comments: [],
+  recentWork: [],
+  lastSave: null,
+  counts: { renders: 0, renderedTracks: 0, saves: 0, comments: 0 },
   quiet: { tracks: [], total: 0 },
   unassignedSets: { sessions: [], total: 1 },
   missingSamples: 0,
+  hasSets: true,
 }));
 
 const realServerData = await import("@/lib/server-data");
@@ -216,6 +223,7 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 5,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -230,6 +238,8 @@ describe("ProjectPage summary counts", () => {
     const [railCounts] = findElementsByName(tree, "ProjectRailCounts");
     const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
 
+    // The title is the project's name already.
+    expect(findElementsByName(tree, "Breadcrumbs")).toHaveLength(0);
     expect(bylineSection).toBeDefined();
     expect(homeBody).toBeDefined();
     expect(railCounts).toBeDefined();
@@ -250,7 +260,7 @@ describe("ProjectPage summary counts", () => {
     const bylineHtml = renderToStaticMarkup(
       await resolveAsyncElement(projectByline!)
     );
-    expect(bylineHtml).toContain("2 collections · 11 tracks · 5 sessions");
+    expect(bylineHtml).toContain("2 collections · 11 tracks · 5 sets");
     expect(bylineHtml).toContain("3 archived · 14 total");
 
     const pluginEl = (await resolveAsyncElement(
@@ -268,7 +278,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("5 DAW sets");
+    expect(studioHtml).toContain("5 sets");
     expect(studioHtml).toContain("1 unassigned");
   });
 
@@ -301,7 +311,7 @@ describe("ProjectPage summary counts", () => {
     const bylineHtml = renderToStaticMarkup(
       await resolveAsyncElement(projectByline!)
     );
-    expect(bylineHtml).toContain("2 collections · 0 tracks · 0 sessions");
+    expect(bylineHtml).toContain("2 collections · 0 tracks · 0 sets");
     expect(bylineHtml).not.toContain("archived");
 
     const pluginEl = (await resolveAsyncElement(
@@ -318,7 +328,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("0 DAW sets");
+    expect(studioHtml).toContain("0 sets");
   });
 
   it("renders ProjectStudioRailBlock with the Repositories link for read-only members", async () => {
@@ -330,6 +340,7 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 2,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -340,7 +351,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("2 DAW sets");
+    expect(studioHtml).toContain("2 sets");
     expect(studioHtml).toContain('href="/project/7/session/all"');
     expect(studioHtml).toContain('href="/project/7/plugins"');
     expect(studioHtml).toContain('href="/project/7/samples"');
@@ -362,7 +373,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("0 DAW sets");
+    expect(studioHtml).toContain("0 sets");
     expect(studioHtml).toContain('href="/project/7/repos"');
     expect(studioHtml).toContain("Repositories");
   });
@@ -375,6 +386,7 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 2,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: true,
     });
 
     const tree = await ProjectPage({ projectId: 7 });
@@ -436,6 +448,7 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     });
     const bodyOf = async () => {
       const tree = await ProjectPage({ projectId: 7 });
@@ -454,10 +467,89 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     });
     expect(findElementsByName(await bodyOf(), "AddTrackAction")).toHaveLength(
       1
     );
+  });
+
+  it("moves the steps left under what is new once the project is under way", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 9,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
+    });
+    const layoutWith = async (worked: number) => {
+      getProjectSetup.mockResolvedValueOnce({
+        hasAudio: true,
+        hasSaves: false,
+        hasCompany: true,
+      });
+      const today = await cachedProjectToday();
+      cachedProjectToday.mockResolvedValueOnce({
+        ...today,
+        recentWork: Array.from({ length: worked }, () => ({})) as never[],
+      });
+      const tree = await ProjectPage({ projectId: 7 });
+      const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+      const body = (await resolveAsyncElement(homeBody!)) as ReactElement<{
+        children: ReactNode[];
+      }>;
+      return body.props.children.flatMap((child) => {
+        if (!isValidElement<{ order?: { id: string }[] }>(child)) return [];
+        if (child.props.order) return child.props.order.map(({ id }) => id);
+        const { type } = child;
+        return typeof type === "function" && type.name === "ProjectQuickstart"
+          ? ["steps"]
+          : [];
+      });
+    };
+
+    expect((await layoutWith(1)).slice(0, 5)).toEqual([
+      "steps",
+      "new",
+      "feedback",
+      "continue",
+      "activity",
+    ]);
+    expect((await layoutWith(3)).slice(0, 5)).toEqual([
+      "new",
+      "feedback",
+      "continue",
+      "activity",
+      "steps",
+    ]);
+  });
+
+  it("does not count an empty home as having seen anything", async () => {
+    const readAtOf = async () => {
+      const tree = await ProjectPage({ projectId: 7 });
+      const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+      const body = await resolveAsyncElement(homeBody!);
+      const [visit] = findElementsByName(body, "RecordVisit");
+      return (visit!.props as { readAt: string }).readAt;
+    };
+    const counts = {
+      activeTracks: 0,
+      archivedTracks: 0,
+      archivedCollections: 0,
+      activeSessions: 0,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: false,
+    };
+
+    cachedCollectionSummaries.mockResolvedValue([]);
+    getProjectCounts.mockResolvedValue(counts);
+    expect(await readAtOf()).toBe(defaultProject.createdAt);
+
+    getProjectCounts.mockResolvedValue({ ...counts, activeTracks: 1 });
+    expect(await readAtOf()).toBe("2026-06-10T12:00:00.000Z");
   });
 
   it("resolves ProjectQuickstart atomically inside ProjectHomeBody without a nested Suspense on empty projects", async () => {
@@ -474,6 +566,7 @@ describe("ProjectPage summary counts", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     });
 
     const tree = await ProjectPage({ projectId: 7 });

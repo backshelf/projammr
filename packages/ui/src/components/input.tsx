@@ -1,9 +1,19 @@
+"use client";
+
+import { useEarlyInput } from "@workspace/ui/hooks/use-early-input";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({
+  className,
+  type,
+  ref,
+  ...props
+}: React.ComponentProps<"input">) {
+  const fieldRef = useEarlyInput(props.value, ref);
   return (
     <input
+      ref={fieldRef}
       type={type}
       data-slot="input"
       className={cn(

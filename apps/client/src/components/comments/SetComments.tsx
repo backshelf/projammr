@@ -4,8 +4,8 @@ import { useCommentBackend } from "@/components/comments/comment-backend";
 import type { ActionError, CommentWithReplies } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import { useReducedMotion } from "@workspace/ui/lib/motion";
-import { useEffect, useRef, useState } from "react";
+import { commentHref } from "@/lib/comment-href";
+import { useEffect, useState } from "react";
 import CommentCompose from "./CommentCompose";
 import CommentList from "./CommentList";
 
@@ -27,7 +27,6 @@ export function SetComments({
   commentId: number | null;
 }) {
   const backend = useCommentBackend();
-  const reducedMotion = useReducedMotion();
   const [fetched, setFetched] = useState<Fetched>({ status: "loading" });
   const [readSeq, setReadSeq] = useState(0);
   const reload = () => setReadSeq((seq) => seq + 1);
@@ -53,18 +52,6 @@ export function SetComments({
     };
   }, [backend, sessionId, readSeq]);
 
-  // The list registers its rows again on every render; the reader is taken to
-  // the comment once.
-  const shownRef = useRef<number | null>(null);
-  const showAsked = (id: number, node: HTMLDivElement | null) => {
-    if (!node || id !== commentId || shownRef.current === id) return;
-    shownRef.current = id;
-    node.scrollIntoView({
-      behavior: reducedMotion ? "auto" : "smooth",
-      block: "center",
-    });
-  };
-
   return (
     <section className="border-t border-rule pt-5">
       <SectionHead
@@ -83,7 +70,14 @@ export function SetComments({
         loading={fetched.status === "loading"}
         onRetry={reload}
         onChange={reload}
-        registerItem={showAsked}
+        linkedId={commentId}
+        hrefOf={(comment) =>
+          commentHref(
+            comment.projectId,
+            { type: "session", id: sessionId },
+            comment.id
+          )
+        }
       />
       <CommentCompose
         entityType="session"

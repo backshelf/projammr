@@ -41,8 +41,9 @@ export const group = defineGroup({
   id: "palette",
   section: "personal",
   label: "Command palette",
-  description: "What the palette offers and the words that open its commands.",
+  description: "What Search offers, and the words that open its commands.",
   order: 80,
+  advanced: true,
 });
 
 export const settings = [
@@ -50,8 +51,7 @@ export const settings = [
     key: "palette.resultCap",
     group: "palette",
     label: "Results per command",
-    description:
-      "How many rows a prefix command such as “track” lists at most.",
+    description: "How many results a command such as “track” lists at most.",
     keywords: ["palette", "results", "limit", "search"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(1).max(50),
@@ -64,7 +64,7 @@ export const settings = [
     group: "palette",
     label: "Command words",
     description:
-      "Your own words for the palette's prefix commands. A command's own word always wins.",
+      "Your own words for commands you type in Search. A command's own word always wins.",
     keywords: ["alias", "shortcut", "prefix", "palette"],
     scopes: ["user", "instance"],
     schema: z.record(
@@ -79,7 +79,7 @@ export const settings = [
     key: "palette.emptyGroups",
     group: "palette",
     label: "Before you type",
-    description: "What the palette lists before you type, in what order.",
+    description: "What Search lists before you type, in what order.",
     keywords: ["palette", "empty", "recent", "actions"],
     scopes: ["user", "instance"],
     schema: arrangedList(
@@ -92,7 +92,7 @@ export const settings = [
       options: optionsOf({
         pinned: "Pinned",
         "recent-tracks": "Recent tracks",
-        "recent-sessions": "Recent sessions",
+        "recent-sessions": "Recent sets",
         collections: "Collections",
         typed: "Type a command",
         actions: "Actions",

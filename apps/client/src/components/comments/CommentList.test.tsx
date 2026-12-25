@@ -26,6 +26,7 @@ mock.module("@/actions/comments", () => ({
 mock.module("sonner", () => ({ toast: { error: toastError } }));
 
 const { CommentBackendProvider } = await import("./comment-backend");
+const { resetDrafts } = await import("./comment-drafts");
 const { default: CommentList } = await import("./CommentList");
 
 const author = { id: "u1", name: "Ada Lovelace" };
@@ -65,7 +66,7 @@ const settled = (over: Partial<CommentWithReplies> = {}) =>
     resolvedBy: resolver.id,
     resolver,
     ...over,
-  } as Partial<CommentWithReplies> & { id: number });
+  } as unknown as Partial<CommentWithReplies> & { id: number });
 
 const ok = { id: 1 };
 
@@ -92,7 +93,10 @@ const renderList = (
   );
 
 beforeEach(() => toastError.mockClear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetDrafts();
+});
 
 describe("CommentList resolve control", () => {
   it("offers Resolve only when viewerCan.resolve is true and the backend supports resolve", () => {
@@ -344,6 +348,15 @@ describe("CommentList replies, editing, and deep-link registration", () => {
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
       "Server updated body"
     );
+  });
+
+  it("gives a comment's actions touch-sized targets both ways", () => {
+    renderList([row({ id: 1 })], stubBackend({}), mock());
+    const actions = screen.getByRole("button", {
+      name: "Reply",
+    }).parentElement!;
+    expect(actions.className).toContain("[&_button]:coarse:min-h-11");
+    expect(actions.className).toContain("[&_button]:coarse:min-w-11");
   });
 
   it("prevents duplicate reply submissions while a reply request is in flight", async () => {
@@ -709,5 +722,168 @@ describe("CommentList optimistic transitions and rollback", () => {
       (screen.getByPlaceholderText(/Write a reply/) as HTMLTextAreaElement)
         .value
     ).toBe("Thoughtful reply");
+  });
+});
+
+describe("CommentList authors", () => {
+  it("marks a guest outside the name they chose, with the link they came through", () => {
+    renderList(
+      [
+        row({
+          id: 1,
+          fromGuest: true,
+          via: "For the label",
+          user: { id: "g1", name: "Ada Lovelace" },
+          replies: [reply({ id: 2, fromGuest: false })],
+        } as unknown as Partial<CommentWithReplies> & { id: number }),
+      ],
+      stubBackend()
+    );
+
+    const names = screen.getAllByText("Ada Lovelace");
+    expect(names).toHaveLength(2);
+    // The name stands alone in its own bidi-isolated element, so it can
+    // neither carry the tag nor push it away.
+    expect(names[0]!.tagName).toBe("BDI");
+    expect(screen.getAllByText("Guest")).toHaveLength(1);
+    expect(names[0]!.contains(screen.getByText("Guest"))).toBe(false);
+    expect(screen.getByText("For the label")).toBeTruthy();
+  });
+
+  it("prints the members a comment names in ink, and markup in it as text", () => {
+    renderList(
+      [
+        row({
+          id: 1,
+          content: "@Grace Hopper look, not @Nobody <b>here</b>",
+          mentions: [{ id: "u2", name: "Grace Hopper" }],
+        } as unknown as Partial<CommentWithReplies> & { id: number }),
+      ],
+      stubBackend()
+    );
+    expect(screen.getByText("@Grace Hopper")).toBeTruthy();
+    expect(screen.getByText(/not @Nobody <b>here<\/b>/)).toBeTruthy();
+  });
+});
+
+describe("CommentList unread", () => {
+  let show: (() => void)[] = [];
+  const original = globalThis.IntersectionObserver;
+
+  beforeEach(() => {
+    show = [];
+    globalThis.IntersectionObserver = class {
+      constructor(callback: IntersectionObserverCallback) {
+        show.push(() =>
+          callback(
+            [
+              {
+                isIntersecting: true,
+                intersectionRatio: 1,
+                intersectionRect: { height: 40 },
+              } as IntersectionObserverEntry,
+            ],
+            this as unknown as IntersectionObserver
+          )
+        );
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+  });
+  afterEach(() => {
+    globalThis.IntersectionObserver = original;
+  });
+
+  it("marks an unread comment new, records it once seen, and keeps the mark while it is up", () => {
+    const markRead = mock();
+    const backend = stubBackend({ markRead });
+    const unread = row({
+      id: 71,
+      projectId: 3,
+      unread: true,
+      updatedAt: "2026-10-01T10:00:00.000Z",
+    } as unknown as Partial<CommentWithReplies> & { id: number });
+    const { unmount } = renderList([unread, row({ id: 72 })], backend);
+
+    expect(screen.getAllByText("New")).toHaveLength(1);
+    expect(markRead).not.toHaveBeenCalled();
+    act(() => show.forEach((seen) => seen()));
+    expect(markRead).toHaveBeenCalledTimes(1);
+    expect(markRead).toHaveBeenCalledWith(3, [71]);
+    expect(screen.getByText("New")).toBeTruthy();
+
+    // Back from the client's own copy, which still says unread.
+    unmount();
+    renderList([unread], backend);
+    expect(screen.queryByText("New")).toBeNull();
+  });
+
+  it("marks nothing on a surface that keeps no unread state", () => {
+    renderList(
+      [
+        row({
+          id: 73,
+          unread: true,
+        } as unknown as Partial<CommentWithReplies> & {
+          id: number;
+        }),
+      ],
+      stubBackend()
+    );
+    expect(screen.queryByText("New")).toBeNull();
+  });
+});
+
+describe("CommentList drafts", () => {
+  it("keeps a half-written reply open when the list comes back", () => {
+    const backend = stubBackend();
+    const { unmount } = renderList([row({ id: 81 })], backend);
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Write a reply" }), {
+      target: { value: "Agreed, but" },
+    });
+    unmount();
+
+    renderList([row({ id: 81 })], backend);
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Write a reply",
+      }).value
+    ).toBe("Agreed, but");
+  });
+});
+
+describe("CommentList links", () => {
+  it("brings the linked comment into view and marks it, once", async () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? "");
+    };
+    try {
+      const list = () => (
+        <CommentBackendProvider backend={stubBackend()}>
+          <CommentList
+            comments={[row({ id: 1 }), row({ id: 2 })]}
+            linkedId={2}
+          />
+        </CommentBackendProvider>
+      );
+      const { rerender } = render(list());
+      await waitFor(() => expect(scrolled).toHaveLength(1));
+      expect(scrolled[0]).toContain("body 2");
+      const current = document.querySelectorAll('[aria-current="true"]');
+      expect(current).toHaveLength(1);
+      expect(current[0]!.textContent).toContain("body 2");
+
+      rerender(list());
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      expect(scrolled).toHaveLength(1);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });

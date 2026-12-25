@@ -2,10 +2,11 @@
 
 import { CurrentTrackRow } from "@/components/music-player/CurrentTrackRow";
 import {
-  useCurrentTrack,
+  useHeardTrack,
   usePlayerActions,
   useUpcoming,
 } from "@/components/music-player/player-hooks";
+import { QueueEmpty } from "@/components/music-player/QueueEmpty";
 import { Button } from "@workspace/ui/components/button";
 import {
   Popover,
@@ -16,6 +17,7 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
+import { useRef } from "react";
 
 // The sortable list pulls in dnd-kit, which every page would otherwise load
 // for a popover most visits never open.
@@ -28,15 +30,28 @@ const QueueList = dynamic(() => import("./QueueList"), {
   ),
 });
 
+/**
+ * Up next, over the deck. It opens on itself rather than on its first button,
+ * and leaves the player's keys live behind it, so Space still pauses.
+ */
 export function QueuePopover({ children }: { children: React.ReactNode }) {
-  const current = useCurrentTrack();
+  const current = useHeardTrack();
   const upcoming = useUpcoming();
-  const { clear } = usePlayerActions();
+  const { clearUpcoming } = usePlayerActions();
+  const contentRef = useRef<HTMLDivElement>(null);
 
   return (
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={"end"} side={"top"} className={"w-80 p-0"}>
+      <PopoverContent
+        ref={contentRef}
+        initialFocus={contentRef}
+        modalScope={false}
+        aria-label={"Up next"}
+        align={"end"}
+        side={"top"}
+        className={"w-80 p-0"}
+      >
         <div
           className={
             "flex items-center justify-between border-b border-rule px-3 py-2"
@@ -51,8 +66,8 @@ export function QueuePopover({ children }: { children: React.ReactNode }) {
           <Button
             variant={"ghost"}
             size={"xs"}
-            onClick={clear}
-            disabled={!current && upcoming.length === 0}
+            onClick={clearUpcoming}
+            disabled={upcoming.length === 0}
           >
             Clear
           </Button>
@@ -64,13 +79,7 @@ export function QueuePopover({ children }: { children: React.ReactNode }) {
               <QueueList size={"card"} />
             </div>
           ) : (
-            <p
-              className={
-                "px-3 py-5 text-center font-mono text-micro text-ink-faint"
-              }
-            >
-              {current ? "Nothing queued after this track" : "Nothing queued"}
-            </p>
+            <QueueEmpty className={"px-3 py-5"} />
           )}
         </div>
       </PopoverContent>

@@ -61,6 +61,7 @@ function makeStore(
     bypass?: boolean;
     loadError?: { assetId: number; message: string } | null;
     retry?: ReturnType<typeof mock>;
+    setLabBypass?: ReturnType<typeof mock>;
   } = {}
 ): PlayerStore {
   const {
@@ -69,10 +70,12 @@ function makeStore(
     bypass = false,
     loadError = null,
     retry = mock(),
+    setLabBypass = mock(),
   } = options;
   const snapshot: PlayerSnapshot = {
     current,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError,
@@ -104,6 +107,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       seek: mock(),
       clear: mock(),
@@ -116,10 +120,12 @@ function makeStore(
       setVolume: mock(),
       setAudition: mock(),
       setSpeed: mock(),
+      setLabBypass,
       retry,
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };
@@ -206,25 +212,34 @@ describe("MusicPlayer", () => {
     expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
   });
 
-  it("shows a clickable LAB indicator and speed readout only when Lab is altering sound and not bypassed", () => {
+  it("says what the Lab is doing for as long as it changes the sound, and turns it all off", () => {
+    const setLabBypass = mock();
     const { rerender } = render(
-      wrap(makeStore(track, { speed: 1.25, bypass: false }), <MusicPlayer />)
+      wrap(
+        makeStore(track, { speed: 1.25, bypass: false, setLabBypass }),
+        <MusicPlayer />
+      )
     );
 
-    const labButton = screen.getByRole("button", {
-      name: "Lab active, open Lab",
-    });
-    fireEvent.click(labButton);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Lab on: 1.25×.*open the Lab$/ })
+    );
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
-    expect(screen.getByText("1.25×")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off the Lab" }));
+    expect(setLabBypass).toHaveBeenCalledWith(true);
 
     rerender(
       wrap(makeStore(track, { speed: 1.25, bypass: true }), <MusicPlayer />)
     );
-    expect(
-      screen.queryByRole("button", { name: "Lab active, open Lab" })
-    ).toBeNull();
+    expect(screen.queryByText(/Lab on/)).toBeNull();
+  });
+
+  it("opens on the artwork from the artwork, wherever the sheet was left", () => {
+    render(wrap(makeStore(track), <MusicPlayer />));
+    fireEvent.click(screen.getByRole("button", { name: "Now playing" }));
+    expect(setView).toHaveBeenCalledWith("player");
+    expect(setOpen).toHaveBeenCalledWith(true);
   });
 
   it("surfaces audio load errors with a one-click Retry action", () => {
@@ -272,6 +287,7 @@ describe("MiniPlayer", () => {
     const labButton = screen.getByRole("button", {
       name: "Lab active, open Lab",
     });
+    expect(screen.getByText("Lab on: 1.25×")).toBeTruthy();
     expect(labButton.className).toContain("coarse:after:-inset-x-2");
     expect(labButton.className).toContain("coarse:after:-inset-y-3.5");
     expect(labButton.className).not.toContain("coarse:after:-inset-2");

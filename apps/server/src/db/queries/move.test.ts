@@ -1141,7 +1141,7 @@ describe("refusing to move a session a dit repo holds", () => {
     )[0]?.projectId;
 
   const refusal = (sessionName: string, repoName: string) =>
-    `Session "${sessionName}" is a dit set in repo "${repoName}"; a session in a repo can't move to another project.`;
+    `Set "${sessionName}" belongs to the repository "${repoName}"; a set in a repository can't move to another project.`;
 
   const nameOfSession = async (id: number) =>
     (

@@ -43,7 +43,7 @@ export async function ProjectByline({
       {[
         pluralizeCount(collections.length, "collection"),
         pluralizeCount(trackCount, "track"),
-        pluralizeCount(sessionCount, "session"),
+        pluralizeCount(sessionCount, "set"),
       ].join(" · ")}
       <ArchivedCountNote live={trackCount} archived={archivedTrackCount} />
     </span>

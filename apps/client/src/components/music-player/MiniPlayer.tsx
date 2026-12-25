@@ -5,13 +5,17 @@ import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNo
 import { CoverMorph } from "@/components/music-player/CoverMorph";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { flickCommits } from "@/components/music-player/flick";
+import { useOpenLab } from "@/components/music-player/LabStrip";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
 import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import {
   useCurrentArt,
   useCurrentTrack,
+  useHeardSide,
+  useHeardTrack,
   useIsPlaying,
   useLabAltering,
+  useLabSummary,
   useLoadError,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
@@ -47,13 +51,17 @@ const PULL_SLOP = 8;
  */
 export function MiniPlayer() {
   const current = useCurrentTrack();
+  const heard = useHeardTrack();
+  const side = useHeardSide();
   const art = useCurrentArt();
   const isPlaying = useIsPlaying();
   const loadError = useLoadError();
   const { togglePlay, next, retry } = usePlayerActions();
-  const { coverInSheet, openFromCover, setOpen, setView } = useNowPlaying();
+  const { coverInSheet, openFromCover } = useNowPlaying();
+  const openLab = useOpenLab();
   const isPhone = useIsMobile();
   const labAltering = useLabAltering();
+  const labSummary = useLabSummary();
 
   const pull = useDragControls();
   const pulledRef = useRef(false);
@@ -129,8 +137,12 @@ export function MiniPlayer() {
               }
             >
               <span className={"min-w-0 truncate"}>{trackLabel(current)}</span>
-              {current.trackAudio && (
-                <VersionBadge version={current.trackAudio.version} active />
+              {heard?.trackAudio && (
+                <VersionBadge
+                  version={heard.trackAudio.version}
+                  side={side}
+                  active
+                />
               )}
             </span>
             <span
@@ -141,7 +153,7 @@ export function MiniPlayer() {
                   : "[color:color-mix(in_oklab,var(--ink)_74%,var(--art))]"
               )}
             >
-              {byline}
+              {labAltering ? labSummary : byline}
             </span>
           </span>
         </TrackCell>
@@ -153,10 +165,7 @@ export function MiniPlayer() {
       {labAltering && (
         <button
           type={"button"}
-          onClick={() => {
-            setView("lab");
-            setOpen(true);
-          }}
+          onClick={openLab}
           aria-label={"Lab active, open Lab"}
           className={cn(
             LABEL,

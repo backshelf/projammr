@@ -417,7 +417,7 @@ describe("BranchGraph", () => {
   it("expands branch lane chips and commit rows to 44px on coarse pointers", () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

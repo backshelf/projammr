@@ -37,7 +37,7 @@ export async function deleteCommentsForTargets(
  * Deletes every polymorphic `track_audio` comment belonging to `trackIds`.
  * Must run before the `tracks` rows are deleted so `track_audios` still exist.
  */
-export async function deleteTrackAudioCommentsForTracks(
+async function deleteTrackAudioCommentsForTracks(
   tx: Tx,
   trackIds: number | readonly number[]
 ): Promise<void> {

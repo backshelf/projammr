@@ -15,6 +15,8 @@ import {
   removeEntity,
   undoBulkChange,
 } from "@/entities/mutations";
+import { useRemoveOwnedAudio } from "@/components/music-player/player-hooks";
+import { undoDelete } from "@/entities/trash";
 import { useMutate } from "@/hooks/use-mutate";
 import type {
   BulkWriteResult,
@@ -50,6 +52,7 @@ export function useEntityMutations(
   } = {}
 ) {
   const mutate = useMutate();
+  const removeOwnedAudio = useRemoveOwnedAudio();
   const { saveField } = options;
 
   const onCellSave = useCallback(
@@ -108,9 +111,14 @@ export function useEntityMutations(
         bulkRemoveEntities(kind, projectId, selection)
       );
       if (isActionError(result)) return { ok: false };
-      return { ok: true, deleted: result.deleted };
+      removeOwnedAudio(kind, result.ids);
+      return {
+        ok: true,
+        deleted: result.deleted,
+        undo: undoDelete(mutate, { kind, projectId, ids: result.ids }),
+      };
     },
-    [kind, mutate, projectId]
+    [kind, mutate, projectId, removeOwnedAudio]
   );
 
   const onBulkSetLabels = useCallback(
@@ -143,12 +151,16 @@ export function useEntityMutations(
   );
 
   const onRowDelete = useCallback(
-    async (id: number) => {
+    async (id: number, title?: string) => {
       const result = await mutate(removeEntity(kind, id));
       if (isActionError(result)) return { ok: false };
-      return { ok: true };
+      removeOwnedAudio(kind, [id]);
+      return {
+        ok: true,
+        undo: undoDelete(mutate, { kind, projectId, ids: [id], title }),
+      };
     },
-    [kind, mutate]
+    [kind, mutate, projectId, removeOwnedAudio]
   );
 
   return useMemo(

@@ -52,7 +52,7 @@ export const SessionForm = ({
       name: "notes",
       label: "Notes",
       type: "blocknote",
-      blocknotePlaceholder: "Session notes...",
+      blocknotePlaceholder: "Notes about this set...",
     },
     {
       kind: "field-kind",
@@ -79,7 +79,7 @@ export const SessionForm = ({
         projectId,
         trackId,
       }),
-    created: (session) => `Created session ${session.name}`,
+    created: (session) => `Created set ${session.name}`,
     createdHref: (session) =>
       hrefFromParsedRoute(
         {
@@ -98,7 +98,7 @@ export const SessionForm = ({
       form={form}
       onSubmit={onSubmit}
       fields={fields}
-      submitLabel="Create session"
+      submitLabel="Create set"
       busyLabel="Creating…"
       discardDraft={discardDraft}
       restored={restored}

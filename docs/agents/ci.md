@@ -1,18 +1,21 @@
 # Reference: CI, Releases & GitHub Actions
 
-_Updated 2026-12-04._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/testing.md`.
+_Updated 2026-12-25._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/testing.md`.
 
 ## Pull request, master push & release CI (`ci.yml`)
 
-`.github/workflows/ci.yml` runs on every push to `master`, every pull request to `master`, and when `release.yml` calls
-it on a tag (it declares `workflow_call`; the caller passes `secrets: inherit` or the `CI_*` secrets arrive empty).
+`.github/workflows/ci.yml` runs on every push to `master`, `integration/**` or `claude/**`, every pull request to
+`master`, by hand (`workflow_dispatch`), and when `release.yml` calls it on a tag (it declares `workflow_call`; the
+caller passes `secrets: inherit` or the `CI_*` secrets arrive empty). The two branch patterns are for work that gathers
+several changes before it reaches `master`, so the full gates run here and not on the machine it is written on; a pull
+request from such a branch runs twice. `images-edge.yml` listens to `master` alone.
 Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
-so PR pushes cancel stale runs while pushes to `master` finish. Every run — pull requests, pushes to `master`, and
-releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton extension non-SDK typecheck
-and unit tests, the server suite on Postgres 17, the live
-`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts` using `dit` installed from `backshelf/dit` at
-`DIT_TAG` + `dit-projammr` from root `Cargo.toml`, and the live `dit-conformance` hub protocol
-conformance suite `apps/e2e/src/dit-conformance.ts` using `dit-conformance` from `backshelf/dit` at `DIT_TAG`), `desktop-rust` (`apps/desktop` panel build,
+so newer pushes cancel stale runs while pushes to `master` finish. Every run executes all nine jobs, side by side:
+`build`, `test` (every workspace suite but the server's, and the Ableton extension's non-SDK typecheck and unit tests),
+`server` (the server suite on Postgres 17), `dit` (the live `dit`-to-`server` integration script
+`apps/e2e/src/dit-integration.ts` using `dit` installed from `backshelf/dit` at `DIT_TAG` + `dit-projammr` from root
+`Cargo.toml`, and the live hub protocol conformance suite `apps/e2e/src/dit-conformance.ts` using `dit-conformance`
+from the same tag), `desktop-rust` (`apps/desktop` panel build,
 `cargo fmt --manifest-path Cargo.toml --all --check`, `cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings`, and `cargo test --manifest-path Cargo.toml --workspace` on Linux), `lint`, `format`,
 `typecheck` (including `enums.ts` drift and `knip`), and `audit`. All third-party actions across `.github/workflows/` and
 `.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
@@ -42,20 +45,18 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
 - `format`: `bun run format` then `git diff --exit-code`. The gate is that running the real formatter changes
   nothing, rather than a separate `prettier --check` pass: `turbo format` only reaches workspaces that declare
   the script, so a check over a different file set would miss exactly the drift it is there to catch.
-- `test-build`: a `postgres:17` service container, `ffmpeg` installed directly (no
-  PPA), then `bun run build` (first, because it writes `pkg/dsp.wasm`, which the server suite
-  needs and, running outside turbo, cannot build for itself), `bun run test:ci` (every suite but the server's, one
-  package at a time: each already runs `bun test --parallel` across the runner's cores and the Rust packages
-  compile, so side by side they starve each other), Ableton extension non-SDK typecheck and tests
-  (`extensions/ableton/src/`), the `static/{assets,images,analysis}` skeleton (`storeUpload`
-  writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, caching and
-  installing `dit` (`dit-cli`) and `dit-conformance` from `backshelf/dit` at `DIT_TAG` into `target/dit-bins/$DIT_TAG`,
-  a live `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e`
-  database with the pinned `dit` CLI + local `dit-projammr` binary), and the live `dit-conformance` hub protocol
-  conformance suite (`apps/e2e/src/dit-conformance.ts` against a fresh `projammr_dit_conformance` database with the
-  pinned `dit-conformance` binary). Needs
-  `DATABASE_URL` (built from the DB password secret), `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` (typegen imports
-  the Hono app, whose env module throws without them, and turbo runs `server#typegen` ahead of the build).
+- `build`: `bun run build`. Like `test` and `typecheck` it needs `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY`: turbo runs
+  `server#typegen` first, which imports the Hono app, whose env module throws without them.
+- `test`: `bun run test:ci` (one package at a time: each already runs `bun test --parallel` across the runner's cores and
+  the Rust packages compile, so side by side they starve each other; turbo builds what each needs), then the Ableton
+  extension's typecheck and tests (`extensions/ableton/src/`).
+- `server`: a `postgres:17` service container, `ffmpeg` installed directly (no PPA), `pkg/dsp.wasm` (the suite loads it
+  and runs outside turbo, so nothing else builds it), then the server's `bun run test`, which migrates databases of its
+  own (`testing.md`, **Server suite**).
+- `dit`: the same service, `ffmpeg` and wasm, the server built (`dist/server.js` is what the scripts start), the `static/{assets,images,analysis}` skeleton (`storeUpload` writes with
+  flag `wx` and never creates the directory), `dit` (`dit-cli`) and `dit-conformance` from `backshelf/dit` at `DIT_TAG`
+  cached in `target/dit-bins/$DIT_TAG`, then the integration check against a fresh `projammr_dit_e2e` database and the
+  conformance suite against a fresh `projammr_dit_conformance` one.
 - `desktop-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
   `apps/desktop` `bun run build`, then `cargo fmt --manifest-path Cargo.toml --all --check`,
   `cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings`, and
@@ -80,7 +81,7 @@ the 1.0 tag is what turns it on. With one it restores the dump into a `postgres:
 the container's own `pg_restore` (the runner's is 16 and refuses a dump written by 17), runs `bun run migrate` with
 `MIGRATE_BACKUP=0`, builds `@workspace/dsp`, and runs `bun run test:smoke` in `apps/server`: eight files from the
 parallel half of the server suite (auth, `/me`, projects, collections, tracks, track audios, comments, sessions) that
-sign up and read and write the core entities over HTTP. Same secrets and `ffmpeg`/`static/` setup as `test-build`.
+sign up and read and write the core entities over HTTP. Same secrets and `ffmpeg`/`static/` setup as `server`.
 
 Three secrets, generated once and never written to the repo: `CI_DB_PASSWORD`, `CI_BETTER_AUTH_SECRET`,
 `CI_NOTES_MASTER_KEY`. Each is set in both the Actions and the Dependabot secret stores, since a
@@ -140,7 +141,8 @@ calls `desktop-package.yml` with `release: true`. `smoke` pulls the pushed image
 tag's version; in parallel, `e2e` installs Playwright's Chromium and WebKit browsers, brings up a fresh stack from the
 same pushed images, and runs `bun run --cwd apps/e2e test:e2e` (the full Playwright + axe suite, uploading reports and
 traces on failure). `.github/workflows/e2e.yml` also exposes both `smoke` and Playwright + axe on `workflow_dispatch`
-(building from the checkout when `version` is empty, or pulling a GHCR tag). `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
+(building from the checkout when `version` is empty, or pulling a GHCR tag), and prints each failed test's page as text
+(`error-context.md`) into the log. `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
 `darwin-aarch64`, `windows-x86_64`, and `linux-x86_64` entry with each `.sig` text and asset URL) and `SHA256SUMS`,
 and creates the GitHub release as a draft (a rerun uploads over an existing release). `publish` runs last, after
 `smoke`, `e2e`, and `draft`: for a stable version it moves

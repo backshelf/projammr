@@ -2,9 +2,9 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { db } from "../../db/index.js";
 import { withProjectPolicyForTest } from "../../db/queries/project-policy.js";
-import { collections, collectionTracks } from "../../db/schema/collections.js";
+import { collections } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
-import { trackAudios, tracks } from "../../db/schema/tracks.js";
+import { tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 
 const suite = setupSuite("Collection");
@@ -80,6 +80,7 @@ describe("collections", () => {
             finishedTrackCount: number;
             lastSaveAt: string | null;
             lastActivityAt: string;
+            tracks: { id: number; status: { name: string } | null }[];
           }[];
         }
       ).rows;
@@ -98,6 +99,13 @@ describe("collections", () => {
         finishedTrackCount: 1,
         lastSaveAt: "2026-01-03T00:00:00.000Z",
         lastActivityAt: "2026-01-03T00:00:00.000Z",
+        // What a phone card's own tracks show.
+        tracks: expect.arrayContaining([
+          expect.objectContaining({
+            id: finished,
+            status: expect.objectContaining({ name: done.name }),
+          }),
+        ]),
       },
       { id: quiet, finishedTrackCount: 0, lastSaveAt: null },
     ]);
@@ -469,32 +477,6 @@ describe("collections", () => {
       await request("owner", `/collections/${collectionId}/status`)
     ).json();
     expect(status).toMatchObject({ trackCount: 2, completeTrackCount: 1 });
-  });
-
-  it("counts the tracks Play would queue, primary or not", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Half recorded");
-    const playable = async () =>
-      (
-        await (
-          await request("owner", `/collections/${collectionId}/status`)
-        ).json()
-      ).playableTrackCount;
-    expect(await playable()).toBe(0);
-
-    const silent = await mkTrack("Only an idea");
-    const recorded = await mkTrack("Recorded");
-    await mkPrimaryAudioWithLoudness(recorded, -9);
-    await db
-      .update(trackAudios)
-      .set({ isPrimary: false })
-      .where(eq(trackAudios.trackId, recorded));
-    await db.insert(collectionTracks).values([
-      { collectionId, trackId: silent },
-      { collectionId, trackId: recorded },
-    ]);
-
-    expect(await playable()).toBe(1);
   });
 
   it("archives and unarchives collections, leaving their tracks live", async () => {

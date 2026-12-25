@@ -55,10 +55,10 @@ import {
 } from "../../entities/project/queries.js";
 import {
   getTrackSessions,
+  trackSessionSchema,
   listTrackSchema,
   type ListTrack,
 } from "../../entities/track/queries.js";
-import { sessionSchema } from "../../db/schema/sessions.js";
 import type { EntityList, EntityModule } from "../../entities/types.js";
 import type { Actor } from "../actor.js";
 import {
@@ -320,7 +320,7 @@ function listTool(module: EntityModule & { list: EntityList }) {
     : "";
   const trackExtras = isTrack
     ? " Audit boolean filters: unlabeled, uncollected, hasNotes, hasLyrics, " +
-      "hasImage, hasAudio, hasSessions. Pass compact: true for slim rows."
+      "hasImage, hasAudio, hasSessions, openComments. Pass compact: true for slim rows."
     : "";
 
   return defineTool({
@@ -433,16 +433,16 @@ const listCollectionTracksTool = defineTool({
  * omitted unless `includeStructure: true` is passed so checking linked
  * sessions does not dump large DAW device trees into context.
  */
-const trackSessionListItemSchema = sessionSchema.extend({
-  structure: sessionSchema.shape.structure.optional(),
+const trackSessionListItemSchema = trackSessionSchema.extend({
+  structure: trackSessionSchema.shape.structure.optional(),
 });
 
 const listTrackSessionsTool = defineTool({
   name: "list_track_sessions",
   title: "List track sessions",
   description:
-    "Every session belonging to a track, main session first, then most " +
-    "recently updated. Omits DAW `structure` by default; pass " +
+    "Every session belonging to a track, main session first, then last " +
+    "saved, with its save stats. Omits DAW `structure` by default; pass " +
     "`includeStructure: true` or call `get_session` when you need it.",
   scope: "read",
   auth: {

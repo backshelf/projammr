@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { isProjectEmpty, stepsToShow } from "./setup";
+import type { ProjectToday } from "@workspace/api/api";
+import {
+  isProjectEmpty,
+  splitAfterNews,
+  stepsLead,
+  stepsToShow,
+} from "./setup";
 
 describe("stepsToShow", () => {
   const nothing = { hasAudio: false, hasSaves: false, hasCompany: false };
@@ -44,6 +50,55 @@ describe("stepsToShow", () => {
   });
 });
 
+describe("stepsLead", () => {
+  const worked = (count: number) => ({
+    recentWork: Array.from(
+      { length: count },
+      () => ({}) as ProjectToday["recentWork"][number]
+    ),
+  });
+
+  it("puts the steps first until the project is under way", () => {
+    expect(stepsLead({ empty: true, today: worked(0) })).toBe(true);
+    expect(stepsLead({ empty: false, today: worked(2) })).toBe(true);
+    expect(stepsLead({ empty: false, today: worked(3) })).toBe(false);
+    expect(stepsLead({ empty: false, today: { error: "down" } })).toBe(true);
+  });
+});
+
+describe("splitAfterNews", () => {
+  const list = (...ids: string[]) => ids.map((id) => ({ id, shown: true }));
+  const ids = (order: ReturnType<typeof list>) =>
+    splitAfterNews(order).map((part) => part.map(({ id }) => id));
+
+  it("cuts after what is new, wherever the viewer keeps it", () => {
+    expect(ids(list("new", "continue", "activity", "quiet"))).toEqual([
+      ["new", "continue", "activity"],
+      ["quiet"],
+    ]);
+    expect(ids(list("overview", "new", "quiet", "activity"))).toEqual([
+      ["overview", "new"],
+      ["quiet", "activity"],
+    ]);
+    expect(ids(list("quiet", "new"))).toEqual([["quiet", "new"], []]);
+  });
+
+  it("looks past hidden sections, and puts nothing first without any news", () => {
+    expect(
+      ids([
+        { id: "new", shown: true },
+        { id: "quiet", shown: false },
+        { id: "activity", shown: true },
+        { id: "tracks", shown: true },
+      ])
+    ).toEqual([["new", "activity"], ["tracks"]]);
+    expect(ids(list("overview", "tracks"))).toEqual([
+      [],
+      ["overview", "tracks"],
+    ]);
+  });
+});
+
 describe("isProjectEmpty", () => {
   const emptyCounts = {
     collections: [],
@@ -54,6 +109,7 @@ describe("isProjectEmpty", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     },
   };
 

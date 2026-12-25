@@ -133,7 +133,7 @@ describe("backfill model", () => {
     ).toBe("2 saves across 1 set in 1 project.");
   });
 
-  test("resolves track and session targets, keeping a matched session's track when choosing New session", () => {
+  test("resolves track and session targets, keeping a matched session's track when choosing New set", () => {
     const choices = {
       tracks: mother.chosen!.tracks,
       sessions: mother.chosen!.sessions,

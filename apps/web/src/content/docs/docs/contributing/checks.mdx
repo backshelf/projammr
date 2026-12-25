@@ -51,14 +51,14 @@ PostgreSQL server:
 
 ```bash
 cd apps/server
-bun run test                          # the whole suite
-bun test src/routes/notes.test.ts     # one file
-bun test -t "returns 403"             # tests whose name matches
+bun run test                                # the whole suite
+bun run test ./src/routes/notes.test.ts     # one file
+bun run test -t "returns 403"               # tests whose name matches
 ```
 
-It reads `DATABASE_URL` from `apps/server/.env`. Some of its tests create and drop databases of their own, so the
-role in that URL needs permission to create databases, and some run ffmpeg on real audio, so ffmpeg has to be
-installed. The suite calls the app in process and never listens on a port, so it can run while `bun run dev` is up.
+It reads `DATABASE_URL` from `apps/server/.env` to find the server, and leaves the database it names alone: each run
+migrates a database of its own, gives every test file a copy of it, and drops them all when it ends. The role in that
+URL needs permission to create databases. Some tests run ffmpeg on real audio, so ffmpeg has to be installed. The suite calls the app in process and never listens on a port, so it can run while `bun run dev` is up.
 
 ### Build
 
@@ -68,23 +68,27 @@ build also validates every link between docs pages and fails on a broken one.
 
 ## What CI runs
 
-In `.github/workflows/ci.yml`, every pull request, push to `master` and release tag runs all six jobs below. Release
+In `.github/workflows/ci.yml`, every pull request, push to `master`, `integration/**` or
+`claude/**`, manual run and release tag runs all nine jobs below. Release
 tags (`.github/workflows/release.yml`) additionally run the multi-arch Docker image build, the Docker Compose boot
 smoke check (`smoke`), the full Playwright + axe browser suite on Chromium and WebKit (`e2e`), and the macOS, Windows
 and Linux Projammr Desktop installers (`desktop-package.yml`).
 
 | Job            | When                        | What it runs                                                                                                                    |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `test-build`   | PRs, `master` & releases    | `bun run build`, `bun run test:ci`, Ableton extension tests, server suite on PostgreSQL 17, live `dit`↔`server` & `dit-conformance` |
-| `desktop-rust` | PRs, `master` & releases    | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
-| `lint`         | PRs, `master` & releases    | `bun run lint:ci` (`--max-warnings 0`), `bun run version:check`, and `bun run check:dit-pin`                                    |
-| `format`       | PRs, `master` & releases    | `bun run format`, then fails if any file changed                                                                                |
-| `typecheck`    | PRs, `master` & releases    | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |
-| `audit`        | PRs, `master` & releases    | `bun run audit`                                                                                                                 |
+| `build`        | Every run                   | `bun run build` |
+| `test`         | Every run                   | `bun run test:ci` (every suite but the server's) and the Ableton extension's tests |
+| `server`       | Every run                   | The server suite on PostgreSQL 17 |
+| `dit`          | Every run                   | Live `dit`↔`server` integration and `dit-conformance` |
+| `desktop-rust` | Every run                   | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
+| `lint`         | Every run                   | `bun run lint:ci` (`--max-warnings 0`), `bun run version:check`, and `bun run check:dit-pin`                                    |
+| `format`       | Every run                   | `bun run format`, then fails if any file changed                                                                                |
+| `typecheck`    | Every run                   | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |
+| `audit`        | Every run                   | `bun run audit`                                                                                                                 |
 
 <Aside>
   If `enums.ts` fails the `typecheck` job (or `apps/web/test/openapi.test.ts`
-  fails in `test-build`), a route or a database enum changed without the
+  fails in `test`), a route or a database enum changed without the
   generated files being committed. Run `bun run typegen` and commit what it
   writes.
 </Aside>

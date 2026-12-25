@@ -48,12 +48,18 @@ let assetsRes: { rows: unknown[]; rowCount: number } | ActionError = {
   rows: [],
   rowCount: 0,
 };
+const NO_PARTS = {
+  audioBytes: 0,
+  attachmentBytes: 0,
+  imageBytes: 0,
+  repositoryBytes: 0,
+};
 let storageRes: ProjectStorage | ActionError = {
   scopeKind: "project",
   scopeId: "42",
   usedBytes: 0,
   limitBytes: null,
-  repositoryBytes: 0,
+  parts: NO_PARTS,
 };
 let reposRes: Repo[] | ActionError = [];
 
@@ -113,12 +119,6 @@ mock.module("@/lib/server-data", () => ({
   cachedProjectRepos: async () => reposRes,
 }));
 
-mock.module("@/components/settings/ProjectRepos", () => ({
-  ProjectRepos: ({ repos }: { repos: Repo[] | ActionError }) =>
-    Array.isArray(repos) && repos.length > 0 ? (
-      <div data-testid="project-repos">repos:{repos.length}</div>
-    ) : null,
-}));
 mock.module("@/components/settings/DuplicateAudioAudit", () => ({
   DuplicateAudioAudit: () => <div data-testid="duplicate-audio-audit" />,
 }));
@@ -213,7 +213,7 @@ beforeEach(() => {
     scopeId: "42",
     usedBytes: 1024,
     limitBytes: null,
-    repositoryBytes: 0,
+    parts: NO_PARTS,
   };
   reposRes = [];
   refresh.mockClear();
@@ -224,7 +224,7 @@ afterEach(cleanup);
 describe("Project Settings panes read error handling", () => {
   it("renders ReadErrorState on ActionError across single-read panes and preserves valid empty arrays", async () => {
     statusesRes = serverError;
-    render(await StatusesPane.Content({ project, searchParams: {} }));
+    render(await StatusesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project statuses from the server."
     );
@@ -232,7 +232,7 @@ describe("Project Settings panes read error handling", () => {
     cleanup();
 
     statusesRes = [];
-    render(await StatusesPane.Content({ project, searchParams: {} }));
+    render(await StatusesPane({ project, searchParams: {} }));
     expect(screen.getByTestId("settings-statuses").textContent).toBe(
       "statuses:0"
     );
@@ -240,21 +240,21 @@ describe("Project Settings panes read error handling", () => {
     cleanup();
 
     labelsRes = serverError;
-    render(await LabelsPane.Content({ project, searchParams: {} }));
+    render(await LabelsPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project labels from the server."
     );
     cleanup();
 
     prioritiesRes = serverError;
-    render(await PrioritiesPane.Content({ project, searchParams: {} }));
+    render(await PrioritiesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load priority levels from the server."
     );
     cleanup();
 
     relationTypesRes = serverError;
-    render(await RelationTypesPane.Content({ project, searchParams: {} }));
+    render(await RelationTypesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load relation types from the server."
     );
@@ -264,7 +264,7 @@ describe("Project Settings panes read error handling", () => {
     trackFieldsRes = serverError;
     collectionFieldsRes = [];
 
-    render(await FieldsPane.Content({ project, searchParams: {} }));
+    render(await FieldsPane({ project, searchParams: {} }));
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -297,7 +297,7 @@ describe("Project Settings panes read error handling", () => {
     ];
     invitesRes = serverError;
 
-    render(await MembersPane.Content({ project, searchParams: {} }));
+    render(await MembersPane({ project, searchParams: {} }));
 
     expect(screen.getByText("Ada")).toBeTruthy();
     const alerts = screen.getAllByRole("alert");
@@ -315,40 +315,41 @@ describe("Project Settings panes read error handling", () => {
       scopeId: "42",
       usedBytes: 2048,
       limitBytes: null,
-      repositoryBytes: 0,
+      parts: NO_PARTS,
     };
 
-    render(await AssetsPane.Content({ project, searchParams: {} }));
+    render(await AssetsPane({ project, searchParams: {} }));
 
     expect(screen.getByText("STORAGE")).toBeTruthy();
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
-    expect(screen.queryByTestId("project-repos")).toBeNull();
     expect(screen.queryByTestId("assets-table")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project assets from the server."
     );
   });
 
-  it("renders ProjectRepos atomically with AssetsPane when repositories exist and omits it on error", async () => {
-    reposRes = [
-      {
-        id: 1,
-        name: "album-repo",
-        lastPushAt: "2026-06-01T00:00:00.000Z",
-        storage: { setBytes: 512, sampleBytes: 512, sharedBytes: 0 },
-      } as Repo,
-    ];
+  it("sums the repositories up in one link to their page, and leaves it out when they cannot be read", async () => {
+    reposRes = [{ id: 1, name: "album-repo" } as Repo];
+    storageRes = {
+      scopeKind: "project",
+      scopeId: "42",
+      usedBytes: 3072,
+      limitBytes: null,
+      parts: { ...NO_PARTS, audioBytes: 1024, repositoryBytes: 2048 },
+    };
 
-    render(await AssetsPane.Content({ project, searchParams: {} }));
-    expect(screen.getByTestId("project-repos").textContent).toBe("repos:1");
+    render(await AssetsPane({ project, searchParams: {} }));
+    const link = screen.getByRole("link", { name: /^1 repository 2/ });
+    expect(link.getAttribute("href")).toBe(`/project/${project.id}/repos`);
+    expect(screen.queryByText("album-repo")).toBeNull();
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
     expect(screen.getByTestId("assets-table")).toBeTruthy();
     cleanup();
 
     reposRes = serverError;
-    render(await AssetsPane.Content({ project, searchParams: {} }));
-    expect(screen.queryByTestId("project-repos")).toBeNull();
-    expect(screen.getByTestId("file-uploader")).toBeTruthy();
+    render(await AssetsPane({ project, searchParams: {} }));
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/^Repositories 2/)).toBeTruthy();
     expect(screen.getByTestId("assets-table")).toBeTruthy();
   });
 
@@ -357,7 +358,7 @@ describe("Project Settings panes read error handling", () => {
 
     let redirected: string | null = null;
     try {
-      await StatusesPane.Content({ project, searchParams: {} });
+      await StatusesPane({ project, searchParams: {} });
     } catch (error) {
       if (error instanceof RedirectError) redirected = error.url;
       else throw error;

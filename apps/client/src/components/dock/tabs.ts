@@ -78,7 +78,8 @@ export const TABS: Tab[] = [
     kind: "link",
     href: projectHref({ kind: "project" }),
     longPressHref: () => PROJECTS_HREF,
-    isActive: (ctx) => ctx.route?.kind === "project",
+    isActive: (ctx) =>
+      ctx.route?.kind === "project" || ctx.route?.kind === "feedback",
   },
   {
     id: "collections",
@@ -127,7 +128,8 @@ export const TABS: Tab[] = [
       ctx.route?.kind === "plugins" ||
       ctx.route?.kind === "samples" ||
       ctx.route?.kind === "repos" ||
-      ctx.route?.kind === "repo",
+      ctx.route?.kind === "repo" ||
+      ctx.route?.kind === "trash",
   },
 ];
 

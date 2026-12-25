@@ -88,10 +88,10 @@ upload until the limit is raised (in dit's settings or on your Projammr instance
 Every card offers four decisions:
 
 - **Add as version** (`Y`): checks whether the file's fingerprint is already on the server for this project, streams the
-  file from disk if not, and attaches it to the session's track as the next version — linked to the newest save at or
+  file from disk if not, and attaches it to the set's track as the next version — linked to the newest save at or
   before the bounce's timestamp. If the server is temporarily unreachable, the card moves to **Queued** and retries
-  automatically when the hub is back. If the session is not yet linked to a track in Projammr, the upload stays saved and
-  dit asks you to link the session to a track first.
+  automatically when the hub is back. If the set is not yet linked to a track in Projammr, the upload stays saved and
+  dit asks you to link the set to a track first.
 - **Not this set**: opens a picker listing the repository's other sets on the hub and uploads the bounce as a version of
   the set you pick.
 - **Not a bounce** (`N`): records the file's fingerprint (`dit:<size>:<sha256 of first and last 64 KiB>`) and syncs it to

@@ -26,7 +26,7 @@ use super::rules::{Candidate, Choice, Render, upload_choice};
 use super::upload::{AcceptOutcome, accept, limits, lookup, upload_cancellable};
 
 /// The sentence a proposal carries when its session has no track to become a version of.
-pub const NO_TRACK_MESSAGE: &str = "This session has no track yet";
+pub const NO_TRACK_MESSAGE: &str = "This set has no track yet";
 
 /// The sentence a proposal carries when none of its files fits the producer's size limit.
 pub const OVER_LIMIT_MESSAGE: &str = "Over your size limit";

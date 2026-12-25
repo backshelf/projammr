@@ -2,10 +2,13 @@ import { cn } from "@workspace/ui/lib/utils";
 
 export function VersionBadge({
   version,
+  side,
   active,
   className,
 }: {
   version?: number | null;
+  /** Its side of the comparison it is heard in. */
+  side?: "a" | "b" | null;
   /** Studio accent tint, for where the badge names the version in focus. */
   active?: boolean;
   className?: string;
@@ -19,6 +22,7 @@ export function VersionBadge({
         className
       )}
     >
+      {side ? `${side.toUpperCase()} ` : ""}
       {version == null ? "—" : `v${version}`}
     </span>
   );

@@ -83,6 +83,7 @@ export function SaveDiffCard({
   saves,
   daw,
   when,
+  changesHeading,
   actions,
   collapseUnchanged = false,
   skylineReadout = true,
@@ -111,6 +112,12 @@ export function SaveDiffCard({
    * pickers here, since they name the same two saves.
    */
   when?: ReactNode;
+  /**
+   * Heads the values that changed, for a card about the newer save: it shows
+   * the set, and its changes only when there are any. Without it the card is
+   * about the comparison, and says when the two saves are the same.
+   */
+  changesHeading?: string;
   /** Controls for the card, set at the right of its header. */
   actions?: ReactNode;
   /** Fold runs of unchanged tracks behind a disclosure, for a card no client filters. */
@@ -157,12 +164,22 @@ export function SaveDiffCard({
       {diff.structure && (
         <SetSkyline structure={diff.structure} readout={skylineReadout} />
       )}
-      <DiffReadouts readouts={diff.readouts} format={formats} />
-      {!diff.first && !diff.changed && !hasDeepChanges && (
-        <p className="text-small text-ink-soft">
-          Nothing recorded changed between these saves.
-        </p>
+      {changesHeading != null && diff.readouts.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <h3 className={cn(LABEL, "text-ink-soft")}>{changesHeading}</h3>
+          <DiffReadouts readouts={diff.readouts} format={formats} />
+        </section>
+      ) : (
+        <DiffReadouts readouts={diff.readouts} format={formats} />
       )}
+      {changesHeading == null &&
+        !diff.first &&
+        !diff.changed &&
+        !hasDeepChanges && (
+          <p className="text-small text-ink-soft">
+            No track, device, clip or setting changes between these saves.
+          </p>
+        )}
       {diff.structure && (
         <div>
           <div className="mb-1.5 flex items-baseline justify-between gap-3">

@@ -150,6 +150,34 @@ describe("createCommentStore", () => {
     expect(store.getSnapshot(key).comments[0]?.content).toBe("Fresh");
   });
 
+  it("reads an expired thread again at once while it is shown, and otherwise when next asked for", async () => {
+    let name = "First";
+    const list = mock(async () => [makeComment(1, name)]);
+    const backend = makeBackend(list, "project");
+    const store = createCommentStore();
+    const key = commentStoreKey(backend, 10);
+
+    await store.load(key, 10, backend);
+    name = "Second";
+    store.expire(key, 10, backend);
+    expect(list).toHaveBeenCalledTimes(1);
+    await store.load(key, 10, backend);
+    expect(store.getSnapshot(key).comments[0]?.content).toBe("Second");
+
+    const leave = store.subscribe(key, mock());
+    name = "Third";
+    store.expire(key, 10, backend);
+    expect(list).toHaveBeenCalledTimes(3);
+    await store.load(key, 10, backend);
+    expect(store.getSnapshot(key).comments[0]?.content).toBe("Third");
+
+    // Left, a thread may have moved on by the time somebody comes back to it.
+    leave();
+    name = "Fourth";
+    await store.load(key, 10, backend);
+    expect(store.getSnapshot(key).comments[0]?.content).toBe("Fourth");
+  });
+
   it("broadcasts updates to all subscribers for the same key and isolates other scopes", async () => {
     const projectListenerA = mock();
     const projectListenerB = mock();

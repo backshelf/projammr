@@ -4,35 +4,26 @@ import { CollapsibleSection } from "@workspace/ui/components/layout/collapsible-
 import { Rows } from "@workspace/ui/components/layout/rows";
 import { SETTINGS, type SettingKey } from "@workspace/settings";
 import type { ReactNode } from "react";
-import { GroupDescription, GroupHead } from "./GroupHead";
 import type { HubGroupEntry } from "./layout";
 import { SettingRow } from "./SettingRow";
+import type { HubRowRef } from "./types";
 
-/** The id a group's section carries, which a `/settings/<section>/<group>` URL scrolls to. */
+/** The id a group's rows carry, where focus goes once they are reset. */
 export const groupAnchor = (id: string) => `group-${id}`;
 
-/**
- * One group of a section: its head, with the section's action for it beside
- * the label, what it is for, and a row per setting, each anchored by its key.
- * An advanced group folds under its head, with a count of its rows and the
- * action still beside it, until it is opened — open from the start when the
- * URL names it (`opened`).
- */
-export function SettingGroupView({
-  group,
-  action,
-  opened = false,
+/** A line under a setting's row, by key. */
+type RowNotes = Partial<Record<SettingKey, ReactNode>>;
+
+function GroupRows({
+  rows,
   notes,
 }: {
-  group: HubGroupEntry;
-  action?: ReactNode;
-  opened?: boolean;
-  /** A line under a setting's row, by key. */
-  notes?: Partial<Record<SettingKey, ReactNode>>;
+  rows: readonly HubRowRef[];
+  notes?: RowNotes;
 }) {
-  const rows = (
+  return (
     <Rows>
-      {group.rows.map(({ key, scope }) => (
+      {rows.map(({ key, scope }) => (
         <SettingRow
           key={`${scope}:${key}`}
           definition={SETTINGS[key]}
@@ -43,32 +34,36 @@ export function SettingGroupView({
       ))}
     </Rows>
   );
+}
 
+/**
+ * The rows of a group's page, each anchored by its key. A group in parts folds
+ * each one under its head, with a count of its rows.
+ */
+export function SettingGroupView({
+  group,
+  notes,
+}: {
+  group: HubGroupEntry;
+  notes?: RowNotes;
+}) {
   return (
-    <section
-      id={groupAnchor(group.id)}
-      aria-label={group.label}
-      className="scroll-mt-(--gutter)"
-    >
-      {group.advanced ? (
-        <CollapsibleSection
-          label={group.label}
-          count={group.rows.length}
-          action={action}
-          defaultOpen={opened}
-        >
-          <GroupDescription>{group.description}</GroupDescription>
-          {rows}
-        </CollapsibleSection>
+    <section id={groupAnchor(group.id)} aria-label={group.label}>
+      {group.parts ? (
+        <div className="flex flex-col gap-5">
+          {group.parts.map((part) => (
+            <CollapsibleSection
+              key={part.id}
+              label={part.label}
+              count={part.rows.length}
+              defaultOpen={false}
+            >
+              <GroupRows rows={part.rows} notes={notes} />
+            </CollapsibleSection>
+          ))}
+        </div>
       ) : (
-        <>
-          <GroupHead
-            label={group.label}
-            description={group.description}
-            action={action}
-          />
-          {rows}
-        </>
+        <GroupRows rows={group.rows} notes={notes} />
       )}
     </section>
   );

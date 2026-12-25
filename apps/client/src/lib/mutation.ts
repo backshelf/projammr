@@ -17,6 +17,7 @@ export type InvalidationKey =
   | "route-coalesced"
   | "status-rollup"
   | "collection-tracks"
+  | "feedback"
   | "machines"
   | "notes"
   | "track-sessions";

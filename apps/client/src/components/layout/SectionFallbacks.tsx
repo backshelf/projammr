@@ -87,6 +87,16 @@ export function ActivityFeedFallback() {
   );
 }
 
+/** Holds space for the open `ActivityFeed` of a project's home. */
+export function OpenActivityFallback() {
+  return (
+    <section data-slot="open-activity-fallback" aria-hidden>
+      <SectionHeadFallback widthClass="w-20" />
+      <div className={cn("h-72 w-full", SURFACE)} />
+    </section>
+  );
+}
+
 /**
  * Holds space for `PluginInventory` and `SamplesInventory` (section head,
  * lede line, and compact patchbay surface) while inventory data streams in.

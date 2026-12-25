@@ -6,6 +6,8 @@ import {
   eq,
   inArray,
   isNotNull,
+  min,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -24,6 +26,7 @@ import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { groupBounces, preferredFirst } from "@workspace/media";
 import type { AudioExtension } from "@workspace/settings/groups/instance-limits";
 import { db, type Tx } from "../index.js";
+import { everyRowOf, includeTrash } from "../live-views.js";
 import {
   type Asset,
   assetWithContextSchema,
@@ -48,10 +51,7 @@ import {
 import { users } from "../schema/auth.js";
 import { images, type ImageScope } from "../schema/images.js";
 import { type Job } from "../schema/jobs.js";
-import {
-  sharelinkSnapshotTrackAudios,
-  sharelinks,
-} from "../schema/sharelinks.js";
+import { sharelinkSnapshotTrackAudios } from "../schema/sharelinks.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { entityModules } from "../../entities/index.js";
@@ -77,9 +77,10 @@ import {
 import {
   enqueueJob,
   findJob,
-  labelsBySubject,
+  subjectsById,
   registerJobHandler,
   type JobReporter,
+  type JobSubject,
 } from "./jobs.js";
 import {
   closeVersionGaps,
@@ -451,8 +452,12 @@ const sumSpectrogramBytes = (versions: { spectrogramBytes: number }[]) =>
 
 export async function deleteAsset(id: number) {
   return db.transaction(async (tx) => {
+    if ((await visibleAssetIds(tx, eq(assets.id, id))).length === 0) {
+      throw new HTTPException(404);
+    }
+    // A trashed track can hold the file too, and loses its version with it.
+    await includeTrash(tx);
     const versions = await lockDoomedVersions(tx, eq(assets.id, id));
-
     const [result] = await tx
       .delete(assets)
       .where(eq(assets.id, id))
@@ -532,7 +537,20 @@ export async function deleteAssetsInProject(
   return db.transaction((tx) => deleteAssetsWithin(tx, projectId, ids));
 }
 
-/** `deleteAssetsInProject` inside a transaction the caller already holds. */
+/** The ids of the assets `where` matches that are not out of sight in the trash. */
+async function visibleAssetIds(
+  tx: Tx,
+  where: SQL | undefined
+): Promise<number[]> {
+  const rows = await tx.select({ id: assets.id }).from(assets).where(where);
+  return rows.map((row) => row.id);
+}
+
+/**
+ * `deleteAssetsInProject` inside a transaction the caller already holds, which
+ * sees the trash from here on: a trashed track can hold one of the files too,
+ * and loses its version with it.
+ */
 async function deleteAssetsWithin(
   tx: Tx,
   projectId: number,
@@ -541,7 +559,15 @@ async function deleteAssetsWithin(
   if (ids.length === 0)
     return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
 
-  const doomed = and(eq(assets.projectId, projectId), inArray(assets.id, ids));
+  const visible = await visibleAssetIds(
+    tx,
+    and(eq(assets.projectId, projectId), inArray(assets.id, ids))
+  );
+  if (visible.length === 0)
+    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
+  await includeTrash(tx);
+
+  const doomed = inArray(assets.id, visible);
 
   // Read before the delete cascades the assets' track-audio rows away —
   // once they are gone, nothing else names the spectrogram PNGs they wrote,
@@ -694,7 +720,8 @@ const listed = ({ id, name, size }: DuplicateFile): DuplicateFile => ({
  * Each join counts on its own, so a copy that is a track's version is in use
  * even when the kept file is only attached to that track. A copy is commented
  * when a comment targets one of its versions, and shared when a snapshot share
- * link pins one of them: deleting it would cascade that version off the share.
+ * link pins one of them, turned off or not, since it can be turned back on:
+ * deleting it would cascade that version off the share.
  */
 async function reasonsToKeep(
   executor: Pick<typeof db, "execute">,
@@ -710,7 +737,7 @@ async function reasonsToKeep(
         select ${source}::int as source,
           ${join.entityColumn} as entity_id,
           ${join.assetColumn} as asset_id
-        from ${join.table}
+        from ${everyRowOf(join.table)}
         where ${join.assetColumn} in (
           select copy_id from pair union all select kept_id from pair
         )`
@@ -748,19 +775,16 @@ async function reasonsToKeep(
               )
           ) then 'in-use'
           when exists (
-            select 1 from ${trackAudios}
-            join ${comments}
+            select 1 from ${everyRowOf(trackAudios)}
+            join ${everyRowOf(comments)}
               on ${comments.targetId} = ${trackAudios.id}
               and ${eq(comments.targetType, "track_audio")}
             where ${trackAudios.assetId} = pair.copy_id
           ) then 'commented'
           when exists (
-            select 1 from ${trackAudios}
-            join ${sharelinkSnapshotTrackAudios}
+            select 1 from ${everyRowOf(trackAudios)}
+            join ${everyRowOf(sharelinkSnapshotTrackAudios)}
               on ${sharelinkSnapshotTrackAudios.trackAudioId} = ${trackAudios.id}
-            join ${sharelinks}
-              on ${sharelinks.id} = ${sharelinkSnapshotTrackAudios.sharelinkId}
-              and ${sharelinks.revokedAt} is null
             where ${trackAudios.assetId} = pair.copy_id
           ) then 'shared'
         end as reason
@@ -1104,12 +1128,24 @@ export async function enqueueAssetConversion(
   });
 }
 
-async function assetNames(ids: number[]): Promise<Map<number, string>> {
+/** Each asset's name, and the track it is a version of, by asset id. */
+async function assetSubjects(ids: number[]): Promise<Map<number, JobSubject>> {
   const rows = await db
-    .select({ id: assets.id, name: assets.name })
+    .select({
+      id: assets.id,
+      label: assets.name,
+      trackId: min(trackAudios.trackId),
+    })
     .from(assets)
-    .where(inArray(assets.id, ids));
-  return new Map(rows.map((asset) => [asset.id, asset.name]));
+    .leftJoin(trackAudios, eq(trackAudios.assetId, assets.id))
+    .where(inArray(assets.id, ids))
+    .groupBy(assets.id, assets.name);
+  return new Map(
+    rows.map(({ id, label, trackId }) => [
+      id,
+      { label, trackId: trackId ?? undefined },
+    ])
+  );
 }
 
 // A conversion is only ever requested on demand — there is no persistent
@@ -1138,6 +1174,6 @@ registerJobHandler(
   {
     label: "Converting",
     steps: [{ key: "encode", label: "Converting", weight: 1 }],
-    subjectLabels: labelsBySubject(assetNames),
+    subjects: subjectsById(assetSubjects),
   }
 );

@@ -1,6 +1,7 @@
 "use client";
 
 import { NOW_PLAYING_SCOPE } from "@/components/commands/define";
+import { TRACK_AUDIO_SCOPE } from "@/components/commands/lab";
 import { useCommandScope } from "@/components/commands/provider";
 import { ArtField } from "@/components/music-player/ArtField";
 import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
@@ -12,21 +13,28 @@ import { ownerRoute } from "@/components/music-player/owners";
 import {
   useAnalyser,
   useAnalysis,
+  useCompare,
   useCurrentArt,
   useCurrentTrack,
+  useHeardOffset,
+  useHeardTrack,
   useIsPlaying,
   useLabAltering,
   useLoadError,
   usePlayerActions,
   usePlayerPrefs,
+  useQueueOrigin,
   useRouted,
   useRoutedNotice,
   useUpcoming,
   useVolumeControllable,
   type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
+import { marksOnPlayerClock } from "@/components/music-player/audible-side";
+import { LabStrip } from "@/components/music-player/LabStrip";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
 import { KeyboardMiniBar } from "@/components/music-player/KeyboardMiniBar";
+import { QueueEmpty } from "@/components/music-player/QueueEmpty";
 import { useKeyboardOpen } from "@/components/music-player/use-keyboard-open";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
@@ -50,6 +58,7 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
+import { CompareSwitch } from "@/components/track-audio/CompareSwitch";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute, IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
@@ -80,7 +89,7 @@ import type { TrackAudioWithAsset } from "@workspace/api/api";
 import dynamic from "next/dynamic";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { useVersionSwitch } from "@/components/track-audio/use-version-switch";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 
 // The sortable list pulls in dnd-kit, which the view would otherwise carry for
 // a pane most sessions never flip to.
@@ -113,7 +122,8 @@ const SHEET =
 const CONTENT = cn(
   "relative z-1 mx-auto flex min-h-0 w-full flex-1 flex-col gap-3 pb-4",
   "pr-[max(var(--gutter),env(safe-area-inset-right))] pl-[max(var(--gutter),env(safe-area-inset-left))]",
-  "md:max-w-xl md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pl-[max(1.25rem,env(safe-area-inset-left))] lg:max-w-4xl"
+  "md:max-w-xl md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pl-[max(1.25rem,env(safe-area-inset-left))] lg:max-w-4xl",
+  "short:max-w-4xl"
 );
 
 /** Studio hairline pill shared across the sheet header action and mode bar. */
@@ -137,6 +147,11 @@ const ownerHref = (track: MusicPlayerTrack | null) => {
 const COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
 
 /** The artwork at full studio sleeve scale, or the recessed mark panel when bare. */
+/**
+ * The cover as the largest square its grid row leaves room for, so a short
+ * screen shrinks the artwork instead of running it under its neighbours. From
+ * `lg` it is as wide as its column.
+ */
 function Cover({ cover }: { cover: string | undefined }) {
   const url = imageUrl(cover, 1024);
   const smallUrl = imageUrl(cover, 256);
@@ -151,37 +166,55 @@ function Cover({ cover }: { cover: string | undefined }) {
 
   return (
     <div
+      data-slot={"now-playing-cover"}
       className={
-        "mx-auto aspect-square w-full max-w-[40dvh] shrink-0 md:max-w-[25rem] lg:max-w-none"
+        "@container-size grid size-full place-items-center lg:[container-type:normal] short:[container-type:size]"
       }
     >
-      {url ? (
-        <CoverMorph active={isPhone && coverInSheet}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            srcSet={srcSet}
-            sizes={srcSet ? "(max-width: 767px) 40dvh, 400px" : undefined}
-            decoding={"async"}
-            alt={""}
-            className={cn(
-              "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",
-              isPhone && !coverInSheet && "invisible"
-            )}
-          />
-        </CoverMorph>
-      ) : (
-        <div
-          className={
-            "grid size-full place-items-center rounded-md border border-rule bg-paper-sunk/80"
-          }
-        >
-          <span className={"text-title opacity-25"} aria-hidden>
-            <Logo />
-          </span>
-        </div>
-      )}
+      <div
+        className={
+          "aspect-square w-[min(100cqw,100cqh)] lg:w-full short:w-[min(100cqw,100cqh)]"
+        }
+      >
+        {url ? (
+          <CoverMorph active={isPhone && coverInSheet}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={url}
+              srcSet={srcSet}
+              sizes={srcSet ? "(max-width: 767px) 40dvh, 400px" : undefined}
+              decoding={"async"}
+              alt={""}
+              className={cn(
+                "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",
+                isPhone && !coverInSheet && "invisible"
+              )}
+            />
+          </CoverMorph>
+        ) : (
+          <div
+            className={
+              "grid size-full place-items-center rounded-md border border-rule bg-paper-sunk/80"
+            }
+          >
+            <span className={"text-title opacity-25"} aria-hidden>
+              <Logo />
+            </span>
+          </div>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** The playing version by name, or both and which is heard while comparing. */
+function PlayingVersion({ version }: { version: number }) {
+  const compare = useCompare();
+  const loaded = useCurrentTrack();
+  return compare?.phase === "ready" ? (
+    <CompareSwitch comparing={compare} version={loaded?.trackAudio?.version} />
+  ) : (
+    <VersionBadge version={version} active />
   );
 }
 
@@ -224,7 +257,7 @@ function Identity({
       {(current.trackAudio || byline) && (
         <div className={"mt-2 flex flex-wrap items-center gap-x-2 gap-y-1"}>
           {current.trackAudio && (
-            <VersionBadge version={current.trackAudio.version} active />
+            <PlayingVersion version={current.trackAudio.version} />
           )}
           {byline && (
             <span
@@ -329,9 +362,13 @@ function PlayerPane({
 }) {
   return (
     <div
+      data-slot={"now-playing-pane"}
       className={cn(
-        "grid min-h-0 flex-1 grid-cols-1 content-center gap-4",
-        "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10"
+        // The negative margin gives the cover's shadow room inside the scroller.
+        "-mx-3 grid min-h-0 flex-1 grid-cols-1 content-center-safe gap-4 overflow-y-auto overscroll-contain px-3",
+        "grid-rows-[minmax(7rem,min(25rem,100vw))_auto]",
+        "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:grid-rows-[auto] lg:items-center lg:gap-10",
+        "short:grid-cols-1 short:grid-rows-[minmax(7rem,25rem)_auto] short:gap-3"
       )}
     >
       <Cover cover={current?.cover} />
@@ -343,7 +380,11 @@ function PlayerPane({
             onNavigate={onNavigate}
             bare={bare}
           />
-          <div className={"flex flex-col gap-4 border-t border-rule pt-4"}>
+          <div
+            className={
+              "flex flex-col gap-4 border-t border-rule pt-4 short:hidden phone:[@media(height<50rem)]:hidden"
+            }
+          >
             <PlayingLoudness current={current} bare={bare} />
             <PlayingSpectrum current={current} bare={bare} />
           </div>
@@ -357,7 +398,7 @@ function PlayerPane({
 
 function QueueView({ current }: { current: MusicPlayerTrack | null }) {
   const upcoming = useUpcoming();
-  const { clear } = usePlayerActions();
+  const { clearUpcoming } = usePlayerActions();
 
   return (
     <div
@@ -372,8 +413,8 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
         <Button
           variant={"ghost"}
           size={"sm"}
-          onClick={clear}
-          disabled={!current && upcoming.length === 0}
+          onClick={clearUpcoming}
+          disabled={upcoming.length === 0}
         >
           Clear
         </Button>
@@ -392,11 +433,7 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
               <QueueList size={"full"} />
             </div>
           ) : (
-            <p
-              className={"py-8 text-center font-mono text-micro text-ink-faint"}
-            >
-              {current ? "Nothing queued after this track" : "Nothing queued"}
-            </p>
+            <QueueEmpty className={"px-3 py-8"} />
           )}
         </div>
       </div>
@@ -409,6 +446,9 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
  * percentage readout on the left, labelled mode pills (`Comments`, `Lab`,
  * `Up next`, `vN`) and playback overflow on the right.
  */
+/** A pill's word, dropped on a phone on its side: there the row has to fit one line to stay on the screen. */
+const PILL_WORD = "short:hidden";
+
 function SecondaryRow({
   current,
   audios,
@@ -472,7 +512,7 @@ function SecondaryRow({
               <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
             )}
             <Message aria-hidden />
-            <span>Comments</span>
+            <span className={PILL_WORD}>Comments</span>
             {commentCount > 0 && (
               <span className={"text-art tabular-nums"}>{commentCount}</span>
             )}
@@ -490,7 +530,7 @@ function SecondaryRow({
             <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
           )}
           <Sliders aria-hidden />
-          <span>Lab</span>
+          <span className={PILL_WORD}>Lab</span>
         </button>
 
         <button
@@ -504,7 +544,7 @@ function SecondaryRow({
             <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
           )}
           <Playlist aria-hidden />
-          <span>Up next</span>
+          <span className={PILL_WORD}>Up next</span>
           {upcoming.length > 0 && (
             <span className={"text-ink-faint tabular-nums"}>
               {upcoming.length}
@@ -552,6 +592,10 @@ function RoutedNotice() {
 
 function NowPlayingScope({ open }: { open: boolean }) {
   useCommandScope(NOW_PLAYING_SCOPE, undefined, open);
+  // A comparison outlives the track page that started it, and `v` with it.
+  const comparing = useCompare();
+  const surface = useMemo(() => ({ comparing }), [comparing]);
+  useCommandScope(TRACK_AUDIO_SCOPE, surface, open && comparing !== null);
   return null;
 }
 
@@ -596,7 +640,12 @@ const VIEW_SUFFIX: Partial<
 
 export default function NowPlaying() {
   const { open, setOpen, view, fromCover } = useNowPlaying();
-  const current = useCurrentTrack();
+  // What the sheet names and measures is what is heard; the queue, the Lab
+  // and the file that failed to load are the loaded track's.
+  const loaded = useCurrentTrack();
+  const current = useHeardTrack();
+  const heardOffset = useHeardOffset();
+  const origin = useQueueOrigin();
   const art = useCurrentArt();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
@@ -611,13 +660,12 @@ export default function NowPlaying() {
   const href = ownerHref(current);
   const failed =
     loadError !== null &&
-    current !== null &&
-    loadError.assetId === current.asset.id;
+    loaded !== null &&
+    loadError.assetId === loaded.asset.id;
 
-  const heading =
-    current?.collectionId != null && current.album
-      ? `Playing from ${current.album}`
-      : "Now playing";
+  // Only a queue played from a collection carries on through it, so only that
+  // says so: a track played on its own just knows which one it is on.
+  const heading = origin?.name ? `Playing from ${origin.name}` : "Now playing";
   const viewSuffix = VIEW_SUFFIX[view];
 
   const commentsAvailable =
@@ -702,9 +750,6 @@ export default function NowPlaying() {
                   "flex min-w-0 items-center gap-1.5 truncate text-ink"
                 )}
               >
-                <span aria-hidden className={"text-art"}>
-                  +
-                </span>
                 <span className={"min-w-0 truncate"}>{heading}</span>
                 {viewSuffix && (
                   <span
@@ -728,74 +773,91 @@ export default function NowPlaying() {
             )}
           </header>
 
-          <AnimatePresence mode={"wait"} initial={false}>
-            <m.div
-              key={view}
-              variants={OPTICAL}
-              initial={"hidden"}
-              animate={"shown"}
-              exit={{ opacity: 0, transition: LEAVE.quick }}
-              className={"flex min-h-0 flex-1 flex-col"}
-            >
-              {view === "queue" ? (
-                <QueueView current={current} />
-              ) : view === "lab" ? (
-                <LabView current={current} audios={versionAudios} />
-              ) : view === "comments" &&
-                commentsAvailable &&
-                current?.trackAudio ? (
-                <NowPlayingComments
-                  current={{ ...current, trackAudio: current.trackAudio }}
-                  thread={thread}
-                  compactKeyboard={compactKeyboard}
-                  stampActionRef={stampActionRef}
-                />
-              ) : (
-                <PlayerPane
-                  current={current}
-                  href={href}
-                  onNavigate={close}
-                  bare={bare}
-                />
-              )}
-            </m.div>
-          </AnimatePresence>
-
-          {!compactKeyboard && (
-            <>
-              <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
-                {failed ? (
-                  <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
+          <div
+            className={
+              "flex min-h-0 flex-1 flex-col gap-3 short:flex-row short:gap-8"
+            }
+          >
+            <AnimatePresence mode={"wait"} initial={false}>
+              <m.div
+                key={view}
+                variants={OPTICAL}
+                initial={"hidden"}
+                animate={"shown"}
+                exit={{ opacity: 0, transition: LEAVE.quick }}
+                className={"flex min-h-0 min-w-0 flex-1 flex-col"}
+              >
+                {view === "queue" ? (
+                  <QueueView current={current} />
+                ) : view === "lab" ? (
+                  <LabView current={loaded} audios={versionAudios} />
+                ) : view === "comments" &&
+                  commentsAvailable &&
+                  current?.trackAudio ? (
+                  <NowPlayingComments
+                    current={{ ...current, trackAudio: current.trackAudio }}
+                    thread={thread}
+                    compactKeyboard={compactKeyboard}
+                    stampActionRef={stampActionRef}
+                  />
                 ) : (
-                  <Scrub
-                    size={"full"}
-                    marks={commentsAvailable ? thread.commentMarks : undefined}
+                  <PlayerPane
+                    current={current}
+                    href={href}
+                    onNavigate={close}
+                    bare={bare}
                   />
                 )}
-              </div>
+              </m.div>
+            </AnimatePresence>
 
+            {!compactKeyboard && (
               <div
                 className={
-                  "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
+                  "flex shrink-0 flex-col gap-3 short:min-w-0 short:flex-1 short:justify-center-safe short:overflow-y-auto"
                 }
               >
-                <Transport size={"full"} />
+                {view !== "lab" && <LabStrip className={"mt-1 -mb-1"} />}
+                <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
+                  {failed ? (
+                    <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
+                  ) : (
+                    <Scrub
+                      size={"full"}
+                      marks={
+                        commentsAvailable
+                          ? marksOnPlayerClock(thread.commentMarks, heardOffset)
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
+
+                <div
+                  className={
+                    "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
+                  }
+                >
+                  <Transport size={"full"} />
+                </div>
+
+                <RoutedNotice />
+
+                <SecondaryRow
+                  current={current}
+                  audios={versionAudios}
+                  available={versionsAvailable}
+                  commentsAvailable={commentsAvailable}
+                  commentCount={
+                    !thread.loading && !thread.error
+                      ? thread.comments.length
+                      : 0
+                  }
+                  onSelectVersion={selectVersion}
+                />
               </div>
-
-              <RoutedNotice />
-
-              <SecondaryRow
-                current={current}
-                audios={versionAudios}
-                available={versionsAvailable}
-                commentsAvailable={commentsAvailable}
-                commentCount={
-                  !thread.loading && !thread.error ? thread.comments.length : 0
-                }
-                onSelectVersion={selectVersion}
-              />
-            </>
-          )}
+            )}
+          </div>
         </div>
         {compactKeyboard && (
           <KeyboardMiniBar

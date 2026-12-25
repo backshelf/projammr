@@ -252,6 +252,33 @@ afterEach(() => {
 });
 
 describe("Constellation", () => {
+  it("names every node of a small web at rest, and leaves a large one to the grid", () => {
+    renderWeb();
+    const named = () => {
+      const { graph } = containerProps.at(-1)! as unknown as {
+        graph: {
+          mapNodes<T>(read: (key: string, data: object) => T): T[];
+        };
+      };
+      return new Set(
+        graph.mapNodes(
+          (_, data) => (data as { forceLabel: boolean }).forceLabel
+        )
+      );
+    };
+    expect([...named()]).toEqual([true]);
+    cleanup();
+
+    const nodes = Array.from({ length: 60 }, (_, n) => ({
+      ...DATA.nodes[0]!,
+      id: `set-${n}`,
+    }));
+    render(
+      <Constellation data={{ key: "large", nodes, edges: [] }} label="x" />
+    );
+    expect([...named()]).toEqual([false]);
+  });
+
   it("controls camera via buttons, keyboard shortcuts, and respects reduced motion", () => {
     const { getByRole, canvas } = renderWeb();
 
@@ -380,7 +407,7 @@ describe("Constellation", () => {
   it("guards single-finger page scroll on coarse pointers until tapped and releases on Done or outside tap", async () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

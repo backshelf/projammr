@@ -76,7 +76,7 @@
   }
 }
 
-@media (width < 768px) {
+@variant phone {
   .masthead__art {
     --art-blur: 24px;
     --art-sat-mid: 2;
@@ -287,7 +287,7 @@
    ambient motion. The wash keeps its key light and drops the second lobe
    rather than both: at this viewport the two lobes mostly overlap, so the
    second one is redundant weight on a masked, full-viewport layer. */
-@media (width < 768px) {
+@variant phone {
   .masthead__field,
   .wash__lobe--deep,
   .wash::after,

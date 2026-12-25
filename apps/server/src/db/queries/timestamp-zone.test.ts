@@ -15,7 +15,7 @@ import {
 import { setupSuite } from "../../test/fixtures.js";
 import { db } from "../index.js";
 import { activity } from "../schema/activity.js";
-import { authSessions } from "../schema/auth.js";
+import { users } from "../schema/auth.js";
 import { sessions } from "../schema/sessions.js";
 import { saves } from "../schema/saves.js";
 import { sessionSamples } from "../schema/session-samples.js";
@@ -84,9 +84,9 @@ describe("timestamps read through raw sql", () => {
   it("reads an account's lastSeenAt as the stored instant", async () => {
     const { owner } = await throwawayProject("ZoneSeen");
     await db
-      .update(authSessions)
-      .set({ updatedAt: STORED })
-      .where(eq(authSessions.userId, owner.userId));
+      .update(users)
+      .set({ lastSeenAt: STORED })
+      .where(eq(users.id, owner.userId));
 
     const account = await getInstanceUser(owner.userId);
 

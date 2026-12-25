@@ -25,7 +25,9 @@ const session = (id: number, name: string): SessionSummary => ({
   id,
   name,
   daw: "ableton",
+  dawName: null,
   trackId: null,
+  trackTitle: null,
   main: false,
   updatedAt: "2026-09-01T00:00:00.000Z",
   archived: false,
@@ -226,7 +228,7 @@ describe("PluginRows", () => {
     expect(row.className).toContain("phone:items-stretch");
 
     const setsCount = screen.getAllByText("2 sets")[0]!;
-    const tracksCount = screen.getAllByText("3 tracks")[0]!;
+    const tracksCount = screen.getAllByText("3 set tracks")[0]!;
     expect(setsCount.className).toContain("phone:w-auto");
     expect(setsCount.className).toContain("phone:text-left");
     expect(tracksCount.className).toContain("phone:w-auto");

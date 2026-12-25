@@ -1,6 +1,7 @@
 import { hrefFromParsedRoute } from "@/lib/utils";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import type { Formatters } from "@workspace/ui/lib/formatters";
+import { isWrittenMessage } from "@workspace/ui/lib/commit-log";
 
 /**
  * What a version row reads off a track audio: how loud it is and when the file
@@ -93,12 +94,6 @@ export function commentsLost({
 
 type BouncedFrom = NonNullable<TrackAudioWithAsset["bouncedFrom"]>;
 
-/** Commit messages nobody wrote: what bringing a set into dit leaves behind. */
-const AUTOMATIC_MESSAGES: ReadonlySet<string> = new Set([
-  "Brought into dit",
-  "Initial commit",
-]);
-
 /**
  * Where a version was bounced from: "from Coast Road.als", with the commit's
  * message when a person wrote one. Null for a version no set recorded.
@@ -108,7 +103,7 @@ export function fromSetLabel(
 ): string | null {
   if (!bouncedFrom) return null;
   const message = bouncedFrom.commit?.message;
-  return message && !AUTOMATIC_MESSAGES.has(message)
+  return message && isWrittenMessage(message)
     ? `from ${bouncedFrom.sessionName}, '${message}'`
     : `from ${bouncedFrom.sessionName}`;
 }

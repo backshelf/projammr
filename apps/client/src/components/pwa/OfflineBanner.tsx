@@ -30,7 +30,7 @@ export function OfflineBanner() {
         "border-b border-rule bg-paper-sunk pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-2 pl-[calc(var(--gutter)+env(safe-area-inset-left))] text-center text-ink-soft"
       )}
     >
-      Offline · changes wait for a connection
+      Offline · pages and changes wait for a connection
     </div>
   ) : null;
 }

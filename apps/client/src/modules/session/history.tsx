@@ -6,6 +6,7 @@ import {
   getSessionSaves,
 } from "@/actions/sessions";
 import { CompareControls } from "@/components/session/CompareControls";
+import { ComparingSection } from "@/components/session/ComparingSection";
 import { restoreHolderOfSession } from "@/components/session/open-in-daw";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@workspace/ui/lib/commit-log";
 import { stampOf } from "@workspace/ui/components/session-structure/save-diff-card";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { dawLabel } from "@/lib/daw";
 import { artVarsFromArtwork } from "@/lib/art";
 import {
   cachedCollection,
@@ -46,7 +48,6 @@ import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { PAGE } from "@workspace/ui/lib/shell";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
-import { redirect } from "next/navigation";
 
 /** The saves the page loads: the ruler and the compare pickers read them. */
 const SAVES_LIMIT = 500;
@@ -71,32 +72,11 @@ export default async function SessionHistoryPage({
   sessionId: number;
   searchParams: RouteSearchParams;
 }) {
-  const standalone = searchParam(searchParams.standalone) === "1";
   const initialSession = loadedInProject(
     await cachedSession(sessionId),
     projectId,
     { collectionId, trackId }
   );
-  if (initialSession.trackId != null && !standalone) {
-    const targetTrackHref = hrefFromParsedRoute(
-      {
-        kind: "track",
-        trackId: initialSession.trackId,
-        collectionId:
-          collectionId ?? initialSession.track?.collections?.[0]?.id,
-      },
-      projectId
-    );
-    const qs = new URLSearchParams({
-      studio: "history",
-      session: String(sessionId),
-    });
-    for (const key of ["from", "to", "checkpoints", "branch"] as const) {
-      const val = searchParam(searchParams[key]);
-      if (val != null) qs.set(key, val);
-    }
-    redirect(`${targetTrackHref}?${qs.toString()}`);
-  }
 
   // "Older commits" asks for the most the page ever shows; anything else is the first thirty.
   const commitLimit =
@@ -299,7 +279,7 @@ export default async function SessionHistoryPage({
           <SectionHead>BRANCHES</SectionHead>
           <ReadErrorState
             variant="compact"
-            title="Couldn't load session branches."
+            title="Couldn't load set branches."
             detail="Retry when your connection stabilizes."
           />
         </section>
@@ -323,8 +303,10 @@ export default async function SessionHistoryPage({
       {toSave && compareDiff && (
         // Lit by the session's own artwork, as the session page is, so the
         // additions read in its colour.
-        <div style={artVarsFromArtwork(session.artwork)}>
-          <SectionHead>COMPARING</SectionHead>
+        <ComparingSection
+          compareKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
+          style={artVarsFromArtwork(session.artwork)}
+        >
           <SessionSaveDiffCard
             sessionId={sessionId}
             fromRef={deepDiffRefs?.from ?? null}
@@ -334,12 +316,7 @@ export default async function SessionHistoryPage({
               before: comparable && fromSave ? stampOf(fromSave) : null,
               after: stampOf(toSave),
             }}
-            daw={
-              compareDiff.dawVersion ??
-              toSave.dawVersion ??
-              session.dawName ??
-              session.daw
-            }
+            daw={dawLabel(session, compareDiff.dawVersion ?? toSave.dawVersion)}
             asOf={renderedAt}
             controlsKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
             defaultMode="changes"
@@ -351,7 +328,7 @@ export default async function SessionHistoryPage({
               />
             }
           />
-        </div>
+        </ComparingSection>
       )}
       {(history.saves > 0 || historyError != null) && (
         <section>
@@ -359,7 +336,7 @@ export default async function SessionHistoryPage({
           {historyError != null ? (
             <ReadErrorState
               variant="compact"
-              title="Couldn't load session history."
+              title="Couldn't load set history."
               detail={historyError}
             />
           ) : commits.length === 0 ? (

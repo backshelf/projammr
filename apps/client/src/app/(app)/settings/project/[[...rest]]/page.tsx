@@ -1,11 +1,13 @@
-import { HubPage, type HubNotice } from "@/components/settings-hub/HubPage";
+import {
+  hubMetadata,
+  HubPage,
+  type HubNotice,
+} from "@/components/settings-hub/HubPage";
 import { parseId } from "@/lib/route-pattern";
 import { cachedShellData } from "@/lib/server-data";
 import { settingsHref } from "@/lib/settings/href";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-
-export const metadata: Metadata = { title: "Project settings" };
 
 type Props = {
   params: Promise<{ rest?: string[] }>;
@@ -13,6 +15,20 @@ type Props = {
 };
 
 const NO_PROJECT: HubNotice = "no-project";
+
+/** The project and the group or pane a path names; a malformed one is a 404. */
+function placeOf([id, entry, ...deeper]: string[]) {
+  const projectId = parseId(id);
+  if (projectId === null || deeper.length > 0) notFound();
+  return { section: "project", projectId, entry } as const;
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { rest } = await params;
+  return rest === undefined
+    ? { title: "Project settings" }
+    : hubMetadata(placeOf(rest));
+}
 
 /**
  * `/settings/project/<id>[/<group-or-pane>]`. Bare `/settings/project` goes on
@@ -31,16 +47,5 @@ export default async function Page({ params, searchParams }: Props) {
     );
   }
 
-  const [id, entry, ...deeper] = rest;
-  const projectId = parseId(id);
-  if (projectId === null || deeper.length > 0) notFound();
-
-  return (
-    <HubPage
-      section="project"
-      projectId={projectId}
-      entry={entry}
-      searchParams={query}
-    />
-  );
+  return <HubPage {...placeOf(rest)} searchParams={query} />;
 }

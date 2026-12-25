@@ -7,6 +7,8 @@ const getMe = mock();
 mock.module("@/actions/me", () => ({
   getMe,
   getMyProjects: mock(),
+  getMyHeatmap: mock(),
+  getMyApps: mock(),
 }));
 
 class NotFoundError extends Error {}

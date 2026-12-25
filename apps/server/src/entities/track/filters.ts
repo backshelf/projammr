@@ -73,6 +73,9 @@ export const trackFilterSchema = z.object({
   hasAudio: boolFilterParam.describe(
     "When true, tracks with at least one audio version; when false, tracks with none."
   ),
+  openComments: boolFilterParam.describe(
+    "When true, tracks with a comment nobody has resolved, on the song or any version; when false, tracks with none."
+  ),
 });
 
 /**

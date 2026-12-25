@@ -1,9 +1,11 @@
 import { getSampleSessions } from "@/actions/projects";
+import { AppLink } from "@/components/navigation/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { SampleRows } from "@/components/inventory/SampleRows";
 import { cachedSamplesGraph, cachedSamplesWeb } from "@/lib/inventory-data";
 import { GetDitLink } from "@/components/dit/GetDitLink";
+import { inventoryMapOpen } from "@/lib/inventory-map";
 import { loaded } from "@/lib/loaded";
 import { samplesPageHref, type SamplesShow } from "@/lib/samples-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -21,6 +23,13 @@ const SHOW_TABS: { value: SamplesShow; label: string }[] = [
   { value: "all", label: "All" },
   { value: "missing", label: "Missing" },
 ];
+
+/** What the map's marks stand for on this page. */
+const MAP_KEY = {
+  item: "sample",
+  caption: "Sets joined to the samples they share.",
+  note: "Amber: Live can't find it.",
+};
 
 const showParam = (
   value: string | string[] | undefined,
@@ -47,19 +56,40 @@ export default async function SamplesPage({
   // Every read starts together, the open row's sets included, so an expanded
   // row arrives no later than the list it sits under. The web lays itself out
   // from the same reads once the head is on its way.
-  const [projectResult, { usage, graph }, sampleSessions] = await Promise.all([
-    cachedProject(projectId),
-    cachedSamplesGraph(projectId, show, library, stock),
-    sample ? getSampleSessions(projectId, sample) : null,
-  ]);
+  const [projectResult, { usage, graph }, sampleSessions, mapOpen] =
+    await Promise.all([
+      cachedProject(projectId),
+      cachedSamplesGraph(projectId, show, library, stock),
+      sample ? getSampleSessions(projectId, sample) : null,
+      inventoryMapOpen(),
+    ]);
 
   const project = loaded(projectResult);
   const { counts } = graph;
-  const lede = [
+  const summary = [
     `${pluralizeCount(counts.samples, "sample")} across ${pluralizeCount(counts.sets, "set")}`,
     `${counts.shared} shared by more than one`,
     `${counts.missing} missing`,
   ].join(" · ");
+
+  const lede =
+    counts.hidden === 0 ? (
+      summary
+    ) : (
+      <>
+        {summary} · {pluralizeCount(counts.hidden, "library sample")} hidden{" "}
+        <AppLink
+          href={samplesPageHref(
+            projectId,
+            { show, library: true, stock },
+            defaults
+          )}
+          className="text-ink underline underline-offset-2"
+        >
+          Show<span className="sr-only"> library samples</span>
+        </AppLink>
+      </>
+    );
 
   const emptyLine =
     usage.length === 0 ? (
@@ -71,7 +101,7 @@ export default async function SamplesPage({
     ) : show === "missing" ? (
       "Nothing missing."
     ) : (
-      "Every sample is in the Library. Turn Library on to see them."
+      "Every sample comes from a library. Show library samples to see them."
     );
 
   return (
@@ -101,7 +131,7 @@ export default async function SamplesPage({
           param: "library",
           on: library,
           fallback: defaults.library,
-          label: "Library",
+          label: "Show library samples",
         },
         expandParam: "sample",
       }}
@@ -110,8 +140,10 @@ export default async function SamplesPage({
           ? undefined
           : {
               layout: () => cachedSamplesWeb(projectId, show, library, stock),
-              label: lede,
+              label: summary,
               stock,
+              open: mapOpen,
+              mapKey: MAP_KEY,
               toggleHref: samplesPageHref(
                 projectId,
                 { show, library, stock: !stock, sample },

@@ -31,7 +31,7 @@ function LabelUses({
 
   const rest = [
     collections > 0 && pluralizeCount(collections, "collection"),
-    sessions > 0 && pluralizeCount(sessions, "session"),
+    sessions > 0 && pluralizeCount(sessions, "set"),
   ].filter(Boolean);
 
   return (
@@ -96,7 +96,7 @@ export function LabelItem({
           <ConfirmDeleteDialog
             {...deletion.dialog}
             title={`Delete “${label.name}”?`}
-            description="The label comes off every track, collection and session it is on."
+            description="The label comes off every track, collection and set it is on."
             confirmLabel="Delete label"
           />
         </>

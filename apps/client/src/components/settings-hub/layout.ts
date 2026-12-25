@@ -7,31 +7,38 @@ import {
   type RegisteredSetting,
   type SettingSection,
 } from "@workspace/settings";
-import { memberDefaultsGroup } from "./member-defaults";
-import type { HubPane, HubProject } from "./panes/types";
+import { commonGroup, memberDefaultsGroup } from "./generated-groups";
+import type { HubPaneInfo, HubProject } from "./panes/types";
 import type { HubRowRef } from "./types";
 
-/** A group of rows in a section: one the registry declares, or the generated member defaults. */
+/** A group of rows in a section: one the registry declares, or one the hub generates from it. */
 export type HubGroupEntry = {
   kind: "group";
   id: string;
   label: string;
   description?: string;
   order: number;
-  /** Folded under its head until opened, with a reset for all its rows. */
+  /** Listed under "Advanced" in the nav, and ranked last by the search. */
   advanced?: boolean;
+  /** Its rows also sit in the groups they are declared in, where the search finds them. */
+  gathered?: boolean;
+  /** The rows under heads of their own, for a group too long to read as one list. */
+  parts?: { id: string; label: string; rows: HubRowRef[] }[];
   rows: HubRowRef[];
 };
 
-/** A pane in a section, from `HUB_PANES`. */
+/** A pane in a section, from the catalogue. */
 type HubPaneEntry = {
   kind: "pane";
   id: string;
   label: string;
+  description?: string;
   order: number;
+  advanced?: undefined;
 };
 
-export type HubEntry = (HubGroupEntry | HubPaneEntry) & { href: string };
+/** One page of the hub, and where it is. */
+type HubEntry = (HubGroupEntry | HubPaneEntry) & { href: string };
 
 /** One section of the hub as the caller sees it. */
 export type HubSectionView = {
@@ -39,17 +46,10 @@ export type HubSectionView = {
   label: string;
   /** A line under the label: the project a Project section is for. */
   detail?: string;
-  /** The section page's title and the line under it. */
-  heading: SectionHeading;
+  /** The section's own URL, which opens its first page. */
   href: string;
-  /** Its groups and panes, in `order`. */
+  /** Its pages, a group or a pane each: in `order`, the advanced ones last. */
   entries: HubEntry[];
-  /**
-   * Whether every entry shows on the section's one page. The Devices URL has
-   * no segment for a group or a pane, so its entries stack there; elsewhere a
-   * pane is a page of its own.
-   */
-  stacked: boolean;
 };
 
 /** A row the hub's search can find, and where it lives. */
@@ -58,6 +58,19 @@ export type HubSearchEntry = HubRowRef & {
   group: string;
   /** The group's page in its section. */
   groupHref: string;
+  advanced: boolean;
+};
+
+/** A pane, or a part of one, that a search can find, and where it lives. */
+export type HubSearchPage = {
+  label: string;
+  keywords: readonly string[];
+  section: string;
+  /** The pane a part is in; absent on the pane itself. */
+  page?: string;
+  /** The palette command that opens it, on a pane that has one. */
+  command?: string;
+  href: string;
 };
 
 /** What decides the hub's shape for one caller. */
@@ -67,25 +80,21 @@ export type HubContext = {
   isAdmin: boolean;
   /** The project the page is resolved with: the URL's in the Project section, else the current one. */
   project: HubProject | null;
-  panes: readonly Omit<HubPane, "Content">[];
+  panes: readonly HubPaneInfo[];
 };
-
-type SectionHeading = { title: string; lede: string };
 
 type SectionSpec = {
   id: SettingSection;
   label: string;
-  heading(context: HubContext): SectionHeading;
   /** The scope the section's rows write; absent where the hub writes none. */
   scope?: SettingsWriteScope;
-  /** The description of the section's member defaults, for a section that generates them. */
-  memberDefaults?: string;
-  stacked?: boolean;
+  /** The groups the hub generates for the section, beside the declared ones. */
+  generated?(context: HubContext): HubGroupEntry[];
   /** The line under the section's label in the nav. */
   detail?(context: HubContext): string | undefined;
   shown(context: HubContext): boolean;
   /** Whether the caller sees one of the section's panes. */
-  sees(pane: Omit<HubPane, "Content">, context: HubContext): boolean;
+  sees(pane: HubPaneInfo, context: HubContext): boolean;
 };
 
 const everyPane = () => true;
@@ -95,26 +104,29 @@ const SECTIONS: readonly SectionSpec[] = [
   {
     id: "personal",
     label: "Personal",
-    heading: ({ project }) => ({
-      title: "Personal",
-      lede: project
-        ? `Yours, wherever you sign in, shown as they apply in ${project.name}.`
-        : "Yours, wherever you sign in.",
-    }),
     scope: "user",
+    generated: ({ visible, project }) => [
+      commonGroup(
+        visible,
+        project
+          ? `The settings people change most, shown as they apply in ${project.name}. Yours, wherever you sign in.`
+          : "The settings people change most. Yours, wherever you sign in."
+      ),
+    ],
     shown: () => true,
     sees: everyPane,
   },
   {
     id: "project",
     label: "Project",
-    heading: ({ project }) => ({
-      title: project?.name ?? "Project",
-      lede: "What every member of this project shares.",
-    }),
     scope: "project",
-    memberDefaults:
-      "What every member of this project starts with until they choose their own. Lock one to hold it for everyone here.",
+    generated: ({ visible }) => [
+      memberDefaultsGroup(
+        "project",
+        "What every member of this project starts with until they choose their own. Lock one to hold it for everyone here.",
+        visible
+      ),
+    ],
     detail: ({ project }) => project?.name,
     shown: ({ project }) => project !== null,
     sees: (pane, { project }) =>
@@ -124,24 +136,21 @@ const SECTIONS: readonly SectionSpec[] = [
   {
     id: "instance",
     label: "Instance",
-    heading: () => ({
-      title: "Instance",
-      lede: "How this instance runs, and what every member starts with.",
-    }),
     scope: "instance",
-    memberDefaults:
-      "What every member of this instance starts with until they, or their project, choose otherwise. Lock one to hold it for everyone.",
+    generated: ({ visible }) => [
+      memberDefaultsGroup(
+        "instance",
+        "What every member of this instance starts with until they, or their project, choose otherwise. Lock one to hold it for everyone.",
+        visible
+      ),
+      ...instanceProjectGroups(visible),
+    ],
     shown: ({ isAdmin }) => isAdmin,
     sees: everyPane,
   },
   {
     id: "devices",
-    label: "Devices",
-    heading: () => ({
-      title: "Devices",
-      lede: "What stays with one browser, and the machines you use.",
-    }),
-    stacked: true,
+    label: "Machines",
     shown: () => true,
     sees: everyPane,
   },
@@ -222,33 +231,43 @@ function instanceProjectGroups(visible: ReadonlySet<string>): HubGroupEntry[] {
   }));
 }
 
+/** Advanced pages after the rest, each half by `order`, ties by id. */
+const byPlace = (
+  a: HubGroupEntry | HubPaneEntry,
+  b: HubGroupEntry | HubPaneEntry
+) =>
+  Number(a.advanced ?? false) - Number(b.advanced ?? false) ||
+  a.order - b.order ||
+  (a.id < b.id ? -1 : 1);
+
+const panesOf = (spec: SectionSpec, context: HubContext) =>
+  context.panes.filter(
+    (pane) => pane.section === spec.id && spec.sees(pane, context)
+  );
+
 function entriesOf(
   spec: SectionSpec,
   context: HubContext
 ): (HubGroupEntry | HubPaneEntry)[] {
   const { scope } = spec;
-  const groups: HubGroupEntry[] =
-    scope === undefined
+  const groups = [
+    ...(scope === undefined
       ? []
-      : GROUPS.filter((group) => group.section === spec.id).map((group) =>
-          declaredGroup(group, scope, context.visible)
-        );
-  if (scope !== undefined && spec.memberDefaults !== undefined) {
-    groups.push(
-      memberDefaultsGroup(scope, spec.memberDefaults, context.visible)
-    );
-  }
-  const panes: HubPaneEntry[] = context.panes
-    .filter((pane) => pane.section === spec.id && spec.sees(pane, context))
-    .map(({ id, label, order }) => ({ kind: "pane", id, label, order }));
-
-  if (spec.id === "instance") {
-    groups.push(...instanceProjectGroups(context.visible));
-  }
+      : declaredGroups(spec.id, scope, context.visible)),
+    ...(spec.generated?.(context) ?? []),
+  ];
   const entries = [
     ...groups.filter((group) => group.rows.length > 0),
-    ...panes,
-  ].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+    ...panesOf(spec, context).map(
+      ({ id, label, description, order }): HubPaneEntry => ({
+        kind: "pane",
+        id,
+        label,
+        ...(description === undefined ? {} : { description }),
+        order,
+      })
+    ),
+  ].sort(byPlace);
 
   const ids = new Set<string>();
   for (const { id } of entries) {
@@ -265,46 +284,66 @@ function entriesOf(
 /**
  * The hub as one caller sees it: the sections they may open, each with the
  * groups that hold a setting they receive and the panes their role sees, and
- * every row the search can find. A section the caller cannot open is not
- * here, so none of its rows are in the search either.
+ * every row (`index`) and pane (`pages`) the search can find. A section the
+ * caller cannot open is not here, so nothing of it is in the search either.
  */
 export function hubLayout(context: HubContext): {
   sections: HubSectionView[];
   index: HubSearchEntry[];
+  pages: HubSearchPage[];
 } {
   const projectId = context.project?.id;
-  const sections = SECTIONS.filter((spec) => spec.shown(context)).map(
-    (spec): HubSectionView => {
-      const section = spec.id;
-      const view: HubSectionView = {
-        id: section,
-        label: spec.label,
-        heading: spec.heading(context),
-        href: settingsHref({ section, projectId }),
-        entries: entriesOf(spec, context).map((entry) => ({
-          ...entry,
-          href: settingsHref({ section, projectId, group: entry.id }),
-        })),
-        stacked: spec.stacked === true,
-      };
-      const detail = spec.detail?.(context);
-      if (detail !== undefined) view.detail = detail;
-      return view;
-    }
-  );
+  const shown = SECTIONS.filter((spec) => spec.shown(context));
+  const sections = shown.map((spec): HubSectionView => {
+    const section = spec.id;
+    const detail = spec.detail?.(context);
+    return {
+      id: section,
+      label: spec.label,
+      ...(detail === undefined ? {} : { detail }),
+      href: settingsHref({ section, projectId }),
+      entries: entriesOf(spec, context).map((entry) => ({
+        ...entry,
+        href: settingsHref({ section, projectId, group: entry.id }),
+      })),
+    };
+  });
 
   const index = sections.flatMap((section) =>
     section.entries.flatMap((entry) =>
-      entry.kind === "group"
+      entry.kind === "group" && !entry.gathered
         ? entry.rows.map((row) => ({
             ...row,
             section: section.label,
             group: entry.label,
             groupHref: entry.href,
+            advanced: entry.advanced ?? false,
           }))
         : []
     )
   );
 
-  return { sections, index };
+  const pages = shown.flatMap((spec) =>
+    panesOf(spec, context).flatMap((pane): HubSearchPage[] => {
+      const place = { section: spec.id, projectId, group: pane.id };
+      return [
+        {
+          label: pane.label,
+          keywords: pane.keywords,
+          section: spec.label,
+          href: settingsHref(place),
+          ...(pane.command === undefined ? {} : { command: pane.command }),
+        },
+        ...(pane.topics ?? []).map(({ label, keywords, anchor }) => ({
+          label,
+          keywords,
+          section: spec.label,
+          page: pane.label,
+          href: settingsHref({ ...place, key: anchor }),
+        })),
+      ];
+    })
+  );
+
+  return { sections, index, pages };
 }

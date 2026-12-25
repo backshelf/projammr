@@ -15,27 +15,33 @@ import {
 } from "@workspace/ui/components/layout/rows";
 import { rowPlay, TrackCell } from "@workspace/ui/components/table";
 import { renderToPlayable, type TodayRender } from "./playable";
+import { versionsLabel } from "./today-copy";
 
 /**
- * One track-audio version that landed today. Its play control plays that
- * version, not the track's primary, and the row reads the same for a viewer
- * as for a member: it has no edit or delete.
+ * One track with new audio: the versions it gained, who added them and when.
+ * Its play control plays the newest of them, not the track's primary, and the
+ * row reads the same for a viewer as for a member: it has no edit or delete.
  */
 export function RenderRow({
   row,
   projectId,
-  versionLabel,
+  viewerId,
   statuses,
 }: {
   row: TodayRender;
   projectId: number;
-  versionLabel?: string;
+  /** Who is reading, whose own uploads need no name on them. */
+  viewerId: string | null;
   /** What "Set status" offers, for an editor. */
   statuses?: readonly Status[];
 }) {
   const format = useFormat();
   const title = row.owner?.title ?? row.asset.name;
-  const versionText = versionLabel || `v${row.version}`;
+  const meta = [
+    versionsLabel(row.versions),
+    row.addedBy && row.addedBy.id !== viewerId && `by ${row.addedBy.name}`,
+    format.relative(row.createdAt),
+  ].filter(Boolean);
 
   const href = hrefFromParsedRoute(
     { kind: "track", trackId: row.trackId },
@@ -56,9 +62,7 @@ export function RenderRow({
             <AppLink href={href} className="block min-w-0">
               <RowTitle>{title}</RowTitle>
             </AppLink>
-            <RowMeta>
-              {versionText} · {format.relative(row.createdAt)}
-            </RowMeta>
+            <RowMeta>{meta.join(" · ")}</RowMeta>
           </RowMain>
         </TrackCell>
         <PlayAffordance

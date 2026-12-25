@@ -119,6 +119,20 @@ function DescribedByInputForm({
   );
 }
 
+describe("a password field", () => {
+  it("shows and hides what was typed", () => {
+    render(<DescribedByInputForm />);
+    const field = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(field.type).toBe("password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(field.type).toBe("text");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(field.type).toBe("password");
+  });
+});
+
 function DescribedBySelectForm({
   description,
   errorMessage,

@@ -4,6 +4,7 @@ import type {
   Asset,
   CollectionPrimaryAudios,
   PlayableTrackAudio,
+  PlayableTracks,
 } from "@workspace/api/api";
 import type { VersionToPlay } from "@/lib/policies/playback";
 
@@ -16,12 +17,17 @@ const getCollectionAudios =
       version: VersionToPlay
     ) => Promise<CollectionPrimaryAudios>
   >();
+const getPlayable =
+  mock<
+    (projectId: number, query: { ids?: string }) => Promise<PlayableTracks>
+  >();
 const toastError = mock();
 
 mock.module("@/lib/client-api", () => ({
   clientGetTrackAudios: getAudios,
   clientGetTrackAttachments: getAttachments,
   clientGetCollectionPrimaryAudios: getCollectionAudios,
+  clientGetPlayableTracks: getPlayable,
 }));
 mock.module("sonner", () => ({
   toast: Object.assign(mock(), { error: toastError }),
@@ -31,6 +37,7 @@ const {
   audioToPlayable,
   chooseVersion,
   collectionToPlayable,
+  tracksToPlayable,
   trackToPlayable,
 } = await import("./play-track");
 const { DEFAULT_PLAYBACK } = await import("@/lib/policies/playback");
@@ -97,7 +104,7 @@ describe("collectionToPlayable", () => {
     ...partial<Asset>({ id: 100 + audioId, name: `v${n}.wav` }),
     trackId,
     trackNumber: trackId,
-    trackAudio: { id: audioId, version: n, isPrimary: n === 1 },
+    trackAudio: { id: audioId, version: n, isPrimary: n === 1, lufs: null },
     owner: null,
   });
 
@@ -114,6 +121,45 @@ describe("collectionToPlayable", () => {
 
     await collectionToPlayable(3, "primary");
     expect(getCollectionAudios).toHaveBeenLastCalledWith(3, "primary");
+  });
+});
+
+describe("tracksToPlayable", () => {
+  it("asks for a long selection in parts and keeps it in order", async () => {
+    getPlayable.mockImplementation(async (_projectId, { ids }) => ({
+      start: 0,
+      audios: (ids ?? "").split(",").map((id) =>
+        partial<PlayableTracks["audios"][number]>({
+          id: Number(id),
+          trackId: Number(id),
+          owner: null,
+        })
+      ),
+    }));
+    const ids = Array.from({ length: 501 }, (_, i) => 501 - i);
+
+    const queue = await tracksToPlayable(7, "primary", { query: {}, ids });
+
+    expect(getPlayable).toHaveBeenCalledTimes(2);
+    expect(queue?.items.map((item) => item.ownerId)).toEqual(ids);
+  });
+
+  it("starts named tracks at the one pressed, or nowhere without its audio", async () => {
+    getPlayable.mockResolvedValue({
+      start: 0,
+      audios: [4, 9].map((id) =>
+        partial<PlayableTracks["audios"][number]>({
+          id,
+          trackId: id,
+          owner: null,
+        })
+      ),
+    });
+    const startAt = async (from: number) =>
+      (await tracksToPlayable(7, "primary", { ids: [4, 5, 9], from }))?.start;
+
+    expect(await startAt(9)).toBe(1);
+    expect(await startAt(5)).toBe(-1);
   });
 });
 

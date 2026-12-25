@@ -5,20 +5,22 @@ import { PlayAffordance } from "@/components/music-player/PlayAffordance";
 import { Upload } from "@backshelf/icons";
 
 /**
- * The masthead's transport: Play, or Upload audio (to an editor) while the
- * collection has nothing to play.
+ * The masthead's transport: Play, or Upload audio while the collection has
+ * nothing to play. Someone who cannot upload keeps a disabled Play that says so.
  */
 export function CollectionPlay({
   collectionId,
   title,
-  playableTracks,
+  hasAudio,
+  canEdit,
 }: {
   collectionId: number;
   title: string;
-  /** How many tracks Play would queue; null when that could not be read. */
-  playableTracks: number | null;
+  /** Whether Play would queue anything. */
+  hasAudio: boolean;
+  canEdit: boolean;
 }) {
-  if (playableTracks === 0) {
+  if (!hasAudio && canEdit) {
     return (
       <ImportAudioButton variant="outline" className="mt-6">
         <Upload data-icon="inline-start" />
@@ -29,7 +31,13 @@ export function CollectionPlay({
 
   return (
     <div className="mt-6">
-      <PlayAffordance kind="collection" id={collectionId} title={title} hero />
+      <PlayAffordance
+        kind="collection"
+        id={collectionId}
+        title={title}
+        noAudio={!hasAudio}
+        hero
+      />
     </div>
   );
 }

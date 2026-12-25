@@ -23,7 +23,7 @@ export type NowPlayingView = "player" | "queue" | "lab" | "comments";
 
 type NowPlaying = NowPlayingState & {
   setOpen: (open: boolean) => void;
-  /** Opens the view from the dock's cover, which grows into the sheet's. */
+  /** Opens the player pane from the dock's cover, which grows into the sheet's. */
   openFromCover: () => void;
   view: NowPlayingView;
   setView: (view: NowPlayingView) => void;
@@ -78,6 +78,7 @@ export function NowPlayingProvider({
   );
   const openFromCover = useCallback(() => {
     cancelCoverRaf();
+    setView("player");
     setShowing(OPENED_FROM_COVER);
     // The sheet's presence wrapper renders the popup a commit after `open`,
     // so the frame is what the sheet's own cover waits for and the transition

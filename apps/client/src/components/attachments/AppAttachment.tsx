@@ -49,6 +49,7 @@ export const AppAttachment = ({
   parentId,
   trackId,
   version,
+  onDeleted,
 }: {
   asset: AttachedAsset;
   attachTo: "project" | "collection" | "track" | "session";
@@ -56,6 +57,7 @@ export const AppAttachment = ({
   trackId?: number | null;
   /** The version of the track this file is, when it is one. */
   version?: number;
+  onDeleted?: () => void;
 }) => {
   const canEdit = useProjectRole()?.can("editor") ?? false;
   const format = useFormat();
@@ -103,6 +105,7 @@ export const AppAttachment = ({
       setDeleting(false);
       return;
     }
+    onDeleted?.();
   };
   const deletion = useDeleteGate("attachment", handleDelete);
 

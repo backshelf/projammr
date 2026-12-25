@@ -101,6 +101,7 @@ function RailColumn({
  */
 function Rail({
   children,
+  phoneMore,
   more,
   collapsed,
   stacked,
@@ -168,7 +169,13 @@ function Rail({
           "stack:bg-paper-sunk stack:backdrop-filter-none"
         )}
       >
-        {more == null ? children : <RailMore more={more}>{children}</RailMore>}
+        {more == null ? (
+          children
+        ) : (
+          <RailMore more={more} phoneMore={phoneMore}>
+            {children}
+          </RailMore>
+        )}
       </m.div>
     </RailMorph>
   );
@@ -176,6 +183,8 @@ function Rail({
 
 type RailProps = {
   children: ReactNode;
+  /** Blocks that fold with `more` on a phone alone; see `RailMore`. */
+  phoneMore?: ReactNode;
   /** Blocks folded behind a "More details" toggle on a phone, where the rail
    *  sits between the title and the content. They follow `children`. */
   more?: ReactNode;
@@ -185,14 +194,23 @@ type RailProps = {
  * The page rail: a glass column with sticky content inside it. Callers pass the
  * rail's blocks as children.
  */
-export default function RightSideBlur({ children, more }: RailProps) {
+export default function RightSideBlur({
+  children,
+  phoneMore,
+  more,
+}: RailProps) {
   const collapsed = useRailCollapsed();
   const stacked = useIsStacked();
   const desktopHidden = collapsed && !stacked;
 
   return (
     <RailColumn collapsed={collapsed} desktopHidden={desktopHidden}>
-      <Rail more={more} collapsed={collapsed} stacked={stacked}>
+      <Rail
+        more={more}
+        phoneMore={phoneMore}
+        collapsed={collapsed}
+        stacked={stacked}
+      >
         {children}
       </Rail>
     </RailColumn>

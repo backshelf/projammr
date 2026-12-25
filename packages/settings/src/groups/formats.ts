@@ -37,30 +37,38 @@ export const settings = [
     key: "formats.locale",
     group: "formats",
     label: "Language and region",
-    description:
-      "The locale dates and numbers are written in, such as en-GB or de-DE.",
+    common: true,
+    description: "How dates and numbers are written.",
     keywords: ["locale", "region", "country", "date format", "numbers"],
     scopes: ["user", "instance"],
     schema: z
       .string()
       .max(35)
-      .refine(isLocale, "Not a locale this browser knows, such as en-GB."),
-    default: "en-GB",
-    control: { kind: "text", placeholder: "en-GB" },
+      .refine(
+        (value) => value === "auto" || isLocale(value),
+        "Not a language and region; write one such as en-GB, or auto."
+      ),
+    default: "auto",
+    control: { kind: "custom", component: "locale" },
     audience: "public",
   }),
   defineSetting({
     key: "formats.clock",
     group: "formats",
     label: "Clock",
-    description: "Times on a 24-hour or a 12-hour clock.",
+    common: true,
+    description: "14:05, or 2:05 pm.",
     keywords: ["time", "am", "pm", "24 hour", "12 hour"],
     scopes: ["user", "instance"],
-    schema: z.enum(["24h", "12h"]),
-    default: "24h",
+    schema: z.enum(["auto", "24h", "12h"]),
+    default: "auto",
     control: {
       kind: "select",
-      options: optionsOf({ "24h": "24-hour", "12h": "12-hour" }),
+      options: optionsOf({
+        auto: "By region",
+        "24h": "24-hour",
+        "12h": "12-hour",
+      }),
     },
     audience: "public",
   }),
@@ -86,11 +94,12 @@ export const settings = [
     description: "The first day of a week in calendars and the activity grid.",
     keywords: ["calendar", "monday", "sunday", "heatmap"],
     scopes: ["user", "project", "instance"],
-    schema: z.enum(WEEK_STARTS),
-    default: "sunday",
+    schema: z.enum(["auto", ...WEEK_STARTS]),
+    default: "auto",
     control: {
       kind: "select",
       options: optionsOf({
+        auto: "By region",
         sunday: "Sunday",
         monday: "Monday",
         saturday: "Saturday",
@@ -102,8 +111,8 @@ export const settings = [
     key: "formats.timeZone",
     group: "formats",
     label: "Time zone",
-    description:
-      "An IANA zone such as Europe/London, or auto for this browser's own.",
+    common: true,
+    description: "The zone every date and time is shown in.",
     keywords: ["zone", "timezone", "utc", "clock"],
     scopes: ["user", "project", "instance"],
     schema: z
@@ -114,14 +123,14 @@ export const settings = [
         "Not a time zone; write one such as Europe/London, or auto."
       ),
     default: "auto",
-    control: { kind: "text", placeholder: "auto" },
+    control: { kind: "custom", component: "time-zone" },
     audience: "public",
   }),
   defineSetting({
     key: "formats.playerTime",
     group: "formats",
     label: "Player time",
-    description: "What the player's two readouts show either side of its bar.",
+    description: "The two times shown either side of the player's bar.",
     keywords: ["elapsed", "remaining", "duration", "player"],
     scopes: ["user", "instance"],
     schema: z.enum(["elapsed-remaining", "elapsed-total", "remaining"]),
@@ -140,7 +149,7 @@ export const settings = [
     key: "formats.tempoRounding",
     group: "formats",
     label: "Tempo",
-    description: "A tempo as it was written, or rounded.",
+    description: "Show a tempo as it was written, or rounded.",
     keywords: ["bpm", "tempo", "decimal", "round"],
     scopes: ["user", "project", "instance"],
     schema: z.enum(["raw", "integer", "one-decimal"]),
@@ -159,8 +168,7 @@ export const settings = [
     key: "formats.tempoSuffix",
     group: "formats",
     label: "BPM after tempos",
-    description:
-      "Write “BPM” after a tempo even where its label already names the unit.",
+    description: "Always write “BPM” after a tempo.",
     keywords: ["bpm", "tempo", "unit"],
     scopes: ["user", "project", "instance"],
     schema: z.boolean(),

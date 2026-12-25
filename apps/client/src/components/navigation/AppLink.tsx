@@ -4,6 +4,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import Link, { useLinkStatus } from "next/link";
 import * as nextNavigation from "next/navigation";
 import { useRef, type ComponentProps } from "react";
+import { holdOffline } from "./hold-offline";
 
 /** Carries the link's pending state into the DOM, where the anchor's style reads it with `:has()`. */
 function PendingMark() {
@@ -35,6 +36,7 @@ function IntentAppLink({
   children,
   className,
   href,
+  onClick,
   onFocus,
   onMouseEnter,
   onPointerEnter,
@@ -56,6 +58,9 @@ function IntentAppLink({
       href={href}
       prefetch={false}
       className={cn("link-pending", className)}
+      onClick={(event) => {
+        if (!holdOffline(event)) onClick?.(event);
+      }}
       onPointerEnter={(event) => {
         if (event.pointerType !== "touch") warm();
         onPointerEnter?.(event);
@@ -80,16 +85,18 @@ function IntentAppLink({
  * after 100ms fades the link's own content to the soft ink and pulses it
  * gently until the page lands; a fast navigation shows nothing. Accepts
  * `next/link`'s props plus `prefetch="intent"` for hover/focus route warming.
+ * With no connection a click keeps the page and says so (`holdOffline`).
  */
 export function AppLink({
   children,
   className,
   prefetch = false,
+  onClick,
   ...props
 }: AppLinkProps) {
   if (prefetch === "intent") {
     return (
-      <IntentAppLink {...props} className={className}>
+      <IntentAppLink {...props} onClick={onClick} className={className}>
         {children}
       </IntentAppLink>
     );
@@ -100,6 +107,9 @@ export function AppLink({
       {...props}
       prefetch={prefetch}
       className={cn("link-pending", className)}
+      onClick={(event) => {
+        if (!holdOffline(event)) onClick?.(event);
+      }}
     >
       {children}
       <PendingMark />

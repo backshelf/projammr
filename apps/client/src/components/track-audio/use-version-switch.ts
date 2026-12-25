@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 
 /**
  * The versions of the playing track and the swap rule, for any surface that
- * shows the player rather than the track page (the track page already has
+ * shows the player rather than the track page, `current` being the track as it
+ * is heard (`useHeardTrack`). (The track page already has
  * the sibling versions from `useTrackAudio()`). Fetches lazily, only while
  * `enabled`, so a surface that isn't visible doesn't fire the request.
  */
@@ -52,12 +53,21 @@ export function useVersionSwitch(
     return () => ctrl.abort();
   }, [trackId, enabled]);
 
-  const { playAt } = usePlayerActions();
+  const { playAt, swapCompare } = usePlayerActions();
   const store = useMusicPlayerStore();
 
   const select = (audioId: number) => {
     const next = audios?.find((a) => a.id === audioId);
     if (!next || !current || next.asset.id === current.asset.id) return;
+    // The other side of a comparison is already playing in step: hear it.
+    const { compare, current: loaded } = store.getSnapshot();
+    if (
+      compare?.phase === "ready" &&
+      [loaded?.asset.id, compare.b.asset.id].includes(next.asset.id)
+    ) {
+      swapCompare();
+      return;
+    }
     playAt(swapVersion(current, next), store.getProgress());
   };
 

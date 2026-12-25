@@ -47,8 +47,8 @@ function archivedMessage(
   }
   if (sessionCount === 0) return `Archived ${title}`;
   return sessionCount === 1
-    ? `Archived ${title} and its session`
-    : `Archived ${title} and its ${sessionCount} sessions`;
+    ? `Archived ${title} and its set`
+    : `Archived ${title} and its ${sessionCount} sets`;
 }
 
 function unarchivedMessage(

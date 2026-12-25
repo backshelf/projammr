@@ -1,6 +1,7 @@
 "use client";
 
 import type { CommentBackend } from "@/components/comments/comment-backend";
+import { scopeKeyForBackend } from "@/components/comments/comment-scope";
 import type { ActionError, CommentWithReplies } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -18,19 +19,6 @@ export const IDLE_COMMENT_ENTRY: CommentThreadEntry = Object.freeze({
   error: null,
 });
 
-const customBackendScopes = new WeakMap<CommentBackend, string>();
-let nextCustomScopeId = 1;
-
-function scopeKeyForBackend(backend: CommentBackend): string {
-  if (backend.scopeKey) return backend.scopeKey;
-  let assigned = customBackendScopes.get(backend);
-  if (!assigned) {
-    assigned = `custom:${nextCustomScopeId++}`;
-    customBackendScopes.set(backend, assigned);
-  }
-  return assigned;
-}
-
 /** Builds a collision-free cache key for one backend scope and audio version. */
 export function commentStoreKey(
   backend: CommentBackend,
@@ -42,13 +30,18 @@ export function commentStoreKey(
 type EntryMeta = {
   seq: number;
   inFlight: Promise<void> | null;
+  /** Nobody was watching the thread since it was read, so it may have moved on. */
+  stale: boolean;
 };
 
 type AudioCommentStore = {
   getSnapshot: (key: string) => CommentThreadEntry;
   getServerSnapshot: () => CommentThreadEntry;
   subscribe: (key: string, listener: () => void) => () => void;
-  /** Loads a thread if idle, deduplicating concurrent in-flight fetches. */
+  /**
+   * Loads a thread if idle, deduplicating concurrent in-flight fetches. One
+   * that was read earlier and then left is shown and read again behind it.
+   */
   load: (
     key: string,
     trackAudioId: number,
@@ -60,6 +53,11 @@ type AudioCommentStore = {
     trackAudioId: number,
     backend: CommentBackend
   ) => Promise<void>;
+  /**
+   * Has a thread changed elsewhere read again: at once where it is on screen,
+   * and the next time it is asked for where it is not.
+   */
+  expire: (key: string, trackAudioId: number, backend: CommentBackend) => void;
   /** Clears all cached entries and in-flight tracking (intended for tests). */
   reset: () => void;
 };
@@ -105,20 +103,21 @@ export function createCommentStore(): AudioCommentStore {
     const existingEntry = entries.get(key);
     let meta = metaByKey.get(key);
     if (!meta) {
-      meta = { seq: 0, inFlight: null };
+      meta = { seq: 0, inFlight: null, stale: false };
       metaByKey.set(key, meta);
     }
 
     if (!force) {
       if (meta.inFlight) return meta.inFlight;
       if (
-        existingEntry?.status === "ready" ||
-        existingEntry?.status === "error"
+        !meta.stale &&
+        (existingEntry?.status === "ready" || existingEntry?.status === "error")
       ) {
         return Promise.resolve();
       }
     }
 
+    meta.stale = false;
     const seq = ++meta.seq;
     // Keep already-loaded comments visible during background refreshes after a
     // mutation, while clearing empty/errored state so initial loads and retries
@@ -179,13 +178,24 @@ export function createCommentStore(): AudioCommentStore {
         const current = listenersByKey.get(key);
         if (!current) return;
         current.delete(listener);
-        if (current.size === 0) listenersByKey.delete(key);
+        if (current.size > 0) return;
+        listenersByKey.delete(key);
+        const meta = metaByKey.get(key);
+        if (meta) meta.stale = true;
       };
     },
     load: (key, trackAudioId, backend) =>
       fetchThread(key, trackAudioId, backend, false),
     reload: (key, trackAudioId, backend) =>
       fetchThread(key, trackAudioId, backend, true),
+    expire: (key, trackAudioId, backend) => {
+      if (listenersByKey.has(key)) {
+        void fetchThread(key, trackAudioId, backend, true);
+        return;
+      }
+      const meta = metaByKey.get(key);
+      if (meta) meta.stale = true;
+    },
     reset: () => {
       const keys = new Set([...entries.keys(), ...listenersByKey.keys()]);
       entries.clear();

@@ -19,7 +19,7 @@ There are three ways to start tracking a Live project folder:
   it and asks which Projammr project it belongs to.
 - **Track a folder manually:** open the `⋯` menu in the dit panel and choose **Track a folder…**, or run `dit init`
   inside the folder (pass `--project <name>` to bind it to a Projammr project immediately, or run `dit adopt` later to
-  bind and adopt sets into specific sessions or tracks).
+  bind and adopt files into specific sets or tracks).
 - **Bring in existing projects in bulk:** use [Bring in projects](/docs/dit/backfill/) to import an entire folder tree
   along with each project's `Backup/` history.
 
@@ -90,7 +90,7 @@ opens the set screen:
     and MIDI note summaries (note count delta, pitch range and polyphony).
   - **Automation & set sections:** added, removed or changed automation lanes plus section-level changes (such as Master
     track, Locators or Scenes) and replaced samples.
-  - The same deep-diff breakdown is also available on the web for pushed saves on [Sessions](/docs/guide/sessions/) and
+  - The same deep-diff breakdown is also available on the web for pushed saves on [Sets](/docs/guide/sessions/) and
     [Save history](/docs/guide/session-history/).
 - **Saves list:** lists each save since your last commit, with diff chips for tempo, time signature, key, tracks,
   renames, devices, clips, scenes, samples and Live version, plus a dot showing whether the save has pushed to your hub.
@@ -120,7 +120,7 @@ refuses an empty commit.
 
 From the terminal, `dit commit` also supports:
 
-- `--track <title>`: links the pushed session to a Projammr track with that title (creating the track when absent).
+- `--track <title>`: links the pushed set to a Projammr track with that title (creating the track when absent).
 - `--rename-of <old-file>`: re-points an existing tracked set's lineage to a renamed `.als` file before committing (see
   [Renaming sets without losing history](#renaming-sets-without-losing-history)).
 
@@ -234,13 +234,13 @@ project across multiple computers:
 ## Renaming sets without losing history
 
 Ableton producers frequently use **Save Live Set As…** or rename `.als` files as a song evolves. dit detects renames
-without splitting your session history into two separate sessions:
+without splitting its history in two:
 
 - **Automatic rename proposals in the dit app:** when a tracked main `.als` file disappears and settles as gone, and an
   untracked `.als` file settles in the same project folder within two minutes with high structural similarity (matching
   tracks, devices, tempo, key, time signature, clips and scenes), the panel shows a **Set renamed?** card. Choose
   **Keep history** to move the set's lineage and hub session to the new filename, or **Track as new set** to mark the
-  old session missing and track the new file separately.
+  old set missing and track the new file separately.
 - **Explicit rename from the CLI:** after saving or renaming a set to a new file, run
   `dit commit --rename-of <old-file> [<new-file>]` to re-point `.dit/sets.toml` and sync the rename to the hub session
   under the same set ID before recording the new commit.
@@ -250,7 +250,7 @@ without splitting your session history into two separate sessions:
 Every committed save pushed to Projammr can be brought back onto any online computer running dit — including a computer
 that has **never tracked that repository locally**.
 
-- **From Projammr:** open a session's [save history](/docs/guide/session-history/) and choose **Restore** on a commit.
+- **From Projammr:** open a set's [save history](/docs/guide/session-history/) and choose **Restore** on a commit.
   Your browser hands a `projammr://dit/checkout/<commit-id>` link to dit, which opens the **Restore as a new branch**
   screen in the panel.
   - If this computer already tracks the repository, dit fetches only the missing objects, verifies every SHA-256 hash,

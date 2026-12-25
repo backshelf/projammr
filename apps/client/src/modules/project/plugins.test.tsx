@@ -10,6 +10,9 @@ import type { ComponentProps, ReactElement } from "react";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 mock.module("server-only", () => ({}));
+mock.module("@/lib/inventory-map", () => ({
+  inventoryMapOpen: async () => false,
+}));
 
 mock.module("@/lib/policies/server", () => ({
   cachedPolicies: async () => DEFAULT_POLICIES,
@@ -54,7 +57,9 @@ const session = (id: number): SessionSummary => ({
   id,
   name: `Invented Set ${id}`,
   daw: "ableton",
+  dawName: null,
   trackId: id === 1 ? 3 : null,
+  trackTitle: null,
   main: false,
   updatedAt: "2026-09-01T00:00:00.000Z",
   archived: false,

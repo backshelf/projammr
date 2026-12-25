@@ -3,6 +3,7 @@ import type {
   BulkLabelChange,
   BulkLabelled,
   BulkPatched,
+  BulkRemoved,
   BulkSelection,
   MovePreview,
   TableEntityApi,
@@ -63,7 +64,7 @@ type TableEntityEndpoints<Row, New, Patch, BulkPatch, Query, PageRow> = {
   bulkRemove: (
     api: ApiClient,
     body: { projectId: number; selection: BulkSelection }
-  ) => Promise<ApiResponse<{ deleted: number }>>;
+  ) => Promise<ApiResponse<BulkRemoved>>;
   bulkSetLabels: (
     api: ApiClient,
     body: {
@@ -313,8 +314,8 @@ export const TABLE_ENTITY_APIS: {
       }),
   }),
   sessions: buildTableEntityApi({
-    singular: "session",
-    plural: "sessions",
+    singular: "set",
+    plural: "sets",
     patch: (api, id, body) =>
       api.PATCH("/api/sessions/{id}", { params: { path: { id } }, body }),
     remove: (api, id) =>

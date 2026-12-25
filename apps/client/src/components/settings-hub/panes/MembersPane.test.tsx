@@ -32,6 +32,13 @@ mock.module("@/lib/session", () => ({
   sessionUser,
 }));
 
+let whoMayInvite = "admin";
+mock.module("@/lib/settings/server", () => ({
+  cachedEffectiveSettings: async () => ({
+    values: { "project-sharing.whoMayInvite": whoMayInvite },
+  }),
+}));
+
 const { MembersPane } = await import("./MembersPane");
 
 const project = { id: 7, name: "Midnight Sessions" } as Project;
@@ -40,7 +47,7 @@ describe("MembersPane", () => {
   it("passes emailEnabled from cachedInstance to SettingsMembers", async () => {
     instanceResult = { emailEnabled: true } as Instance;
 
-    const element = (await MembersPane.Content({
+    const element = (await MembersPane({
       project,
       searchParams: {},
     })) as ReactElement<{ emailEnabled?: boolean }>;
@@ -48,10 +55,29 @@ describe("MembersPane", () => {
     expect(element.props.emailEnabled).toBe(true);
   });
 
+  it("reads the invites for whoever the project lets invite", async () => {
+    const readsInvites = async (role: Project["role"]) => {
+      getProjectInvites.mockClear();
+      await MembersPane({
+        project: { ...project, role },
+        searchParams: {},
+      });
+      return getProjectInvites.mock.calls.length > 0;
+    };
+
+    whoMayInvite = "admin";
+    expect(await readsInvites("editor")).toBe(false);
+    expect(await readsInvites("admin")).toBe(true);
+
+    whoMayInvite = "editor";
+    expect(await readsInvites("viewer")).toBe(false);
+    expect(await readsInvites("editor")).toBe(true);
+  });
+
   it("falls back to emailEnabled=false when cachedInstance fails", async () => {
     instanceResult = { error: "unavailable" };
 
-    const element = (await MembersPane.Content({
+    const element = (await MembersPane({
       project,
       searchParams: {},
     })) as ReactElement<{ emailEnabled?: boolean }>;

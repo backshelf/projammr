@@ -3,6 +3,7 @@ import { BackLink } from "@/components/dock/BackLink";
 import { ProjectSwitcherSheet } from "@/components/dock/ProjectSwitcherSheet";
 import { QuickCreateSheet } from "@/components/dock/QuickCreateSheet";
 import { JobsTraySheet } from "@/components/jobs/JobsTray";
+import { cachedReceivedInvites } from "@/lib/received-invites";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedShellData } from "@/lib/server-data";
 import { hrefFromParsedRoute } from "@/lib/utils";
@@ -40,7 +41,7 @@ export function TopStripFallback() {
  * With no project open the strip still renders — it is the only way to reach
  * the projects you already have from a page that has none.
  *
- * `back` is for the pages outside any project (`/profile`, `/project/new`):
+ * `back` is for the pages outside any project (`/settings`, `/project/new`):
  * an installed PWA has no browser chrome to go back with, so the name slot
  * becomes a back affordance that uses history back within the app and falls
  * back to the last project on cold landings.
@@ -52,7 +53,10 @@ export async function TopStrip({
   project?: ProjectSummary;
   back?: boolean;
 }) {
-  const { user, projects, currentProject } = await cachedShellData();
+  const [{ user, projects, currentProject }, invites] = await Promise.all([
+    cachedShellData(),
+    cachedReceivedInvites(),
+  ]);
   const activeProject = project ?? currentProject;
   const canEdit = activeProject?.role
     ? roleSatisfies(activeProject.role, "editor")
@@ -72,6 +76,7 @@ export async function TopStrip({
       ) : (
         <ProjectSwitcherSheet
           projects={projects}
+          invites={invites}
           currentProject={activeProject}
         />
       )}

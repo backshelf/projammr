@@ -16,6 +16,7 @@ describe("ProjectRailCounts", () => {
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
+      hasSets: false,
     };
 
     const element = await ProjectRailCounts({
@@ -43,6 +44,7 @@ describe("ProjectRailCounts", () => {
         activeSessions: 0,
         unassignedSets: 0,
         missingSamples: 0,
+        hasSets: false,
       }),
     });
 

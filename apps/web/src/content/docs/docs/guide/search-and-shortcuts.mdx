@@ -9,7 +9,7 @@ import { Aside } from "@astrojs/starlight/components";
 import Screenshot from "@/components/Screenshot.astro";
 
 The command palette is the fastest way around Projammr. It searches the project you are in, and it runs commands:
-play a track, set a status, jump to a timecode, start a new session, all without reaching for the mouse.
+play a track, set a status, jump to a timecode, start a new set, all without reaching for the mouse.
 
 ## Opening the command palette
 
@@ -22,7 +22,7 @@ your settings, it searches the project the sidebar shows.
 
 <Screenshot
   id="command-palette"
-  alt="The command palette open over a project, with recent tracks and sessions and a list of actions"
+  alt="The command palette open over a project, with recent tracks and sets and a list of actions"
 />
 
 Move through the results with the arrow keys and press <kbd>Enter</kbd> to choose one. <kbd>Esc</kbd> closes the
@@ -30,7 +30,7 @@ palette. On a phone it fills the screen and closes with its close button.
 
 ## Searching
 
-Type anything to search the project you are in: tracks, collections, sessions and files, and the comments on them.
+Type anything to search the project you are in: tracks, collections, sets and files, and the comments on them.
 Each result says what kind of thing it is, and the closest matches come first. A track also
 turns up for its status, its tempo (`124 bpm`) or its key (`a minor`). When nothing holds the words you typed, search
 looks for names spelled like them, so a small typo usually still finds what you meant.
@@ -39,29 +39,30 @@ Your own notes are searched too, all of their text. Tracks and collections whose
 projects** are listed below this project's results, each with the project it is in. What is archived, or in an archived project,
 comes last and is marked.
 
-Before you type, the palette shows what you have [pinned](/docs/guide/finding-your-way-around/#pinning), up to five **Recent tracks** and five **Recent sessions** from the project, then
+Before you type, the palette shows what you have [pinned](/docs/guide/finding-your-way-around/#pinning), up to five **Recent tracks** and five **Recent sets** from the project, then
 some of its collections, a few commands you can type and every action. To change that order, or hide a part of it, use
 **Before you type** in [Settings](/docs/guide/settings-and-profile/#settings), under Command palette.
 
-The row of filters under the search box narrows the results to one kind: collections, tracks, studio (sessions,
+The row of filters under the search box narrows the results to one kind: collections, tracks, studio (sets,
 repositories, saves, plugins and samples), notes and comments, files, or commands and settings.
 
 Those titles aside, search covers one project at a time. To search the rest of another, switch to it first.
 
 Search also finds settings, on any page: type a setting's name (or what it does: "rhyme", "sign up") and a
 **Setting** result, with its group beneath it, opens [Settings](/docs/guide/settings-and-profile/#settings) at
-that setting. Only the settings you can open are offered, so the instance's are for its admins.
+that setting. A page of Settings, such as the members or your password, comes up the same way. Only what you can open
+is offered, so the instance's settings are for its admins.
 
 ## Actions
 
 Below the recent items, the palette lists actions for where you are. Type an action's name and it comes first:
 
-- **Go to** any of the project's pages: its home, collections, tracks, sessions, archived tracks, samples, plugins
-  and repositories
+- **Go to** any of the project's pages: its home, collections, tracks, sets, open feedback, archived tracks,
+  samples, plugins and repositories
 - **Go to** the project's settings, or straight to its members, statuses or labels
-- **Go to** all your projects, the notebook, your settings, your profile, or **Connect dit**, where your machines
-  are listed, with a button to connect another
-- **New** track, collection, session, note or project
+- **Go to** all your projects, the notebook, your settings, your account, your **Machines**, or **Connect dit**,
+  which has dit's installer
+- **New** track, collection, set, note or project, or **Invite someone** to the project
 - **Toggle theme** and **Sign out**
 - **Play this track**, on a track's page
 - **Open the Lab**, while something is playing
@@ -74,26 +75,26 @@ Each shows its keyboard shortcut, when it has one.
 A command is a word, a space, and what it should act on. Start typing one ("pla", say) and the palette offers the
 commands that match, each with a line saying what it does.
 
-| Type               | To                                                                  | Where                 |
-| ------------------ | ------------------------------------------------------------------- | --------------------- |
-| `play` title       | Play a track now, replacing the queue                               | In a project          |
-| `queue` title      | Add a track to the end of the queue                                 | In a project          |
-| `playnext` title   | Play a track straight after the current one                         | In a project          |
-| `go` name          | Jump to a track, collection, session or file                        | In a project          |
-| `note` title       | Jump to a note in your notebook                                     | Anywhere              |
-| `new track` title  | Start a new track with that title                                   | In a project          |
-| `new session` name | Start a new session with that name                                  | In a project          |
-| `filter` words     | Filter the table on this page                                       | On a table's page     |
-| `status` name      | Change this track's status                                          | On a track's page     |
-| `priority` name    | Change this track's priority                                        | On a track's page     |
-| `label` name       | Add a label to this track, or make a new one                        | On a track's page     |
-| `unlabel` name     | Take a label off this track                                         | On a track's page     |
-| `theme` choice     | Switch to Light, Dark or System                                     | Anywhere              |
-| `volume` 0–100     | Set the player's volume                                             | While something plays |
-| `speed` 0.5–2      | Change playback speed                                               | While something plays |
-| `pitch` −12–12     | Change pitch, in semitones                                          | While something plays |
-| `seek` mm:ss       | Jump the playing track to a time                                    | While something plays |
-| `lab` name         | Turn a [Lab](/docs/guide/the-lab/) audition on or off, such as mono | While something plays |
+| Type              | To                                                                  | Where                 |
+| ----------------- | ------------------------------------------------------------------- | --------------------- |
+| `play` title      | Play a track now, replacing the queue                               | In a project          |
+| `queue` title     | Add a track to the end of the queue                                 | In a project          |
+| `playnext` title  | Play a track straight after the current one                         | In a project          |
+| `go` name         | Jump to a track, collection, set or file                            | In a project          |
+| `note` title      | Jump to a note in your notebook                                     | Anywhere              |
+| `new track` title | Start a new track with that title                                   | In a project          |
+| `new set` name    | Start a new set with that name                                      | In a project          |
+| `filter` words    | Filter the table on this page                                       | On a table's page     |
+| `status` name     | Change this track's status                                          | On a track's page     |
+| `priority` name   | Change this track's priority                                        | On a track's page     |
+| `label` name      | Add a label to this track, or make a new one                        | On a track's page     |
+| `unlabel` name    | Take a label off this track                                         | On a track's page     |
+| `theme` choice    | Switch to Light, Dark or System                                     | Anywhere              |
+| `volume` 0–100    | Set the player's volume                                             | While something plays |
+| `speed` 0.5–2     | Change playback speed                                               | While something plays |
+| `pitch` −12–12    | Change pitch, in semitones                                          | While something plays |
+| `seek` mm:ss      | Jump the playing track to a time                                    | While something plays |
+| `lab` name        | Turn a [Lab](/docs/guide/the-lab/) audition on or off, such as mono | While something plays |
 
 ## Other search boxes
 
@@ -148,7 +149,8 @@ field.
 | <kbd>G</kbd> <kbd>P</kbd> | Project         |
 | <kbd>G</kbd> <kbd>C</kbd> | Collections     |
 | <kbd>G</kbd> <kbd>T</kbd> | Tracks          |
-| <kbd>G</kbd> <kbd>S</kbd> | Sessions        |
+| <kbd>G</kbd> <kbd>S</kbd> | Sets            |
+| <kbd>G</kbd> <kbd>F</kbd> | Feedback        |
 | <kbd>G</kbd> <kbd>A</kbd> | Archived tracks |
 | <kbd>G</kbd> <kbd>L</kbd> | Samples         |
 | <kbd>G</kbd> <kbd>U</kbd> | Plugins         |
@@ -162,7 +164,7 @@ field.
 | ------------------------- | ----------- |
 | <kbd>N</kbd> <kbd>T</kbd> | Track       |
 | <kbd>N</kbd> <kbd>C</kbd> | Collection  |
-| <kbd>N</kbd> <kbd>S</kbd> | Session     |
+| <kbd>N</kbd> <kbd>S</kbd> | Set         |
 | <kbd>N</kbd> <kbd>N</kbd> | Note        |
 
 The project ones need a project open; settings, the notebook and new note work everywhere.

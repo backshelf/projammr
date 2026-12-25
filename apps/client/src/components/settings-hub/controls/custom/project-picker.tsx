@@ -17,7 +17,7 @@ import { describedByOf, type CustomSettingControl } from "../types";
 const NONE = "none";
 
 /**
- * Which of the caller's own projects "Landing page" opens to when it names a
+ * Which of the caller's own projects "Open the app at" goes to when it names a
  * chosen project. The list is fetched once, the same read a mover dialog
  * uses. A stored id no longer among them — the project was left or deleted —
  * shows a notice: this row is where that gets fixed, rather than the landing
@@ -89,8 +89,8 @@ export const ProjectPickerControl: CustomSettingControl = ({
       </Select>
       {stale && (
         <p className="max-w-[36ch] text-right text-small text-pretty text-ink-soft">
-          You’re no longer in this project, so Landing page falls back to the
-          projects list until you choose another.
+          You’re no longer in this project, so the app opens at the projects
+          list until you choose another.
         </p>
       )}
       {loadError !== null && (

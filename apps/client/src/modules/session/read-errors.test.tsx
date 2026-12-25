@@ -84,6 +84,7 @@ mock.module("@/actions/sessions", () => ({
   getSessionCommits: async () => commitsRes,
   getSessionDiff: async () => ({ error: "Not found", status: 404 }),
   getSessionPresence: async () => [],
+  getSessionSummaries: async () => [],
 }));
 mock.module("@/lib/formatters", () => ({
   cachedFormatters: async () => formattersFor(DEFAULT_FORMAT_PREFS, "UTC"),
@@ -131,6 +132,7 @@ mock.module("@/components/session/SessionSamples", () => ({
 }));
 mock.module("@/components/session/SessionSaveDiffCard", () => ({
   SessionSaveDiffCard: () => null,
+  SINCE_PREVIOUS_SAVE: "CHANGES",
 }));
 mock.module("@/components/session/SessionCommitLog", () => ({
   SessionCommitLog: () => <div data-testid="commit-log" />,
@@ -204,7 +206,7 @@ describe("Session views read error handling", () => {
       alerts.every((el) => el.getAttribute("data-variant") === "compact")
     ).toBe(true);
     expect(screen.getByText("Couldn't load branches.")).toBeTruthy();
-    expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
       2
     );
@@ -224,8 +226,8 @@ describe("Session views read error handling", () => {
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts.length).toBe(2);
-    expect(screen.getByText("Couldn't load session branches.")).toBeTruthy();
-    expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set branches.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
       2
     );

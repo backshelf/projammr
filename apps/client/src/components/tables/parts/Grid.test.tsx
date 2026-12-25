@@ -64,8 +64,10 @@ describe("Grid", () => {
     const empty = renderGrid(undefined, undefined, {
       data: [],
       emptyText: "Nothing here.",
+      emptyDescription: "A thing goes here.",
     });
     expect(screen.getByText("Nothing here.")).not.toBeNull();
+    expect(screen.getByText("A thing goes here.")).not.toBeNull();
     expect(titles(empty.container)).toEqual([]);
     empty.unmount();
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { matchesAccept, refusedFilesMessage } from "@workspace/ui/lib/accept";
 import * as React from "react";
 import { toast } from "sonner";
@@ -9,7 +10,8 @@ import { toast } from "sonner";
  * picker, drag state while a file is over it, and one `onFiles` for both a
  * drop and a pick. Spread `rootProps` on the target and `inputProps` on a
  * hidden file input inside it. With `accept`, a file of another kind is
- * refused by name rather than handed on.
+ * refused by name rather than handed on. A file the input already holds when it
+ * hydrates is taken as a pick: its change event had nobody listening.
  */
 export function useFileDrop({
   onFiles,
@@ -43,6 +45,18 @@ export function useFileDrop({
     [disabled, onFiles, accepted]
   );
 
+  const takePicked = (input: HTMLInputElement) => {
+    accept(input.files);
+    // Reset so the same file can be picked again.
+    input.value = "";
+  };
+
+  const takePickedRef = useLatestRef(takePicked);
+  React.useEffect(() => {
+    const input = inputRef.current;
+    if (input?.files?.length) takePickedRef.current(input);
+  }, [takePickedRef]);
+
   const rootProps = {
     role: "button" as const,
     tabIndex: 0,
@@ -75,11 +89,7 @@ export function useFileDrop({
     type: "file" as const,
     accept: accepted,
     className: "hidden",
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      accept(e.target.files);
-      // Reset so the same file can be picked again.
-      e.target.value = "";
-    },
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => takePicked(e.target),
   };
 
   return { dragging, open, rootProps, inputProps };

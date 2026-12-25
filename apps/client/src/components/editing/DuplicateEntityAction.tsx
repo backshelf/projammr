@@ -26,7 +26,7 @@ import { toast } from "sonner";
 
 const COPIED: Record<DuplicableKind, string> = {
   track:
-    "Copies its artists, notes, artwork, status, priority, labels and fields. Audio, sessions, codes and the release date stay with the original.",
+    "Copies its artists, notes, artwork, status, priority, labels and fields. Audio, sets, codes and the release date stay with the original.",
   collection:
     "Copies its tracks in order, notes, artwork, status, priority, labels and fields. The barcode and release date stay with the original.",
 };

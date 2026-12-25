@@ -1,5 +1,6 @@
 "use client";
 
+import type { LoginRecovery } from "@workspace/ui/components/forms/login-card";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,14 @@ const LoginForm = dynamic(() =>
  * A successful submission refreshes the route so the server-rendered session
  * the page was built with catches up.
  */
-export function ShareSignIn({ onArt = false }: { onArt?: boolean } = {}) {
+export function ShareSignIn({
+  onArt = false,
+  recovery,
+}: {
+  onArt?: boolean;
+  /** What a member who has forgotten their password can do, coming back here after. */
+  recovery?: LoginRecovery;
+} = {}) {
   const router = useRouter();
   const [showSignIn, setShowSignIn] = useState(false);
 
@@ -57,7 +65,7 @@ export function ShareSignIn({ onArt = false }: { onArt?: boolean } = {}) {
       </p>
       {showSignIn && (
         <div className={"mt-4 max-w-sm"}>
-          <LoginForm onSuccess={handleSuccess} />
+          <LoginForm onSuccess={handleSuccess} recovery={recovery} />
         </div>
       )}
     </div>

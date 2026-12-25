@@ -18,6 +18,7 @@ import {
   admitSignUp,
   finalizeFirstAdminSignUp,
 } from "./db/queries/settings.js";
+import { markSeen } from "./db/queries/auth-sessions.js";
 import { authSessions, users } from "./db/schema/auth.js";
 import { jwks } from "./db/schema/oauth.js";
 import {
@@ -455,6 +456,10 @@ export const auth = betterAuth({
             deviceName: deviceNameFrom(context?.request),
           },
         }),
+        after: async (session) => markSeen(session.userId),
+      },
+      update: {
+        after: async (session) => markSeen(session.userId),
       },
     },
   },

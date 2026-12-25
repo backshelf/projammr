@@ -48,17 +48,21 @@ export function compareControlsView(
 }
 
 /**
- * What a screen reader hears as the comparison moves through its phases:
- * once per phase, never per percent.
+ * What a screen reader hears as the comparison moves through its phases and
+ * between its sides: once per change, never per percent.
  */
 export function compareAnnouncement(
-  compare: Pick<CompareState, "phase" | "reason">
+  compare: Pick<CompareState, "phase" | "reason" | "active" | "b">,
+  aVersion: number | undefined
 ): string {
   switch (compare.phase) {
     case "preparing":
       return PREPARING_LABEL;
     case "ready":
-      return "Comparison ready";
+      return `Comparing: hearing ${sideLabel(
+        compare.active,
+        compare.active === "b" ? compare.b.trackAudio?.version : aVersion
+      )}`;
     case "unavailable":
       return `Comparison unavailable: ${compare.reason ?? "it could not start here"}`;
   }
@@ -72,19 +76,24 @@ export const loudnessMatchable = (
 
 /**
  * What an unmatched comparison says in place of the match toggle: there is
- * no gain stage to even the two versions out, so the label names which side
+ * no gain stage to even the two versions out, so the label names which one
  * is louder and by how much instead, from each version's stored LUFS. Only
  * the bare label when either version has none.
  */
 export function unmatchedCompareLine(
   lufsA: number | null | undefined,
-  lufsB: number | null | undefined
+  lufsB: number | null | undefined,
+  versions: { a: number | undefined; b: number | undefined }
 ): string {
   if (lufsA == null || lufsB == null) return "Levels not matched";
   const delta = lufsB - lufsA;
-  const louder = delta >= 0 ? "B" : "A";
-  return `Levels not matched · ${louder} is +${Math.abs(delta).toFixed(1)} LU`;
+  const louder = delta >= 0 ? "b" : "a";
+  return `Levels not matched · ${sideLabel(louder, versions[louder])} is +${Math.abs(delta).toFixed(1)} LU`;
 }
+
+/** A side by its letter and the version on it, "A v2". */
+export const sideLabel = (side: "a" | "b", version: number | undefined) =>
+  `${side.toUpperCase()} v${version ?? "?"}`;
 
 /** The accessible name of each side of the A·B pill. */
 export const hearSideLabel = (side: "a" | "b", version: number | undefined) =>

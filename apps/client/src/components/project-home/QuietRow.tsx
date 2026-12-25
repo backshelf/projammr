@@ -38,6 +38,7 @@ export function QuietRow({
         kind: "track",
         id: track.id,
         title: track.title,
+        noAudio: !track.hasPlayableAudio,
         href,
         statuses,
       }}

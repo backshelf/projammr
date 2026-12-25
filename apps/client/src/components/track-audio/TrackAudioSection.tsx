@@ -5,18 +5,28 @@ import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNo
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
 import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
+  hearsCompared,
+  marksOnPlayerClock,
+} from "@/components/music-player/audible-side";
+import {
   useCompare,
   useCurrentAssetId,
+  useHeardOffset,
   useIsPlaying,
   useLoadError,
   useMusicPlayerStore,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { versionHref } from "@/lib/comment-href";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { usePlayback } from "@/components/music-player/use-playback";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
-import { AudioCommentPanel } from "@/components/track-audio/AudioCommentPanel";
+import {
+  AudioCommentPanel,
+  KEEPS_COMMENTS_OPEN,
+} from "@/components/track-audio/AudioCommentPanel";
 import {
   AudioCompareControls,
   CompareChangeStrip,
@@ -30,6 +40,7 @@ import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioDialog } from "@/components/track-audio/TrackAudioDialog";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { WaveformMenu } from "@/components/track-audio/WaveformMenu";
 import {
   AUDIO_PILL,
   VERSION_CHEVRON,
@@ -42,6 +53,7 @@ import {
   audioDate,
   duplicateOfVersion,
 } from "@/components/track-audio/version-rows";
+import { useLinkedMoment } from "@/components/track-audio/use-linked-moment";
 import { useVersionUploads } from "@/components/track-audio/version-uploads-context";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
@@ -55,6 +67,7 @@ import {
   Link as LinkIcon,
   PinFilled,
   Upload,
+  Users,
 } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { AUDIO_ACCEPT } from "@workspace/api/lib/upload";
@@ -82,6 +95,7 @@ function VersionOverflowMenu({
   trackId,
   title,
   playable,
+  link,
   canEdit,
   onUpload,
   onEditWords,
@@ -91,6 +105,8 @@ function VersionOverflowMenu({
   trackId: number;
   title: string;
   playable: MusicPlayerTrack;
+  /** The version being shown, and its own address. */
+  link: { version: number; href: string };
   canEdit: boolean;
   onUpload?: () => void;
   onEditWords?: () => void;
@@ -104,6 +120,7 @@ function VersionOverflowMenu({
     playable,
   });
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const copyText = useCopyText();
 
   return (
     <>
@@ -120,7 +137,7 @@ function VersionOverflowMenu({
             <DotsVertical aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="w-auto">
           {onUpload && (
             <>
               <DropdownMenuItem onSelect={onUpload}>
@@ -137,6 +154,17 @@ function VersionOverflowMenu({
             Add to queue
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              void copyText(
+                new URL(link.href, window.location.origin).toString(),
+                { success: "Link copied" }
+              )
+            }
+          >
+            <LinkIcon aria-hidden />
+            Copy link to v{link.version}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
             <DownloadIcon aria-hidden />
             Download
@@ -145,7 +173,7 @@ function VersionOverflowMenu({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onShare}>
-                <LinkIcon aria-hidden />
+                <Users aria-hidden />
                 Share
               </DropdownMenuItem>
               {onEditWords && (
@@ -188,7 +216,7 @@ export function TrackAudioSection({
   useEntityKey("upload", () => uploads?.openPicker(), uploads !== null);
 
   const store = useMusicPlayerStore();
-  const { playAt, endCompare, retry } = usePlayerActions();
+  const { playAt, endCompare, swapCompare, retry } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
   const isPlaying = useIsPlaying();
   const loadError = useLoadError();
@@ -197,6 +225,7 @@ export function TrackAudioSection({
   const {
     audios,
     primaryAudio,
+    picked,
     selected,
     setSelectedAudioId,
     commentMarks,
@@ -207,12 +236,15 @@ export function TrackAudioSection({
   const viewingHistory = !!selected && !selected.isPrimary;
 
   // The player holds one comparison app-wide; this section shows it only when
-  // its A side is the version selected here.
+  // its A side is the version picked here. `selected` is then whichever side
+  // is heard, so all that names or measures a version follows the sound, while
+  // the wave and its clock stay on A's timeline.
   const comparing =
-    compare && selected && currentAssetId === selected.assetId ? compare : null;
+    compare && picked && currentAssetId === picked.assetId ? compare : null;
+  const offset = useHeardOffset();
 
   const peaksA =
-    useTrackAudioMeasure<number[]>(selected?.id ?? null, "peaks") ?? NO_PEAKS;
+    useTrackAudioMeasure<number[]>(picked?.id ?? null, "peaks") ?? NO_PEAKS;
   const peaksB =
     useTrackAudioMeasure<number[]>(
       comparing?.b.trackAudio?.id ?? null,
@@ -220,7 +252,7 @@ export function TrackAudioSection({
     ) ?? NO_PEAKS;
   const scale = useMemo(() => peakCeiling(peaksA, peaksB), [peaksA, peaksB]);
   // The playhead runs along whichever side is audible; the other stays behind.
-  const hearingB = comparing?.active === "b";
+  const hearingB = hearsCompared(comparing);
 
   const toPlayable = useCallback(
     (audio: TrackAudioWithAsset): MusicPlayerTrack =>
@@ -229,25 +261,30 @@ export function TrackAudioSection({
   );
 
   const selectedPlayable = selected ? toPlayable(selected) : null;
+  const pickedPlayable = picked ? toPlayable(picked) : null;
 
   // The strips read the version's own known duration rather than the
   // player's live one, so they draw whether or not this version is playing.
   const durationMs = selected?.durationMs ?? 0;
   const durationSeconds = durationMs / 1000;
-  const isActiveAsset =
-    !!selected && currentAssetId === selected.assetId && !hearingB;
+  const pickedSeconds = (picked?.durationMs ?? 0) / 1000;
+  const isActiveAsset = !!picked && currentAssetId === picked.assetId;
   const failed =
-    !!selected && loadError !== null && loadError.assetId === selected.assetId;
+    !!picked && loadError !== null && loadError.assetId === picked.assetId;
+  const waveMarks = useMemo(
+    () => marksOnPlayerClock(commentMarks, hearingB ? offset : 0),
+    [commentMarks, hearingB, offset]
+  );
 
   // Following a timecode seeks when this version is already loaded, or starts
   // playback at that moment when another (or no) track is loaded.
   const handleCommentSeek = useCallback(
     (positionMs: number) => {
       const at = positionMs / 1000;
-      if (isActiveAsset) store.actions.seek(at);
+      if (isActiveAsset) store.actions.seek(Math.max(0, at - offset));
       else if (selectedPlayable) playAt(selectedPlayable, at);
     },
-    [isActiveAsset, store, selectedPlayable, playAt]
+    [isActiveAsset, store, offset, selectedPlayable, playAt]
   );
 
   // Clicking a pin opens the panel, scrolls to the thread, and moves playback
@@ -266,9 +303,11 @@ export function TrackAudioSection({
     [commentMarks, handleCommentSeek, setCommentsOpen, scrollToComment]
   );
 
+  useLinkedMoment(selectedPlayable, selected?.version);
+
   const getSeconds = useCallback(
-    () => (isActiveAsset ? store.getProgress() : 0),
-    [isActiveAsset, store]
+    () => (isActiveAsset ? store.getProgress() + offset : 0),
+    [isActiveAsset, store, offset]
   );
   // Scrubbing a strip is worth following before anything is playing, so this
   // goes through `playAt` whether or not the version is the loaded one: it
@@ -291,7 +330,12 @@ export function TrackAudioSection({
   const previousAudioId = previousAudio?.id ?? null;
   const previousVersion = previousAudio?.version ?? null;
 
-  const [selectedStrips, toggleStrip, clearStrips] = useSelectedStrips();
+  const {
+    strips: selectedStrips,
+    toggle: toggleStrip,
+    clear: clearStrips,
+    look: lookAtStrips,
+  } = useSelectedStrips();
   const [analysisOpen, setAnalysisOpen] = useState(
     () => selectedStrips.length > 0
   );
@@ -312,6 +356,14 @@ export function TrackAudioSection({
 
   const handleSelect = useCallback(
     (audioId: number) => {
+      // Either side of a comparison is already playing in step: hear it.
+      if (
+        comparing?.phase === "ready" &&
+        [picked?.id, comparing.b.trackAudio?.id].includes(audioId)
+      ) {
+        if (audioId !== selected?.id) swapCompare();
+        return;
+      }
       if (comparing) endCompare();
       setSelectedAudioId(audioId);
       const next = audios.find((audio) => audio.id === audioId);
@@ -319,8 +371,8 @@ export function TrackAudioSection({
       const wasActive =
         isPlaying &&
         currentAssetId !== null &&
-        currentAssetId === selected?.assetId;
-      if (wasActive && next.assetId !== selected?.assetId && selectedPlayable) {
+        currentAssetId === picked?.assetId;
+      if (wasActive && next.assetId !== picked?.assetId && selectedPlayable) {
         playAt(swapVersion(selectedPlayable, next), store.getProgress());
       }
     },
@@ -331,7 +383,9 @@ export function TrackAudioSection({
       setSelectedAudioId,
       isPlaying,
       currentAssetId,
-      selected?.assetId,
+      picked,
+      selected?.id,
+      swapCompare,
       selectedPlayable,
       playAt,
       store,
@@ -340,14 +394,17 @@ export function TrackAudioSection({
 
   return (
     <m.div {...useArrival("audio")} className="group/track-play mt-7">
-      {selected && selectedPlayable ? (
+      {selected && selectedPlayable && picked && pickedPlayable ? (
         <>
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5">
+          <div
+            {...KEEPS_COMMENTS_OPEN}
+            className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5"
+          >
             <PlayAffordance
               kind="track"
               id={trackId}
               title={title}
-              playable={selectedPlayable}
+              playable={pickedPlayable}
               hero
               hideMenu
             />
@@ -359,17 +416,26 @@ export function TrackAudioSection({
                   className={waveformHeight === "lg" ? "h-20" : "h-12"}
                 />
               ) : (
-                <TrackWaveform
-                  assetId={selected.assetId}
-                  playerTrack={selectedPlayable}
-                  peaks={hearingB ? peaksB : peaksA}
-                  comparePeaks={hearingB ? peaksA : peaksB}
-                  scale={scale}
-                  durationSeconds={durationSeconds}
-                  size={waveformHeight}
-                  commentMarks={commentMarks}
-                  onMarkerClick={handleMarkerClick}
-                />
+                <WaveformMenu
+                  projectId={selected.asset.projectId}
+                  trackId={trackId}
+                  version={selected.version}
+                  durationSeconds={pickedSeconds}
+                  offsetSeconds={hearingB ? offset : 0}
+                  getSeconds={getSeconds}
+                >
+                  <TrackWaveform
+                    assetId={picked.assetId}
+                    playerTrack={pickedPlayable}
+                    peaks={hearingB ? peaksB : peaksA}
+                    comparePeaks={hearingB ? peaksA : peaksB}
+                    scale={scale}
+                    durationSeconds={pickedSeconds}
+                    size={waveformHeight}
+                    commentMarks={waveMarks}
+                    onMarkerClick={handleMarkerClick}
+                  />
+                </WaveformMenu>
               )}
             </div>
 
@@ -377,7 +443,7 @@ export function TrackAudioSection({
               <div className="col-start-2 mt-2 min-w-0">
                 <CompareChangeStrip
                   comparing={comparing}
-                  durationSeconds={durationSeconds}
+                  durationSeconds={pickedSeconds}
                 />
               </div>
             )}
@@ -385,7 +451,7 @@ export function TrackAudioSection({
 
           <div className="mt-2.5 flex flex-col gap-1.5 border-t border-rule pt-2.5 text-micro text-ink-soft">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="flex max-w-full flex-1 items-center gap-x-2 gap-y-1 font-mono phone:min-w-0 phone:flex-none phone:basis-full phone:flex-wrap">
+              <div className="flex max-w-full min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-x-2 gap-y-1 font-mono phone:flex-none phone:basis-full">
                 <TrackAudioDropdown
                   audios={audios}
                   selectedAudioId={selected.id}
@@ -405,7 +471,7 @@ export function TrackAudioSection({
                     <VersionBadge version={selected.version} active />{" "}
                     <span
                       title={selected.asset.name}
-                      className="min-w-28 truncate text-left phone:hidden"
+                      className="max-w-80 min-w-28 truncate text-left phone:hidden"
                     >
                       {selected.asset.name}
                     </span>
@@ -474,7 +540,10 @@ export function TrackAudioSection({
                   <button
                     type="button"
                     aria-expanded={analysisOpen}
-                    onClick={() => setAnalysisOpen((prev) => !prev)}
+                    onClick={() => {
+                      if (!analysisOpen) lookAtStrips();
+                      setAnalysisOpen(!analysisOpen);
+                    }}
                     className={cn(
                       AUDIO_PILL,
                       analysisOpen && "border-ink-faint text-ink"
@@ -494,16 +563,28 @@ export function TrackAudioSection({
 
                 <AudioCompareControls
                   audios={audios}
-                  selected={selected}
+                  selected={picked}
                   toPlayable={toPlayable}
                   comparing={comparing}
                   onEnd={handleEndCompare}
                 />
-                <AudioCommentPanel onSeek={handleCommentSeek} />
+                <AudioCommentPanel
+                  trackId={trackId}
+                  onSeek={handleCommentSeek}
+                  onSelectVersion={handleSelect}
+                />
                 <VersionOverflowMenu
                   trackId={trackId}
                   title={title}
                   playable={selectedPlayable}
+                  link={{
+                    version: selected.version,
+                    href: versionHref(
+                      selected.asset.projectId,
+                      trackId,
+                      selected.version
+                    ),
+                  }}
                   canEdit={canEdit}
                   onUpload={uploads?.openPicker}
                   onEditWords={
@@ -598,6 +679,9 @@ export function TrackAudioSection({
           <ShareDialog
             entityType="track"
             entityId={trackId}
+            version={
+              selected ? { trackId, trackAudioId: selected.id } : undefined
+            }
             open={shareOpen}
             onOpenChange={setShareOpen}
           />

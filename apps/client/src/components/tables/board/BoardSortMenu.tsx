@@ -15,8 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 
-/** Dates and counts are looked for from the top: the latest, the most. */
-const DESCENDING_FIRST = /(At|Date|Count)$/;
+import { sortsDescendingFirst } from "./board-sort";
 
 /**
  * The order every column of the board lists its cards in. Choosing the current
@@ -62,7 +61,7 @@ export function BoardSortMenu({
                   desc:
                     column.id === sort.id
                       ? !sort.desc
-                      : DESCENDING_FIRST.test(column.id),
+                      : sortsDescendingFirst(column.id),
                 })
               }
             >

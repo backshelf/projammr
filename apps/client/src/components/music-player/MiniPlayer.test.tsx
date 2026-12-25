@@ -43,16 +43,20 @@ mock.module("@workspace/ui/hooks/use-mobile", () => ({
   useIsMobile: () => true,
 }));
 
+const playing = {
+  ownerType: "track",
+  ownerId: 1,
+  title: "Midnight",
+  asset: { id: 10, name: "mix.wav", assetPath: "./mix.wav" },
+};
 mock.module("@/components/music-player/player-hooks", () => ({
-  useCurrentTrack: () => ({
-    ownerType: "track",
-    ownerId: 1,
-    title: "Midnight",
-    asset: { id: 10, name: "mix.wav", assetPath: "./mix.wav" },
-  }),
+  useCurrentTrack: () => playing,
+  useHeardTrack: () => playing,
+  useHeardSide: () => null,
   useCurrentArt: () => ({}),
   useIsPlaying: () => false,
   useLabAltering: () => false,
+  useLabSummary: () => "Lab on",
   useLoadError: () => null,
   usePlayerActions: () => ({
     togglePlay: mock(),

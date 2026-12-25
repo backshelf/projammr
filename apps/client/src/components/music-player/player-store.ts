@@ -1,4 +1,5 @@
 import { clampEqBandPatch } from "@/components/lab/eq-bands";
+import { labHasChanges } from "@/components/lab/lab-view-model";
 import {
   DEFAULT_FRAME_MS,
   startFrameLoop,
@@ -25,6 +26,7 @@ import {
   updateMediaMetadata,
 } from "@/components/music-player/player-media-session";
 import { createMetadataLoader } from "@/components/music-player/player-metadata";
+import { compareOffsetSeconds } from "@/components/music-player/audible-side";
 import * as Q from "@/components/music-player/player-queue";
 import {
   browserStorage,
@@ -33,19 +35,24 @@ import {
   type PlayerStorage,
   playerWriters,
   queueToStored,
+  readStoredPosition,
   readStoredQueue,
   readStoredSettings,
   type StoredQueueEntry,
 } from "@/components/music-player/player-storage";
 import { resolveStoredQueue } from "@/components/music-player/queue-restore";
 import {
+  MusicPlayerOwnerType,
   MusicPlayerTrack,
   RepeatMode,
+  sameMusic,
   trackLabel,
+  type QueueOrigin,
 } from "@/components/music-player/types";
 import { bounceName } from "@/lib/dsp/bounce-name";
 import type {
   bounce as runBounceRender,
+  BounceAs,
   BounceDeps,
   BounceUploadInput,
   uploadBounce as runBounceUpload,
@@ -55,13 +62,14 @@ import { LabUnavailable } from "@/lib/dsp/lab-error";
 import {
   type Auditions,
   type CompSettings,
-  DEFAULT_LAB,
   type EqBand,
   type LabLoudness,
   type LabSettings,
   labWanted,
   type MatchEqSelection,
   elementRate,
+  heardLab,
+  labAlters,
   playbackSpeed,
   type ReverbSettings,
   type SpeedPitchMode,
@@ -149,7 +157,7 @@ export type BounceState =
   | { phase: "encoding" }
   | { phase: "downloaded"; name: string; canUpload: boolean }
   | { phase: "uploading"; fraction: number }
-  | { phase: "done"; assetId: number; name: string }
+  | { phase: "done"; assetId: number; name: string; version: number | null }
   | { phase: "failed"; reason: string; canUpload?: boolean };
 
 /** Why the current asset's audio would not load; `message` is for logs and tests. */
@@ -164,9 +172,25 @@ const CROSSFADE_EARLY_SECONDS = 0.05;
 /** Less of the track left than this, and it ends rather than crossfading. */
 const MIN_OVERLAP_SECONDS = 0.05;
 
+/** How far the playhead moves before the kept position is written again. */
+const POSITION_STEP_SECONDS = 5;
+
+/**
+ * Something the player did to the queue that the listener should be told
+ * about, and be able to take back where it lost them anything. `undo` puts
+ * the queue back as it was, playing only if it was playing.
+ */
+export type PlayerNotice =
+  | { kind: "queued"; count: number; title: string; next: boolean }
+  | { kind: "cleared"; count: number; undo: () => void }
+  | { kind: "replaced"; count: number; undo: () => void }
+  | { kind: "closed"; undo: () => void };
+
 export type PlayerSnapshot = {
   current: MusicPlayerTrack | null;
   upcoming: Q.QueueEntry[];
+  /** The collection the queue was played from, or null for any other queue. */
+  origin: QueueOrigin | null;
   isPlaying: boolean;
   duration: number;
   /**
@@ -234,14 +258,36 @@ export type LabUpdateOptions = {
 };
 
 export type PlayerActions = {
-  playNow: (items: MusicPlayerTrack[], startIndex?: number) => void;
+  /**
+   * Plays `items` from `startIndex` in place of the queue, which came from
+   * `origin` when they are a collection's. Another version of the track
+   * already playing takes its place in the queue instead. A queue the
+   * listener built by hand is lost here, so a notice offers it back.
+   */
+  playNow: (
+    items: MusicPlayerTrack[],
+    startIndex?: number,
+    origin?: QueueOrigin | null
+  ) => void;
+  /**
+   * Queues the rest of `items`, a collection the playing track is one of,
+   * after that track, without interrupting it.
+   */
+  playRest: (items: MusicPlayerTrack[], origin: QueueOrigin) => void;
   /**
    * Play `item` from `position` seconds, however far its source has got: the
-   * queue keeps its other tracks when `item` is the one playing, and is
-   * replaced by `item` alone when it is not. A `position` past the end of the
-   * source seeks to the start instead.
+   * queue keeps its other tracks when `item` is the one playing or another
+   * version of it, and is replaced by `item` alone when it is not. A
+   * `position` past the end of the source seeks to the start instead. While
+   * a comparison plays `item`, it is a seek and the comparison carries on.
    */
   playAt: (item: MusicPlayerTrack, position: number) => void;
+  /**
+   * Put `item` at `position` seconds without playing it, for a link to a
+   * moment. Whatever else is playing plays on, and `item` is then left alone.
+   * The queue keeps its tracks: `item` goes in after the one that was current.
+   */
+  cue: (item: MusicPlayerTrack, position: number) => void;
   enqueue: (items: MusicPlayerTrack[]) => void;
   playNext: (items: MusicPlayerTrack[]) => void;
   next: () => void;
@@ -249,8 +295,16 @@ export type PlayerActions = {
   seek: (position: number) => void;
   jump: (qIndex: number) => void;
   remove: (qIndex: number) => void;
+  /** Takes everything these rows own out of the queue: they have been deleted. */
+  removeOwned: (
+    ownerType: MusicPlayerOwnerType,
+    ownerIds: readonly number[]
+  ) => void;
   move: (fromQIndex: number, toQIndex: number) => void;
-  clear: () => void;
+  /** Drops what is queued after the playing track, which plays on. */
+  clearUpcoming: () => void;
+  /** Stops and unloads everything, which puts the player away. */
+  close: () => void;
   play: () => void;
   pause: () => void;
   togglePlay: () => void;
@@ -319,7 +373,7 @@ export type PlayerActions = {
    * A no-op without a downloaded bounce for a track in a project, or while a
    * bounce or upload is already running.
    */
-  uploadBounce: () => void;
+  uploadBounce: (as: BounceAs) => void;
   /** Toggles loudness matching between the two compared tracks. */
   setCompareMatched: (on: boolean) => void;
   /**
@@ -334,6 +388,8 @@ type LoudnessListener = (side: PlayerSide, frame: LoudnessHop) => void;
 type SpectrumListener = (side: PlayerSide, db: Float32Array) => void;
 
 type GrListener = (db: number) => void;
+
+type NoticeListener = (notice: PlayerNotice) => void;
 
 export type PlayerStore = {
   subscribe: (listener: () => void) => () => void;
@@ -359,6 +415,8 @@ export type PlayerStore = {
    * frames: the rack's meter writes the DOM from its own frame loop.
    */
   subscribeGr: (listener: GrListener) => () => void;
+  /** What the player did to the queue, for the shell to say and offer to undo. */
+  subscribeNotices: (listener: NoticeListener) => () => void;
   actions: PlayerActions;
   /**
    * The rules the store plays by from now on. Prefs and Lab settings are
@@ -368,12 +426,15 @@ export type PlayerStore = {
   /**
    * Brings back the queue a previous page load kept, where the playback
    * policy keeps the queue: each entry fetched afresh, the ones that no
-   * longer resolve dropped, the position held on the entry that was
-   * current (or the next one left). Nothing is kept until this has run, and
-   * a queue the listener has started by the time the entries resolve is
-   * left alone. Runs once per store; a second call does nothing.
+   * longer resolve dropped, paused on the entry that was current (or the
+   * next one left) as far in as it had got. Nothing is kept until this has
+   * run, a queue the listener has started by the time the entries resolve
+   * is left alone, and one that could not be read at all stays kept for the
+   * next load. Runs once per store; a second call does nothing.
    */
   restoreQueue: () => void;
+  /** Writes what is still waiting to be kept, for a page about to go away. */
+  keepNow: () => void;
   bindMediaSession: () => () => void;
   destroy: () => void;
 };
@@ -388,6 +449,7 @@ function snapshotFrom(initial: PlayerInitial): PlayerSnapshot {
   return {
     current: null,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 0,
     loadError: null,
@@ -441,7 +503,10 @@ export type PlayerStoreOptions = {
    * back to; null keeps nothing. `localStorage` in a browser by default.
    */
   persist?: PlayerStorage | null;
-  /** Fetches a kept queue's entries afresh; tests pass fakes. */
+  /**
+   * Fetches a kept queue's entries afresh, null for each one that is gone,
+   * and rejects when they could not be read; tests pass fakes.
+   */
   resolveQueue?: (
     entries: StoredQueueEntry[]
   ) => Promise<(MusicPlayerTrack | null)[]>;
@@ -453,12 +518,6 @@ async function fetchTrackAudioDiff(
 ): Promise<TrackAudioDiff | null> {
   const result = await clientGetTrackAudioDiff(trackAudioId, otherId);
   return result === null || isActionError(result) ? null : result;
-}
-
-/** Seconds B plays ahead of A by the pair's diff; 0 when the two did not align. */
-function compareOffsetSeconds(diff: TrackAudioDiff | null): number {
-  if (!diff?.aligned || diff.offsetMs == null) return 0;
-  return diff.offsetMs / 1000;
 }
 
 export function createPlayerStore({
@@ -483,8 +542,19 @@ export function createPlayerStore({
     : initial;
   const save = playerWriters(persist);
   let queue = Q.empty;
+  /** Whether the listener has added to or reordered the queue since it was played. */
+  let byHand = false;
+  let origin: QueueOrigin | null = null;
+  /** The position last kept, so a playing track rewrites it only now and then. */
+  let keptSeconds = 0;
   let prefs = stored.prefs;
-  let lab: LabState = { ...serverSnapshot.lab, settings: stored.lab };
+  let lab: LabState = {
+    ...serverSnapshot.lab,
+    settings: stored.lab,
+    // A sound shaped on an earlier visit waits to be asked for; the settings'
+    // own defaults are the listener's standing choice, so those apply.
+    bypass: labAlters(stored.lab) && labHasChanges(stored.lab, policy.lab),
+  };
   /** The match-EQ curve last computed by MatchEq, kept across temporary bypasses. */
   let eqCurve: number[] | null = null;
   /** Whether the engine was last asked to engage rather than release. */
@@ -504,7 +574,7 @@ export function createPlayerStore({
   let compareSeq = 0;
   let bounce: BounceState | null = null;
   /** The last downloaded bounce held in memory for opt-in upload on this track. */
-  let bounced: BounceUploadInput | null = null;
+  let bounced: Omit<BounceUploadInput, "as"> | null = null;
   /** Cancels a bounce or upload in flight when a new one starts or the track changes. */
   let bounceAbort: AbortController | null = null;
   /**
@@ -513,6 +583,10 @@ export function createPlayerStore({
    * overwrites the one it is about to bring back.
    */
   let keptQueueRead = false;
+  /** Whether the kept queue has been brought back, or there was none to bring. */
+  let queueSettled = false;
+  /** A moment asked for before then, so it joins that queue rather than replacing it. */
+  let waitingCue: (() => void) | null = null;
   let destroyed = false;
   let mediaSessionBound = false;
   let nextTrackRegistered: boolean | null = null;
@@ -532,6 +606,7 @@ export function createPlayerStore({
   const loudnessListeners = new Set<LoudnessListener>();
   const spectrumListeners = new Set<SpectrumListener>();
   const grListeners = new Set<GrListener>();
+  const noticeListeners = new Set<NoticeListener>();
 
   // Derived values are rebuilt only when the queue is, so selector hooks can
   // compare them by identity and skip re-rendering on unrelated changes.
@@ -543,12 +618,60 @@ export function createPlayerStore({
   /** Keeps the queue as it now stands, where the playback policy keeps it. */
   function keepQueue() {
     if (keptQueueRead && policy.playback.persistQueue) {
-      save.queue(queueToStored(queue));
+      save.queue(queueToStored(queue, { byHand, origin }));
+    }
+  }
+
+  /** Where playback is in the current track, or will be once its source is in. */
+  const positionNow = () => pendingSeek ?? engine.time;
+
+  /** Keeps how far the current track has got, where the queue is kept. */
+  function keepPosition() {
+    const current = Q.current(queue);
+    if (!keptQueueRead || !policy.playback.persistQueue || !current) return;
+    keptSeconds = positionNow();
+    save.position({ assetId: current.asset.id, seconds: keptSeconds });
+  }
+
+  const notify = (notice: PlayerNotice) =>
+    noticeListeners.forEach((listener) => listener(notice));
+
+  /** The queue as it stands, to be put back by an undo. */
+  const holdQueue = () => ({
+    queue,
+    byHand,
+    origin,
+    position: positionNow(),
+    playing: isPlaying,
+  });
+
+  function putBack(held: ReturnType<typeof holdQueue>) {
+    metadata.cancel();
+    const track = Q.current(held.queue);
+    const loaded =
+      track !== null && mediaProxyUrl(track.asset.assetPath) === loadedSrc;
+    if (isPlaying && !held.playing && !loaded) engine.pause();
+    ({ queue, byHand, origin } = held);
+    if (loaded) publish();
+    else loadCurrent({ autoplay: held.playing, position: held.position });
+    prefetchMetadata();
+  }
+
+  /**
+   * Replaces the queue through `replace`, and offers back the one it
+   * replaced when the listener had built it and some of it was still to come.
+   */
+  function replacing(replace: () => void) {
+    const held = holdQueue();
+    const lost = held.byHand ? Q.upcoming(held.queue).length : 0;
+    replace();
+    if (lost > 0) {
+      notify({ kind: "replaced", count: lost, undo: () => putBack(held) });
     }
   }
 
   /** Settings actually sent to the audio graph: neutral when bypassed. */
-  const effectiveSettings = () => (lab.bypass ? DEFAULT_LAB : lab.settings);
+  const effectiveSettings = () => heardLab(lab);
   const effectiveCurve = () => (lab.bypass ? null : eqCurve);
 
   /** Source seconds heard per wall second: the Lab's speed while it plays, the element's rate otherwise. */
@@ -650,6 +773,10 @@ export function createPlayerStore({
       syncPositionState();
     }
     if (derivedFrom !== queue) {
+      if (queue.pos < 0) {
+        byHand = false;
+        origin = null;
+      }
       derivedFrom = queue;
       derivedCurrent = Q.current(queue);
       derivedUpcoming = Q.upcoming(queue);
@@ -662,6 +789,7 @@ export function createPlayerStore({
     snapshot = {
       current: derivedCurrent,
       upcoming: derivedUpcoming,
+      origin,
       isPlaying,
       duration,
       loadError,
@@ -699,6 +827,9 @@ export function createPlayerStore({
     stopLoop = startFrameLoop(
       () => {
         emitProgress(engine.time);
+        if (Math.abs(progress - keptSeconds) >= POSITION_STEP_SECONDS) {
+          keepPosition();
+        }
       },
       { minFrameMs: DEFAULT_FRAME_MS }
     );
@@ -720,6 +851,7 @@ export function createPlayerStore({
             setPlaybackState("paused");
             syncPositionState();
             stopProgressLoop();
+            keepPosition();
             publish();
           },
           ended: () => advance({ auto: true }),
@@ -1191,8 +1323,15 @@ export function createPlayerStore({
       queue = Q.rewind(queue);
       loadCurrent({ autoplay: false, position: 0 });
     },
-    clear: () => actions.clear(),
+    clear: unload,
   };
+
+  /** Drops the whole queue and stops. */
+  function unload() {
+    metadata.cancel();
+    queue = Q.empty;
+    loadCurrent({ autoplay: false });
+  }
 
   function advance({ auto }: { auto: boolean }) {
     if (auto && prefs.repeat === "one") return engine.restart();
@@ -1205,38 +1344,117 @@ export function createPlayerStore({
     loadCurrent({ autoplay: true });
   }
 
-  function addTracks(next: Q.Queue, wasEmpty: boolean) {
-    queue = next;
-    loadCurrent({
-      autoplay: (wasEmpty && policy.playback.queueingStarts) || isPlaying,
-    });
+  function settleQueue() {
+    queueSettled = true;
+    const cue = waitingCue;
+    waitingCue = null;
+    cue?.();
+  }
+
+  function addTracks(items: MusicPlayerTrack[], next: boolean) {
+    if (items.length === 0) return;
+    const wasEmpty = queue.pos < 0;
+    queue = next ? Q.insertNext(queue, items) : Q.append(queue, items);
+    byHand = true;
+    // Behind a playing track there is nothing to load, and a comparison that
+    // is running carries on.
+    if (wasEmpty) loadCurrent({ autoplay: policy.playback.queueingStarts });
+    else publish();
     prefetchMetadata();
+    notify({
+      kind: "queued",
+      count: items.length,
+      title: trackLabel(items[0]!),
+      next,
+    });
   }
 
   const actions: PlayerActions = Object.freeze({
-    playNow(items, startIndex = 0) {
-      metadata.cancel();
-      queue = Q.replace(items, startIndex, prefs.shuffle);
-      loadCurrent({ autoplay: items.length > 0 });
-      prefetchMetadata();
+    playNow(items, startIndex = 0, from = null) {
+      const current = Q.current(queue);
+      if (items.length === 1 && current && sameMusic(current, items[0]!)) {
+        queue = Q.withCurrent(queue, items[0]!);
+        loadCurrent({ autoplay: true });
+        prefetchMetadata();
+        return;
+      }
+      replacing(() => {
+        metadata.cancel();
+        queue = Q.replace(items, startIndex, prefs.shuffle);
+        byHand = false;
+        origin = from;
+        loadCurrent({ autoplay: items.length > 0 });
+        prefetchMetadata();
+      });
+    },
+    playRest(items, from) {
+      const current = Q.current(queue);
+      if (!current) return;
+      replacing(() => {
+        metadata.cancel();
+        const at = items.findIndex((item) => sameMusic(item, current));
+        queue =
+          at < 0
+            ? Q.replace([current, ...items], 0, prefs.shuffle)
+            : Q.withCurrent(Q.replace(items, at, prefs.shuffle), current);
+        byHand = false;
+        origin = from;
+        publish();
+        prefetchMetadata();
+      });
     },
     playAt(item, position) {
-      const isCurrent = Q.current(queue)?.asset.id === item.asset.id;
-      if (!isCurrent) {
+      const current = Q.current(queue);
+      // Side B plays on side A's timeline, ahead of it by the pair's offset.
+      if (compare?.active === "b" && compare.b.asset.id === item.asset.id) {
+        actions.seek(
+          Math.max(0, position - compareOffsetSeconds(compare.diff))
+        );
+        engine.play();
+        return;
+      }
+      if (current && sameMusic(current, item)) {
+        if (current.asset.id !== item.asset.id) {
+          queue = Q.withCurrent(queue, item);
+        }
+        loadCurrent({ autoplay: true, position });
+        prefetchMetadata();
+        return;
+      }
+      replacing(() => {
         metadata.cancel();
         queue = Q.replace([item], 0, prefs.shuffle);
+        byHand = false;
+        origin = null;
+        loadCurrent({ autoplay: true, position });
+        prefetchMetadata();
+      });
+    },
+    cue(item, position) {
+      if (!queueSettled) {
+        waitingCue = () => actions.cue(item, position);
+        return;
       }
-      loadCurrent({ autoplay: true, position });
+      const current = Q.current(queue);
+      const isCurrent = current?.asset.id === item.asset.id;
+      if (!isCurrent) {
+        if (isPlaying) return;
+        const queued = queue.tracks.findIndex(
+          (track) => track.asset.id === item.asset.id
+        );
+        if (queued >= 0) queue = Q.jumpTo(queue, queued);
+        else if (current && sameMusic(current, item)) {
+          queue = Q.withCurrent(queue, item);
+        } else {
+          queue = Q.insertNext(queue, [item]);
+          if (current) queue = { ...queue, pos: queue.pos + 1 };
+        }
+      }
+      loadCurrent({ autoplay: false, position });
       if (!isCurrent) prefetchMetadata();
     },
-    enqueue(items) {
-      if (items.length === 0) return;
-      addTracks(Q.append(queue, items), queue.pos < 0);
-    },
-    playNext(items) {
-      if (items.length === 0) return;
-      addTracks(Q.insertNext(queue, items), queue.pos < 0);
-    },
+    enqueue: (items) => addTracks(items, false),
+    playNext: (items) => addTracks(items, true),
     next: () => advance({ auto: false }),
     prev() {
       if (queue.pos < 0) return;
@@ -1249,6 +1467,7 @@ export function createPlayerStore({
     seek(position) {
       engine.seek(position);
       emitProgress(position);
+      keepPosition();
       syncPositionState();
       syncCrossfade();
     },
@@ -1260,14 +1479,58 @@ export function createPlayerStore({
       queue = Q.removeAt(queue, qIndex);
       loadCurrent({ autoplay: isPlaying });
     },
+    removeOwned(ownerType, ownerIds) {
+      const kept = queue.tracks.map(
+        (track) =>
+          track.ownerType !== ownerType || !ownerIds.includes(track.ownerId)
+      );
+      if (kept.every(Boolean)) return;
+      // From the end, so the indexes still to go stay true.
+      for (let i = kept.length - 1; i >= 0; i -= 1) {
+        if (!kept[i]) queue = Q.removeAt(queue, i);
+      }
+      loadCurrent({ autoplay: isPlaying });
+    },
     move(fromQIndex, toQIndex) {
-      queue = Q.moveItem(queue, fromQIndex, toQIndex);
+      const moved = Q.moveItem(queue, fromQIndex, toQIndex);
+      if (moved === queue) return;
+      queue = moved;
+      byHand = true;
       publish();
     },
-    clear() {
-      metadata.cancel();
-      queue = Q.empty;
-      loadCurrent({ autoplay: false });
+    clearUpcoming() {
+      const cleared = Q.upcoming(queue).map((entry) => entry.track);
+      if (cleared.length === 0) return;
+      const before = { queue, byHand, origin };
+      queue = Q.clearUpcoming(queue);
+      const after = queue;
+      byHand = false;
+      publish();
+      notify({
+        kind: "cleared",
+        count: cleared.length,
+        undo() {
+          // Anything done to the queue since stays: the cleared tracks go
+          // back on the end of it.
+          if (queue === after) ({ queue, byHand, origin } = before);
+          else if (queue.pos < 0) {
+            queue = Q.replace(cleared, 0, false);
+            byHand = true;
+            loadCurrent({ autoplay: false });
+          } else {
+            queue = Q.append(queue, cleared);
+            byHand = true;
+          }
+          publish();
+          prefetchMetadata();
+        },
+      });
+    },
+    close() {
+      if (queue.pos < 0) return;
+      const held = holdQueue();
+      unload();
+      notify({ kind: "closed", undo: () => putBack(held) });
     },
     play() {
       if (queue.pos < 0) return;
@@ -1520,7 +1783,7 @@ export function createPlayerStore({
         }
       );
     },
-    uploadBounce() {
+    uploadBounce(as) {
       if (!bounced) return;
       if (
         bounce?.phase === "rendering" ||
@@ -1529,7 +1792,7 @@ export function createPlayerStore({
       ) {
         return;
       }
-      const target = bounced;
+      const target = { ...bounced, as };
       bounceAbort?.abort();
       const controller = new AbortController();
       bounceAbort = controller;
@@ -1567,6 +1830,7 @@ export function createPlayerStore({
             phase: "done",
             assetId: result.id,
             name: result.name,
+            version: result.version,
           });
         },
         (error: unknown) => {
@@ -1607,6 +1871,10 @@ export function createPlayerStore({
       grListeners.add(listener);
       return () => grListeners.delete(listener);
     },
+    subscribeNotices(listener) {
+      noticeListeners.add(listener);
+      return () => noticeListeners.delete(listener);
+    },
     actions,
 
     setPolicy(next) {
@@ -1622,7 +1890,10 @@ export function createPlayerStore({
       // kept one is forgotten rather than waiting to come back later.
       if (keepingChanged && keptQueueRead) {
         if (keeping) keepQueue();
-        else save.queue(null);
+        else {
+          save.queue(null);
+          save.position(null);
+        }
       }
       syncLab();
       syncCrossfade();
@@ -1632,23 +1903,67 @@ export function createPlayerStore({
     restoreQueue() {
       if (keptQueueRead) return;
       keptQueueRead = true;
-      if (!persist || !policy.playback.persistQueue) return;
+      if (!persist || !policy.playback.persistQueue) return settleQueue();
       const kept = readStoredQueue(persist);
-      if (!kept) return;
-      void resolveQueue(kept.entries).then(
-        (resolved) => {
-          if (destroyed || queue.pos >= 0) return;
-          const tracks = resolved.filter((track) => track !== null);
-          if (tracks.length === 0) {
-            keepQueue();
-            return;
-          }
-          queue = Q.replace(tracks, keptPosition(resolved, kept.pos), false);
-          loadCurrent({ autoplay: false });
-          prefetchMetadata();
-        },
-        () => {}
-      );
+      if (!kept) return settleQueue();
+      const at = readStoredPosition(persist);
+      void resolveQueue(kept.entries)
+        .then(
+          (resolved) => {
+            if (destroyed) return;
+            const tracks = resolved.filter((track) => track !== null);
+            const restored = Q.replace(
+              tracks,
+              keptPosition(resolved, kept.pos),
+              false
+            );
+            const position =
+              at !== null && Q.current(restored)?.asset.id === at.assetId
+                ? at.seconds
+                : null;
+            const held = {
+              queue: restored,
+              byHand: kept.byHand ?? false,
+              origin: kept.origin ?? null,
+            };
+            if (queue.pos >= 0) {
+              // The listener started something first. That stays, and a queue
+              // they had built is offered back as any other replaced one is.
+              const lost = held.byHand ? Q.upcoming(restored).length : 0;
+              if (lost > 0) {
+                notify({
+                  kind: "replaced",
+                  count: lost,
+                  undo: () =>
+                    putBack({
+                      ...held,
+                      position: position ?? 0,
+                      playing: false,
+                    }),
+                });
+              }
+              return;
+            }
+            if (tracks.length === 0) {
+              keepQueue();
+              return;
+            }
+            ({ queue, byHand, origin } = held);
+            loadCurrent({ autoplay: false, position });
+            prefetchMetadata();
+          },
+          // Nothing was read, which says nothing about whether it is gone: what
+          // is kept stays kept.
+          () => {}
+        )
+        .then(() => {
+          if (!destroyed) settleQueue();
+        });
+    },
+
+    keepNow() {
+      keepPosition();
+      save.flush();
     },
 
     /**
@@ -1729,6 +2044,7 @@ export function createPlayerStore({
       loudnessListeners.clear();
       spectrumListeners.clear();
       grListeners.clear();
+      noticeListeners.clear();
     },
   };
 }

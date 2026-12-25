@@ -2,16 +2,15 @@
 
 import {
   useCurrentTrack,
+  useHeardLab,
   useIsPlaying,
-  useLabAuditions,
-  useLabSpeed,
   useLabTarget,
   usePlayerActions,
   usePlayerPrefs,
   useVolumeControllable,
 } from "@/components/music-player/player-hooks";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
-import { labAudition } from "@/lib/dsp/lab-auditions";
+import { labAudition, type LabAudition } from "@/lib/dsp/lab-auditions";
 import { SPEED_STEP } from "@/lib/dsp/lab-settings";
 import { useLabPolicy } from "@/lib/policies/provider";
 import type { PlayerSize } from "@/components/music-player/types";
@@ -27,6 +26,7 @@ import {
   RepeatOnce,
   Volume as IconVolume,
   VolumeOff,
+  X,
 } from "@backshelf/icons";
 import {
   Popover,
@@ -211,8 +211,8 @@ function VolumeControl({ size }: { size: PlayerSize }) {
 
 /** The playback speed slider inside the overflow popover. */
 function SpeedSlider({ className }: { className?: string }) {
-  const speed = useLabSpeed();
-  const { setSpeed, flushLab } = usePlayerActions();
+  const { speed } = useHeardLab();
+  const { setSpeed, setLabBypass, flushLab } = usePlayerActions();
   const { speedRange } = useLabPolicy();
 
   return (
@@ -220,9 +220,11 @@ function SpeedSlider({ className }: { className?: string }) {
       <Slider
         aria-label={"Playback speed"}
         value={[speed]}
-        onValueChange={([value]) =>
-          value !== undefined && setSpeed(value, { coalesce: true })
-        }
+        onValueChange={([value]) => {
+          if (value === undefined) return;
+          setLabBypass(false);
+          setSpeed(value, { coalesce: true });
+        }}
         onValueCommit={flushLab}
         min={speedRange.min}
         max={speedRange.max}
@@ -245,11 +247,20 @@ const POPOVER_ROW = cn(
 function OverflowMenu({ size }: { size: PlayerSize }) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const { shuffle, repeat } = usePlayerPrefs();
-  const speed = useLabSpeed();
-  const auditions = useLabAuditions();
+  const { speed, auditions } = useHeardLab();
   const current = useCurrentTrack();
-  const { toggleShuffle, cycleRepeat, setAudition, setSpeed } =
-    usePlayerActions();
+  const {
+    toggleShuffle,
+    cycleRepeat,
+    setAudition,
+    setLabBypass,
+    setSpeed,
+    close,
+  } = usePlayerActions();
+  const toggle = (audition: LabAudition) => {
+    setLabBypass(false);
+    setAudition(audition.set(!audition.isOn(auditions)));
+  };
   const { setOpen, setView } = useNowPlaying();
 
   const RepeatIcon = repeatIcon[repeat];
@@ -321,7 +332,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
             <button
               type={"button"}
               aria-pressed={mono.isOn(auditions)}
-              onClick={() => setAudition(mono.set(!mono.isOn(auditions)))}
+              onClick={() => toggle(mono)}
               className={POPOVER_ROW}
             >
               <span className={"flex-1"}>Mono</span>
@@ -332,7 +343,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
             <button
               type={"button"}
               aria-pressed={dim.isOn(auditions)}
-              onClick={() => setAudition(dim.set(!dim.isOn(auditions)))}
+              onClick={() => toggle(dim)}
               className={POPOVER_ROW}
             >
               <span className={"flex-1"}>Dim</span>
@@ -344,9 +355,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               type={"button"}
               aria-pressed={normalise.isOn(auditions)}
               disabled={lufs == null}
-              onClick={() =>
-                setAudition(normalise.set(!normalise.isOn(auditions)))
-              }
+              onClick={() => toggle(normalise)}
               className={POPOVER_ROW}
             >
               <span className={"flex-1"}>
@@ -369,6 +378,20 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
             </button>
           </>
         )}
+        <div role={"separator"} className={"-mx-1 my-1 h-px bg-rule"} />
+        <button
+          type={"button"}
+          disabled={!current}
+          onClick={() => {
+            setPopoverOpen(false);
+            setOpen(false);
+            close();
+          }}
+          className={POPOVER_ROW}
+        >
+          <X className={"size-3.5"} aria-hidden />
+          <span className={"flex-1"}>Stop and close player</span>
+        </button>
       </PopoverContent>
     </Popover>
   );

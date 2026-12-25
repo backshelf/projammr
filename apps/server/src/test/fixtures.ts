@@ -12,6 +12,7 @@ import { users } from "../db/schema/auth.js";
 import { trackAudios } from "../db/schema/tracks.js";
 import { trustedOrigins } from "../lib/env.js";
 import { isAudioName } from "../lib/media.js";
+import { storedFilePath } from "../lib/storage.js";
 
 export const baseUrl = "/api";
 export const authUrl = "/auth";
@@ -193,8 +194,8 @@ export async function signInAsGuest(): Promise<string> {
 /** The public path a stored key is served from — the server's `staticUrl`. */
 export const servedAt = (assetPath: string) => `/static/${assetPath}`;
 
-/** Where a stored key lives on disk, relative to the server's working directory. */
-export const onDiskPath = (assetPath: string) => `static/${assetPath}`;
+/** Where a stored key lives on disk, under the run's own storage directory. */
+export const onDiskPath = storedFilePath;
 
 export const testImage = () => readFile("./testimage.jpeg");
 
@@ -684,6 +685,13 @@ export function setupSuite(label: string) {
       },
     });
 
+  /** Deletes tracks or collections in the project's trash for good. */
+  const purge = (kind: "track" | "collection", ids: number[]) =>
+    request("owner", `/projects/${projectId}/trash`, {
+      method: "DELETE",
+      body: JSON.stringify({ items: ids.map((id) => ({ kind, id })) }),
+    });
+
   /**
    * Asserts the access rules for one endpoint: an anonymous caller is always
    * rejected with 401, a signed-in non-member with 404 (no existence leak), and
@@ -750,6 +758,7 @@ export function setupSuite(label: string) {
     requireProject,
     request,
     requestAs,
+    purge,
     expectAccess,
     seedMember,
     throwawayProject,

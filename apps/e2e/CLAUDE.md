@@ -17,7 +17,7 @@ End-to-end checks against the shipped compose stack: the proxy, `web`, `api` and
   image). Bun built-ins and relative imports only, so a runner with nothing but Bun can run it against pulled images.
 - `src/dit-integration.ts` — live `dit` CLI ↔ `apps/server` integration test: OAuth 2.0 device login, `dit whoami`,
   `dit init`, `dit commit` (pushing to Postgres), `/api/uploads/limits` contract verification, `dit clone` round-trip,
-  and `dit logout`. Run in CI's `test-build` job against a fresh `projammr_dit_e2e` database.
+  and `dit logout`. Run in CI's `dit` job against a fresh `projammr_dit_e2e` database.
 - `src/wav.ts` — `toneWav(seconds = 2)`, the sine WAV the smoke (two seconds) and the upload spec (ten, so it
   is still playing when the spec checks the player) both send. No imports.
 - `playwright.config.ts`, `tests/` — the browser suite (below).
@@ -72,9 +72,14 @@ Playback has no `<audio>` element to read: the player bar's control turns from P
 `aria-valuenow` moves while it plays. Headless Chromium plays the WAV without a sound device. The track page's seek
 slider (inside `main`) steps five seconds per arrow key, Home and End go to the ends, and its `aria-valuetext` reads
 `0:10 of 1:00`. The comments popover is a `dialog` named after its pill ("Comments on v1", then "1 comment on v1"),
-and it fades in: wait for `opacity` 1 before running axe over it, or axe reads its text mid-fade as low contrast. The
+and it fades in: wait for `opacity` 1 before running axe over it, or axe reads its text mid-fade as low contrast. `expectNoSeriousViolations` itself waits for
+the page's title and for entrances to finish. The
 tracks table is at `/project/<id>/track/all`; the first row's title cell is the grid's one tab stop, reached by Tab
 after the sidebar, player and toolbar controls.
+
+An assertion waits up to 20 seconds (`expect.timeout`): a CI runner's WebKit draws in software and is the slowest part
+of the suite. To run that WebKit on a machine that cannot install it, use the image `mcr.microsoft.com/playwright` with
+the tag of the pinned Playwright version and `--network host`; `--cpus 1` makes it as slow as CI.
 
 Iterating on one spec against a stack that already has the owner: `bunx playwright test <spec> --no-deps`, since the
 `setup` dependency would try the first sign-up again.

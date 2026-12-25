@@ -9,6 +9,8 @@ import {
 import { Input } from "@workspace/ui/components/input";
 import {
   InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from "@workspace/ui/components/input-group";
 import {
@@ -19,7 +21,8 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { cn } from "@workspace/ui/lib/utils";
-import React, { useId } from "react";
+import { Eye, EyeOff } from "@backshelf/icons";
+import React, { useId, useState } from "react";
 import { Control, Controller, FieldValues, Path } from "react-hook-form";
 
 export type FormControllerType = "title" | "input" | "select";
@@ -37,8 +40,30 @@ export interface FormControllerProps<T extends FieldValues> {
   options?: string[];
   className?: string;
   readOnly?: boolean;
-  /** A control rendered inside the input's trailing edge (a remove button). */
+  /** A control rendered inside the input's trailing edge (a remove button).
+   *  A password field has one of its own, which shows what was typed. */
   trailing?: React.ReactNode;
+}
+
+/** Shows and hides what a password field holds. */
+function RevealButton({
+  shown,
+  onToggle,
+}: {
+  shown: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <InputGroupAddon align="inline-end">
+      <InputGroupButton
+        size="icon-xs"
+        aria-label={shown ? "Hide password" : "Show password"}
+        onClick={onToggle}
+      >
+        {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+      </InputGroupButton>
+    </InputGroupAddon>
+  );
 }
 
 export function FormController<T extends FieldValues>({
@@ -54,8 +79,19 @@ export function FormController<T extends FieldValues>({
   options,
   className,
   readOnly,
-  trailing,
+  trailing: givenTrailing,
 }: FormControllerProps<T>) {
+  const [revealed, setRevealed] = useState(false);
+  const password = inputType === "password";
+  const trailing =
+    givenTrailing ??
+    (password ? (
+      <RevealButton
+        shown={revealed}
+        onToggle={() => setRevealed((shown) => !shown)}
+      />
+    ) : undefined);
+  const shownType = password && revealed ? "text" : inputType;
   const generatedId = useId();
   const fieldId = id || `${generatedId}-${String(name)}`;
   const descriptionId = `${fieldId}-description`;
@@ -132,7 +168,7 @@ export function FormController<T extends FieldValues>({
                 <InputGroupInput
                   {...field}
                   id={fieldId}
-                  type={inputType}
+                  type={shownType}
                   autoComplete={autoComplete}
                   placeholder={placeholder}
                   readOnly={readOnly}

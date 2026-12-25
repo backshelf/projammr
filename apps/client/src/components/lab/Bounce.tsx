@@ -11,9 +11,17 @@ import {
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
+import { BOUNCE_EXTENSIONS } from "@/lib/policies/lab";
+import { useLabPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { Loader, Upload as UploadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
 import { playedBars, WaveBars } from "@workspace/ui/components/waveform";
 import { cn } from "@workspace/ui/lib/utils";
 import { toBars } from "@workspace/ui/lib/waveform-bars";
@@ -27,15 +35,15 @@ const NO_PEAKS: number[] = [];
  * Prints what the Lab plays to a local 24-bit FLAC download: the
  * `OfflineAudioContext` render and encode run behind the store's `bounce`
  * action, reporting each phase through `useBounce`. Once downloaded, an
- * opt-in `Upload` button lets the listener attach that rendered file to the
- * track via `uploadBounce`.
+ * opt-in `Add to track` menu puts that rendered file on the track, as its next
+ * version or as an attachment, via `uploadBounce`.
  *
  * The version's own waveform is the print. It waits in faint ink, and the
  * render draws it in the artwork colour from left to right as far as it has
  * really got; the encode, download and optional upload hold the finished print
- * while the caption updates, and an uploaded bounce links the attachment by
+ * while the caption updates, and an uploaded bounce links what it became by
  * name. A failed render clears the print and says why; a failed upload keeps
- * the print and Upload button so the listener can retry. Without stored peaks
+ * the print and the menu so the listener can retry. Without stored peaks
  * the caption alone carries the progress.
  */
 export function Bounce({ current }: { current: MusicPlayerTrack }) {
@@ -44,6 +52,8 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
   const { bounce, uploadBounce, setLabBypass } = usePlayerActions();
   const closeNowPlaying = useCloseNowPlaying();
   const view = bounceView(status, bypass);
+  const { bounceFormat } = useLabPolicy();
+  const format = BOUNCE_EXTENSIONS[bounceFormat].toUpperCase();
 
   const peaks =
     useTrackAudioMeasure<number[]>(current.trackAudio?.id ?? null, "peaks") ??
@@ -105,30 +115,41 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
             </>
           )}
         </p>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
           {bypass && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setLabBypass(false)}
             >
-              Turn off Bypass
+              Turn on the Lab
             </Button>
           )}
           {view.canUpload && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={uploadBounce}
-              disabled={view.running !== null}
-            >
-              {view.running === "upload" ? (
-                <Loader className="animate-spin" />
-              ) : (
-                <UploadIcon />
-              )}
-              Upload
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={view.running !== null}
+                >
+                  {view.running === "upload" ? (
+                    <Loader className="animate-spin" />
+                  ) : (
+                    <UploadIcon />
+                  )}
+                  Add to track
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => uploadBounce("version")}>
+                  As new version
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => uploadBounce("attachment")}>
+                  As attachment
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Button
             variant="outline"
@@ -136,7 +157,7 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
             onClick={bounce}
             disabled={bypass || view.running !== null}
           >
-            Bounce
+            Download with Lab effects ({format})
           </Button>
         </div>
       </div>

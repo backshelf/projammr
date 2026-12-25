@@ -12,6 +12,7 @@ import {
 import { db } from "../index.js";
 import { users } from "../schema/auth.js";
 import { notes } from "../schema/notes.js";
+import { trash } from "../schema/trash.js";
 import {
   assertNotesKeyOpensCurrentVersion,
   countNotesOnPreviousKeyVersion,
@@ -109,6 +110,25 @@ describe("countNotesOnPreviousKeyVersion", () => {
 });
 
 describe("rotateNotesKeyBatch", () => {
+  it("counts and rotates a note in the trash, so a restore can still read it", async () => {
+    const previous = randomBytes(32);
+    const current = randomBytes(32);
+    const keys: MasterKeys = { current, previous, version: CURRENT_VERSION };
+    const before = await countNotesOnPreviousKeyVersion(keys);
+    const { id, dataKey } = await seedNote(previous, OLD_VERSION);
+    await db.insert(trash).values({ noteId: id, trashedBy: author });
+    try {
+      expect(await countNotesOnPreviousKeyVersion(keys)).toBe(before + 1);
+      while ((await rotateNotesKeyBatch(2, keys)) > 0);
+      await db.delete(trash).where(eq(trash.noteId, id));
+      const [row] = await db.select().from(notes).where(eq(notes.id, id));
+      expect(unwrap({ ...keys, previous: null }, row!)).toEqual(dataKey);
+    } finally {
+      await db.delete(trash).where(eq(trash.noteId, id));
+      await db.delete(notes).where(eq(notes.id, id));
+    }
+  });
+
   it(
     "rotates in batches, resumes after an interruption, and leaves both " +
       "versions readable during the window",

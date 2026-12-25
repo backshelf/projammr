@@ -4,9 +4,10 @@ import {
   ActivityList,
   type ActivityVocabularies,
 } from "@/components/activity/ActivityList";
-import { clientGetEntityActivity } from "@/lib/client-api";
-import type { Activity, TableEntityKind } from "@workspace/api/api";
+import { clientGetProjectFeed } from "@/lib/client-api";
+import type { ProjectFeed, TableEntityKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { useEffect, useState } from "react";
 
@@ -33,12 +34,18 @@ export function PeekActivity({
   id: number;
   vocabularies?: ActivityVocabularies;
 }) {
-  const [read, setRead] = useState<Activity[] | "failed" | null>(null);
+  const { timeZone } = useFormat();
+  const [read, setRead] = useState<ProjectFeed | "failed" | null>(null);
 
   useEffect(() => {
     let left = false;
     const timer = setTimeout(() => {
-      clientGetEntityActivity(projectId, kind, id, SHOWN).then(
+      clientGetProjectFeed(projectId, {
+        entityType: kind,
+        entityId: id,
+        limit: SHOWN,
+        tz: timeZone,
+      }).then(
         (result) => {
           if (!left) setRead(isActionError(result) ? "failed" : result);
         },
@@ -51,9 +58,10 @@ export function PeekActivity({
       left = true;
       clearTimeout(timer);
     };
-  }, [projectId, kind, id]);
+  }, [projectId, kind, id, timeZone]);
 
-  if (read === null || read.length === 0) return null;
+  if (read === null) return null;
+  if (read !== "failed" && read.entries.length === 0) return null;
   return (
     <section className="relative border-t border-rule px-6 py-5 phone:px-4">
       <SectionHead>Recent activity</SectionHead>
@@ -63,11 +71,12 @@ export function PeekActivity({
         </p>
       ) : (
         <ActivityList
-          rows={read}
+          feed={read}
           projectId={projectId}
+          entityType={kind}
+          entityId={id}
           vocabularies={vocabularies}
-          pageSize={SHOWN}
-          filterable={false}
+          excerpt
         />
       )}
     </section>

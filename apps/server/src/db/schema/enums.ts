@@ -59,6 +59,7 @@ export const rawActivityActionEnum = [
   "commented",
   "archived",
   "unarchived",
+  "restored",
   "resolved",
   "reopened",
 ] as const;

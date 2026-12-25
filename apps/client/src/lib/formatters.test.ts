@@ -4,7 +4,10 @@ mock.module("server-only", () => ({}));
 
 const get = mock<(name: string) => { value: string } | undefined>();
 const cookies = mock(async () => ({ get }));
-mock.module("next/headers", () => ({ cookies }));
+let acceptLanguage: string | null = null;
+const headers = async () =>
+  new Headers(acceptLanguage ? { "accept-language": acceptLanguage } : {});
+mock.module("next/headers", () => ({ cookies, headers }));
 
 const { DEFAULT_EFFECTIVE_SETTINGS, effectiveSettings } =
   await import("@/lib/settings/effective");
@@ -23,6 +26,7 @@ const { DEFAULT_FORMAT_PREFS, runtimeZone } =
 function request(cookie?: string) {
   settings = DEFAULT_EFFECTIVE_SETTINGS;
   projectSettings = new Map();
+  acceptLanguage = null;
   cookies.mockClear();
   get.mockReset();
   get.mockImplementation((name) =>
@@ -39,8 +43,10 @@ describe("viewerFormat and cachedFormatters", () => {
     request("Asia/Tokyo");
 
     expect(await viewerFormat()).toEqual({
-      prefs: DEFAULT_FORMAT_PREFS,
+      prefs: { ...DEFAULT_FORMAT_PREFS, weekStart: 1 },
+      browserLocale: "en-GB",
       zone: "Asia/Tokyo",
+      renderedAt: expect.any(Number),
     });
     const format = await cachedFormatters();
     expect(format.timeZone).toBe("Asia/Tokyo");
@@ -52,6 +58,29 @@ describe("viewerFormat and cachedFormatters", () => {
 
     request("Mars/Olympus");
     expect((await viewerFormat()).zone).toBe(runtimeZone());
+  });
+
+  it("writes dates the way the browser's region does until a setting says otherwise", async () => {
+    request("UTC");
+    acceptLanguage = "en-US,en;q=0.9";
+    const { prefs } = await viewerFormat();
+    expect(prefs).toMatchObject({
+      locale: "en-US",
+      clock: "12h",
+      weekStart: 0,
+    });
+
+    request("UTC");
+    acceptLanguage = "en-US,en;q=0.9";
+    settings = effectiveSettings(
+      { "formats.locale": "de-DE", "formats.weekStart": "sunday" },
+      "v1"
+    );
+    expect((await viewerFormat()).prefs).toMatchObject({
+      locale: "de-DE",
+      clock: "24h",
+      weekStart: 0,
+    });
   });
 
   it("applies project format settings and time zone independently of global settings", async () => {

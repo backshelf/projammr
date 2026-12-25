@@ -63,6 +63,7 @@ export function TableSortControl({
 
   return (
     <div
+      role="group"
       id={id}
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}

@@ -1,63 +1,38 @@
-import { availableParallelism } from "node:os";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { availableParallelism, tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "pg";
+import {
+  databaseUrl,
+  isStaleRunDatabase,
+  RUN_DATABASE_PREFIX,
+} from "../src/test/run-databases.js";
 
 /**
- * Runs a test command with a whole-run wall-clock timeout so a leaked handle
- * or stalled worker cannot hang the suite indefinitely. Stdout and stderr
- * stream directly to the caller's terminal.
+ * Runs the server suite, every file on a database and a storage directory of
+ * its own that are gone when it ends, so no file sees another's rows and no
+ * run sees an earlier one's.
  *
- * Usage:
- *   bun scripts/run-tests.ts [--label=name] [--timeout-ms=300000] [--pool-max=8] [--max-workers=8] -- <cmd...>
+ * It migrates one database and copies it: `isolate-file.ts`, preloaded ahead
+ * of each file, takes the copy that file runs on. Arguments go to `bun test`.
+ *
+ *   bun run test
+ *   bun run test ./src/routes/notes.test.ts -t "returns 403"
+ *   bun run test --changed=master
+ *
+ * `DATABASE_URL` names the server and a database to connect to while creating
+ * the others; nothing in that database is read or written. Its role needs
+ * permission to create databases.
  */
 
-const DEFAULT_TIMEOUT_MS = 300_000;
-
-function parseArgs(argv: string[]): {
-  label: string;
-  timeoutMs: number;
-  poolMax?: number;
-  maxWorkers?: number;
-  command: string[];
-} {
-  let label = "tests";
-  let timeoutMs = DEFAULT_TIMEOUT_MS;
-  let poolMax: number | undefined;
-  let maxWorkers: number | undefined;
-  const sep = argv.indexOf("--");
-  const flagArgs = sep === -1 ? [] : argv.slice(0, sep);
-  const command = sep === -1 ? argv : argv.slice(sep + 1);
-
-  for (const arg of flagArgs) {
-    if (arg.startsWith("--label=")) {
-      label = arg.slice("--label=".length) || label;
-    } else if (arg.startsWith("--timeout-ms=")) {
-      const parsed = Number(arg.slice("--timeout-ms=".length));
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw new Error(`Invalid --timeout-ms value: ${arg}`);
-      }
-      timeoutMs = parsed;
-    } else if (arg.startsWith("--pool-max=")) {
-      const parsed = Number(arg.slice("--pool-max=".length));
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        throw new Error(`Invalid --pool-max value: ${arg}`);
-      }
-      poolMax = parsed;
-    } else if (arg.startsWith("--max-workers=")) {
-      const parsed = Number(arg.slice("--max-workers=".length));
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        throw new Error(`Invalid --max-workers value: ${arg}`);
-      }
-      maxWorkers = parsed;
-    } else {
-      throw new Error(`Unknown flag: ${arg}`);
-    }
-  }
-
-  if (command.length === 0) {
-    throw new Error("Missing command after --");
-  }
-
-  return { label, timeoutMs, poolMax, maxWorkers, command };
-}
+/** A run still going after this long has a leaked handle or a stalled worker. */
+const TIMEOUT_MS = 300_000;
+const MAX_WORKERS = 8;
+/** Untracked: each machine measures its own. */
+const TIMINGS = ".test-timings.json";
+/** The lock-race tests hold five connections at once. */
+const POOL_MAX = "8";
 
 function killTree(proc: Bun.Subprocess): void {
   if (process.platform === "win32" && proc.pid > 0) {
@@ -76,53 +51,113 @@ function killTree(proc: Bun.Subprocess): void {
   }
 }
 
-const { label, timeoutMs, poolMax, maxWorkers, command } = parseArgs(
-  process.argv.slice(2)
-);
-const args = [...command.slice(1)];
-if (maxWorkers !== undefined && command[0] === "bun" && args[0] === "test") {
-  const workers = Math.max(1, Math.min(availableParallelism(), maxWorkers));
-  args.splice(1, 0, `--parallel=${workers}`);
-}
-const resolved = [
-  command[0] === "bun" ? process.execPath : command[0]!,
-  ...args,
-];
+const serverUrl = process.env.DATABASE_URL;
+if (!serverUrl) throw new Error("DATABASE_URL is not set");
 
-const env: Record<string, string | undefined> = { ...process.env };
-if (poolMax !== undefined && !env.DB_POOL_MAX) {
-  env.DB_POOL_MAX = String(poolMax);
-}
+const run = `${RUN_DATABASE_PREFIX}${Date.now()}_${randomUUID().slice(0, 8)}`;
+const blank = `${run}_blank`;
+const claimed = `${run}_claimed`;
+const storage = await mkdtemp(join(tmpdir(), "projammr-test-"));
+const admin = new Client({ connectionString: serverUrl });
+await admin.connect();
 
-const proc = Bun.spawn(resolved, {
-  stdin: "inherit",
-  stdout: "inherit",
-  stderr: "inherit",
-  env,
-});
-
-let timedOut = false;
-const timer = setTimeout(() => {
-  timedOut = true;
-  console.error(
-    `[run-tests] ${label} timed out after ${timeoutMs}ms; terminating process tree (pid ${proc.pid}).`
+async function runDatabases(): Promise<string[]> {
+  const { rows } = await admin.query<{ datname: string }>(
+    "select datname from pg_database where starts_with(datname, $1)",
+    [RUN_DATABASE_PREFIX]
   );
-  killTree(proc);
-}, timeoutMs);
-timer.unref();
+  return rows.map((row) => row.datname);
+}
 
-const onSignal = (signal: NodeJS.Signals) => {
+async function drop(databases: string[]): Promise<void> {
+  for (const database of databases) {
+    await admin.query(`drop database if exists "${database}" with (force)`);
+  }
+}
+
+let suite: Bun.Subprocess | undefined;
+
+async function cleanUp(): Promise<void> {
+  if (suite) killTree(suite);
+  await drop((await runDatabases()).filter((name) => name.startsWith(run)));
+  await admin.end();
+  await rm(storage, { recursive: true, force: true });
+}
+
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  process.once(signal, () => void cleanUp().finally(() => process.exit(code)));
+}
+
+async function runScript(script: string, database: string): Promise<void> {
+  const proc = Bun.spawn([process.execPath, script], {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: {
+      ...process.env,
+      DATABASE_URL: databaseUrl(serverUrl!, database),
+      MIGRATE_BACKUP: "0",
+    },
+  });
+  if ((await proc.exited) !== 0) throw new Error(`${script} failed`);
+}
+
+let exitCode: number;
+let timedOut = false;
+try {
+  // What a run killed before its own clean-up left behind.
+  await drop(
+    (await runDatabases()).filter((name) =>
+      isStaleRunDatabase(name, Date.now())
+    )
+  );
+  await admin.query(`create database "${blank}"`);
+  await runScript("src/db/migrate.ts", blank);
+  await admin.query(`create database "${claimed}" template "${blank}"`);
+  await runScript("src/test/claim-instance.ts", claimed);
+
+  // Half as many again as there are cores: a file spends much of its time
+  // waiting for Postgres or ffmpeg.
+  const workers = Math.min(
+    Math.ceil(availableParallelism() * 1.5),
+    MAX_WORKERS
+  );
+  suite = Bun.spawn(
+    [
+      process.execPath,
+      "test",
+      `--parallel=${workers}`,
+      "--timeout=30000",
+      "--path-ignore-patterns=dist/**",
+      "--preload=./src/test/isolate-file.ts",
+      // The slowest files start first, by what the last run measured.
+      `--timings=${TIMINGS}`,
+      "--update-timings",
+      ...process.argv.slice(2),
+    ],
+    {
+      stdio: ["inherit", "inherit", "inherit"],
+      env: {
+        ...process.env,
+        DB_POOL_MAX: process.env.DB_POOL_MAX || POOL_MAX,
+        TEST_SERVER_URL: serverUrl,
+        TEST_RUN: run,
+        TEST_BLANK_DATABASE: blank,
+        TEST_CLAIMED_DATABASE: claimed,
+        TEST_STORAGE: storage,
+      },
+    }
+  );
+  const timer = setTimeout(() => {
+    timedOut = true;
+    console.error(`[run-tests] timed out after ${TIMEOUT_MS}ms`);
+    killTree(suite!);
+  }, TIMEOUT_MS);
+  exitCode = await suite.exited;
   clearTimeout(timer);
-  killTree(proc);
-  process.exit(signal === "SIGINT" ? 130 : 143);
-};
-
-process.on("SIGINT", onSignal);
-process.on("SIGTERM", onSignal);
-
-const exitCode = await proc.exited;
-clearTimeout(timer);
-process.off("SIGINT", onSignal);
-process.off("SIGTERM", onSignal);
+} finally {
+  await cleanUp();
+}
 
 process.exit(timedOut ? 124 : exitCode);

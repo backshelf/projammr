@@ -46,6 +46,7 @@ export const ACTIVITY_ACTIONS = [
   "commented",
   "archived",
   "unarchived",
+  "restored",
   "resolved",
   "reopened",
 ] as const;
@@ -141,6 +142,7 @@ export const TRACK_FILTER_PARAMS = [
   "lufs",
   "releaseDate",
   "hasAudio",
+  "openComments",
 ] as const;
 
 export type TrackFilterParam = (typeof TRACK_FILTER_PARAMS)[number];

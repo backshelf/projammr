@@ -4,9 +4,13 @@ import {
   BOARD_PAGE_SIZE,
   BoardView,
 } from "@/components/tables/board/BoardView";
+import { TrackPlayList } from "@/components/music-player/PlayList";
 import type { BoardHandle } from "@/components/tables/board/board-types";
+import { boardSortColumns } from "@/components/tables/board/board-sort";
 import { BoardSortMenu } from "@/components/tables/board/BoardSortMenu";
 import { useBoardCards } from "@/components/tables/board/use-board-cards";
+import type { EmptyColumns } from "@/components/tables/cards/FilterSheet";
+import { FilterSheetButton } from "@/components/tables/cards/FilterSheetButton";
 import {
   assembleEntityTableProps,
   EMPTY_LIST,
@@ -25,6 +29,7 @@ import type {
   EntityTableScope,
 } from "@/entities/table-types";
 import { entityTable } from "@/entities/tables";
+import { pageQueryOf } from "@/entities/track/api";
 import { useEntityMutations } from "@/hooks/use-entity-mutations";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useShallowStable } from "@/hooks/use-shallow-stable";
@@ -228,7 +233,12 @@ export function EntityBoard<K extends TableEntityKind>({
     () =>
       parts.columns.flatMap((column) => {
         const { id, header, enableSorting } = column;
-        return id && id !== "status" && enableSorting !== false
+        // A column with nothing to read from the row, such as the play button,
+        // has nothing to sort by either.
+        const sortable =
+          enableSorting !== false &&
+          ("accessorFn" in column || "accessorKey" in column);
+        return id && id !== "status" && sortable
           ? [{ id, columnDef: { header } }]
           : [];
       }),
@@ -266,8 +276,17 @@ export function EntityBoard<K extends TableEntityKind>({
   const toPlay = useCallback(
     (row: EntityTableRow[K]) => {
       if (kind !== "track") return null;
-      const track = row as { id: number; title?: string };
-      return { kind: "track" as const, id: track.id, title: track.title };
+      const track = row as {
+        id: number;
+        title?: string;
+        hasPlayableAudio?: boolean;
+      };
+      return {
+        kind: "track" as const,
+        id: track.id,
+        title: track.title,
+        noAudio: track.hasPlayableAudio === false,
+      };
     },
     [kind]
   );
@@ -303,9 +322,12 @@ export function EntityBoard<K extends TableEntityKind>({
     urlState.state.sorting.length > 0 ||
     Object.values(urlState.state.columnFilters).some(Boolean);
 
-  const toolbar = (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <div className="relative w-full max-w-xs sm:w-56">
+  // Both tiers' controls are always rendered and CSS shows one, as the table's
+  // toolbars do: a row of menus on a desktop, one button and its sheet on a
+  // phone, where the menus would fill the first screen.
+  const toolbar = (emptyColumns: EmptyColumns | undefined) => (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 phone:flex-nowrap">
+      <div className="relative w-full max-w-xs sm:w-56 phone:w-auto phone:max-w-none phone:flex-1">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
         <Input
           type="search"
@@ -316,44 +338,64 @@ export function EntityBoard<K extends TableEntityKind>({
           className="z-10 pl-8 coarse:h-11"
         />
       </div>
-      {boardFilterColumns.map((column) => (
-        <FilterMenu
-          key={column.param}
-          config={column}
-          value={urlState.state.columnFilters[column.param] ?? null}
-          onChange={(value) => urlState.setColumnFilter(column.param, value)}
-        />
-      ))}
-      {sortColumns.length > 0 && (
-        <BoardSortMenu
-          columns={sortColumns}
-          sort={urlState.state.sorting[0] ?? RECENT_FIRST}
-          onSort={(sort) => urlState.setSorting([sort])}
-        />
-      )}
-      {savedViewsConfig && (
-        <SavedViewsMenu
+      <div className="contents phone:hidden">
+        {boardFilterColumns.map((column) => (
+          <FilterMenu
+            key={column.param}
+            config={column}
+            value={urlState.state.columnFilters[column.param] ?? null}
+            onChange={(value) => urlState.setColumnFilter(column.param, value)}
+          />
+        ))}
+        {sortColumns.length > 0 && (
+          <BoardSortMenu
+            columns={sortColumns}
+            sort={urlState.state.sorting[0] ?? RECENT_FIRST}
+            onSort={(sort) => urlState.setSorting([sort])}
+          />
+        )}
+        {savedViewsConfig && (
+          <SavedViewsMenu
+            savedViews={savedViewsConfig}
+            query={urlState.viewQuery()}
+            onApply={urlState.applyViewQuery}
+          />
+        )}
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-ink-soft hover:text-ink coarse:min-h-11"
+            onClick={() => urlState.resetView()}
+          >
+            <Restore className="h-3.5 w-3.5" aria-hidden />
+            Reset
+          </Button>
+        )}
+      </div>
+      <div className="hidden phone:block">
+        <FilterSheetButton
+          filterColumns={boardFilterColumns}
+          columnFilters={urlState.state.columnFilters}
+          onFilterChange={urlState.setColumnFilter}
+          sortColumns={boardSortColumns(
+            sortColumns,
+            urlState.state.sorting[0],
+            (sort) => urlState.setSorting(sort ? [sort] : [])
+          )}
+          defaultSort={RECENT_FIRST}
+          activeGroupKey={null}
           savedViews={savedViewsConfig}
-          query={urlState.viewQuery()}
-          onApply={urlState.applyViewQuery}
+          onApplyView={urlState.applyViewQuery}
+          viewQuery={urlState.viewQuery}
+          emptyColumns={emptyColumns}
         />
-      )}
-      {hasActiveFilters && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-ink-soft hover:text-ink coarse:min-h-11"
-          onClick={() => urlState.resetView()}
-        >
-          <Restore className="h-3.5 w-3.5" aria-hidden />
-          Reset
-        </Button>
-      )}
+      </div>
     </div>
   );
 
-  return (
+  const boardView = (
     <>
       <BoardView<EntityTableRow[K]>
         handle={boardRef}
@@ -375,5 +417,19 @@ export function EntityBoard<K extends TableEntityKind>({
       />
       {cards.dialogs}
     </>
+  );
+  if (kind !== "track") return boardView;
+
+  // Grouped by status, the listing runs down each column and on to the next.
+  const tracks = scope as EntityTableScope["track"] | undefined;
+  return (
+    <TrackPlayList
+      projectId={projectId}
+      query={() =>
+        pageQueryOf({ ...effectiveFilters, group: "status" }, tracks)
+      }
+    >
+      {boardView}
+    </TrackPlayList>
   );
 }
