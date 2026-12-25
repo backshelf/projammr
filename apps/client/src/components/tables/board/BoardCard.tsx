@@ -13,6 +13,7 @@ import {
   GripVertical,
 } from "@backshelf/icons";
 import type { Status } from "@workspace/api/api";
+import { Formatted } from "@workspace/ui/components/format-provider";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -20,6 +21,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import {
@@ -35,8 +39,55 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { TABLE_THUMB_WIDTH } from "../columns";
 import { PriorityBadge } from "../Priority";
-import { StatusOption } from "../RowActions";
-import type { BoardCardData } from "./board-types";
+import { RowActionSheet } from "../cards/RowActionSheet";
+import { ActionItems, StatusOption } from "../RowActions";
+import type { BoardCardData, BoardCardMenu } from "./board-types";
+
+type MenuFor = (rowId: number) => BoardCardMenu | null;
+
+/** The list's row menu on a card, built when the menu opens. */
+function CardMenuItems({ id, menuFor }: { id: number; menuFor: MenuFor }) {
+  const menu = menuFor(id);
+  if (!menu) return null;
+  return (
+    <ActionItems
+      config={menu.config}
+      target={menu.target}
+      primitives={{
+        Item: DropdownMenuItem,
+        Separator: DropdownMenuSeparator,
+        Sub: DropdownMenuSub,
+        SubTrigger: DropdownMenuSubTrigger,
+        SubContent: DropdownMenuSubContent,
+      }}
+    />
+  );
+}
+
+/** The same menu as the list's bottom sheet, for a phone. */
+function CardMenuSheet({
+  card,
+  menuFor,
+  open,
+  onOpenChange,
+}: {
+  card: BoardCardData;
+  menuFor: MenuFor;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const menu = menuFor(card.id);
+  if (!menu) return null;
+  return (
+    <RowActionSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={card.title}
+      subtitle={card.subtitle}
+      {...menu}
+    />
+  );
+}
 
 /**
  * One draggable kanban card. Its drag data carries the column it started in,
@@ -55,6 +106,7 @@ export const BoardCard = memo(function BoardCard({
   onOpen,
   moveTargets,
   onMoveTo,
+  menuFor,
   canEdit = true,
   isMobile = false,
   coarsePointer = false,
@@ -74,6 +126,7 @@ export const BoardCard = memo(function BoardCard({
     sourceStatusId: number,
     targetStatusId: number
   ) => void;
+  menuFor?: MenuFor;
   canEdit?: boolean;
   isMobile?: boolean;
   coarsePointer?: boolean;
@@ -85,6 +138,8 @@ export const BoardCard = memo(function BoardCard({
   onMenuOpenChange?: (cardId: number, open: boolean) => void;
 }) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Stays mounted once opened, so it can animate out and run what was chosen.
+  const [sheetUsed, setSheetUsed] = useState(false);
   const [pickingStatus, setPickingStatus] = useState(false);
   const menuOpenRef = useRef(false);
 
@@ -203,10 +258,46 @@ export const BoardCard = memo(function BoardCard({
                 {card.subtitle}
               </p>
             )}
+            {card.savedAt && (
+              <p className="truncate text-micro text-ink-faint">
+                <Formatted>
+                  {(format) => (
+                    <time title={format.dateTime(card.savedAt!)}>
+                      Saved {format.relative(card.savedAt!)}
+                    </time>
+                  )}
+                </Formatted>
+              </p>
+            )}
           </div>
         </button>
         {!overlay &&
-          (isMobile ? (
+          (isMobile && menuFor ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="-mr-1 shrink-0 coarse:size-11"
+                aria-label={`Actions for ${card.title}`}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setSheetUsed(true);
+                  setSheetOpen(true);
+                }}
+              >
+                <DotsVertical className="size-4" aria-hidden />
+              </Button>
+              {sheetUsed && (
+                <CardMenuSheet
+                  card={card}
+                  menuFor={menuFor}
+                  open={sheetOpen}
+                  onOpenChange={setSheetOpen}
+                />
+              )}
+            </>
+          ) : isMobile ? (
             <Sheet open={sheetOpen} onOpenChange={handleSheetOpenChange}>
               <SheetTrigger asChild>
                 <Button
@@ -308,23 +399,36 @@ export const BoardCard = memo(function BoardCard({
                   <DotsVertical className="size-4" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => onOpen(card.id)}>
-                  <ArrowUpRight />
-                  Open
-                </DropdownMenuItem>
-                {canMove && moveTargets && onMoveTo && (
+              <DropdownMenuContent
+                align="end"
+                // Portalled, but still the card's child to React, whose drag
+                // would otherwise start from a press on an item.
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {menuFor ? (
+                  <CardMenuItems id={card.id} menuFor={menuFor} />
+                ) : (
                   <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel>Move to</DropdownMenuLabel>
-                    {moveTargets.map((status) => (
-                      <DropdownMenuItem
-                        key={status.id}
-                        onSelect={() => onMoveTo(card.id, columnId, status.id)}
-                      >
-                        <StatusOption status={status} />
-                      </DropdownMenuItem>
-                    ))}
+                    <DropdownMenuItem onSelect={() => onOpen(card.id)}>
+                      <ArrowUpRight />
+                      Open
+                    </DropdownMenuItem>
+                    {canMove && moveTargets && onMoveTo && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel>Move to</DropdownMenuLabel>
+                        {moveTargets.map((status) => (
+                          <DropdownMenuItem
+                            key={status.id}
+                            onSelect={() =>
+                              onMoveTo(card.id, columnId, status.id)
+                            }
+                          >
+                            <StatusOption status={status} />
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    )}
                   </>
                 )}
               </DropdownMenuContent>
@@ -332,7 +436,13 @@ export const BoardCard = memo(function BoardCard({
           ))}
       </div>
       {card.archived && <ArchivedFlag className="self-start" />}
-      {card.priority && <PriorityBadge level={card.priority} hideDefault />}
+      {card.priority && (
+        <PriorityBadge
+          level={card.priority}
+          hideDefault
+          className="self-start"
+        />
+      )}
     </m.div>
   );
 });

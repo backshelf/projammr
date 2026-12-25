@@ -50,22 +50,22 @@ export function useRememberedLayout(
   const { state, viewQuery, applyViewQuery, layoutTouchedRef } = source;
   const layouts = useSetting("tables.lastLayouts");
   const write = useUserSettingsWrite();
-  const latest = useRef({ layouts, write, projectId, place });
+  const latestRef = useRef({ layouts, write, projectId, place });
   useLayoutEffect(() => {
-    latest.current = { layouts, write, projectId, place };
+    latestRef.current = { layouts, write, projectId, place };
   });
 
-  const waiting = useRef<{
+  const waitingRef = useRef<{
     layout: string;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
 
   const store = useCallback(() => {
-    if (!waiting.current) return;
-    const { layout, timer } = waiting.current;
+    if (!waitingRef.current) return;
+    const { layout, timer } = waitingRef.current;
     clearTimeout(timer);
-    waiting.current = null;
-    const now = latest.current;
+    waitingRef.current = null;
+    const now = latestRef.current;
     if (!now.place) return;
     now
       .write({
@@ -83,8 +83,8 @@ export function useRememberedLayout(
   useEffect(() => {
     if (!layoutTouchedRef.current) return;
     layoutTouchedRef.current = false;
-    if (waiting.current) clearTimeout(waiting.current.timer);
-    waiting.current = {
+    if (waitingRef.current) clearTimeout(waitingRef.current.timer);
+    waitingRef.current = {
       layout: layoutQueryOf(viewQuery()),
       timer: setTimeout(store, REMEMBER_DELAY_MS),
     };
@@ -109,9 +109,9 @@ export function useRememberedLayout(
         : ""
     );
     layoutTouchedRef.current = false;
-    if (waiting.current) clearTimeout(waiting.current.timer);
-    waiting.current = null;
-    const now = latest.current;
+    if (waitingRef.current) clearTimeout(waitingRef.current.timer);
+    waitingRef.current = null;
+    const now = latestRef.current;
     if (!place || !lastLayoutOf(now.layouts, projectId, place)) return;
     now
       .write({

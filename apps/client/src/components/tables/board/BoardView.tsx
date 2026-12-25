@@ -18,7 +18,8 @@ import {
   rectIntersection,
   useDroppable,
 } from "@dnd-kit/core";
-import type { ActionError, Status } from "@workspace/api/api";
+import type { ActivityVocabularies } from "@/components/activity/ActivityList";
+import type { ActionError, Status, TableEntityKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
@@ -31,10 +32,12 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -45,7 +48,8 @@ import { PeekPanel, type PeekRow } from "../PeekPanel";
 import { usePeekRow } from "../use-peek-row";
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
-import type { BoardCardData } from "./board-types";
+import type { CellValue } from "../generic-table-types";
+import type { BoardCardData, BoardCardMenu, BoardHandle } from "./board-types";
 
 /** Rows fetched per column per page — passed to callers' `fetchColumn`. */
 export const BOARD_PAGE_SIZE = 50;
@@ -303,6 +307,10 @@ export function BoardView<TRow extends { id: number }>({
   queryKey = "",
   toolbar,
   defaultHideEmpty = false,
+  handle,
+  menuFor,
+  onAddCard,
+  fields,
 }: {
   statuses: Status[];
   fetchColumn: (
@@ -326,6 +334,28 @@ export function BoardView<TRow extends { id: number }>({
   toolbar?: ReactNode;
   /** Collapse empty status columns on load while keeping a toggle to show them. */
   defaultHideEmpty?: boolean;
+  /** What the host may do to the cards; see {@link BoardHandle}. */
+  handle?: Ref<BoardHandle>;
+  /** Builds a card's full row menu; without one it only opens and moves. */
+  menuFor?: (row: TRow) => BoardCardMenu;
+  /** Creates a row with the column's status; resolves whether it was. */
+  onAddCard?: (statusId: number, title: string) => Promise<boolean>;
+  /** Saving a card's fields other than its status, from its menu and the
+   *  panel; without it neither offers them. */
+  fields?: {
+    onSave: (
+      rowId: number,
+      field: string,
+      value: CellValue
+    ) => Promise<boolean>;
+    /** The row as it reads once `field` holds `value`. */
+    patch: (row: TRow, field: string, value: CellValue) => TRow;
+    /** The field a rename writes. */
+    titleField: string;
+    kind: TableEntityKind;
+    projectId: number;
+    vocabularies?: ActivityVocabularies;
+  };
 }) {
   const realStatuses = useMemo(
     () => [...statuses].sort((a, b) => a.percentage - b.percentage),
@@ -352,6 +382,7 @@ export function BoardView<TRow extends { id: number }>({
     ? mobileColumnId
     : (realStatuses[0]?.id ?? orderedStatuses[0]?.id ?? 0);
   const epochsRef = useRef<Map<number, number>>(new Map());
+  const columnsRef = useLatestRef(columns);
 
   // Fetches a page and stores it behind a per-column epoch so stale responses
   // from an earlier filter/scope query are discarded and paginated rows never
@@ -447,12 +478,55 @@ export function BoardView<TRow extends { id: number }>({
     }
   }, [statusIdsKey, queryKey]);
 
+  /** Reads a column again as far down as it was loaded, keeping its cards on
+   *  show meanwhile. */
+  const refreshColumn = useCallback(
+    async (statusId: number) => {
+      const epoch = (epochsRef.current.get(statusId) ?? 0) + 1;
+      epochsRef.current.set(statusId, epoch);
+      const pages = columnsRef.current[statusId]?.page ?? 1;
+      const results = await Promise.all(
+        Array.from({ length: pages }, (_, index) =>
+          fetchColumn(statusId, index + 1).catch(() => null)
+        )
+      );
+      if (epochsRef.current.get(statusId) !== epoch) return;
+      const rows = new Map<number, TRow>();
+      let rowCount = 0;
+      for (const result of results) {
+        if (!result || isActionError(result)) {
+          toast.error("Couldn't refresh the board");
+          setColumns((prev) => ({
+            ...prev,
+            [statusId]: { ...(prev[statusId] ?? EMPTY_COLUMN), loading: false },
+          }));
+          return;
+        }
+        rowCount = result.rowCount;
+        for (const row of result.rows) rows.set(row.id, row);
+      }
+      setColumns((prev) => ({
+        ...prev,
+        [statusId]: {
+          rows: [...rows.values()],
+          rowCount,
+          page: pages,
+          loading: false,
+          error: null,
+          hasLoaded: true,
+        },
+      }));
+    },
+    [fetchColumn, columnsRef]
+  );
+
   const allRows = useMemo(
     () => Object.values(columns).flatMap((c) => c.rows),
     [columns]
   );
 
   const [peekId, setPeekId] = usePeekRow(true);
+  const [renaming, setRenaming] = useState(false);
   const { row: peekedRow, index: peekIndex } = resolvePeek(allRows, peekId);
   // Each column paginates on its own; the board has no single "more past the
   // window" to report, so previous/next clamp at the ends rather than load.
@@ -462,7 +536,6 @@ export function BoardView<TRow extends { id: number }>({
   const baseId = useId();
   const isMobile = useIsMobile();
   const coarsePointer = useCoarsePointer();
-  const columnsRef = useLatestRef(columns);
   const tabMapRef = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const boardRef = useRef<HTMLDivElement | null>(null);
   const cardMapRef = useRef<Map<number, HTMLDivElement | null>>(new Map());
@@ -634,6 +707,73 @@ export function BoardView<TRow extends { id: number }>({
       return false;
     },
     [columnsRef, realStatuses, onMoveCard, entityLabel, armMoveLayout]
+  );
+
+  const saveField = useCallback(
+    async (rowId: number, field: string, value: CellValue) => {
+      const column = Object.entries(columnsRef.current).find(([, { rows }]) =>
+        rows.some((row) => row.id === rowId)
+      );
+      if (!column) return false;
+      const statusId = Number(column[0]);
+      if (field === "statusId") {
+        return moveCardBetweenColumns(rowId, statusId, Number(value));
+      }
+      if (!fields) return false;
+      setColumns((prev) => {
+        const held = prev[statusId];
+        if (!held) return prev;
+        return {
+          ...prev,
+          [statusId]: {
+            ...held,
+            rows: held.rows.map((row) =>
+              row.id === rowId ? fields.patch(row, field, value) : row
+            ),
+          },
+        };
+      });
+      const ok = await fields.onSave(rowId, field, value).catch(() => false);
+      if (!ok) void refreshColumn(statusId);
+      return ok;
+    },
+    [columnsRef, fields, moveCardBetweenColumns, refreshColumn]
+  );
+
+  useImperativeHandle(
+    handle,
+    () => ({
+      openPeek: setPeekId,
+      setRenaming,
+      saveField,
+      refresh: () => {
+        for (const id of Object.keys(columnsRef.current)) {
+          void refreshColumn(Number(id));
+        }
+      },
+    }),
+    [setPeekId, saveField, columnsRef, refreshColumn]
+  );
+
+  const menuForRef = useLatestRef(menuFor);
+  const cardMenu = useCallback(
+    (rowId: number) => {
+      const row = Object.values(columnsRef.current)
+        .flatMap(({ rows }) => rows)
+        .find(({ id }) => id === rowId);
+      return row ? (menuForRef.current?.(row) ?? null) : null;
+    },
+    [columnsRef, menuForRef]
+  );
+
+  const addCardRef = useLatestRef(onAddCard);
+  const handleAdd = useCallback(
+    async (statusId: number, title: string) => {
+      const ok = (await addCardRef.current?.(statusId, title)) ?? false;
+      if (ok) await refreshColumn(statusId);
+      return ok;
+    },
+    [addCardRef, refreshColumn]
   );
 
   const handleLoadMore = useCallback(
@@ -942,7 +1082,8 @@ export function BoardView<TRow extends { id: number }>({
         <div
           role="tablist"
           aria-label="Board columns"
-          className="flex items-center gap-1.5 overflow-x-auto pb-3 md:hidden"
+          // Kept in view on a phone, where it is what names the open column.
+          className="sticky top-0 z-10 -mx-(--gutter) flex items-center gap-1.5 overflow-x-auto bg-paper px-(--gutter) pt-1 pb-3 md:hidden"
         >
           {visibleStatuses.map((status, index) => {
             const column = columns[status.id];
@@ -1000,6 +1141,8 @@ export function BoardView<TRow extends { id: number }>({
                   entityLabel={entityLabel}
                   moveTargets={moveTargetsByStatus.get(status.id)}
                   onMoveTo={handleMoveTo}
+                  menuFor={menuFor ? cardMenu : undefined}
+                  onAdd={onAddCard ? handleAdd : undefined}
                   canEdit={canEdit}
                   isMobile={isMobile}
                   coarsePointer={coarsePointer}
@@ -1037,7 +1180,35 @@ export function BoardView<TRow extends { id: number }>({
       </DndContext>
       <PeekPanel
         row={peekedRow ? toPeekRow(peekedRow) : null}
-        onClose={() => setPeekId(null)}
+        onClose={() => {
+          setRenaming(false);
+          setPeekId(null);
+        }}
+        rename={
+          canEdit && fields && peekedRow
+            ? {
+                active: renaming,
+                onSave: (title) =>
+                  saveField(peekedRow.id, fields.titleField, title),
+                onEnd: () => setRenaming(false),
+              }
+            : undefined
+        }
+        fieldEdit={
+          canEdit && fields && peekedRow
+            ? {
+                kind: fields.kind,
+                onSave: (field, value) => saveField(peekedRow.id, field, value),
+              }
+            : undefined
+        }
+        activity={
+          fields && {
+            projectId: fields.projectId,
+            kind: fields.kind,
+            vocabularies: fields.vocabularies,
+          }
+        }
         href={peekedRow ? href(peekedRow) : "#"}
         entityLabel={entityLabel}
         play={peekedRow ? (toPlay?.(peekedRow) ?? null) : null}

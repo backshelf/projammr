@@ -230,10 +230,18 @@ export const trackTable = {
       if (isActionError(result)) return result;
       return { rows: result.rows, rowCount: result.rowCount };
     },
-    toCard: (row) => ({
+    toCard: (row, { ownArtists }) => ({
       id: row.id,
       title: row.title,
-      subtitle: Array.isArray(row.artists) ? row.artists.join(", ") : "",
+      subtitle: [
+        (row.collections ?? []).map((c) => c.title).join(", "),
+        (row.artists ?? [])
+          .filter((artist) => !ownArtists.includes(artist))
+          .join(", "),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      savedAt: row.lastSaveAt,
       image: trackCoverImage(row),
       priority: row.priority,
       archived: row.archivedAt !== null,

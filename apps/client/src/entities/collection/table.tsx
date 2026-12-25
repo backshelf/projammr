@@ -129,6 +129,7 @@ export const collectionTable = {
       id: row.id,
       title: row.title,
       subtitle: pluralizeCount(row.tracks?.length ?? 0, "track"),
+      savedAt: row.lastSaveAt,
       image: row.image,
       priority: row.priority,
     }),

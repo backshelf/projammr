@@ -38,7 +38,7 @@ import type {
 export const EMPTY_LIST: never[] = [];
 
 /** The order the server lists every kind in when no sort is asked for. */
-const RECENT_FIRST = { id: "lastActivityAt", desc: true };
+export const RECENT_FIRST = { id: "lastActivityAt", desc: true };
 
 /** The handlers `useEntityMutations` hands a table. */
 export type EntityMutationHandlers = ReturnType<typeof useEntityMutations>;
@@ -247,7 +247,8 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
               title: labelOf(row),
               collectionId:
                 definition.kind === "track"
-                  ? (scope as EntityTableScope["track"]).collectionId
+                  ? (scope as EntityTableScope["track"] | undefined)
+                      ?.collectionId
                   : undefined,
             })
           : undefined,

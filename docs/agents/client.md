@@ -1919,13 +1919,18 @@ entityLabel })` — one `BoardColumn` per status (sorted by `percentage`), each 
 paginated endpoint (`BOARD_PAGE_SIZE` 50, no board endpoint), dnd-kit `DndContext` (`lib/drag-sensors.ts`
 `useDragSensors`: pointer distance 5 + touch delay 200), optimistic move with rollback, its own `PeekPanel`
 (`usePeekRow(true)`). `BoardCard` (draggable, drag data carries source `statusId`; `BoardCardData`),
-`BoardColumn` (`useDroppable`, "Load more"). A definition's `board` (`entities/table-types.ts`
+`BoardColumn` (`useDroppable`). A definition's `board` (`entities/table-types.ts`
 `EntityBoardDefinition<K>`: `fetchPage(projectId, { page, pageSize, status, filters }, scope?)` over the kind's
 `getXPageForProject`, and `toCard`) carries the per-kind wiring; it is not a hook and does not read the table's
 parts. `EntityBoard kind projectId statuses filters? scope?` (`tables/EntityBoard.tsx`, client-only like
 `EntityTable`) looks the definition up, throws if the kind has no `board`, and renders `BoardView` with the
 definition's `toCard`, `toPeekRow` and `href` and `useEntityMutations(kind).onCellSave(id, "statusId", …)` for the
-move. `BoardView` leads with a synthetic `NO_STATUS` ("No status") column, renders a mobile `role="tablist"` column switcher below `md:`, attaches dnd-kit drag strictly to each `BoardCard`'s grip handle (`touchAction: "none"`) paired with `DragOverlay` travel and a `⋯` move menu (when `canEdit`), and wires `play` + `statusEdit` into its `PeekPanel`. Every list page with a status (through `EntityList`), a collection page's track board and the project page's
+move. It also assembles the kind's table props (`assembleEntityTableProps`) so a card gets the list's row menu:
+`board/use-board-cards.tsx` calls `useRowActions` over them, saves through the `BoardHandle` the view fills
+(`saveField` shows the change at once) and calls its `refresh` after an archive, its undo, a delete or a label change.
+`AddCard` creates from `newRow` with the column's status and re-reads that column; `BoardSortMenu` writes the same
+`sort` param the list does. From `md:` up a column is capped to the window and scrolls inside itself, so its name stays
+put; `LoadMore` pages as it scrolls into view. `BoardView` leads with a synthetic `NO_STATUS` ("No status") column, renders a mobile `role="tablist"` column switcher below `md:`, attaches dnd-kit drag strictly to each `BoardCard`'s grip handle (`touchAction: "none"`) paired with `DragOverlay` travel and a `⋯` move menu (when `canEdit`), and wires `play` + `statusEdit` into its `PeekPanel`. Every list page with a status (through `EntityList`), a collection page's track board and the project page's
 collection board render `EntityBoard`. `ViewSwitcher` (List/Board `Tabs`) navigates by
 writing/removing `?view=board`; the module page picks the surface server-side.
 

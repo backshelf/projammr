@@ -137,7 +137,12 @@ type EntityBoardDefinition<K extends TableEntityKind> = {
     query: EntityBoardQuery,
     scope?: EntityTableScope[K]
   ) => Promise<{ rows: EntityTableRow[K][]; rowCount: number } | ActionError>;
-  toCard: (row: EntityTableRow[K]) => BoardCardData;
+  /** `ownArtists` are the project's default ones, which name nothing on a card
+   *  that shares them with every other. */
+  toCard: (
+    row: EntityTableRow[K],
+    context: { ownArtists: readonly string[] }
+  ) => BoardCardData;
 };
 
 /**

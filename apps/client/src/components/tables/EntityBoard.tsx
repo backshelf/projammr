@@ -4,7 +4,16 @@ import {
   BOARD_PAGE_SIZE,
   BoardView,
 } from "@/components/tables/board/BoardView";
-import { EMPTY_LIST } from "@/components/tables/entity-table-props";
+import type { BoardHandle } from "@/components/tables/board/board-types";
+import { BoardSortMenu } from "@/components/tables/board/BoardSortMenu";
+import { useBoardCards } from "@/components/tables/board/use-board-cards";
+import {
+  assembleEntityTableProps,
+  EMPTY_LIST,
+  RECENT_FIRST,
+} from "@/components/tables/entity-table-props";
+import type { CellValue } from "@/components/tables/generic-table-types";
+import { validateDraft } from "@/components/tables/new-row";
 import { FilterMenu } from "@/components/tables/filter-controls";
 import { SavedViewsMenu } from "@/components/tables/toolbar-menus";
 import { useSavedViews } from "@/components/tables/use-saved-views";
@@ -18,12 +27,15 @@ import type {
 import { entityTable } from "@/entities/tables";
 import { useEntityMutations } from "@/hooks/use-entity-mutations";
 import { useProjectRole } from "@/hooks/use-project-role";
+import { useShallowStable } from "@/hooks/use-shallow-stable";
+import { useSetting } from "@/lib/settings/provider";
 import {
   TABLE_PARAM,
   isFilterParam,
   type TableSearchParams,
 } from "@/lib/table-params";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import { toast } from "sonner";
 import { Restore, Search as SearchIcon } from "@backshelf/icons";
 import type {
   CustomField,
@@ -36,7 +48,7 @@ import type {
 } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 
 const EMPTY_FILTERS: TableSearchParams = {};
 
@@ -77,7 +89,6 @@ export function EntityBoard<K extends TableEntityKind>({
   const board = definition.board;
   if (!board) throw new Error(`The ${kind} kind has no board`);
 
-  const mutations = useEntityMutations(kind, projectId);
   const canEdit = useProjectRole()?.can("editor") ?? true;
   const urlState = useTableUrlState({ navigate: true });
 
@@ -107,7 +118,7 @@ export function EntityBoard<K extends TableEntityKind>({
     ]
   );
 
-  const parts = definition.useParts(tableCtx);
+  const parts = useShallowStable(definition.useParts(tableCtx));
   const boardFilterColumns = useMemo(
     () =>
       (parts.filterColumns ?? []).filter((column) => column.param !== "status"),
@@ -115,6 +126,114 @@ export function EntityBoard<K extends TableEntityKind>({
   );
 
   const savedViewsConfig = useSavedViews(projectId, kind, savedViews, me ?? "");
+  const mutations = useEntityMutations(kind, projectId, parts.mutationOptions);
+  const boardRef = useRef<BoardHandle>(null);
+
+  // What the kind's table would be handed: a card's menu, its panel and "+ Add"
+  // are the list's, over the same handlers.
+  const table = useMemo(
+    () =>
+      assembleEntityTableProps<K>({
+        definition,
+        entity: entityModule(kind),
+        parts,
+        mutations,
+        savedViews: savedViewsConfig,
+        props: {
+          kind,
+          rows: EMPTY_LIST as EntityTableRow[K][],
+          projectId,
+          statuses,
+          projectLabels,
+          priorityLevels,
+          customFields,
+          scope: scope as EntityTableScope[K],
+        },
+        rowsPerLoad: BOARD_PAGE_SIZE,
+        pinnedIdentityColumn: false,
+      }),
+    [
+      definition,
+      kind,
+      parts,
+      mutations,
+      savedViewsConfig,
+      projectId,
+      statuses,
+      projectLabels,
+      priorityLevels,
+      customFields,
+      scope,
+    ]
+  );
+  const cards = useBoardCards<K>({ table, board: boardRef, canEdit });
+
+  const { onCellSave } = mutations;
+  const fields = useMemo(
+    () => ({
+      onSave: onCellSave,
+      patch: (row: EntityTableRow[K], field: string, value: CellValue) =>
+        field === "priorityId"
+          ? {
+              ...row,
+              priority:
+                priorityLevels?.find((level) => level.id === value) ??
+                row.priority,
+            }
+          : { ...row, [field]: value },
+      titleField: definition.identityField,
+      kind,
+      projectId,
+      vocabularies: { statuses, priorityLevels, customFields },
+    }),
+    [
+      onCellSave,
+      priorityLevels,
+      definition,
+      kind,
+      projectId,
+      statuses,
+      customFields,
+    ]
+  );
+
+  const { newRow } = parts;
+  const onAddCard = useCallback(
+    async (statusId: number, title: string) => {
+      if (!newRow) return false;
+      const draft = validateDraft(
+        newRow.fields,
+        { ...newRow.defaults, [definition.identityField]: title },
+        { status: statusId },
+        ["status"]
+      );
+      if (!draft.ok) {
+        toast.error(draft.errors[0]?.error ?? "Could not create it");
+        return false;
+      }
+      return newRow.onCreate(draft.value);
+    },
+    [newRow, definition]
+  );
+
+  const ownArtists = useSetting("project-defaults.artists");
+  const toCard = useCallback(
+    (row: EntityTableRow[K]) => board.toCard(row, { ownArtists }),
+    [board, ownArtists]
+  );
+
+  // The board has no header to sort by, so its toolbar lists the columns. Every
+  // card in a column shares its status, so that one orders nothing.
+  const sortColumns = useMemo(
+    () =>
+      parts.columns.flatMap((column) => {
+        const { id, header, enableSorting } = column;
+        return id && id !== "status" && enableSorting !== false
+          ? [{ id, columnDef: { header } }]
+          : [];
+      }),
+    [parts.columns]
+  );
   const hydrated = useHydrated();
 
   // Once hydrated, `urlState` is authoritative for table-owned filter keys
@@ -175,12 +294,13 @@ export function EntityBoard<K extends TableEntityKind>({
 
   const onMoveCard = useCallback(
     (rowId: number, newStatusId: number) =>
-      mutations.onCellSave(rowId, "statusId", newStatusId),
-    [mutations]
+      onCellSave(rowId, "statusId", newStatusId),
+    [onCellSave]
   );
 
   const hasActiveFilters =
     urlState.state.globalFilter.length > 0 ||
+    urlState.state.sorting.length > 0 ||
     Object.values(urlState.state.columnFilters).some(Boolean);
 
   const toolbar = (
@@ -204,6 +324,13 @@ export function EntityBoard<K extends TableEntityKind>({
           onChange={(value) => urlState.setColumnFilter(column.param, value)}
         />
       ))}
+      {sortColumns.length > 0 && (
+        <BoardSortMenu
+          columns={sortColumns}
+          sort={urlState.state.sorting[0] ?? RECENT_FIRST}
+          onSort={(sort) => urlState.setSorting([sort])}
+        />
+      )}
       {savedViewsConfig && (
         <SavedViewsMenu
           views={savedViewsConfig.views}
@@ -233,19 +360,26 @@ export function EntityBoard<K extends TableEntityKind>({
   );
 
   return (
-    <BoardView<EntityTableRow[K]>
-      statuses={statuses}
-      fetchColumn={fetchColumn}
-      toCard={board.toCard}
-      toPeekRow={definition.toPeekRow}
-      href={href}
-      onMoveCard={onMoveCard}
-      canEdit={canEdit}
-      toPlay={kind === "track" ? toPlay : undefined}
-      entityLabel={entityModule(kind).nouns.singular}
-      queryKey={queryKey}
-      toolbar={toolbar}
-      defaultHideEmpty
-    />
+    <>
+      <BoardView<EntityTableRow[K]>
+        handle={boardRef}
+        menuFor={cards.menuFor}
+        onAddCard={canEdit && newRow ? onAddCard : undefined}
+        fields={fields}
+        statuses={statuses}
+        fetchColumn={fetchColumn}
+        toCard={toCard}
+        toPeekRow={definition.toPeekRow}
+        href={href}
+        onMoveCard={onMoveCard}
+        canEdit={canEdit}
+        toPlay={kind === "track" ? toPlay : undefined}
+        entityLabel={entityModule(kind).nouns.singular}
+        queryKey={queryKey}
+        toolbar={toolbar}
+        defaultHideEmpty
+      />
+      {cards.dialogs}
+    </>
   );
 }

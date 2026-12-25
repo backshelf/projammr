@@ -46,8 +46,19 @@ mock.module("@/components/navigation/AppLink", () => ({
     <a {...props}>{children}</a>
   ),
 }));
+mock.module("@/components/music-player/use-playback", () => ({
+  usePlayback: () => ({}),
+}));
 mock.module("@/components/music-player/PlayAffordance", () => ({
   PlayAffordance: () => null,
+}));
+
+const createTrack = mock<(draft: Record<string, unknown>) => Promise<boolean>>(
+  async () => true
+);
+const archiveRun = mock<(selection: unknown) => Promise<unknown>>(async () => ({
+  ok: true as const,
+  message: "Archived",
 }));
 
 const fetchTracksPageMock = mock(
@@ -84,30 +95,59 @@ const fetchTracksPageMock = mock(
   }
 );
 
+// Held still, as a kind's own memos hold theirs.
+const PARTS = {
+  columns: [
+    { id: "title", header: "Title" },
+    { id: "status", header: "Status" },
+    { id: "lastSaveAt", header: "Last save" },
+    { id: "lastActivityAt", header: "Last activity" },
+    { id: "labels", header: "Labels", enableSorting: false },
+  ],
+  newRow: {
+    entityLabel: "track",
+    defaults: { artists: "Ana" },
+    fields: {
+      title: { type: "text", required: true },
+      artists: { type: "list" },
+      status: { type: "number" },
+    },
+    onCreate: createTrack,
+  },
+  actions: [
+    {
+      id: "archive",
+      label: "Archive",
+      offered: () => true,
+      run: archiveRun,
+    },
+  ],
+  filterColumns: [
+    {
+      id: "priority",
+      label: "Priority",
+      param: "priority",
+      options: [{ value: "1", label: "High" }],
+    },
+    {
+      id: "status",
+      label: "Status",
+      param: "status",
+      options: [{ value: "2", label: "Shelved" }],
+    },
+  ],
+};
+
 mock.module("@/entities/tables", () => ({
   entityTable: () => ({
     kind: "track",
+    identityField: "title",
     href: (row: { id: number }) => `/project/1/track/${row.id}`,
     toPeekRow: (row: { id: number; title: string }) => ({
       id: row.id,
       title: row.title,
     }),
-    useParts: () => ({
-      filterColumns: [
-        {
-          id: "priority",
-          label: "Priority",
-          param: "priority",
-          options: [{ value: "1", label: "High" }],
-        },
-        {
-          id: "status",
-          label: "Status",
-          param: "status",
-          options: [{ value: "2", label: "Shelved" }],
-        },
-      ],
-    }),
+    useParts: () => PARTS,
     board: {
       fetchPage: fetchTracksPageMock,
       toCard: (row: { id: number; title: string }) => ({
@@ -118,6 +158,8 @@ mock.module("@/entities/tables", () => ({
   }),
 }));
 
+const { CopyTextProvider } =
+  await import("@/components/copy-text/CopyTextProvider");
 const { EntityBoard } = await import("./EntityBoard");
 
 const STATUSES: Status[] = [
@@ -160,7 +202,9 @@ function Wrapper({ children }: { children: ReactNode }) {
   return (
     <SettingsProvider initial={effectiveSettings({}, "v1")}>
       <PoliciesProvider policies={DEFAULT_POLICIES}>
-        <MotionProvider>{children}</MotionProvider>
+        <CopyTextProvider>
+          <MotionProvider>{children}</MotionProvider>
+        </CopyTextProvider>
       </PoliciesProvider>
     </SettingsProvider>
   );
@@ -168,6 +212,8 @@ function Wrapper({ children }: { children: ReactNode }) {
 
 afterEach(() => {
   cleanup();
+  createTrack.mockClear();
+  archiveRun.mockClear();
   fetchTracksPageMock.mockClear();
   routerRefresh.mockClear();
   patchApi.mockClear();
@@ -294,5 +340,105 @@ describe("EntityBoard", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  async function renderBoard() {
+    render(
+      <EntityBoard
+        kind="track"
+        projectId={1}
+        statuses={STATUSES}
+        savedViews={SAVED_VIEWS}
+        me="u1"
+      />,
+      { wrapper: Wrapper }
+    );
+    await screen.findByText("Shelved Demo");
+    fetchTracksPageMock.mockClear();
+  }
+
+  it("adds a track to a column with that column's status, and is ready for the next", async () => {
+    await renderBoard();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add track to Shelved" })
+      );
+    });
+    const input = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "New track in Shelved",
+    });
+    fireEvent.change(input, { target: { value: "Night Bus" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(createTrack).toHaveBeenCalledWith({
+      title: "Night Bus",
+      artists: ["Ana"],
+      status: 2,
+    });
+    // Only the column it went into is read again.
+    expect(
+      fetchTracksPageMock.mock.calls.map(([, query]) => query.status)
+    ).toEqual([2]);
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("keeps the title when the track could not be created", async () => {
+    createTrack.mockResolvedValueOnce(false);
+    await renderBoard();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add track to Shelved" })
+      );
+    });
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    fireEvent.change(input, { target: { value: "Night Bus" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(input.value).toBe("Night Bus");
+  });
+
+  it("gives a card the list's row menu, and reads the board again after an archive", async () => {
+    await renderBoard();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Shelved Demo" })
+      );
+    });
+    const items = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim());
+    for (const name of [
+      "Play",
+      "Open",
+      "Open in side panel",
+      "Set status",
+      "Rename",
+      "Archive",
+      "Move to project…",
+      "Delete",
+    ]) {
+      expect(items).toContain(name);
+    }
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    });
+    expect(archiveRun).toHaveBeenCalledWith({ ids: [50] });
+    await waitFor(() => expect(fetchTracksPageMock).toHaveBeenCalled());
+  });
+
+  it("names the order the cards are in and offers the sortable columns", async () => {
+    await renderBoard();
+    const trigger = screen.getByRole("button", { name: /Sort: Last activity/ });
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    expect(
+      screen.getAllByRole("menuitemradio").map((item) => item.textContent)
+    ).toEqual(["Title", "Last save", "Last activity"]);
   });
 });

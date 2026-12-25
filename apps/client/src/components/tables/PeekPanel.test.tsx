@@ -24,7 +24,9 @@ mock.module("@/components/navigation/AppLink", () => ({
 const clientApi = await import("@/lib/client-api");
 const { createPlayerStore } =
   await import("@/components/music-player/player-store");
-const readActivity = mock(async (..._args: unknown[]): Promise<unknown> => []);
+const readActivity = mock<(...args: unknown[]) => Promise<unknown>>(
+  async () => []
+);
 mock.module("@/lib/client-api", () => ({
   ...clientApi,
   clientGetEntityActivity: readActivity,
