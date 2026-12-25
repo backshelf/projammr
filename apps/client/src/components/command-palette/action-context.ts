@@ -22,12 +22,12 @@ export { matchPrefixCommand } from "@/components/command-palette/prefix-match";
 
 /**
  * Commands ranked by relevance across label and group: exact label > label
- * prefix > word-start > group+label match > substring. Ties preserve input order.
+ * prefix > word-start > group+label match > substring, with a command's other
+ * words below its own. Ties preserve input order.
  */
-export function matchActions<T extends { group: string; label: string }>(
-  commands: readonly T[],
-  query: string
-): T[] {
+export function matchActions<
+  T extends { group: string; label: string; palette?: { keywords?: string } },
+>(commands: readonly T[], query: string): T[] {
   const trimmed = query.trim();
   if (trimmed.length === 0) return [...commands];
 
@@ -41,6 +41,11 @@ export function matchActions<T extends { group: string; label: string }>(
           text: `${command.group} ${command.label}`,
           weight: 0.75,
           strong: true,
+        },
+        {
+          text: command.palette?.keywords,
+          weight: 0.5,
+          options: { wordPrefixForShort: true },
         },
       ],
       trimmed

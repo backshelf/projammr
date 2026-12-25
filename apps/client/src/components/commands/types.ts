@@ -121,10 +121,12 @@ export type Command = {
   when?(ctx: CommandContext): boolean;
   run(ctx: CommandContext): void | Promise<void>;
   /** Present when the palette offers the command, with the row's icon.
-   *  `hidden` keeps it out of the empty query's list: a query still finds it. */
+   *  `hidden` keeps it out of the empty query's list: a query still finds it.
+   *  `keywords` are other words for it, matched below its label and group. */
   palette?: {
     icon: ComponentType<{ className?: string }>;
     hidden?: boolean;
+    keywords?: string;
   };
   /** Takes a count typed in front of its key (`5j`). */
   countable?: boolean;

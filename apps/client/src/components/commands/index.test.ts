@@ -52,6 +52,42 @@ describe("matchActions", () => {
   const track = { group: "New", label: "Track" };
   const rows = [project, track];
 
+  it("offers a destination for every place a person would name", () => {
+    const palette = COMMANDS.filter((command) => command.palette !== undefined);
+    const first = (query: string) => matchActions(palette, query)[0]?.id;
+    expect({
+      tracks: first("tracks"),
+      collections: first("collections"),
+      sessions: first("sessions"),
+      repositories: first("repositories"),
+      "all projects": first("all projects"),
+      "new project": first("new project"),
+      profile: first("profile"),
+      members: first("members"),
+      invite: first("invite"),
+      statuses: first("statuses"),
+      labels: first("labels"),
+      "connect dit": first("connect dit"),
+      "sign out": first("sign out"),
+      "log out": first("log out"),
+    }).toEqual({
+      tracks: "go-to-tracks",
+      collections: "go-to-collections",
+      sessions: "go-to-sessions",
+      repositories: "go-to-repositories",
+      "all projects": "go-to-projects",
+      "new project": "new-project",
+      profile: "go-to-profile",
+      members: "go-to-members",
+      invite: "go-to-members",
+      statuses: "go-to-statuses",
+      labels: "go-to-labels",
+      "connect dit": "go-to-connect-dit",
+      "sign out": "sign-out",
+      "log out": "sign-out",
+    });
+  });
+
   it("matches `group label` case-insensitively and returns all rows for blank queries", () => {
     expect(matchActions(rows, "go to project")).toEqual([project]);
     expect(matchActions(rows, "PROJECT")).toEqual([project]);

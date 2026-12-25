@@ -2069,7 +2069,7 @@ command's own prefix first, then the shell policy's `paletteAliases`, extra word
 opening its command once typed in full and followed by a space) → hybrid local + server search (`use-search.ts`
 `useSearch(projectId, q, {types, limit, enabled})` → `GET /api/projects/{id}/search`, 100 ms debounce, abort on
 change); a result with `archived` (the server ranks those last) shows `ArchivedFlag` after its title.
-`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label and `` `${group} ${label}` ``) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
+`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label, `` `${group} ${label}` `` and `palette.keywords`) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
 `theme`, `volume`, `speed`, `pitch`, `seek`, `set` (a field on the page entity or one of its project's custom
 fields), `new track `, `new session `, `filter` (in a project), `status`/`priority`/`label`/`unlabel` on track
 pages; `priority` lists the current project's levels (`getPriorityLevels`) whose name holds the remainder, in
@@ -2095,7 +2095,8 @@ Go to, New, Help, Table, Notebook, Lab, Track) is the heading a command sits und
 overlay and the web guide's keyboard shortcuts. One file per area declares its commands with these:
 
 - `navigation.ts` (`NAVIGATION_COMMANDS`) — the `g`/`n` chords, including `g a` archived tracks, `g l` samples and
-  `g u` plugins, and the palette's "Go to"/"New" destinations.
+  `g u` plugins, and the palette's "Go to"/"New" destinations. The ones without a key (all projects, new project,
+  project settings, members, statuses, labels, Connect dit, profile) are palette only.
 - `palette.ts` (`PALETTE_COMMANDS`) — `command-palette` `mod+k`, `search` `/`, and `keyboard-shortcuts` `?`, off on
   a coarse pointer, there being no keyboard to list; `SHORTCUTS_SCOPE`'s `close-keyboard-shortcuts`, also `?`.
 - `player.ts` (`PLAYER_COMMANDS`) — transport and queue for whatever is loaded. `space`, which with nothing loaded
@@ -2106,7 +2107,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   `seek-to-0`…`seek-to-9` on `0`-`9`, generated from a table, each `yieldsToCount` so a digit builds a count
   instead of seeking where a countable command answers, and `palette.hidden`. Volume, speed, `p` and the seek ten
   are `when` a track is loaded.
-- `settings.ts` (`SETTINGS_COMMANDS`) — `toggle-theme`, `d`.
+- `settings.ts` (`SETTINGS_COMMANDS`) — `toggle-theme`, `d`; `sign-out`, keyless.
 - `tables.ts` (`TABLE_COMMANDS`, `TABLE_SCOPE`) — the row cursor's keys; see the row cursor, above. `archive-row`
   (`e`) is the one `repeatable` command.
 - `views.ts` (`VIEW_COMMANDS`, `VIEW_SCOPE`) — `toggle-board-view` on `b`, "Board or list", in group "Table".
