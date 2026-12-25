@@ -63,10 +63,39 @@ type ProjectPaletteData = {
   hubProject: HubProject | null;
 };
 
-let userCache: UserPaletteData | null = null;
-let userInFlight: Promise<UserPaletteData> | null = null;
-const projectCache = new Map<number, ProjectPaletteData>();
-const projectInFlight = new Map<number, Promise<ProjectPaletteData>>();
+type UserReads = {
+  projects: MyProject[] | ActionError;
+  me: Me | ActionError;
+  notes: NoteSummary[] | ActionError;
+};
+
+type ProjectReads = {
+  detail: Project | ActionError;
+  collections: CollectionSummary[] | ActionError;
+  tracks: TrackSummary[] | ActionError;
+  sessions: SessionSummary[] | ActionError;
+  statuses: Status[] | ActionError;
+  repos: Repo[] | ActionError;
+};
+
+/** Answers that mean the viewer may no longer read the thing at all. */
+const REFUSED = new Set([401, 403, 404]);
+
+/**
+ * The reads to show after a reload: each fresh answer, except that a read which
+ * failed without being refused (offline, a server error) keeps the last one.
+ */
+function keepLastGood<T extends object>(next: T, previous: T | undefined): T {
+  if (!previous) return next;
+  const merged = { ...next };
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    const value = next[key];
+    if (isActionError(value) && !REFUSED.has(value.status ?? 0)) {
+      merged[key] = previous[key];
+    }
+  }
+  return merged;
+}
 
 async function safeGet<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
@@ -79,83 +108,50 @@ async function safeGet<T>(
   }
 }
 
-async function fetchUserData(): Promise<UserPaletteData> {
-  if (userCache) return userCache;
-  if (userInFlight) return userInFlight;
+async function readUser(): Promise<UserReads> {
+  const [projects, me, notes] = await Promise.all([
+    safeGet<MyProject[]>(
+      browserApi.GET("/api/me/projects"),
+      "Failed to load projects"
+    ),
+    safeGet<Me>(browserApi.GET("/api/me"), "Failed to load account"),
+    safeGet<NoteSummary[]>(
+      browserApi.GET("/api/notes"),
+      "Failed to load notes"
+    ),
+  ]);
+  return { projects, me, notes };
+}
 
-  const promise = (async (): Promise<UserPaletteData> => {
-    const [projectsResult, meResult, notesResult] = await Promise.all([
-      safeGet<MyProject[]>(
-        browserApi.GET("/api/me/projects"),
-        "Failed to load projects"
-      ),
-      safeGet<Me>(browserApi.GET("/api/me"), "Failed to load account"),
-      safeGet<NoteSummary[]>(
-        browserApi.GET("/api/notes"),
-        "Failed to load notes"
-      ),
-    ]);
-
-    const allFailed =
-      isActionError(projectsResult) &&
-      isActionError(meResult) &&
-      isActionError(notesResult);
-
-    const projects: PaletteProjectItem[] = isActionError(projectsResult)
+function userPaletteData({ projects, me, notes }: UserReads): UserPaletteData {
+  return {
+    projects: isActionError(projects)
       ? []
-      : projectsResult.map((p) => ({
+      : projects.map((p) => ({
           id: p.id,
           name: p.name,
           trackCount: p.trackCount,
           artwork: p.image
             ? { assetPath: p.image, accentHue: null, accentChroma: null }
             : null,
-        }));
-
-    const notes: PaletteNoteItem[] = isActionError(notesResult)
+        })),
+    notes: isActionError(notes)
       ? []
-      : notesResult.map((note) => ({
+      : notes.map((note) => ({
           id: note.id,
           title: note.title,
           preview: note.preview,
           pinned: note.pinned,
           track: note.track,
-        }));
-
-    const isAdmin =
-      !isActionError(meResult) && meResult.instanceRole === "admin";
-
-    const data: UserPaletteData = { notes, projects, isAdmin };
-    if (!allFailed) {
-      userCache = data;
-    }
-    return data;
-  })().finally(() => {
-    userInFlight = null;
-  });
-
-  userInFlight = promise;
-  return promise;
+        })),
+    isAdmin: !isActionError(me) && me.instanceRole === "admin",
+  };
 }
 
-async function fetchProjectData(
-  projectId: number
-): Promise<ProjectPaletteData> {
-  const cached = projectCache.get(projectId);
-  if (cached) return cached;
-  const pending = projectInFlight.get(projectId);
-  if (pending) return pending;
-
+async function readProject(projectId: number): Promise<ProjectReads> {
   const path = { id: String(projectId) };
-  const promise = (async (): Promise<ProjectPaletteData> => {
-    const [
-      detail,
-      collectionsResult,
-      tracksResult,
-      sessionsResult,
-      statusesResult,
-      reposResult,
-    ] = await Promise.all([
+  const [detail, collections, tracks, sessions, statuses, repos] =
+    await Promise.all([
       safeGet<Project>(
         browserApi.GET("/api/projects/{id}", { params: { path } }),
         "Failed to load project"
@@ -187,88 +183,74 @@ async function fetchProjectData(
         "Failed to load repositories"
       ),
     ]);
+  return { detail, collections, tracks, sessions, statuses, repos };
+}
 
-    const allFailed =
-      isActionError(detail) &&
-      isActionError(collectionsResult) &&
-      isActionError(tracksResult) &&
-      isActionError(sessionsResult) &&
-      isActionError(statusesResult) &&
-      isActionError(reposResult);
+function projectPaletteData(
+  projectId: number,
+  reads: ProjectReads
+): ProjectPaletteData {
+  const { detail } = reads;
+  const collections = isActionError(reads.collections) ? [] : reads.collections;
+  const tracks = isActionError(reads.tracks) ? [] : reads.tracks;
+  const sessions = isActionError(reads.sessions) ? [] : reads.sessions;
+  const statuses = isActionError(reads.statuses) ? [] : reads.statuses;
+  const repos = isActionError(reads.repos) ? [] : reads.repos;
 
-    const collections = isActionError(collectionsResult)
-      ? []
-      : collectionsResult;
-    const tracks = isActionError(tracksResult) ? [] : tracksResult;
-    const sessions = isActionError(sessionsResult) ? [] : sessionsResult;
-    const statuses = isActionError(statusesResult) ? [] : statusesResult;
-    const repos = isActionError(reposResult) ? [] : reposResult;
+  const projectArtwork = isActionError(detail) ? null : detail.artwork;
+  const statusById = new Map<number, PaletteStatus>(
+    statuses.map((s) => [
+      s.id,
+      { name: s.name, colourHex: s.colourHex, percentage: s.percentage },
+    ])
+  );
+  const trackById = new Map(tracks.map((t) => [t.id, t]));
 
-    const projectArtwork = isActionError(detail) ? null : detail.artwork;
-    const statusById = new Map<number, PaletteStatus>(
-      statuses.map((s) => [
-        s.id,
-        { name: s.name, colourHex: s.colourHex, percentage: s.percentage },
-      ])
-    );
-    const trackById = new Map(tracks.map((t) => [t.id, t]));
-
-    const data: ProjectPaletteData = {
-      hubProject: isActionError(detail)
-        ? null
-        : { id: detail.id, name: detail.name, role: detail.role },
-      recents: {
-        projectId,
-        canEdit: !isActionError(detail) && roleSatisfies(detail.role, "editor"),
-        collections: collections.map((c) => ({
-          id: c.id,
-          title: c.title,
-          trackCount: c.trackCount,
-          releaseDate: c.releaseDate,
-          status:
-            c.statusId != null ? (statusById.get(c.statusId) ?? null) : null,
-          artwork: c.artwork ?? null,
-        })),
-        tracks: tracks.map((t) => ({
-          id: t.id,
-          title: t.title,
-          artists: t.artists,
-          collectionTitle: t.collectionTitle ?? null,
-          bpm: t.bpm,
-          musicalKey: t.key,
-          status:
-            t.statusId != null ? (statusById.get(t.statusId) ?? null) : null,
-          archivedAt: t.archivedAt,
-          archived: t.archivedAt !== null,
-          artwork: t.artwork ?? null,
-        })),
-        sessions: sessions.map((s) => {
-          const parentTrack =
-            s.trackId !== null ? trackById.get(s.trackId) : undefined;
-          return {
-            id: s.id,
-            name: s.name,
-            daw: s.daw,
-            trackId: s.trackId,
-            trackTitle: parentTrack?.title ?? null,
-            archived: s.archived,
-            artwork: parentTrack?.artwork ?? projectArtwork,
-          };
-        }),
-        repos: repos.map((r) => ({ id: r.id, name: r.name })),
-      },
-    };
-
-    if (!allFailed) {
-      projectCache.set(projectId, data);
-    }
-    return data;
-  })().finally(() => {
-    projectInFlight.delete(projectId);
-  });
-
-  projectInFlight.set(projectId, promise);
-  return promise;
+  return {
+    hubProject: isActionError(detail)
+      ? null
+      : { id: detail.id, name: detail.name, role: detail.role },
+    recents: {
+      projectId,
+      canEdit: !isActionError(detail) && roleSatisfies(detail.role, "editor"),
+      collections: collections.map((c) => ({
+        id: c.id,
+        title: c.title,
+        trackCount: c.trackCount,
+        releaseDate: c.releaseDate,
+        status:
+          c.statusId != null ? (statusById.get(c.statusId) ?? null) : null,
+        artwork: c.artwork ?? null,
+      })),
+      tracks: tracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        artists: t.artists,
+        collectionTitle: t.collectionTitle ?? null,
+        bpm: t.bpm,
+        musicalKey: t.key,
+        status:
+          t.statusId != null ? (statusById.get(t.statusId) ?? null) : null,
+        archivedAt: t.archivedAt,
+        archived: t.archivedAt !== null,
+        artwork: t.artwork ?? null,
+      })),
+      sessions: sessions.map((s) => {
+        const parentTrack =
+          s.trackId !== null ? trackById.get(s.trackId) : undefined;
+        return {
+          id: s.id,
+          name: s.name,
+          daw: s.daw,
+          trackId: s.trackId,
+          trackTitle: parentTrack?.title ?? null,
+          archived: s.archived,
+          artwork: parentTrack?.artwork ?? projectArtwork,
+        };
+      }),
+      repos: repos.map((r) => ({ id: r.id, name: r.name })),
+    },
+  };
 }
 
 function assemblePaletteData(
@@ -286,40 +268,53 @@ function assemblePaletteData(
   };
 }
 
-/**
- * Returns the cached palette payload for `projectId` immediately when already
- * loaded, or `null` if it still needs to be fetched.
- */
-export function getCachedPaletteData(
+export type PaletteLoader = (
   projectId: number | null
-): PaletteLoadedData | null {
-  if (!userCache) return null;
-  if (projectId === null) {
-    return assemblePaletteData(userCache, null);
-  }
-  const project = projectCache.get(projectId);
-  if (!project) return null;
-  return assemblePaletteData(userCache, project);
-}
+) => Promise<PaletteLoadedData>;
 
 /**
- * Fetches and caches the command palette's lightweight index for `projectId`
- * through same-origin `browserApi` endpoints.
+ * A loader for the command palette's lightweight index, read through
+ * same-origin `browserApi` endpoints. Every call asks the server again, joining
+ * a read already on its way. The loader remembers each read's last good answer,
+ * so it belongs to one signed-in shell and must not outlive it.
  */
-export async function loadPaletteData(
-  projectId: number | null
-): Promise<PaletteLoadedData> {
-  const [user, project] = await Promise.all([
-    fetchUserData(),
-    projectId !== null ? fetchProjectData(projectId) : Promise.resolve(null),
-  ]);
-  return assemblePaletteData(user, project);
-}
+export function createPaletteLoader(): PaletteLoader {
+  let user: UserReads | undefined;
+  const projects = new Map<number, ProjectReads>();
+  let userInFlight: Promise<UserReads> | null = null;
+  const projectsInFlight = new Map<number, Promise<ProjectReads>>();
 
-/** Clears the in-memory palette cache; intended for tests. */
-export function clearPaletteDataCache(): void {
-  userCache = null;
-  userInFlight = null;
-  projectCache.clear();
-  projectInFlight.clear();
+  const loadUser = () =>
+    (userInFlight ??= readUser()
+      .then((next) => (user = keepLastGood(next, user)))
+      .finally(() => {
+        userInFlight = null;
+      }));
+
+  const loadProject = (projectId: number) => {
+    const pending = projectsInFlight.get(projectId);
+    if (pending) return pending;
+    const promise = readProject(projectId)
+      .then((next) => {
+        const reads = keepLastGood(next, projects.get(projectId));
+        projects.set(projectId, reads);
+        return reads;
+      })
+      .finally(() => projectsInFlight.delete(projectId));
+    projectsInFlight.set(projectId, promise);
+    return promise;
+  };
+
+  return async (projectId) => {
+    const [userReads, projectReads] = await Promise.all([
+      loadUser(),
+      projectId === null ? null : loadProject(projectId),
+    ]);
+    return assemblePaletteData(
+      userPaletteData(userReads),
+      projectId === null || projectReads === null
+        ? null
+        : projectPaletteData(projectId, projectReads)
+    );
+  };
 }

@@ -37,6 +37,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 
 /**
@@ -65,7 +66,10 @@ export const AppSidebar = ({
           "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent_100%)]"
         }
       >
-        <AppSidebarGroup currentProjectId={currentProjectId} />
+        <AppSidebarGroup
+          currentProjectId={currentProjectId}
+          renderId={randomUUID()}
+        />
       </SidebarContent>
       <MusicPlayer placement={"sidebar"} />
       <SidebarFooter className={"border-t border-rule/70"}>

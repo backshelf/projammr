@@ -8,8 +8,7 @@ import type {
   PaletteTrackItem,
 } from "@/components/command-palette/local-search";
 import {
-  getCachedPaletteData,
-  loadPaletteData,
+  createPaletteLoader,
   type PaletteLoadedData,
 } from "@/components/command-palette/palette-data";
 import type { SettingResult } from "@/components/command-palette/settings-results";
@@ -22,7 +21,7 @@ import { useShellPolicy } from "@/lib/policies/provider";
 import { settingsProjectId } from "@/lib/settings/href";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const CommandPalette = dynamic(
   () =>
@@ -52,9 +51,10 @@ const NO_SETTINGS: readonly SettingResult[] = [];
 
 /**
  * Mounts the command palette on the client only with no eager server payloads.
- * Summaries are fetched on demand through `browserApi` when the user first
- * opens the palette or focuses a palette trigger, then cached per project in
- * client memory so subsequent opens in the same project resolve locally in 0ms.
+ * Summaries are read through `browserApi` each time the palette opens; the last
+ * ones loaded for the project show until the fresh ones land, so a reopened
+ * palette searches locally at once. Focusing a palette trigger warms a project
+ * that has none yet.
  */
 export function CommandPaletteMount({
   currentProjectId = null,
@@ -72,33 +72,31 @@ export function CommandPaletteMount({
     currentProjectId ??
     null;
 
-  const [loaded, setLoaded] = useState<{
-    projectId: number | null;
-    data: PaletteLoadedData;
-  } | null>(null);
-  const lastPreloadRef = useRef(0);
+  const [load] = useState(createPaletteLoader);
+  const [loaded, setLoaded] = useState<
+    ReadonlyMap<number | null, PaletteLoadedData>
+  >(() => new Map());
+  const activeData = loaded.get(activeProjectId) ?? null;
+
+  const refresh = useCallback(
+    (projectId: number | null) =>
+      load(projectId).then((data) => {
+        setLoaded((current) => new Map(current).set(projectId, data));
+      }),
+    [load]
+  );
 
   useEffect(() => {
-    const preloadRequested = preloadCount > lastPreloadRef.current;
-    if (preloadRequested) {
-      lastPreloadRef.current = preloadCount;
-    }
-    if (!open && !preloadRequested) return;
+    if (open) void refresh(activeProjectId);
+  }, [open, activeProjectId, refresh]);
 
-    let cancelled = false;
-    void loadPaletteData(activeProjectId).then((data) => {
-      if (cancelled) return;
-      setLoaded({ projectId: activeProjectId, data });
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, preloadCount, activeProjectId]);
-
-  const cached = getCachedPaletteData(activeProjectId);
-  const activeData =
-    cached ?? (loaded?.projectId === activeProjectId ? loaded.data : null);
+  const lastPreloadRef = useRef(0);
+  const warm = activeData !== null;
+  useEffect(() => {
+    if (preloadCount === lastPreloadRef.current) return;
+    lastPreloadRef.current = preloadCount;
+    if (!warm) void refresh(activeProjectId);
+  }, [preloadCount, warm, activeProjectId, refresh]);
 
   const recents = activeData?.recents;
   const notes = activeData?.notes ?? NO_NOTES;

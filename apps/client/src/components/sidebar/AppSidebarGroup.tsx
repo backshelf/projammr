@@ -123,11 +123,17 @@ function SidebarGroupsSkeleton({ hasProject }: { hasProject: boolean }) {
  * The desktop sidebar's sections for the active project (or personal notebook
  * when no project is selected). Fetching is gated behind the desktop viewport
  * check (`width >= 768px`) so phones never stream or request sidebar lists.
+ *
+ * `renderId` is new each time the server renders the shell, which is what every
+ * route refresh does (`router.refresh()`, a `written()` action), so the lists
+ * reload after a write and stay put across plain navigations.
  */
 export function AppSidebarGroup({
   currentProjectId = null,
+  renderId,
 }: {
   currentProjectId?: number | null;
+  renderId: string;
 }) {
   const hydrated = useHydrated();
   const isMobile = useIsMobile();
@@ -255,7 +261,7 @@ export function AppSidebarGroup({
     return () => {
       controller.abort();
     };
-  }, [isDesktop, activeProjectId, pathname, reloadCount, router]);
+  }, [isDesktop, activeProjectId, renderId, reloadCount, router]);
 
   if (!isDesktop || !state || state.projectId !== activeProjectId) {
     return <SidebarGroupsSkeleton hasProject={activeProjectId !== null} />;

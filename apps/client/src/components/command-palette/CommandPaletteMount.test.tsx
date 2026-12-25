@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
+import type { PaletteRecents } from "@/components/command-palette/local-search";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
@@ -61,8 +62,6 @@ mock.module("next/dynamic", () => ({
 const { PoliciesProvider } = await import("@/lib/policies/provider");
 const { CommandPaletteProvider, useCommandPalette } =
   await import("@/components/command-palette/command-palette-context");
-const { clearPaletteDataCache } =
-  await import("@/components/command-palette/palette-data");
 const { CommandPaletteMount } =
   await import("@/components/command-palette/CommandPaletteMount");
 
@@ -172,8 +171,58 @@ function TriggerControls() {
   );
 }
 
+const TRACK_7 = {
+  id: 700,
+  title: "Track 7",
+  artists: ["Klara"],
+  collectionTitle: null,
+  bpm: "120",
+  key: "C Minor",
+  statusId: null,
+  archivedAt: null,
+  artwork: null,
+};
+
+const note = (id: number, title: string) => ({
+  id,
+  title,
+  preview: "Salt air",
+  pinned: false,
+  updatedAt: "2026-01-01T00:00:00Z",
+  track: null,
+});
+
+/** Answers `paths` from here on, and everything else as before. */
+function overrideApi(paths: Record<string, () => Promise<unknown>>) {
+  const answer = browserApiGet.getMockImplementation()!;
+  browserApiGet.mockImplementation((path: string, opts?: unknown) =>
+    paths[path] ? paths[path]() : answer(path, opts)
+  );
+}
+
+function renderMount() {
+  return render(
+    <PoliciesProvider policies={DEFAULT_POLICIES}>
+      <CommandPaletteProvider>
+        <TriggerControls />
+        <CommandPaletteMount currentProjectId={7} />
+      </CommandPaletteProvider>
+    </PoliciesProvider>
+  );
+}
+
+const openPalette = () =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Open palette" }));
+  });
+
+const paletteRecents = () =>
+  lastPaletteProps?.recents as PaletteRecents | undefined;
+const noteTitles = () => paletteRecents()?.notes?.map((item) => item.title);
+const trackTitles = () =>
+  paletteRecents()?.indexTracks?.map((item) => item.title);
+
 beforeEach(() => {
-  clearPaletteDataCache();
   browserApiGet.mockReset();
   installDefaultApiResponses();
   lastPaletteProps = null;
@@ -184,7 +233,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("CommandPaletteMount", () => {
-  it("makes zero API requests on initial mount while closed and loads once on open", async () => {
+  it("makes zero API requests on initial mount while closed and loads on open", async () => {
     render(
       <PoliciesProvider policies={DEFAULT_POLICIES}>
         <CommandPaletteProvider>
@@ -211,15 +260,52 @@ describe("CommandPaletteMount", () => {
     expect(firstOpenCalls).toBe(9);
     // Ensure duplicate `allTracks` is absent from the palette payload.
     expect("allTracks" in (lastPaletteProps?.recents as object)).toBe(false);
+  });
 
-    // Closing and reopening in the same project resolves from client cache with zero extra calls.
+  it("shows the last results at once on reopening, then what changed since", async () => {
+    renderMount();
+    await openPalette();
+    expect(noteTitles()).toEqual(["Chorus Idea"]);
+    expect(trackTitles()).toEqual(["Track 7"]);
     fireEvent.click(screen.getByRole("button", { name: "Close palette" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open palette" }));
 
-    await act(async () => {
-      await Promise.resolve();
+    // A note is written and the track renamed while the palette is closed.
+    let respond!: () => void;
+    const held = new Promise<void>((resolve) => {
+      respond = resolve;
     });
-    expect(browserApiGet.mock.calls.length).toBe(firstOpenCalls);
+    overrideApi({
+      "/api/notes": async () => {
+        await held;
+        return okResponse([note(101, "Bridge Idea"), note(100, "Chorus Idea")]);
+      },
+      "/api/projects/{id}/tracks/summary": async () =>
+        okResponse([{ ...TRACK_7, title: "Low Tide" }]),
+    });
+    await openPalette();
+    expect(noteTitles()).toEqual(["Chorus Idea"]);
+
+    await act(async () => respond());
+    expect(noteTitles()).toEqual(["Bridge Idea", "Chorus Idea"]);
+    expect(trackTitles()).toEqual(["Low Tide"]);
+  });
+
+  it("keeps the last results of a read that fails on reopening, and drops those of one refused", async () => {
+    renderMount();
+    await openPalette();
+    fireEvent.click(screen.getByRole("button", { name: "Close palette" }));
+
+    const failed = (status: number) => async () => ({
+      error: { message: "boom" },
+      response: new Response(null, { status }),
+    });
+    overrideApi({
+      "/api/notes": failed(500),
+      "/api/projects/{id}/tracks/summary": failed(403),
+    });
+    await openPalette();
+    expect(noteTitles()).toEqual(["Chorus Idea"]);
+    expect(trackTitles()).toEqual([]);
   });
 
   it("preloads summaries when a palette trigger receives focus without mounting the dialog", async () => {
@@ -239,15 +325,27 @@ describe("CommandPaletteMount", () => {
     });
     expect(screen.queryByTestId("mock-palette")).toBeNull();
 
-    // Opening immediately after focus reuses the cached payload with zero new requests.
-    fireEvent.click(screen.getByRole("button", { name: "Open palette" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-palette")).toBeTruthy();
-      expect(
-        (lastPaletteProps?.recents as { projectId?: number } | undefined)
-          ?.projectId
-      ).toBe(7);
+    // A project that is already warm is not read again on focus.
+    fireEvent.blur(screen.getByRole("button", { name: "Open palette" }));
+    await act(async () => {
+      fireEvent.focus(screen.getByRole("button", { name: "Open palette" }));
     });
+    expect(browserApiGet).toHaveBeenCalledTimes(9);
+
+    // The warmed results are there in the render that opens the palette.
+    fireEvent.click(screen.getByRole("button", { name: "Open palette" }));
+    expect(trackTitles()).toEqual(["Track 7"]);
+    await act(async () => {});
+  });
+
+  it("joins the reads a focus started when the palette opens before they land", async () => {
+    renderMount();
+    await act(async () => {
+      const trigger = screen.getByRole("button", { name: "Open palette" });
+      fireEvent.focus(trigger);
+      fireEvent.click(trigger);
+    });
+    expect(trackTitles()).toEqual(["Track 7"]);
     expect(browserApiGet).toHaveBeenCalledTimes(9);
   });
 

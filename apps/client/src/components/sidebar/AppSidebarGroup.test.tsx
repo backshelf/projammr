@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -29,15 +30,17 @@ mock.module("@/hooks/use-current-route", () => ({
 
 const routerReplace = mock(() => {});
 const routerRefresh = mock(() => {});
+// One object for every render, as Next's own router is.
+const router = {
+  refresh: routerRefresh,
+  replace: routerReplace,
+  push: mock(() => {}),
+};
 const navigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
   ...navigation,
   usePathname: () => routeState.pathname,
-  useRouter: () => ({
-    refresh: routerRefresh,
-    replace: routerReplace,
-    push: mock(() => {}),
-  }),
+  useRouter: () => router,
 }));
 
 mock.module("@/components/navigation/AppLink", () => ({
@@ -121,18 +124,25 @@ const EXPANDED_POLICIES = {
   },
 };
 
-function renderSidebarGroup(currentProjectId: number | null = 7) {
-  return render(
+function sidebarGroup(currentProjectId: number | null, renderId = "first") {
+  return (
     <TooltipProvider>
       <PoliciesProvider policies={EXPANDED_POLICIES}>
         <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
           <SidebarProvider>
-            <AppSidebarGroup currentProjectId={currentProjectId} />
+            <AppSidebarGroup
+              currentProjectId={currentProjectId}
+              renderId={renderId}
+            />
           </SidebarProvider>
         </SettingsProvider>
       </PoliciesProvider>
     </TooltipProvider>
   );
+}
+
+function renderSidebarGroup(currentProjectId: number | null = 7) {
+  return render(sidebarGroup(currentProjectId));
 }
 
 const SAMPLE_PROJECT = {
@@ -235,6 +245,36 @@ describe("AppSidebarGroup", () => {
       expect(screen.getByText("4 unassigned")).toBeTruthy();
       expect(screen.getByLabelText("2 missing samples")).toBeTruthy();
     });
+  });
+
+  it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {
+    setViewportWidth(1280);
+    let track = SAMPLE_TRACK;
+    let today = SAMPLE_TODAY;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/tracks/summary": () => okResponse([track]),
+        "/api/projects/{id}/today": () => okResponse(today),
+      })
+    );
+    const { container, rerender } = renderSidebarGroup(7);
+    await screen.findByText("Low Tide");
+    const reads = browserApiGet.mock.calls.length;
+
+    routeState.pathname = "/project/7/track/21";
+    await act(async () => rerender(sidebarGroup(7)));
+    expect(browserApiGet).toHaveBeenCalledTimes(reads);
+
+    // The track is renamed and a set assigned in place, on the same page.
+    track = { ...SAMPLE_TRACK, title: "High Tide" };
+    today = { ...SAMPLE_TODAY, unassignedSets: { total: 3 } };
+    rerender(sidebarGroup(7, "second"));
+    expect(
+      container.querySelector('[data-slot="sidebar-groups-skeleton"]')
+    ).toBeNull();
+    await screen.findByText("High Tide");
+    expect(screen.queryByText("Low Tide")).toBeNull();
+    expect(screen.getByText("3 unassigned")).toBeTruthy();
   });
 
   it("isolates a collections 500 error inside Collections with Try again while keeping sibling sections and header links", async () => {
