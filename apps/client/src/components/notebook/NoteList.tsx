@@ -8,6 +8,7 @@ import { useCommandScope } from "@/components/commands/provider";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useNotebook } from "@/components/notebook/NotebookShell";
+import { holdKeyboard } from "@/lib/hold-keyboard";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -172,7 +173,9 @@ export function NoteList() {
 function NewNoteButton() {
   return (
     <Button variant={"ghost"} size={"sm"} asChild>
-      <AppLink href={NEW_NOTE_HREF}>New</AppLink>
+      <AppLink href={NEW_NOTE_HREF} onClick={holdKeyboard}>
+        New
+      </AppLink>
     </Button>
   );
 }

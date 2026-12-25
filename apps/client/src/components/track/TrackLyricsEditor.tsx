@@ -1,5 +1,6 @@
 "use client";
 
+import { findUnsavedWork } from "@/components/notebook/note-work";
 import { NoteEditor } from "@/components/notebook/NoteEditor";
 import { DeferredLyricsGate } from "@/components/track/DeferredLyricsGate";
 import { LinkNoteAction } from "@/components/track/LinkNoteAction";
@@ -8,6 +9,7 @@ import type { NoteDetail } from "@workspace/api/api";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
 import { CollapsibleSection } from "@workspace/ui/components/layout/collapsible-section";
 import { EmptySection } from "@workspace/ui/components/layout/empty-section";
+import { useState } from "react";
 
 /**
  * The track's LYRICS section: the linked note, or a draft of one, with the
@@ -29,12 +31,17 @@ export function TrackLyricsEditor({
   const role = useProjectRole();
   const mayEdit = role?.can("editor") ?? true;
 
+  // Lyrics left here before they could be saved are not an empty section.
+  const [leftUnsaved] = useState(
+    () => findUnsavedWork({ draft: { trackId } }) !== undefined
+  );
+
   const source = note ? { note } : { draft: { trackId } };
 
   return (
     <EmptySection
       label={"LYRICS"}
-      empty={!note}
+      empty={!note && !leftUnsaved}
       add={mayEdit ? "Lyrics" : undefined}
       addControl={
         mayEdit ? <LinkNoteAction trackId={trackId} collapsed /> : undefined
