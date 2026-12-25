@@ -392,7 +392,7 @@ export function DataTable<TData extends RowData, TChild = never>(
           value={deletion.canDelete ? deletion.requestRowDelete : null}
         >
           <RowCursorScope {...rowCursorScope} />
-          <div>
+          <div data-slot="data-table">
             {children}
 
             <ConfirmDeleteDialog

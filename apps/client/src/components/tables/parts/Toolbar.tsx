@@ -258,7 +258,10 @@ export function Toolbar<TData extends RowData, TChild = never>({
         </div>
       )}
 
-      <div className="relative z-10 hidden flex-wrap items-center gap-1.5 py-2 md:flex">
+      <div
+        data-slot="table-toolbar"
+        className="sticky top-0 z-10 hidden flex-wrap items-center gap-1.5 bg-paper py-2 md:flex"
+      >
         <TableSearch
           value={urlState.state.globalFilter}
           onChange={(value) => table.setGlobalFilter(value)}

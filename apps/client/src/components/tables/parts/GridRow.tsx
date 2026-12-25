@@ -112,6 +112,13 @@ type GridRowProps<TData extends RowData> = {
 };
 
 /**
+ * Fades the grid's right edge out while more columns lie past it. It hangs off
+ * the pinned actions cell, so a row's actions cover it when they show.
+ */
+export const MORE_COLUMNS_FADE =
+  "before:pointer-events-none before:absolute before:inset-y-0 before:right-0 before:w-10 before:bg-linear-to-l before:from-paper before:to-transparent before:opacity-0 before:motion-reveal group-data-more-columns/grid:before:opacity-100";
+
+/**
  * One row of the grid: its cells, the pinned actions cell, click-to-peek and
  * the context menu. It reads only the root's config half; what changes per
  * row as the table is used arrives as props.
@@ -319,7 +326,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
         <TableCell
           role="gridcell"
           aria-colindex={row.getVisibleCells().length + 1}
-          className="sticky right-0 z-3 w-0 p-0 fine:pointer-events-none fine:opacity-0 fine:motion-reveal fine:group-hover/row:pointer-events-auto fine:group-hover/row:opacity-100 fine:focus-within:pointer-events-auto fine:focus-within:opacity-100 fine:has-aria-expanded:pointer-events-auto fine:has-aria-expanded:opacity-100"
+          className={cn("sticky right-0 z-3 w-0 p-0", MORE_COLUMNS_FADE)}
           style={{ width: 0, padding: 0 }}
         >
           {actions && (
@@ -329,6 +336,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
               data-slot="row-actions-plate"
               className={cn(
                 "pointer-events-none absolute top-0 right-0 flex h-full items-center gap-0.5 border-l border-rule/70 bg-(--row-plate-bg) pr-2 pl-2 [&_a]:pointer-events-auto [&_button]:pointer-events-auto",
+                "fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-within:opacity-100 fine:has-aria-expanded:opacity-100",
                 isPeeked
                   ? "[--row-plate-bg:color-mix(in_oklab,var(--ink)_6%,var(--paper))]"
                   : "[--row-plate-bg:var(--paper)] group-hover/row:[--row-plate-bg:color-mix(in_oklab,var(--ink)_4%,var(--paper))]",

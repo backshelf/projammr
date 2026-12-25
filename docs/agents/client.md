@@ -1803,8 +1803,14 @@ paste's start index) writes nothing; a server with no more rows writes what exis
 `planPaste` skips a row past the end. `needsLoadFor` in `cell-interaction.ts` is the shared pure check
 (`index >= loadedCount && hasMore`) both paths use.
 
-**Cell affordance and ARIA.** `role="grid"` is on the `<table>` (a `role="grid"` `div` around a real table gave
-assistive tech two structures); rows carry `role="row"`, head cells `columnheader` and every body cell
+**Sticky head.** `parts/GridTable.tsx` draws the head and the body as two tables, each in its own sideways-scrolling
+wrapper, because cells stick to the nearest scroll container and a shared wrapper would be it. The head's wrapper is
+`sticky` under the sticky toolbar (`--table-toolbar-h`, measured on `[data-slot=data-table]`), `useSidewaysScroll`
+keeps the two offsets equal and sets `data-more-columns` for the right-edge fade, and the body's widths come from
+its own `<colgroup>`.
+
+**Cell affordance and ARIA.** `role="grid"` is on the `div` holding both tables, which are `role="presentation"`, so
+assistive tech reads one grid; rows carry `role="row"`, head cells `columnheader` and every body cell
 `gridcell`, all set from the client since `Table`, `TableRow` and `TableCell` spread props. A navigable cell
 (`selectionCellProps`) also gets `aria-selected` from cell selection, `aria-readonly="true"` when
 `entryOf(column)` is `"none"` and `data-editable` otherwise, and an editable one points `aria-describedby` at
@@ -1869,7 +1875,7 @@ or, when `embedded`, with the state in React (`EmbeddedEntityTable`). Role gatin
 `tables/entity-table-props.ts` `assembleEntityTableProps({definition, entity, parts, mutations, savedViews,
 props, rowsPerLoad, pinnedIdentityColumn})` is the pure half, and holds everything a table derives from its
 kind alone, so it is asserted on without a render: `entityLabel` is the module's `nouns.singular` and
-`emptyText` `No <plural> yet`; `pinnedColumnId` is `identityField` when `pinnedIdentityColumn`
+`emptyText` `No <plural> yet` (`noMatchText` `No <plural> match` when a search or filter is on); `pinnedColumnId` is `identityField` when `pinnedIdentityColumn`
 (`tables.pinnedIdentityColumn`) is on, else `undefined`, and `peek.titleField` is always `identityField`;
 `peek`/`rowActions.copyHref` call `href` with the
 scope, `moveToProject.hrefInProject` without it; `rowActions.label` is the module's `labelOf` and `onDelete`

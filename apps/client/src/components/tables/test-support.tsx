@@ -382,15 +382,12 @@ export function press(target: HTMLElement) {
  * tests with no `afterEach(cleanup)`, so more than one `[role="grid"]` can be
  * in the document at once; the last one in document order is always the one
  * the calling test just rendered, so that's the one that gets the pointer.
- * `role="grid"` is the `<table>` itself, and `Table`'s own wrapper div sits
- * between it and the div `Grid.tsx` attaches `gridHandlers` to, so the pointer
- * has to clear that wrapper too, not just the table's parent.
+ * `role="grid"` holds the head's table and the body's, directly inside the div
+ * `GridTable` attaches `gridHandlers` to.
  */
 export function pressHotkey(combo: string) {
   const grids = document.querySelectorAll('[role="grid"]');
-  const gridRoot = grids[grids.length - 1]?.closest(
-    '[data-slot="table-container"]'
-  )?.parentElement;
+  const gridRoot = grids[grids.length - 1]?.parentElement;
   if (gridRoot) fireEvent.pointerEnter(gridRoot);
   const parts = combo.split("+");
   const key = parts.pop() || "+";

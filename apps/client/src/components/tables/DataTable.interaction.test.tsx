@@ -282,7 +282,18 @@ describe("DataTable ARIA & row click", () => {
 
   it("sets grid, editable, read-only, and selection ARIA attributes accurately for editors and viewers", () => {
     const { container, cell, unmount } = renderGrid(undefined, NAVIGABLE);
-    expect(container.querySelector("table")?.getAttribute("role")).toBe("grid");
+    // The head and the body are two tables, so the head can pin to the page;
+    // assistive technology is told of one grid.
+    expect(container.querySelectorAll('[role="grid"]')).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll("table")].map((table) => [
+        table.getAttribute("role"),
+        table.parentElement?.parentElement?.getAttribute("role"),
+      ])
+    ).toEqual([
+      ["presentation", "grid"],
+      ["presentation", "grid"],
+    ]);
 
     const title = cell("10::title");
     expect(title.getAttribute("role")).toBe("gridcell");

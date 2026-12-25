@@ -26,6 +26,8 @@ export type UseVirtualizedTableRowsOptions<TItem> = {
   containerRef: RefObject<HTMLElement | null>;
   /** Extra height above the virtualised items inside `containerRef` (e.g. a table's `thead`). */
   getExtraOffset?: (container: HTMLElement) => number;
+  /** Height pinned over the scroll root's top edge, which a row scrolled to must clear. */
+  getPinnedHeight?: (container: HTMLElement) => number;
   /** First-paint height estimate for an item before `measureElement` runs. */
   estimateSize: (index: number) => number;
   /** Grouped views are per-group previews rather than pages, so `loadMore` stays suppressed. */
@@ -51,6 +53,7 @@ export function useVirtualizedTableRows<TItem>({
   getRowIndex,
   containerRef,
   getExtraOffset,
+  getPinnedHeight,
   estimateSize,
   grouped,
   loaded,
@@ -79,6 +82,7 @@ export function useVirtualizedTableRows<TItem>({
   // coordinate system otherwise knows nothing about, so a long scroll down would
   // read as still being near the top.
   const [scrollMargin, setScrollMargin] = useState(0);
+  const [pinnedHeight, setPinnedHeight] = useState(0);
   useLayoutEffect(() => {
     const root = canvasRoot?.current;
     const container = containerRef.current;
@@ -90,7 +94,8 @@ export function useVirtualizedTableRows<TItem>({
         root.scrollTop +
         extraOffset
     );
-  }, [canvasRoot, containerRef, getExtraOffset, refsSettled]);
+    setPinnedHeight(getPinnedHeight?.(container) ?? 0);
+  }, [canvasRoot, containerRef, getExtraOffset, getPinnedHeight, refsSettled]);
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -98,6 +103,7 @@ export function useVirtualizedTableRows<TItem>({
     estimateSize,
     overscan: OVERSCAN,
     scrollMargin,
+    scrollPaddingStart: pinnedHeight,
   });
 
   // The scroll handle takes a row index (a row's position in `pageRows`);

@@ -20,6 +20,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
   type TouchEvent as ReactTouchEvent,
   useEffect,
   useId,
@@ -34,6 +35,7 @@ import { isLeadingColumnId } from "../leading-columns";
 import { shownSort, toggleShownSort } from "../shown-sort";
 import { useCellGrid } from "../use-cell-grid";
 import { CellGridProvider } from "./cell-grid-context";
+import { MORE_COLUMNS_FADE } from "./GridRow";
 import { GridSections } from "./GridSections";
 
 const RESIZE_STEP_PX = 16;
@@ -203,8 +205,52 @@ function ColumnResizeHandle({
 }
 
 /**
+ * Keeps the head and the body, which scroll sideways in wrappers of their own,
+ * at one offset, whichever of them moved: the body by hand, the head when focus
+ * reaches a column that is off-screen. Marks `gridRef` while columns lie past
+ * its right edge.
+ */
+function useSidewaysScroll(
+  gridRef: RefObject<HTMLDivElement | null>,
+  tableWidth: number,
+  containerWidth: number
+) {
+  const headRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    const head = headRef.current;
+    const body = bodyRef.current;
+    if (!grid || !head || !body) return;
+
+    const follow = (from: HTMLElement, to: HTMLElement) => () => {
+      if (to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+      grid.toggleAttribute(
+        "data-more-columns",
+        tableWidth - containerWidth - from.scrollLeft > 1
+      );
+    };
+    const fromBody = follow(body, head);
+    const fromHead = follow(head, body);
+    fromBody();
+    body.addEventListener("scroll", fromBody, { passive: true });
+    head.addEventListener("scroll", fromHead, { passive: true });
+    return () => {
+      body.removeEventListener("scroll", fromBody);
+      head.removeEventListener("scroll", fromHead);
+    };
+  }, [gridRef, tableWidth, containerWidth]);
+
+  return { headRef, bodyRef };
+}
+
+/**
  * Desktop spreadsheet grid: owns `useCellGrid`, column resize handles,
- * container width measurement, and `GridSections`. Split behind `next/dynamic`
+ * container width measurement, and `GridSections`. The head is a table of its
+ * own above the body's: the wrapper a table scrolls sideways in is also what
+ * its cells stick to, so a head inside the body's could never stay put while
+ * the page scrolls. To assistive technology the two are one grid. Split behind `next/dynamic`
  * in `Grid.tsx` so mobile list loads never fetch or execute desktop grid code.
  */
 export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
@@ -253,6 +299,22 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
       openCellRef.current = null;
     };
   }, [openCellRef, cellGrid.config.openCell]);
+
+  // The toolbar pins to the top of the page and the head pins beneath it, so
+  // the head needs the height the toolbar's row of filters has wrapped to.
+  useEffect(() => {
+    const root = gridRef.current?.closest<HTMLElement>(
+      "[data-slot=data-table]"
+    );
+    const toolbar = root?.querySelector("[data-slot=table-toolbar]");
+    if (!root || !toolbar || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const height = Math.floor(toolbar.getBoundingClientRect().height);
+      root.style.setProperty("--table-toolbar-h", `${height}px`);
+    });
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [gridRef]);
 
   // Measure the scroll container so the pinned identity column (`title`/`name`)
   // always receives at least its explicit `header.getSize()` under CSS
@@ -305,6 +367,12 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     tableStyle[`--col-${index}-size`] = `${width}px`;
   });
 
+  const { headRef, bodyRef } = useSidewaysScroll(
+    gridRef,
+    tableWidth,
+    containerWidth
+  );
+
   // `aria-rowcount` counts every `row`-rolled `<tr>` a screen reader could
   // reach, the header included: grouped, that is a header per section plus
   // its own rows — the flattened list `GridSections` virtualises over, not
@@ -322,139 +390,171 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         onKeyDown={cellGrid.config.onKeyDown}
         onPaste={cellGrid.config.onPaste}
         {...gridHandlers}
+        className="group/grid"
       >
         {/* One description for every editable cell to point at, rather
             than the same sentence repeated inside each of them. */}
         <span id={cellGrid.config.editHintId} className="sr-only">
           Press Enter to edit
         </span>
-        <Table
-          variant="entity"
-          role="grid"
-          aria-rowcount={bodyRowCount + 1}
-          className="table-fixed"
-          style={tableStyle}
-        >
-          <TableHeader>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id} role="row" aria-rowindex={1}>
-                {headerGroup.headers.map((header) => {
-                  const canSort =
-                    !header.isPlaceholder && header.column.getCanSort();
-                  const sorted = shownSort(
-                    header.column,
-                    urlState.state.sorting.length > 0,
-                    defaultSort
-                  );
-                  const Icon =
-                    sorted === "asc"
-                      ? ArrowUp
-                      : sorted === "desc"
-                        ? ArrowDown
-                        : ArrowsUpDown;
-                  const hideSortIndicator =
-                    header.column.columnDef.meta?.hideSortIndicator ?? false;
-                  const flexFill =
-                    (header.column.id === "title" ||
-                      header.column.id === "name") &&
-                    columnSizing[header.column.id] == null;
-                  const columnWidth = flexFill
-                    ? header.getSize() + flexExtraWidth
-                    : header.getSize();
-                  const headerTitle =
-                    typeof header.column.columnDef.header === "string" &&
-                    header.column.columnDef.header.length > 0
-                      ? header.column.columnDef.header
-                      : undefined;
+        <div role="grid" aria-rowcount={bodyRowCount + 1}>
+          <Table
+            variant="entity"
+            role="presentation"
+            containerRef={headRef}
+            containerClassName="sticky top-(--table-toolbar-h,0px) z-5 overflow-x-hidden border-b-0"
+            className="table-fixed"
+            style={tableStyle}
+          >
+            <TableHeader role="rowgroup">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id} role="row" aria-rowindex={1}>
+                  {headerGroup.headers.map((header) => {
+                    const canSort =
+                      !header.isPlaceholder && header.column.getCanSort();
+                    const sorted = shownSort(
+                      header.column,
+                      urlState.state.sorting.length > 0,
+                      defaultSort
+                    );
+                    const Icon =
+                      sorted === "asc"
+                        ? ArrowUp
+                        : sorted === "desc"
+                          ? ArrowDown
+                          : ArrowsUpDown;
+                    const hideSortIndicator =
+                      header.column.columnDef.meta?.hideSortIndicator ?? false;
+                    const flexFill =
+                      (header.column.id === "title" ||
+                        header.column.id === "name") &&
+                      columnSizing[header.column.id] == null;
+                    const columnWidth = flexFill
+                      ? header.getSize() + flexExtraWidth
+                      : header.getSize();
+                    const headerTitle =
+                      typeof header.column.columnDef.header === "string" &&
+                      header.column.columnDef.header.length > 0
+                        ? header.column.columnDef.header
+                        : undefined;
 
-                  return (
-                    <TableHead
-                      key={header.id}
-                      role="columnheader"
-                      sort={canSort ? sorted : undefined}
-                      colSpan={header.colSpan}
-                      style={{ width: columnWidth }}
-                      className={cn(
-                        "relative",
-                        isLeadingColumnId(header.column.id) &&
-                          "px-0 text-center [&>*]:mx-auto",
-                        header.column.id === pinnedColumnId &&
-                          cn(PINNED_CELL, "z-3")
-                      )}
-                      data-slot={
-                        header.column.id === pinnedColumnId
-                          ? "pinned"
-                          : undefined
-                      }
-                    >
-                      {header.isPlaceholder ? null : canSort ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          title={headerTitle}
-                          className="max-w-full"
-                          onClick={(event) =>
-                            // Shift adds a column to the sort, as TanStack's
-                            // own handler reads it.
-                            event.shiftKey
-                              ? header.column.toggleSorting(undefined, true)
-                              : toggleShownSort(header.column, defaultSort)
-                          }
-                        >
-                          <span className="truncate">
+                    return (
+                      <TableHead
+                        key={header.id}
+                        role="columnheader"
+                        sort={canSort ? sorted : undefined}
+                        colSpan={header.colSpan}
+                        style={{ width: columnWidth }}
+                        className={cn(
+                          "relative",
+                          isLeadingColumnId(header.column.id) &&
+                            "px-0 text-center [&>*]:mx-auto",
+                          header.column.id === pinnedColumnId &&
+                            cn(PINNED_CELL, "z-3")
+                        )}
+                        data-slot={
+                          header.column.id === pinnedColumnId
+                            ? "pinned"
+                            : undefined
+                        }
+                      >
+                        {header.isPlaceholder ? null : canSort ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title={headerTitle}
+                            className="max-w-full"
+                            onClick={(event) =>
+                              // Shift adds a column to the sort, as TanStack's
+                              // own handler reads it.
+                              event.shiftKey
+                                ? header.column.toggleSorting(undefined, true)
+                                : toggleShownSort(header.column, defaultSort)
+                            }
+                          >
+                            <span className="truncate">
+                              <table.FlexRender header={header} />
+                            </span>
+                            {!hideSortIndicator && (
+                              <Icon aria-hidden="true" className="shrink-0" />
+                            )}
+                          </Button>
+                        ) : (
+                          <span className="block truncate" title={headerTitle}>
                             <table.FlexRender header={header} />
                           </span>
-                          {!hideSortIndicator && (
-                            <Icon aria-hidden="true" className="shrink-0" />
-                          )}
-                        </Button>
-                      ) : (
-                        <span className="block truncate" title={headerTitle}>
-                          <table.FlexRender header={header} />
-                        </span>
+                        )}
+                        {header.column.getCanResize() && (
+                          <ColumnResizeHandle
+                            header={header}
+                            isCustomSized={
+                              columnSizing[header.column.id] != null
+                            }
+                            onSetSize={(width) =>
+                              table.setColumnSizing((prev) => ({
+                                ...prev,
+                                [header.column.id]: width,
+                              }))
+                            }
+                            onResetSize={() =>
+                              table.setColumnSizing((prev) => {
+                                if (!(header.column.id in prev)) return prev;
+                                const next = { ...prev };
+                                delete next[header.column.id];
+                                return next;
+                              })
+                            }
+                          />
+                        )}
+                      </TableHead>
+                    );
+                  })}
+                  {rowActions && (
+                    <TableHead
+                      role="columnheader"
+                      className={cn(
+                        "sticky right-0 z-4 w-0 p-0",
+                        MORE_COLUMNS_FADE
                       )}
-                      {header.column.getCanResize() && (
-                        <ColumnResizeHandle
-                          header={header}
-                          isCustomSized={columnSizing[header.column.id] != null}
-                          onSetSize={(width) =>
-                            table.setColumnSizing((prev) => ({
-                              ...prev,
-                              [header.column.id]: width,
-                            }))
-                          }
-                          onResetSize={() =>
-                            table.setColumnSizing((prev) => {
-                              if (!(header.column.id in prev)) return prev;
-                              const next = { ...prev };
-                              delete next[header.column.id];
-                              return next;
-                            })
-                          }
-                        />
-                      )}
+                      style={{ width: 0, padding: 0 }}
+                    >
+                      <span className="sr-only">Row actions</span>
                     </TableHead>
-                  );
-                })}
-                {rowActions && (
-                  <TableHead
-                    role="columnheader"
-                    className="sticky right-0 z-4 w-0 p-0"
-                    style={{ width: 0, padding: 0 }}
-                  >
-                    <span className="sr-only">Row actions</span>
-                  </TableHead>
-                )}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody
-            aria-busy={rowsStale || undefined}
-            className={cn("motion-reveal", rowsStale && "opacity-50")}
+                  )}
+                </TableRow>
+              ))}
+            </TableHeader>
+          </Table>
+          <Table
+            variant="entity"
+            role="presentation"
+            containerRef={bodyRef}
+            // Rows, cells and their controls stop short of the pinned toolbar
+            // and head when the keyboard scrolls them into view.
+            containerClassName="isolate border-t-0 [&_:is(tr,td,a,button,input)]:scroll-mt-[calc(var(--table-toolbar-h,0px)+3rem)]"
+            className="table-fixed"
+            style={tableStyle}
           >
-            <GridSections<TData, TChild> />
-          </TableBody>
-        </Table>
+            {/* A windowed body's first row is a spacer across every column, so
+              the widths cannot come from the row itself. */}
+            <colgroup>
+              {visibleLeafColumns.map((column, index) => (
+                <col
+                  key={column.id}
+                  style={{ width: `var(--col-${index}-size)` }}
+                />
+              ))}
+              {rowActions && <col style={{ width: 0 }} />}
+            </colgroup>
+            <TableBody
+              role="rowgroup"
+              aria-busy={rowsStale || undefined}
+              className={cn("motion-reveal", rowsStale && "opacity-50")}
+            >
+              <GridSections<TData, TChild> />
+            </TableBody>
+          </Table>
+        </div>
       </div>
     </CellGridProvider>
   );

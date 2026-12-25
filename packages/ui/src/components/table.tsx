@@ -6,16 +6,20 @@ import * as React from "react";
 function Table({
   className,
   containerClassName,
+  containerRef,
   variant = "default",
   ...props
 }: React.ComponentProps<"table"> & {
   containerClassName?: string;
+  /** The wrapper the table scrolls sideways in. */
+  containerRef?: React.Ref<HTMLDivElement>;
   /** `entity` opts into the shared entity-table treatment (`.tablewrap`). */
   variant?: "default" | "entity";
 }) {
   const entity = variant === "entity";
   return (
     <div
+      ref={containerRef}
       data-slot="table-container"
       className={cn(
         entity
@@ -150,7 +154,9 @@ function TableCaption({
    ------------------------------------------------------------------------- */
 
 /** The cell rules the wrapper imposes on the table inside it. Head cells are
- *  sticky so they survive the vertical scroll, and the hover tint is a flat 4%
+ *  sticky within the wrapper, which is no help where the page does the
+ *  scrolling: the data grid puts its head in a wrapper of its own for that
+ *  (`GridTable`). The hover tint is a flat 4%
  *  ink-over-paper mix — deliberately not artwork-tinted, since a coloured wash
  *  on every hovered row reads as noise. Header padding scales by `--density`
  *  and body cells lock to `--table-row-h` (`data-density` on `<html>`), so the

@@ -746,7 +746,7 @@ marks rather than a toolbar.
 
 ### Tables
 
-`Table variant="entity"` (`packages/ui` `table.tsx`): sticky `th` in the label shape, `td` in `--ink-soft`, hairline
+`Table variant="entity"` (`packages/ui` `table.tsx`): `th` in the label shape (the data grid draws its head as a second table so it pins to the page beneath the pinned toolbar, and fades its right edge while more columns lie past it), `td` in `--ink-soft`, hairline
 rows, a flat 4% ink hover (not artwork-tinted; that read as noise), `TableScroll` for horizontal overflow (`tabIndex={0}`, `role="region"`, focus ring for keyboard horizontal scrolling),
 `PinnedCell`/`PinnedHead` (opaque paper, needed only because it slides under cells), `TrackCell` (thumb and title),
 `RowPlay` and `MeterCell`. The `DataTable` root and its parts supply the behaviour (URL state, saved views, grouping,

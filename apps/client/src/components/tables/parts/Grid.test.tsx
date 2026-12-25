@@ -73,6 +73,31 @@ describe("Grid", () => {
     expect(screen.queryByText("Nothing here.")).toBeNull();
   });
 
+  it("scrolls the pinned head and the body sideways together", () => {
+    const { container } = renderGrid();
+    const [head, body] = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="table-container"]'
+      ),
+    ];
+    if (!head || !body) throw new Error("expected a head and a body");
+    expect(head.className).toContain("sticky");
+    expect(head.querySelector("thead")).not.toBeNull();
+    expect(body.querySelector("thead")).toBeNull();
+
+    body.scrollLeft = 40;
+    fireEvent.scroll(body);
+    expect(head.scrollLeft).toBe(40);
+    head.scrollLeft = 0;
+    fireEvent.scroll(head);
+    expect(body.scrollLeft).toBe(0);
+
+    // The body's columns are sized by its own colgroup, one per head cell.
+    expect(body.querySelectorAll("col").length).toBe(
+      head.querySelectorAll("th").length
+    );
+  });
+
   it("says a search left nothing, not that the table is empty, and clears it", () => {
     const { container } = renderGrid(undefined, undefined, {
       emptyText: "No tracks yet",
