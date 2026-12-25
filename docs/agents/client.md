@@ -290,25 +290,25 @@ to `RouteDeclaration`, the way `routeModule<K>` widens to `RouteModule`). Each e
 declarations in its own `routes.ts`, exporting `readonly RouteDeclaration[]`; a new URL shape is added by
 declaring it there, not by editing a shared matcher:
 
-| File                            | kind              | parts                                                                    | entity / shows    |
-| ------------------------------- | ----------------- | ------------------------------------------------------------------------ | ----------------- |
-| `entities/project/routes.ts`    | `project`         | none (the empty segment list)                                            | project / row     |
-|                                 | `plugins`         | `plugins`                                                                | —                 |
-|                                 | `samples`         | `samples`                                                                | —                 |
-|                                 | `repos`           | `repos`                                                                  | —                 |
-|                                 | `repo`            | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
-| `entities/collection/routes.ts` | `collection`      | `collection/:collectionId`                                               | collection / row  |
-|                                 | `collection-new`  | `collection/new`                                                         | collection / row  |
-|                                 | `collection-all`  | `collection/all`                                                         | collection / list |
-|                                 | `collection-all`  | `collection/archived`                                                    | collection / list |
-| `entities/track/routes.ts`      | `track`           | `[collection/:collectionId/]track/:trackId`                              | track / row       |
-|                                 | `track-new`       | `[collection/:collectionId/]track/new`                                   | track / row       |
-|                                 | `track-all`       | `track/all`                                                              | track / list      |
-|                                 | `track-archived`  | `track/archived`                                                         | track / list      |
-| `entities/session/routes.ts`    | `session`         | `[collection/:collectionId/][track/:trackId/]session/:sessionId`         | session / row     |
-|                                 | `session-new`     | `[collection/:collectionId/][track/:trackId/]session/new`                | session / row     |
-|                                 | `session-all`     | `session/all`                                                            | session / list    |
-|                                 | `session-history` | `[collection/:collectionId/][track/:trackId/]session/:sessionId/history` | session / row     |
+| File                            | kind                  | parts                                                                    | entity / shows    |
+| ------------------------------- | --------------------- | ------------------------------------------------------------------------ | ----------------- |
+| `entities/project/routes.ts`    | `project`             | none (the empty segment list)                                            | project / row     |
+|                                 | `plugins`             | `plugins`                                                                | —                 |
+|                                 | `samples`             | `samples`                                                                | —                 |
+|                                 | `repos`               | `repos`                                                                  | —                 |
+|                                 | `repo`                | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
+| `entities/collection/routes.ts` | `collection`          | `collection/:collectionId`                                               | collection / row  |
+|                                 | `collection-new`      | `collection/new`                                                         | collection / row  |
+|                                 | `collection-all`      | `collection/all`                                                         | collection / list |
+|                                 | `collection-archived` | `collection/archived`                                                    | collection / list |
+| `entities/track/routes.ts`      | `track`               | `[collection/:collectionId/]track/:trackId`                              | track / row       |
+|                                 | `track-new`           | `[collection/:collectionId/]track/new`                                   | track / row       |
+|                                 | `track-all`           | `track/all`                                                              | track / list      |
+|                                 | `track-archived`      | `track/archived`                                                         | track / list      |
+| `entities/session/routes.ts`    | `session`             | `[collection/:collectionId/][track/:trackId/]session/:sessionId`         | session / row     |
+|                                 | `session-new`         | `[collection/:collectionId/][track/:trackId/]session/new`                | session / row     |
+|                                 | `session-all`         | `session/all`                                                            | session / list    |
+|                                 | `session-history`     | `[collection/:collectionId/][track/:trackId/]session/:sessionId/history` | session / row     |
 
 `entity`/`shows` word a route's not-found and error copy for the entity it names; a page that names no
 entity (plugins, samples, repo, settings) omits both. A repo is not an `EntityKind` and never becomes one. `entities/routes.ts` concatenates the four arrays into `ROUTES` and
