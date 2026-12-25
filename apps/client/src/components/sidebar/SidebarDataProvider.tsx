@@ -1,6 +1,7 @@
 "use client";
 
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
+import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { browserApi } from "@/lib/browser-api";
 import { onInvalidated } from "@/lib/mutation";
 import { roleSatisfies } from "@/lib/roles";
@@ -26,7 +27,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -49,16 +49,6 @@ type LoadedSidebarData =
       unassignedCount: number;
       missingSampleCount: number;
     };
-
-const subscribeNoop = () => () => {};
-
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    subscribeNoop,
-    () => true,
-    () => false
-  );
-}
 
 function isUnauthorized(value: unknown): boolean {
   return isActionError(value) && value.status === 401;
@@ -89,7 +79,10 @@ const SidebarDataContext = createContext<SidebarData>({
   retry: () => {},
 });
 
-export const useSidebarData = (): SidebarData => use(SidebarDataContext);
+export function useSidebarData(): SidebarData {
+  const data = use(SidebarDataContext);
+  return { ...data, loaded: useAfterHydration(data.loaded, null) };
+}
 
 /**
  * Reads what the desktop sidebar shows for the shell's project (or the personal
@@ -108,7 +101,7 @@ export function SidebarDataProvider({
   renderId: string;
   children: ReactNode;
 }) {
-  const hydrated = useHydrated();
+  const hydrated = useAfterHydration(true, false);
   const isMobile = useIsMobile();
   const isDesktop = hydrated && !isMobile;
 

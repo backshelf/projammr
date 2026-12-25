@@ -34,6 +34,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
@@ -231,7 +232,15 @@ export function JobsProvider({ children }: { children: ReactNode }) {
 
 /** The shared job map, or `null` outside the signed-in shell. */
 export function useJobs(): JobsContextValue | null {
-  return use(JobsContext);
+  const context = use(JobsContext);
+  const hydrated = useAfterHydration(true, false);
+  return useMemo(
+    () =>
+      context && !hydrated
+        ? { ...context, jobsById: EMPTY_JOBS, loaded: false, canManage: false }
+        : context,
+    [context, hydrated]
+  );
 }
 
 /**

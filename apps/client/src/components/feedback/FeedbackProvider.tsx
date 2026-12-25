@@ -2,6 +2,7 @@
 
 import { postRead } from "@/components/comments/reads";
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
+import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { browserApi } from "@/lib/browser-api";
 import { onInvalidated } from "@/lib/mutation";
 import type { FeedbackSummary } from "@workspace/api/api";
@@ -39,7 +40,8 @@ const NONE: Feedback = {
 const FeedbackContext = createContext<Feedback>(NONE);
 
 /** What feedback in the shell's project waits on the viewer. Nothing outside the signed-in shell. */
-export const useFeedback = (): Feedback => use(FeedbackContext);
+export const useFeedback = (): Feedback =>
+  useAfterHydration(use(FeedbackContext), NONE);
 
 /**
  * The viewer's unread and open comment counts in the shell's project, held once

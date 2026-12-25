@@ -2,6 +2,7 @@
 
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import { getPins, setPinned } from "@/entities/project/api";
+import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { browserApi } from "@/lib/browser-api";
 import type { Pin, PinKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -29,6 +30,13 @@ type Pins = {
 const PinsContext = createContext<Pins | null>(null);
 
 const NO_PINS: readonly Pin[] = [];
+
+/** What the server renders with: it reads no pins. */
+const UNREAD: Pins = {
+  pins: NO_PINS,
+  isPinned: () => false,
+  togglePin: () => {},
+};
 
 const same = (a: Pin, b: { kind: PinKind; id: number }) =>
   a.kind === b.kind && a.id === b.id;
@@ -105,5 +113,6 @@ export function PinsProvider({ children }: { children: ReactNode }) {
 
 /** The current project's pins, or `null` outside the signed-in shell. */
 export function usePins(): Pins | null {
-  return use(PinsContext);
+  const pins = use(PinsContext);
+  return useAfterHydration(pins, pins && UNREAD);
 }
