@@ -1259,7 +1259,7 @@ gesture constraints and stays on `navigator.clipboard` directly.
 `BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
-collection page's hero `PlayAffordance` sits there, or Upload audio while `playableTrackCount` is 0), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
+collection page's `CollectionPlay` sits there: the hero `PlayAffordance`, or Upload audio while `playableTrackCount` is 0), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
 on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of
 blocks is transparent to it),

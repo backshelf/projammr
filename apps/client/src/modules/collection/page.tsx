@@ -14,10 +14,8 @@ import { getCollectionTotalStatus } from "@/actions/collections";
 import type { getStatuses } from "@/actions/statuses";
 import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
-import {
-  AudioImportProvider,
-  ImportAudioButton,
-} from "@/components/audio-import/AudioImport";
+import { AudioImportProvider } from "@/components/audio-import/AudioImport";
+import { CollectionPlay } from "@/components/collection/CollectionPlay";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PinButton } from "@/components/pins/PinButton";
@@ -45,8 +43,7 @@ import { Masthead } from "@/components/masthead/Masthead";
 import { NowPlayingFlag } from "@/components/masthead/NowPlayingFlag";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { StatusChip } from "@workspace/ui/components/status-chip";
-import { Upload } from "@backshelf/icons";
-import { PlayAffordance } from "@/components/music-player/PlayAffordance";
+
 import RightSideBlur, {
   RailCollapseButton,
 } from "@/components/layout/RightSideBlur";
@@ -190,10 +187,6 @@ export default async function CollectionPage({
   const spectrumPending =
     spectrum != null && spectrum.measured < spectrum.total;
 
-  // A failed read leaves Play there: it says for itself what it cannot find.
-  const hasAudio =
-    isActionError(totalStatus) || totalStatus.playableTrackCount > 0;
-
   const tempo = isActionError(totalStatus) ? null : totalStatus.tempo;
   const keys = isActionError(totalStatus) ? [] : totalStatus.keys;
 
@@ -309,21 +302,13 @@ export default async function CollectionPage({
             </>
           }
         >
-          {hasAudio ? (
-            <div className={"mt-6"}>
-              <PlayAffordance
-                kind={"collection"}
-                id={collectionId}
-                title={collection.title}
-                hero
-              />
-            </div>
-          ) : (
-            <ImportAudioButton variant="outline" className="mt-6">
-              <Upload data-icon="inline-start" />
-              Upload audio
-            </ImportAudioButton>
-          )}
+          <CollectionPlay
+            collectionId={collectionId}
+            title={collection.title}
+            playableTracks={
+              isActionError(totalStatus) ? null : totalStatus.playableTrackCount
+            }
+          />
         </Masthead>
         <div className={BODY}>
           <SectionFold>
