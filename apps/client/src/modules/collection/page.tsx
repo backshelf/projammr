@@ -34,7 +34,6 @@ import {
   UnarchiveAction,
 } from "@/components/editing/ArchiveActions";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
-import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
@@ -522,7 +521,6 @@ export default async function CollectionPage({
                   <LifecycleRailActions
                     {...collectionRef}
                     archived={archived}
-                    loss={DELETION_LOSS.collection(1)}
                   />
                 </RailBlock>
               )}

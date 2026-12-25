@@ -92,6 +92,11 @@ type Repo = {
   repoId: number;
 };
 
+/** The project's deleted tracks and collections that can still be restored. */
+type Trash = {
+  kind: "trash";
+};
+
 export type ParsedRoute =
   | ProjectRoot
   | Track
@@ -110,6 +115,7 @@ export type ParsedRoute =
   | Samples
   | Repos
   | Repo
+  | Trash
   | NotFound;
 
 export type RouteKind = ParsedRoute["kind"];

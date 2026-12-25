@@ -34,6 +34,7 @@ const VALID_PATHS = [
   "samples",
   "repos",
   "repo/5",
+  "trash",
   "session/7/history",
   "collection/3/track/12/session/7/history",
 ];
@@ -56,6 +57,7 @@ const ONE_OF_EVERY_KIND: readonly ParsedRoute[] = [
   { kind: "samples" },
   { kind: "repos" },
   { kind: "repo", repoId: 5 },
+  { kind: "trash" },
 ];
 
 const MALFORMED_SEGMENTS: readonly string[][] = [
@@ -81,6 +83,7 @@ const MALFORMED_SEGMENTS: readonly string[][] = [
   ["repo", "0"],
   ["repo", "5", "extra"],
   ["repos", "extra"],
+  ["trash", "extra"],
   ["session", "7", "repos"],
   ["session", "7", "repo", "5"],
 ];

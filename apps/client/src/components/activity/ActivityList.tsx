@@ -18,6 +18,7 @@ const ACTION_VERB: Record<Activity["action"], string> = {
   created: "created",
   updated: "updated",
   deleted: "deleted",
+  restored: "restored",
   commented: "commented on",
   archived: "archived",
   unarchived: "unarchived",
@@ -242,6 +243,7 @@ function activityCategory(
     case "updated":
       return "updated";
     case "deleted":
+    case "restored":
       return "deleted";
   }
 }

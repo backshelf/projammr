@@ -4,7 +4,7 @@ import {
   type RouteDeclaration,
 } from "@/lib/route-pattern";
 
-/** The project's own routes: its root, its plugin and sample lists and its repos' pages. */
+/** The project's own routes: its root, its plugin and sample lists, its repos' pages and its trash. */
 export const projectRoutes: readonly RouteDeclaration[] = [
   declareRoute({
     kind: "project",
@@ -27,5 +27,9 @@ export const projectRoutes: readonly RouteDeclaration[] = [
   declareRoute({
     kind: "repo",
     ...pattern<"repo">([{ literal: "repo", param: "repoId" }]),
+  }),
+  declareRoute({
+    kind: "trash",
+    ...pattern<"trash">([{ literal: "trash" }]),
   }),
 ];

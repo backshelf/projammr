@@ -363,6 +363,14 @@ export type Asset =
 export type Repo =
   operations["getApiProjectsByIdRepos"]["responses"][200]["content"]["application/json"][number];
 
+/** A deleted track or collection, with who deleted it and when it goes for good. */
+export type TrashItem =
+  operations["getApiProjectsByIdTrash"]["responses"][200]["content"]["application/json"][number];
+
+/** A note in the signed-in user's own trash. */
+export type TrashedNote =
+  operations["getApiNotesTrash"]["responses"][200]["content"]["application/json"][number];
+
 /** What a project is holding, and the cap it is measured against where there is one. */
 export type ProjectStorage =
   operations["getApiProjectsByIdStorage"]["responses"][200]["content"]["application/json"];

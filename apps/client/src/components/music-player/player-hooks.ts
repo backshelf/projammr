@@ -9,6 +9,7 @@ import {
   PlayerSnapshot,
   PlayerStore,
 } from "@/components/music-player/player-store";
+import type { MusicPlayerOwnerType } from "@/components/music-player/types";
 import { settingsNeedLab } from "@/lib/dsp/lab-settings";
 import { useLabPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
@@ -32,6 +33,16 @@ export const useMusicPlayerStore = () => {
   if (!store)
     throw new Error("Music player hooks require a MusicPlayerProvider");
   return store;
+};
+
+/** Takes deleted rows' audio out of the queue; does nothing with no player mounted. */
+export const useRemoveOwnedAudio = () => {
+  const store = use(PlayerStoreContext);
+  return useCallback(
+    (ownerType: MusicPlayerOwnerType, ownerIds: readonly number[]) =>
+      store?.actions.removeOwned(ownerType, ownerIds),
+    [store]
+  );
 };
 
 const usePlayer = <T>(select: (snapshot: PlayerSnapshot) => T): T => {

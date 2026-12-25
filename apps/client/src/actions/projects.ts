@@ -25,6 +25,7 @@ import {
   SampleSession,
   SampleUsage,
   SessionDaw,
+  TrashItem,
 } from "@workspace/api/api";
 import { cookies } from "next/headers";
 
@@ -267,6 +268,17 @@ export const getProjectToday = async (
   });
 
   return toActionResult(res, "Failed to fetch today");
+};
+
+/** The deleted tracks and collections that can still be restored; editors only. */
+export const getProjectTrash = async (
+  projectId: number
+): Promise<TrashItem[] | ActionError> => {
+  const res = await serverApi.GET("/api/projects/{id}/trash", {
+    params: { path: { id: String(projectId) } },
+  });
+
+  return toActionResult(res, "Failed to read the trash");
 };
 
 /** A project's save activity over `[from, to)`, unfiltered. */

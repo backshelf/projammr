@@ -62,6 +62,7 @@ mock.module("@/modules/project/plugins", () => ({ default: () => null }));
 mock.module("@/modules/project/repo", () => ({ default: () => null }));
 mock.module("@/modules/project/repos", () => ({ default: () => null }));
 mock.module("@/modules/project/samples", () => ({ default: () => null }));
+mock.module("@/modules/project/trash", () => ({ default: () => null }));
 mock.module("@/actions/collections", () => ({ getCollection }));
 mock.module("@/actions/tracks", () => ({ getTrack }));
 mock.module("@/actions/statuses", () => ({ getStatuses }));

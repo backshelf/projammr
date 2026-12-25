@@ -233,8 +233,9 @@ asOf, onReveal, onCompare, onClear })` (client, router-free) draws the session's
   `authClient.signIn.anonymous`, then sets the display name). All three non-guest forms accept an
   `authClient` override and a `submit` override (`LoginSubmit`/`RegisterSubmit` from `lib/auth-forms.ts`)
   for a caller that routes credentials somewhere other than a Better Auth client in the page. Imported as `@workspace/ui/components/forms/<file>`.
-- **`confirm-delete-dialog.tsx`** — `ConfirmDeleteDialog`, an `AlertDialog` wrapper replacing
-  `window.confirm` (blocks the event loop, unstylable); confirm button is always the destructive
+- **`confirm-delete-dialog.tsx`** — `ConfirmDeleteDialog` (`destructive={false}` gives a plain confirm button, for a
+  move to the trash), an `AlertDialog` wrapper replacing
+  `window.confirm` (blocks the event loop, unstylable); confirm button is otherwise the destructive
   `AlertDialogAction` variant (`alert-dialog.tsx`'s `AlertDialogAction` takes the same `variant`
   prop as `Button`, default `"default"`) and disables while `onConfirm` is in flight. `finalFocus` (Base UI's
   popup prop) says where focus goes on close, for a confirm whose action takes its own trigger off the page.

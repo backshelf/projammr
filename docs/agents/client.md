@@ -119,6 +119,7 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   `currentProject` cookie → LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
 (app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note (only once hydrated, since the server's viewport is a guess) or prompts "Start a note" (hidden below `md:`).
 (app)/notes/new/page.tsx          Blank NotebookNote (static segment so `/notes/new` never hits `[id]` as NaN).
+(app)/notes/trash/page.tsx        "Recently deleted": cachedTrashedNotes → `NoteTrash` (static segment, like `new`).
 (app)/notes/[id]/page.tsx         cachedNote(id) → notFound() on error → NotebookNote.
 (app)/project/new/page.tsx        Renders modules/project/new directly; TopStrip back.
 (app)/share-target/page.tsx       Web Share Target landing page (`ShareTargetClient`, `share-target-store.ts`):
@@ -262,9 +263,9 @@ which the report-only CSP would report on every load), and rules sending `/sw.js
 
 `src/lib/route-parser.ts` `parseRoute(segments): ParsedRoute`, kinds:
 `project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | collection-archived | session |
-session-new | session-all | session-history | plugins | samples | repos | repo | not-found`. URL shapes under `/project/:projectId`:
+session-new | session-all | session-history | plugins | samples | repos | repo | trash | not-found`. URL shapes under `/project/:projectId`:
 `/collection/:id|new|all|archived`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
-`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`. A project's
+`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`, `/trash`. A project's
 settings are the settings hub's (`/settings/project/:id`): the `[...route]` page redirects `settings[/<pane>]` there
 before it parses anything (`page.test.ts` beside it), so no route kind covers them. Reverse: `routeSegments(route)` (round-tripped in
 `route-parser.test.ts`), wrapped by `hrefFromParsedRoute(route, projectId)` in `lib/utils.ts`. Both `parseRoute` and `routeSegments` are total and
@@ -297,6 +298,7 @@ declaring it there, not by editing a shared matcher:
 |                                 | `samples`             | `samples`                                                                | —                 |
 |                                 | `repos`               | `repos`                                                                  | —                 |
 |                                 | `repo`                | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
+|                                 | `trash`               | `trash`                                                                  | —                 |
 | `entities/collection/routes.ts` | `collection`          | `collection/:collectionId`                                               | collection / row  |
 |                                 | `collection-new`      | `collection/new`                                                         | collection / row  |
 |                                 | `collection-all`      | `collection/all`                                                         | collection / list |
@@ -315,7 +317,7 @@ entity (plugins, samples, repo, settings) omits both. A repo is not an `EntityKi
 exposes `routeDeclaration(kind)`, the lookup `route-parser.ts` builds `parseRoute`/`routeSegments` from.
 
 Modules are async server components in `src/modules/{project,collection,track,session,settings}/`: `page.tsx`
-(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repos.tsx`, `project/repo.tsx` and `session/history.tsx`; the "All …" list pages are
+(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repos.tsx`, `project/repo.tsx`, `project/trash.tsx` and `session/history.tsx`; the "All …" list pages are
 `modules/entity-list`, not a per-module file. Each folder's `index.tsx`
 exports route entries (`title` | `loadTitle`, `Page`) built with `routeModule<K>()` from `modules/route-module.ts`;
 `modules/routes.ts` merges them into `routeModuleFor(kind)`. The registry is server-only (it imports the pages);
@@ -433,6 +435,16 @@ and the result's `undo` reuses it. The request (`requestTracksArchived` in `enti
 those ids, and a result where nothing changed ("No tracks to archive" / "No tracks to unarchive") has no `undo`.
 `title` names the row only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
 the one "Archived" `StatusChip` flag, in `ExplicitMark`'s colour.
+
+Deleting a track or a collection moves it to the project's trash. `undoDelete` (`entities/trash.ts`) builds the
+Undo of a delete from the ids the server took, and answers `undefined` for a session, which is deleted for good; an
+`undo` on a `DeleteResult` is what makes `useTableDelete` and `DeleteEntityAction` say "Moved … to the trash" rather than
+"Deleted …". `restoreTrash` and `purgeTrash` are the two trash mutations (split into requests of 1000), and
+`restoreOutcome` words what came back and what could not. `DELETE_CONFIRM` (`entities/deletion-copy.ts`) is every
+kind's confirm (`destructive: false` for the two that go to the trash), `PURGE_LOSS` the one before deleting for good.
+`useRemoveOwnedAudio` (`player-hooks.ts`) takes the deleted rows' audio out of the player's queue. `components/trash/`
+holds `TrashList` (rows with Restore and Delete for good, shared), `ProjectTrash` and `NoteTrash` over it, and
+`trash-row.ts`, which words the rows on the server so relative times match when they hydrate.
 
 The track table declares Archive (offered on a live row) and Unarchive (on an archived one) as `actions` through
 `trackTableActions(projectId, rows, router)` (`entities/track/table.tsx`), which `useParts` memoises with

@@ -30,6 +30,7 @@ describe("NAVIGATION_COMMANDS", () => {
       ["go-to-samples", "/project/7/samples"],
       ["go-to-plugins", "/project/7/plugins"],
       ["go-to-repositories", "/project/7/repos"],
+      ["go-to-trash", "/project/7/trash"],
       ["new-track", "/project/7/track/new"],
       ["new-collection", "/project/7/collection/new"],
       ["new-session", "/project/7/session/new"],
@@ -62,7 +63,12 @@ describe("NAVIGATION_COMMANDS", () => {
       route: { kind: "project" },
       canEdit: false,
     });
-    for (const id of ["new-track", "new-collection", "new-session"]) {
+    for (const id of [
+      "new-track",
+      "new-collection",
+      "new-session",
+      "go-to-trash",
+    ]) {
       expect(command(id).when!(viewer)).toBe(false);
     }
     expect(command("go-to-tracks").when!(viewer)).toBe(true);
@@ -73,6 +79,7 @@ describe("NAVIGATION_COMMANDS", () => {
     const globalRoutes = [
       ["go-to-settings", "/settings/personal"],
       ["go-to-notebook", "/notes"],
+      ["go-to-deleted-notes", "/notes/trash"],
       ["new-note", "/notes/new"],
       ["new-project", "/project/new"],
       ["go-to-projects", "/projects"],

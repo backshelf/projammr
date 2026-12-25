@@ -1,6 +1,7 @@
 import type { PlaybackSubject } from "@/components/music-player/use-playback";
 import type { GroupSummary } from "@/components/tables/group-sections";
 import type { BulkLabelChange, BulkSelection } from "@/entities/api";
+import type { DeleteConfirmCopy } from "@/entities/deletion-copy";
 import type { FieldConfig, FieldKindName, FieldValue } from "@/fields/types";
 import type { Icon } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
@@ -45,6 +46,16 @@ export type TableActionResult =
 export type BulkWriteResult = {
   ok: boolean;
   count?: number;
+  undo?: () => Promise<TableActionResult>;
+};
+
+/**
+ * What a delete reports back. An `undo` says the rows went to the trash; one
+ * without it deleted them for good.
+ */
+export type DeleteResult = {
+  ok: boolean;
+  deleted?: number;
   undo?: () => Promise<TableActionResult>;
 };
 
@@ -334,19 +345,14 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * `selection` takes the same two forms as `onBulkPatch`'s, so "all N
    * matching" deletes the whole filtered set rather than the visible page.
    */
-  onBulkDelete?: (
-    selection: BulkSelection
-  ) => Promise<{ ok: boolean; deleted?: number }>;
+  onBulkDelete?: (selection: BulkSelection) => Promise<DeleteResult>;
   /**
    * What a deleted row is, which says whether its delete asks first. Absent
    * for a table whose rows are never deleted from it (the repositories table).
    */
   deleteKind?: DeleteKind;
   /** What the confirm says is lost with `count` rows, and its button's label. */
-  deleteCopy?: (count: number) => {
-    description: string;
-    confirmLabel?: string;
-  };
+  deleteCopy?: (count: number) => DeleteConfirmCopy;
   /** The actions the table's kind declares; a viewer gets none. */
   actions?: TableAction<TData>[];
   /**
@@ -453,7 +459,7 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
     /** Copies this row's full-page URL. Omit to hide "Copy link". */
     copyHref?: (row: TData) => string;
     /** Deletes one row. The bulk path handles a multi-row target. */
-    onDelete?: (id: number) => Promise<{ ok: boolean }>;
+    onDelete?: (id: number, label: string) => Promise<DeleteResult>;
     /** How a row is named in a confirmation — its title. */
     label?: (row: TData) => string;
     /** Playback subject offered at the top of the row's unified action menu. */

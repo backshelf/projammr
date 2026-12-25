@@ -35,7 +35,7 @@ import {
   moveTrackInCollection,
   removeTracksFromCollection,
 } from "@/entities/collection/membership";
-import { DELETION_LOSS } from "@/entities/deletion-copy";
+import { DELETE_CONFIRM } from "@/entities/deletion-copy";
 import {
   createEntity,
   linkTracksToCollection,
@@ -262,8 +262,8 @@ export function trackTableActions(
  * "Remove from collection" and does far more.
  */
 const deleteCopyInCollection = (count: number) => ({
-  description: `This deletes ${count === 1 ? "the track" : "the tracks"} from the whole project, not just this collection. ${DELETION_LOSS.track(count)}`,
-  confirmLabel: "Delete from the project",
+  ...DELETE_CONFIRM.track(count),
+  description: `This takes ${count === 1 ? "the track" : "the tracks"} out of the whole project, not just this collection. ${DELETE_CONFIRM.track(count).description}`,
 });
 
 export const trackTable = {

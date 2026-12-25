@@ -699,7 +699,7 @@ hairlines over fills, bare icons, weight and ink for emphasis.
 - **Primary** (`{components.button-primary}`): ink fill, paper text; hover drops to 80% ink.
 - **Outline / Ghost** (`{components.button-ghost}`): hairline or no border; hover takes a muted plate.
 - **Destructive** (`{components.button-destructive}`): danger text on a 10% danger tint (20% dark), and it goes
-  through `ConfirmDeleteDialog`.
+  through `ConfirmDeleteDialog`. A move to the trash loses nothing, so its confirm button is a primary one.
 - **Focus:** the border shifts to `--ring` (the art accent) with a 2px ring at 30%. **Active:** a 1px press
   (`translate-y-px`), the one tactile nudge.
 - The shadcn base still sets button text with `text-xs/relaxed`; the scale equivalent is `text-small`.

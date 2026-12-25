@@ -7,6 +7,7 @@ import {
   NEW_NOTE_HREF,
   NEW_PROJECT_HREF,
   NOTES_HREF,
+  NOTES_TRASH_HREF,
   PROJECTS_HREF,
 } from "@/lib/utils";
 import {
@@ -24,6 +25,7 @@ import {
   Plug,
   Settings as SettingsIcon,
   Tag,
+  Trash,
   UserCircle,
   Users,
   Waveform,
@@ -136,6 +138,14 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: GitBranch },
   },
   {
+    id: "go-to-trash",
+    label: "Trash",
+    group: "Go to",
+    when: canEditInProject,
+    run: goTo({ kind: "trash" }),
+    palette: { icon: Trash },
+  },
+  {
     id: "go-to-settings",
     label: "Settings",
     group: "Go to",
@@ -150,6 +160,13 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g n"],
     run: (ctx) => ctx.router.push(NOTES_HREF),
     palette: { icon: NotebookIcon },
+  },
+  {
+    id: "go-to-deleted-notes",
+    label: "Recently deleted notes",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(NOTES_TRASH_HREF),
+    palette: { icon: Trash },
   },
   {
     id: "go-to-projects",

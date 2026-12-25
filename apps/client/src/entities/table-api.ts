@@ -3,6 +3,7 @@ import type {
   BulkLabelChange,
   BulkLabelled,
   BulkPatched,
+  BulkRemoved,
   BulkSelection,
   MovePreview,
   TableEntityApi,
@@ -63,7 +64,7 @@ type TableEntityEndpoints<Row, New, Patch, BulkPatch, Query, PageRow> = {
   bulkRemove: (
     api: ApiClient,
     body: { projectId: number; selection: BulkSelection }
-  ) => Promise<ApiResponse<{ deleted: number }>>;
+  ) => Promise<ApiResponse<BulkRemoved>>;
   bulkSetLabels: (
     api: ApiClient,
     body: {

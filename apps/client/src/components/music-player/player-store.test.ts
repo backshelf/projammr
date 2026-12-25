@@ -374,6 +374,25 @@ describe("playAt", () => {
     expect(audio().currentTime).toBe(45);
   });
 
+  it("drops deleted rows' audio from the queue and plays on from the next one left", () => {
+    const owned = (id: number, ownerId: number): MusicPlayerTrack => ({
+      ...numbered(id),
+      ownerId,
+    });
+    const store = createPlayerStore();
+    store.actions.playNow([owned(1, 50), owned(2, 51), owned(3, 50)]);
+
+    store.actions.removeOwned("collection", [50]);
+    expect(store.getSnapshot().upcoming).toHaveLength(2);
+
+    store.actions.removeOwned("track", [50]);
+    expect(store.getSnapshot().current?.asset.id).toBe(2);
+    expect(store.getSnapshot().upcoming).toHaveLength(0);
+
+    store.actions.removeOwned("track", [51]);
+    expect(store.getSnapshot().current).toBeNull();
+  });
+
   it("does not seek the next track with a position left by a load that never finished", () => {
     const store = createPlayerStore();
     store.actions.playAt(track, 30);

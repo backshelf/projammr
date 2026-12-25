@@ -254,6 +254,16 @@ export function AppSidebarGroup() {
                           Repositories
                         </SidebarNavLink>
                       </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarNavLink
+                          href={hrefFromParsedRoute(
+                            { kind: "trash" },
+                            projectId
+                          )}
+                        >
+                          Trash
+                        </SidebarNavLink>
+                      </SidebarMenuItem>
                     </SidebarMenu>
                   ),
                 },

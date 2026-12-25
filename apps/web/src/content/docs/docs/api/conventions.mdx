@@ -159,7 +159,19 @@ or everything a list filter matches, with the same filters the page route takes:
 ```
 
 Ids that belong to another project are left out of the selection rather than refused. The answer counts what
-changed: `{ "updated": 3 }`, `{ "moved": 3 }` or `{ "deleted": 3 }`.
+changed: `{ "updated": 3 }`, `{ "moved": 3 }` or `{ "deleted": 3, "ids": [4, 7, 9] }`.
+
+## Deleting and restoring
+
+Deleting a track, a collection or a note moves it to a trash for 30 days. Until it is restored, every other route
+answers as if it did not exist.
+
+- `GET /api/projects/{id}/trash` lists a project's deleted tracks and collections.
+- `POST /api/projects/{id}/trash/restore` and `DELETE /api/projects/{id}/trash` take
+  `{ "items": [{ "kind": "track", "id": 4 }] }`, and restore those items or delete them for good.
+- `GET /api/notes/trash`, `POST /api/notes/{id}/restore` and `DELETE /api/notes/trash/{id}` do the same for your own notes.
+
+Everything else, sessions included, is deleted at once.
 
 ## Rate limits
 

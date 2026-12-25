@@ -39,6 +39,7 @@ import {
 } from "@/components/music-player/player-storage";
 import { resolveStoredQueue } from "@/components/music-player/queue-restore";
 import {
+  MusicPlayerOwnerType,
   MusicPlayerTrack,
   RepeatMode,
   trackLabel,
@@ -249,6 +250,11 @@ export type PlayerActions = {
   seek: (position: number) => void;
   jump: (qIndex: number) => void;
   remove: (qIndex: number) => void;
+  /** Takes everything these rows own out of the queue: they have been deleted. */
+  removeOwned: (
+    ownerType: MusicPlayerOwnerType,
+    ownerIds: readonly number[]
+  ) => void;
   move: (fromQIndex: number, toQIndex: number) => void;
   clear: () => void;
   play: () => void;
@@ -1258,6 +1264,18 @@ export function createPlayerStore({
     },
     remove(qIndex) {
       queue = Q.removeAt(queue, qIndex);
+      loadCurrent({ autoplay: isPlaying });
+    },
+    removeOwned(ownerType, ownerIds) {
+      const kept = queue.tracks.map(
+        (track) =>
+          track.ownerType !== ownerType || !ownerIds.includes(track.ownerId)
+      );
+      if (kept.every(Boolean)) return;
+      // From the end, so the indexes still to go stay true.
+      for (let i = kept.length - 1; i >= 0; i -= 1) {
+        if (!kept[i]) queue = Q.removeAt(queue, i);
+      }
       loadCurrent({ autoplay: isPlaying });
     },
     move(fromQIndex, toQIndex) {
