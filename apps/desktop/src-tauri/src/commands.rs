@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::backfill::{Target, View};
 use crate::core::{Core, Rejection, check_roots, open_url};
-use crate::snapshot::Snapshot;
+use crate::snapshot::{HubProject, Snapshot};
 use crate::update::Updates;
 use crate::{panel, restore};
 
@@ -70,6 +70,31 @@ pub fn track_folder(core: Shared, folder: String) -> Answer {
 #[tauri::command(async)]
 pub fn refresh_offer_projects(core: Shared) {
     core.inner().refresh_offer_projects();
+}
+
+/// Stops tracking `path` in `repos.toml` and stops watching it without deleting `.dit` or project files.
+#[tauri::command(async)]
+pub fn untrack_repo(core: Shared, path: String) -> Answer {
+    core.inner().untrack_repo(PathBuf::from(path))
+}
+
+/// Validates that `new_path` is a readable `.dit` repo, replaces `old_path` in `repos.toml`, and updates watching.
+#[tauri::command(async)]
+pub fn relocate_repo(core: Shared, old_path: String, new_path: String) -> Answer {
+    core.inner()
+        .relocate_repo(PathBuf::from(old_path), PathBuf::from(new_path))
+}
+
+/// Lists the signed-in account's hub projects from `/me/projects` for inline repo linking.
+#[tauri::command(async)]
+pub fn list_hub_projects(core: Shared) -> Result<Vec<HubProject>, String> {
+    core.inner().list_hub_projects()
+}
+
+/// Pushes and binds an existing reachable repo to `project` on the hub.
+#[tauri::command(async)]
+pub fn bind_repo(core: Shared, path: String, project: String) -> Answer {
+    core.inner().bind_repo(PathBuf::from(path), project)
 }
 
 /// `set` is the set file's path, as the snapshot's `open.path` gives it.
@@ -316,6 +341,18 @@ pub fn start_merge(core: Shared, branch: String) -> Answer {
 #[tauri::command(async)]
 pub fn start_rebase(core: Shared, branch: String) -> Answer {
     core.start_rebase(&branch)
+}
+
+/// Opens a repo's paused conflict in the panel on demand.
+#[tauri::command(async)]
+pub fn open_merge_conflict(core: Shared, repo: String) -> Answer {
+    core.open_merge_conflict(&repo)
+}
+
+/// Leaves an explicitly opened paused conflict screen without aborting the conflict.
+#[tauri::command(async)]
+pub fn close_merge_conflict(core: Shared) -> Answer {
+    core.close_merge_conflict()
 }
 
 /// Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase.

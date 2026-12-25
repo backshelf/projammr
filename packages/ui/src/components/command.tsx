@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@workspace/ui/components/dialog";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { MENU_LABEL } from "@workspace/ui/lib/overlay";
+import { MENU_LABEL, POPUP_PHONE_FULL_HEIGHT } from "@workspace/ui/lib/overlay";
 import { cn } from "@workspace/ui/lib/utils";
 import { Command as CommandPrimitive } from "cmdk";
 import * as React from "react";
@@ -84,7 +84,8 @@ function CommandDialog({
           // where the soft keyboard covers the visual viewport without
           // shrinking it, so the results list stays above the keyboard
           // instead of running under it.
-          "phone:top-0 phone:h-[calc(100dvh-var(--keyboard,0px))] phone:max-w-none phone:rounded-none",
+          POPUP_PHONE_FULL_HEIGHT,
+          "phone:top-0 phone:max-w-none phone:rounded-none",
           // Full-bleed on a phone means the query field would otherwise sit
           // under the status bar.
           "phone:pt-[env(safe-area-inset-top)]",

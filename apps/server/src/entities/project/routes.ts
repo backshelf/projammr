@@ -7,7 +7,10 @@ import {
   activityQuerySchema,
   getProjectActivity,
 } from "../../db/queries/activity-feed.js";
-import { booleanQueryParam } from "../../db/queries/pagination.js";
+import {
+  booleanQueryParam,
+  paginationQuerySchema,
+} from "../../db/queries/pagination.js";
 import {
   getProjectSaves,
   getSaveHeatmap,
@@ -36,7 +39,14 @@ import {
 } from "../../db/queries/storage-usage.js";
 import { dawIdSchema } from "../../db/schema/sessions.js";
 import { projectStorageReportSchema } from "../../db/schema/storage-usage.js";
-import { describer, idParam, respond, validator } from "../../lib/http.js";
+import {
+  describer,
+  errors,
+  idParam,
+  json,
+  respond,
+  validator,
+} from "../../lib/http.js";
 import { isSupportedTimeZone } from "../../lib/timezone.js";
 import {
   ditCandidateSchema,
@@ -63,13 +73,17 @@ import {
   projectTodaySchema,
 } from "./queries.js";
 
-const { describe } = describer(entityTag(project));
+const { describe, route } = describer(entityTag(project));
 
 const app = new Hono<AuthedEnv>();
 
 const searchResultsSchema = z.array(searchResultSchema);
 const activitySchema = z.array(activityWithUserSchema);
 const projectSessionsSchema = z.array(projectSessionSchema);
+const projectSessionsQuerySchema = paginationQuerySchema.pick({
+  page: true,
+  pageSize: true,
+});
 
 const searchQuerySchema = z.object({
   q: z.string().trim().max(MAX_SEARCH_QUERY_LENGTH).default(""),
@@ -457,21 +471,31 @@ app.get(
 
 app.get(
   "/:id/sessions",
-  describe(
-    "Get sessions in a project",
-    {
-      schema: projectSessionsSchema,
-      description: "Sessions fetched successfully",
+  route({
+    description:
+      "Get sessions in a project. Deprecated: use GET /api/projects/{id}/sessions/paginated instead.",
+    deprecated: true,
+    responses: {
+      200: json(projectSessionsSchema, "Sessions fetched successfully"),
+      ...errors(400),
     },
-    400
-  ),
+  }),
   idParam(),
-  async (c) =>
-    respond(
+  validator("query", projectSessionsQuerySchema),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const { page, pageSize } = c.req.valid("query");
+    c.header("Deprecation", "true");
+    c.header(
+      "Link",
+      `</api/projects/${id}/sessions/paginated>; rel="successor-version"`
+    );
+    return respond(
       c,
       projectSessionsSchema,
-      await getSessionsInProject(c.req.valid("param").id)
-    )
+      await getSessionsInProject(id, { page, pageSize })
+    );
+  }
 );
 
 app.route("/", metadataRoutes);

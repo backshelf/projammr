@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { THEME_ATTRIBUTE } from "@workspace/settings/appearance";
+import { APPEARANCE, THEME_ATTRIBUTE } from "@workspace/settings/appearance";
 import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { DEFAULT_EFFECTIVE_SETTINGS } from "@/lib/settings/effective";
 import {
+  AMBIENT_STORAGE_KEY,
   CUSTOM_THEME_COLOR_ATTRIBUTE,
   explicitTheme,
   SIGNED_OUT_ATTRIBUTE,
+  storeAmbient,
   storedTheme,
   storeTheme,
   syncThemeColor,
@@ -58,6 +60,7 @@ afterEach(() => {
   root.removeAttribute(THEME_ATTRIBUTE);
   root.removeAttribute(SIGNED_OUT_ATTRIBUTE);
   root.removeAttribute(CUSTOM_THEME_COLOR_ATTRIBUTE);
+  root.removeAttribute(APPEARANCE.ambient.attribute);
   root.classList.remove("light", "dark");
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     meta.remove();
@@ -142,5 +145,22 @@ describe("THEME_SCRIPT", () => {
 
     syncThemeColor("dark");
     expect(meta.getAttribute("content")).toBe(customColor);
+  });
+
+  it("restores data-ambient='off' before paint when signed out, ignores it when signed in, and handles denied storage", () => {
+    runOn("system", false, { [AMBIENT_STORAGE_KEY]: "off" }, true);
+    expect(root.getAttribute(APPEARANCE.ambient.attribute)).toBe("off");
+
+    root.removeAttribute(APPEARANCE.ambient.attribute);
+    runOn("system", false, { [AMBIENT_STORAGE_KEY]: "off" }, false);
+    expect(root.getAttribute(APPEARANCE.ambient.attribute)).toBeNull();
+
+    root.removeAttribute(APPEARANCE.ambient.attribute);
+    runOn("system", false, { [AMBIENT_STORAGE_KEY]: "on" }, true);
+    expect(root.getAttribute(APPEARANCE.ambient.attribute)).toBeNull();
+
+    stubStorage(null);
+    expect(() => storeAmbient("off")).not.toThrow();
+    expect(() => runOn("system", false, null, true)).not.toThrow();
   });
 });

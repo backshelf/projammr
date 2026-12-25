@@ -14,6 +14,7 @@ export function PanelHead({
   lede,
   signedIn = true,
   back = false,
+  onBack,
   blocking = false,
 }: {
   title: ReactNode;
@@ -22,6 +23,8 @@ export function PanelHead({
   signedIn?: boolean;
   /** Whether the screen was navigated to and so has a screen to go back to. */
   back?: boolean;
+  /** Optional custom handler for the Back button; defaults to `actions.back`. */
+  onBack?: () => void;
   /** True on blocking screens (`machine-name`, `restore`), hiding unreachable navigation items in the menu. */
   blocking?: boolean;
 }): JSX.Element {
@@ -33,7 +36,7 @@ export function PanelHead({
         {back && (
           <IconButton
             aria-label="Back"
-            onClick={actions.back}
+            onClick={onBack ?? actions.back}
             className="-ml-1"
           >
             <ArrowLeft />

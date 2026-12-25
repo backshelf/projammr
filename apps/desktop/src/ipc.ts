@@ -240,6 +240,22 @@ export type ScriptState = {
   path: string | null;
 };
 
+/** Summary of a paused merge or rebase conflict on a tracked repo, shown on {@link RepoRow}. */
+export type PausedConflict = {
+  mode: MergeMode;
+  set: string;
+  targetBranch: string;
+  sourceBranch: string;
+  resolved: number;
+  total: number;
+};
+
+/** A failed project bind recorded for a tracked repo so the panel can offer one-click retry or another project. */
+export type FailedBind = {
+  project: string;
+  message: string;
+};
+
 export type RepoRow = {
   path: string;
   name: string;
@@ -253,6 +269,12 @@ export type RepoRow = {
   lastActiveAt: number | null;
   /** The repo's page on the instance, for `open_web`; null until a push has bound it. */
   webPath: string | null;
+  /** Summary of a paused conflict in this repo waiting for track version choices; null when idle. */
+  pausedConflict: PausedConflict | null;
+  /** True when the repo is bound to a hub repo on the currently signed-in instance. */
+  bound: boolean;
+  /** Set when the last attempt to bind this repo to a hub project failed. */
+  failedBind: FailedBind | null;
 };
 
 /** A hub project a tracked folder can be added to. */
@@ -622,6 +644,14 @@ export type Commands = {
   track_folder: { args: { folder: string }; result: void };
   /** Resets the active adopt offer's project list to `loading` and re-fetches `/me/projects`. */
   refresh_offer_projects: { args: undefined; result: void };
+  /** Stops tracking `path` in `repos.toml` and stops watching it without touching `.dit` or project files. */
+  untrack_repo: { args: { path: string }; result: void };
+  /** Validates that `newPath` is a readable `.dit` repo, replaces `oldPath` in `repos.toml`, and updates watching. */
+  relocate_repo: { args: { oldPath: string; newPath: string }; result: void };
+  /** Lists the signed-in account's hub projects from `/me/projects` for inline repo linking. */
+  list_hub_projects: { args: undefined; result: HubProject[] };
+  /** Pushes and binds an existing reachable repo to `project` on the hub. */
+  bind_repo: { args: { path: string; project: string }; result: void };
   commit: { args: { set: string; message: string }; result: void };
   /** Re-queues pending, waiting, and failed repositories in the push queue immediately. */
   retry_push: { args: undefined; result: void };
@@ -661,6 +691,10 @@ export type Commands = {
   start_merge: { args: { branch: string }; result: void };
   /** Starts rebasing the open set's current branch onto `branch`. */
   start_rebase: { args: { branch: string }; result: void };
+  /** Opens a repo's paused conflict in the panel on demand (e.g. from the Repos screen). */
+  open_merge_conflict: { args: { repo: string }; result: void };
+  /** Leaves an explicitly opened paused conflict screen without aborting the conflict. */
+  close_merge_conflict: { args: undefined; result: void };
   /** Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase. */
   pick_merge_conflict: {
     args: { key: string; pick: TrackPick };

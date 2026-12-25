@@ -15,6 +15,7 @@
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ACCENT_TONES } from "../packages/ui/src/lib/art";
 
 const ROOT = resolve(import.meta.dir, "..");
 const FOUNDATION = resolve(ROOT, "packages/ui/src/styles/foundation.css");
@@ -118,8 +119,16 @@ const lightTokens = extractBlockTokens(foundationCss, ":root");
 const darkTokens = extractBlockTokens(foundationCss, ".dark");
 
 for (const [label, tokens, artTone] of [
-  ["light (:root)", lightTokens, { L: 0.5, C: 0.19 }],
-  ["dark (.dark)", darkTokens, { L: 0.78, C: 0.17 }],
+  [
+    "light (:root)",
+    lightTokens,
+    { L: ACCENT_TONES.art.lightness, C: ACCENT_TONES.art.maxChroma },
+  ],
+  [
+    "dark (.dark)",
+    darkTokens,
+    { L: ACCENT_TONES.artDark.lightness, C: ACCENT_TONES.artDark.maxChroma },
+  ],
 ] as const) {
   const paper = parseOklch(resolveToken(tokens, lightTokens, "--paper") ?? "");
   const paperSunk = parseOklch(

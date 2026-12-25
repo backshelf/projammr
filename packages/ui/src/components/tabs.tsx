@@ -49,7 +49,7 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none coarse:h-auto group-data-horizontal/tabs:coarse:h-auto",
+  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-horizontal/tabs:max-w-full group-data-horizontal/tabs:justify-start group-data-horizontal/tabs:overflow-x-auto group-data-horizontal/tabs:overflow-y-hidden group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none coarse:h-auto group-data-horizontal/tabs:coarse:h-auto",
   {
     variants: {
       variant: {
@@ -93,7 +93,7 @@ const INDICATOR = cn(
   "pointer-events-none absolute -z-10",
   "group-data-[variant=default]/tabs-list:inset-0 group-data-[variant=default]/tabs-list:rounded-md group-data-[variant=default]/tabs-list:bg-background dark:group-data-[variant=default]/tabs-list:bg-input/30",
   "group-data-[variant=line]/tabs-list:bg-foreground",
-  "group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:inset-x-0 group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:-bottom-[5px] group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:h-0.5",
+  "group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:inset-x-0 group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:-bottom-[2px] group-data-[variant=line]/tabs-list:group-data-horizontal/tabs:h-0.5",
   "group-data-[variant=line]/tabs-list:group-data-vertical/tabs:inset-y-0 group-data-[variant=line]/tabs-list:group-data-vertical/tabs:-right-1 group-data-[variant=line]/tabs-list:group-data-vertical/tabs:w-0.5"
 );
 

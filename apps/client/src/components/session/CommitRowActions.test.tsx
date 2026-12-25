@@ -1,4 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  expectLabelInName,
+  getAccessibleName,
+} from "@workspace/test/label-in-name";
 import type { LogCommit, LogSave } from "@workspace/ui/lib/commit-log";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { toast } from "sonner";
@@ -57,11 +61,10 @@ describe("CommitRowActions", () => {
     unmount();
 
     renderCommit(false, { samplesReferenced: 15, samplesHeld: 12 });
-    const link = screen.getByRole("link", { name: /with samples/ });
+    const link = screen.getByRole("link", { name: /Download with samples/ });
+    expectLabelInName(link);
     expect(link.getAttribute("href")).toBe("/api/commits/14/archive");
-    expect(link.getAttribute("aria-label")).toContain(
-      "12 of 15 samples included"
-    );
+    expect(getAccessibleName(link)).toContain("12 of 15 samples included");
   });
 
   it("links set download and compare while preserving existing history query params", () => {
@@ -96,16 +99,34 @@ describe("CommitRowActions", () => {
     expect(window.location.href).toContain("projammr://dit/checkout/14");
   });
 
-  it("never offers Restore to a viewer, even when a machine tracks the repo", () => {
-    renderCommit(false, {}, "studio");
-    expect(
-      screen.queryByRole("button", { name: "Restore on this computer" })
-    ).toBeNull();
-    expect(
-      screen.getByRole("button", {
+  it("never offers Restore to a viewer, even when a machine tracks the repo", async () => {
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: mock(async () => {}) },
+    });
+    try {
+      renderCommit(false, {}, "studio");
+      expect(
+        screen.queryByRole("button", { name: "Restore on this computer" })
+      ).toBeNull();
+      const copyButton = screen.getByRole("button", {
         name: "Copy dit command for commit a1b2c3d4",
-      })
-    ).toBeTruthy();
+      });
+      expectLabelInName(copyButton);
+      fireEvent.click(copyButton);
+      expect(
+        await screen.findByRole("button", {
+          name: "Copied dit command for commit a1b2c3d4",
+        })
+      ).toBe(copyButton);
+      expectLabelInName(copyButton);
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: origClipboard,
+      });
+    }
   });
 
   it("hides desktop-only Restore and folds secondary commit actions into a menu on coarse pointers", () => {

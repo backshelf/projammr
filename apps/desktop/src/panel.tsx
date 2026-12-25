@@ -7,6 +7,7 @@ import {
   type JSX,
 } from "react";
 
+import { applyAmbient, readStoredAmbient } from "./ambient";
 import { call } from "./bridge";
 import {
   CommitShortcutContext,
@@ -57,6 +58,10 @@ export function Panel(): JSX.Element {
   const screen = snapshot ? screenOf(snapshot, nav) : null;
   const screenKind = screen?.kind ?? null;
   const prevScreenKindRef = useRef<Screen["kind"] | null>(null);
+
+  useEffect(() => {
+    applyAmbient(readStoredAmbient());
+  }, []);
 
   useEffect(() => {
     const prev = prevScreenKindRef.current;
@@ -110,8 +115,7 @@ export function Panel(): JSX.Element {
       if (
         snapshot?.auth.state === "signed-in" &&
         screen?.kind !== "machine-name" &&
-        screen?.kind !== "restore" &&
-        screen?.kind !== "merge"
+        screen?.kind !== "restore"
       ) {
         go("settings");
       }
@@ -152,7 +156,7 @@ export function Panel(): JSX.Element {
           <main
             ref={mainRef}
             tabIndex={-1}
-            className="h-screen w-[400px] overflow-y-auto overscroll-y-contain outline-none"
+            className="h-screen w-full max-w-[400px] overflow-y-auto overscroll-y-contain outline-none"
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (
@@ -246,6 +250,7 @@ function ScreenView({
           repos={snapshot.repos}
           renders={snapshot.renders}
           renameProposals={snapshot.renameProposals}
+          connection={snapshot.connection}
           flushTop={flushTop}
         />
       );

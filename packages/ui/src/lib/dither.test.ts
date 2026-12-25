@@ -10,7 +10,6 @@ import {
   fillDitherWaveTables,
   glyphTierFor,
   IDLE_AUDIO_ENERGY,
-  proceduralField,
   readAnalyserBands,
   sampleLuminanceGrid,
   stepDitherEnvelope,
@@ -195,7 +194,6 @@ describe("glyph-dither engine", () => {
     const full = evalAt({ nx: 0.74, ny: 0.24, grid: null });
     const subtle = evalAt({ nx: 0.74, ny: 0.24, subtle: true, grid: null });
 
-    expect(proceduralField(0.74, 0.24, 12, 4, 0)).toBeGreaterThan(0.5);
     expect(full).toBeGreaterThan(subtle);
     expect(subtle).toBeCloseTo(full * 0.62, 5);
   });

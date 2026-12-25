@@ -6,8 +6,3 @@ export const WORD = /\p{L}[\p{L}'’-]*[\p{L}'’]|\p{L}/gu;
  * hits the same dictionary entry. */
 export const words = (text: string) =>
   (text.match(WORD) ?? []).map((w) => w.replace(/’/g, "'"));
-
-export const lastWord = (text: string) => {
-  const all = words(text);
-  return all.length ? all[all.length - 1]! : null;
-};

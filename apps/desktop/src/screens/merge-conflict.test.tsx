@@ -18,6 +18,15 @@ afterEach(teardown);
 const sampleConflict = base.merge!.conflicts[0]!;
 const drumsColor = base.latestMeta!.structure!.tracks[0]!.color;
 
+const FORBIDDEN_GIT_JARGON = [
+  /\bOurs\b/,
+  /\bTheirs\b/,
+  /\bKeep ours\b/i,
+  /\bKeep theirs\b/i,
+  /\bRebasing\b/i,
+  /\bAbort rebase\b/i,
+];
+
 function mergeSnapshot(
   overrides: Partial<MergeConflictSnapshot> = {}
 ): MergeConflictSnapshot {
@@ -39,7 +48,12 @@ function mergeSnapshot(
         ours: {
           name: "Drums",
           kind: "audio",
-          devices: ["Drum Rack", "Glue Compressor"],
+          devices: [
+            "Drum Rack",
+            "Glue Compressor",
+            "Valhalla Supermassive",
+            "Utility",
+          ],
           color: drumsColor,
           deleted: false,
         },
@@ -59,95 +73,104 @@ function mergeSnapshot(
 }
 
 describe("MergeConflictScreen", () => {
-  test("renders both branches' track names, kinds, device chains, deleted state, and deep diff details", () => {
+  test("renders stacked full-width version cards with plain music copy, full device chains, and zero Git jargon", () => {
     const merge = mergeSnapshot();
     mockApp(signedIn({ merge }));
-    renderScreen(<MergeConflictScreen merge={merge} />);
+    const { container } = renderScreen(<MergeConflictScreen merge={merge} />);
 
     expect(
-      screen.getByRole("heading", { name: "Resolve merge conflicts" })
+      screen.getByRole("heading", { name: "Choose track versions" })
     ).toBeTruthy();
-    expect(
-      screen.getByText("Merging alt-mix into main in science123.")
-    ).toBeTruthy();
-    expect(screen.getByText("0 / 2 resolved")).toBeTruthy();
-
-    // Bass conflict card shows both sides' names, branch labels (Ours = main, Theirs = alt-mix),
-    // device chains, and deep diff mixer/device details.
-    const bassCard = screen
-      .getAllByRole("listitem")
-      .find((el) => within(el).queryByRole("heading", { name: "Bass" }));
-    expect(bassCard).toBeTruthy();
-    const card = bassCard!;
-    expect(within(card).getByText("Ours").nextElementSibling?.textContent).toBe(
-      "main"
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    expect(container.textContent).toContain(
+      "Combining changes from alt-mix into main in science123."
     );
-    expect(
-      within(card).getByText("Theirs").nextElementSibling?.textContent
-    ).toBe("alt-mix");
-    expect(within(card).getByText("Sub Bass")).toBeTruthy();
-    expect(within(card).getByText("Operator \u2192 EQ Eight")).toBeTruthy();
-    expect(within(card).getByText("Operator \u2192 Compressor")).toBeTruthy();
-    expect(within(card).getByText("-6.0 dB \u2192 -3.5 dB")).toBeTruthy();
-    expect(within(card).getByText("-6.0 dB \u2192 -8.0 dB")).toBeTruthy();
-    expect(within(card).getByText("EQ Eight")).toBeTruthy();
-    expect(within(card).getByText("Compressor")).toBeTruthy();
+    const resolvedStatus = screen.getByText("0 / 2 resolved");
+    expect(resolvedStatus.getAttribute("role")).toBe("status");
+    expect(resolvedStatus.getAttribute("aria-live")).toBe("polite");
+    expect(resolvedStatus.getAttribute("aria-atomic")).toBe("true");
 
-    // Drums conflict card shows ours device chain and theirs deleted state.
-    expect(screen.getByText("Drum Rack \u2192 Glue Compressor")).toBeTruthy();
-    expect(screen.getByText("Deleted on this branch")).toBeTruthy();
+    // No 2-column cramped layout and no Git jargon in user-facing copy.
+    expect(container.querySelector(".grid-cols-2")).toBeNull();
+    for (const pattern of FORBIDDEN_GIT_JARGON) {
+      expect(container.textContent).not.toMatch(pattern);
+    }
+
+    // Bass conflict card shows stacked options: Your current version (main) and Incoming version (alt-mix).
+    const bassGroup = screen.getByRole("radiogroup", {
+      name: "Choose version for Bass",
+    });
+    const bassRadios = within(bassGroup).getAllByRole("radio");
+    expect(bassRadios).toHaveLength(2);
+    expect(bassRadios[0]!.textContent).toContain("Your current version");
+    expect(bassRadios[0]!.textContent).toContain("main");
+    expect(bassRadios[0]!.textContent).toContain("Operator \u2192 EQ Eight");
+    expect(bassRadios[0]!.textContent).toContain("-6.0 dB \u2192 -3.5 dB");
+
+    expect(bassRadios[1]!.textContent).toContain("Incoming version");
+    expect(bassRadios[1]!.textContent).toContain("alt-mix");
+    expect(bassRadios[1]!.textContent).toContain("Sub Bass");
+    expect(bassRadios[1]!.textContent).toContain("Operator \u2192 Compressor");
+    expect(bassRadios[1]!.textContent).toContain("-6.0 dB \u2192 -8.0 dB");
+
+    // Drums conflict card renders full device chain without truncation and plain-language removed state.
+    const chain = screen.getByText(
+      "Drum Rack \u2192 Glue Compressor \u2192 Valhalla Supermassive \u2192 Utility"
+    );
+    expect(chain.className).not.toContain("truncate");
+    expect(screen.getByText("Removed in this version")).toBeTruthy();
   });
 
-  test("supports click and keyboard radiogroup picks, updates progress, and gates Complete merge", async () => {
+  test("supports click and keyboard radiogroup picks, updates progress, and gates Apply choices", async () => {
     const initial = mergeSnapshot();
     const calls = mockApp(signedIn({ merge: initial }));
     const { rerender } = renderScreen(<MergeConflictScreen merge={initial} />);
 
-    const completeBtn = screen.getByRole("button", {
-      name: "Complete merge",
+    const applyBtn = screen.getByRole("button", {
+      name: "Apply choices",
     }) as HTMLButtonElement;
-    expect(completeBtn.disabled).toBe(true);
+    expect(applyBtn.disabled).toBe(true);
 
-    // Click "Keep theirs" on Bass.
+    // Click Incoming version on Bass -> sends IPC pick "theirs".
     const bassGroup = screen.getByRole("radiogroup", {
       name: "Choose version for Bass",
     });
-    const bassOurs = within(bassGroup).getByRole("radio", {
-      name: "Keep ours",
+    const bassCurrent = within(bassGroup).getByRole("radio", {
+      name: /Your current version/i,
     });
-    const bassTheirs = within(bassGroup).getByRole("radio", {
-      name: "Keep theirs",
+    const bassIncoming = within(bassGroup).getByRole("radio", {
+      name: /Incoming version/i,
     });
-    expect(bassOurs.getAttribute("aria-checked")).toBe("false");
-    expect(bassTheirs.getAttribute("aria-checked")).toBe("false");
+    expect(bassCurrent.getAttribute("aria-checked")).toBe("false");
+    expect(bassIncoming.getAttribute("aria-checked")).toBe("false");
 
-    fireEvent.click(bassTheirs);
+    fireEvent.click(bassIncoming);
     await waitFor(() =>
       expect(argsOf(calls, "pick_merge_conflict")).toEqual([
         { key: "track:MidiTrack:2", pick: "theirs" },
       ])
     );
 
-    // Keyboard ArrowRight on Drums "Keep ours" selects "Keep theirs" and moves focus.
+    // Keyboard ArrowDown on Drums "Your current version" selects "Incoming version" and moves focus.
     const drumsGroup = screen.getByRole("radiogroup", {
       name: "Choose version for Drums",
     });
-    const drumsOurs = within(drumsGroup).getByRole("radio", {
-      name: "Keep ours",
+    const drumsCurrent = within(drumsGroup).getByRole("radio", {
+      name: /Your current version/i,
     });
-    const drumsTheirs = within(drumsGroup).getByRole("radio", {
-      name: "Keep theirs",
+    const drumsIncoming = within(drumsGroup).getByRole("radio", {
+      name: /Incoming version/i,
     });
-    fireEvent.keyDown(drumsOurs, { key: "ArrowRight" });
+    fireEvent.keyDown(drumsCurrent, { key: "ArrowDown" });
     await waitFor(() =>
       expect(argsOf(calls, "pick_merge_conflict")).toEqual([
         { key: "track:MidiTrack:2", pick: "theirs" },
         { key: "track:AudioTrack:1", pick: "theirs" },
       ])
     );
-    expect(document.activeElement).toBe(drumsTheirs);
+    expect(document.activeElement).toBe(drumsIncoming);
 
-    // Once snapshot carries picks for all conflicts, progress shows 2 / 2 resolved and Complete merge enables.
+    // Once snapshot carries picks for all conflicts, progress shows 2 / 2 resolved and Apply choices enables.
     const resolved = mergeSnapshot({
       picks: {
         "track:MidiTrack:2": "theirs",
@@ -159,22 +182,27 @@ describe("MergeConflictScreen", () => {
         <MergeConflictScreen merge={resolved} />
       </Chrome>
     );
-    expect(screen.getByText("2 / 2 resolved")).toBeTruthy();
+    const updatedStatus = screen.getByText("2 / 2 resolved");
+    expect(updatedStatus.getAttribute("role")).toBe("status");
+    expect(updatedStatus.getAttribute("aria-live")).toBe("polite");
+    expect(updatedStatus.getAttribute("aria-atomic")).toBe("true");
+    expect(screen.getByText("Selected: alt-mix")).toBeTruthy();
+    expect(screen.getByText("Selected: main")).toBeTruthy();
     expect(
       (
         screen.getByRole("button", {
-          name: "Complete merge",
+          name: "Apply choices",
         }) as HTMLButtonElement
       ).disabled
     ).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "Complete merge" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply choices" }));
     await waitFor(() =>
       expect(argsOf(calls, "continue_merge")).toHaveLength(1)
     );
   });
 
-  test("shows Live-open waiting banner, disables Complete/Continue until Live closes, and handles rebase + abort", async () => {
+  test("normalizes rebase branch roles so Your current version reflects the producer's active branch and maps picks accurately", async () => {
     const rebaseOpen = mergeSnapshot({
       mode: "rebase",
       targetBranch: "alt-mix",
@@ -185,35 +213,64 @@ describe("MergeConflictScreen", () => {
       step: { current: 1, total: 2 },
     });
     const calls = mockApp(signedIn({ merge: rebaseOpen }));
-    const { rerender } = renderScreen(
+    const { container, rerender } = renderScreen(
       <MergeConflictScreen merge={rebaseOpen} />
     );
 
     expect(
-      screen.getByRole("heading", { name: "Resolve rebase conflicts" })
+      screen.getByRole("heading", { name: "Choose track versions" })
     ).toBeTruthy();
+    expect(container.textContent).toContain(
+      "Updating alt-mix with changes from main in science123 \u00b7 Save 1 of 2."
+    );
     expect(screen.getByText("Step 1/2")).toBeTruthy();
     expect(screen.getByText("1 / 1 resolved")).toBeTruthy();
-    // In rebase mode, `ours` is the onto branch (`main`) and `theirs` is the replayed commit (`alt-mix`).
-    const rebaseOurs = screen
-      .getAllByText("Ours")
-      .find((el) => el.nextElementSibling !== null);
-    const rebaseTheirs = screen
-      .getAllByText("Theirs")
-      .find((el) => el.nextElementSibling !== null);
-    expect(rebaseOurs?.nextElementSibling?.textContent).toBe("main");
-    expect(rebaseTheirs?.nextElementSibling?.textContent).toBe("alt-mix");
+    for (const pattern of FORBIDDEN_GIT_JARGON) {
+      expect(container.textContent).not.toMatch(pattern);
+    }
 
-    const banner = screen.getByRole("status");
-    expect(banner.textContent).toBe(
-      "Close science123 in Ableton Live to complete — updates automatically"
+    // In rebase mode, producer's active branch (alt-mix) is normalized to "Your current version"
+    // (backed by conflict.theirs / IPC pick "theirs"), and incoming onto branch (main) is
+    // "Incoming version" (backed by conflict.ours / IPC pick "ours").
+    const bassGroup = screen.getByRole("radiogroup", {
+      name: "Choose version for Bass",
+    });
+    const [currentRadio, incomingRadio] =
+      within(bassGroup).getAllByRole("radio");
+    expect(currentRadio!.textContent).toContain("Your current version");
+    expect(currentRadio!.textContent).toContain("alt-mix");
+    expect(currentRadio!.textContent).toContain("Sub Bass");
+    expect(currentRadio!.textContent).toContain("Operator \u2192 Compressor");
+    expect(currentRadio!.getAttribute("aria-checked")).toBe("false");
+
+    expect(incomingRadio!.textContent).toContain("Incoming version");
+    expect(incomingRadio!.textContent).toContain("main");
+    expect(incomingRadio!.textContent).toContain("Operator \u2192 EQ Eight");
+    expect(incomingRadio!.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Selected: main")).toBeTruthy();
+
+    // Selecting "Your current version" (alt-mix) during rebase sends IPC pick "theirs".
+    fireEvent.click(currentRadio!);
+    await waitFor(() =>
+      expect(argsOf(calls, "pick_merge_conflict")).toEqual([
+        { key: "track:MidiTrack:2", pick: "theirs" },
+      ])
     );
-    const continueBtn = screen.getByRole("button", {
-      name: "Continue rebase",
-    }) as HTMLButtonElement;
-    expect(continueBtn.disabled).toBe(true);
 
-    // As soon as Live closes the set, banner disappears and Continue rebase enables automatically.
+    const banner = screen
+      .getAllByRole("status")
+      .find((el) =>
+        el.textContent?.includes("Close science123 in Ableton Live")
+      );
+    expect(banner?.textContent).toBe(
+      "Close science123 in Ableton Live to apply choices."
+    );
+    const applyBtn = screen.getByRole("button", {
+      name: "Apply choices",
+    }) as HTMLButtonElement;
+    expect(applyBtn.disabled).toBe(true);
+
+    // As soon as Live closes the set, banner disappears and Apply choices enables automatically.
     rerender(
       <Chrome nav="home">
         <MergeConflictScreen
@@ -221,30 +278,35 @@ describe("MergeConflictScreen", () => {
         />
       </Chrome>
     );
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/Close science123 in Ableton Live/)).toBeNull();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(
       (
         screen.getByRole("button", {
-          name: "Continue rebase",
+          name: "Apply choices",
         }) as HTMLButtonElement
       ).disabled
     ).toBe(false);
 
-    // Clicking Abort requires confirmation before calling abort_merge and moves focus to Cancel.
-    fireEvent.click(screen.getByRole("button", { name: "Abort" }));
+    // Clicking Cancel update requires confirmation before calling abort_merge and moves focus to Keep choosing.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel update" }));
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
-    expect(screen.getByText("Discard picks and abort rebase?")).toBeTruthy();
-    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
-    expect(document.activeElement).toBe(cancelBtn);
+    expect(screen.getByText("Discard choices and cancel update?")).toBeTruthy();
+    const keepChoosingBtn = screen.getByRole("button", {
+      name: "Keep choosing",
+    });
+    expect(document.activeElement).toBe(keepChoosingBtn);
 
-    fireEvent.click(cancelBtn);
+    fireEvent.click(keepChoosingBtn);
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
-    const abortBtn = screen.getByRole("button", { name: "Abort" });
-    expect(abortBtn).toBeTruthy();
-    expect(document.activeElement).toBe(abortBtn);
+    const cancelUpdateBtn = screen.getByRole("button", {
+      name: "Cancel update",
+    });
+    expect(cancelUpdateBtn).toBeTruthy();
+    expect(document.activeElement).toBe(cancelUpdateBtn);
 
-    fireEvent.click(screen.getByRole("button", { name: "Abort" }));
-    fireEvent.click(screen.getByRole("button", { name: "Abort rebase" }));
+    fireEvent.click(cancelUpdateBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, cancel update" }));
     await waitFor(() => expect(argsOf(calls, "abort_merge")).toHaveLength(1));
   });
 
@@ -260,9 +322,30 @@ describe("MergeConflictScreen", () => {
     });
     renderScreen(<MergeConflictScreen merge={resolved} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Complete merge" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply choices" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Close science123.als in Ableton Live before completing the merge."
     );
+  });
+
+  test("applies focus-visible:focus-ring-inset to version option radios", () => {
+    const merge = mergeSnapshot({
+      conflicts: [sampleConflict],
+      picks: { "track:MidiTrack:2": "ours" },
+    });
+    mockApp(signedIn({ merge }));
+    renderScreen(<MergeConflictScreen merge={merge} />);
+
+    const current = screen.getByRole("radio", {
+      name: /Your current version/i,
+    });
+    const incoming = screen.getByRole("radio", {
+      name: /Incoming version/i,
+    });
+
+    expect(current.className).toContain("focus-visible:focus-ring-inset");
+    expect(current.className).not.toContain("focus-visible:outline-art");
+    expect(incoming.className).toContain("focus-visible:focus-ring-inset");
+    expect(incoming.className).not.toContain("focus-visible:outline-art");
   });
 });

@@ -1,4 +1,5 @@
 import type { Tx } from "../db/index.js";
+import type { ActivityCollector } from "../db/queries/activity.js";
 import type { EntityModule } from "../entities/index.js";
 import { logUpdate } from "../routes/activity-log.js";
 import { activityContext, type Actor } from "./actor.js";
@@ -20,14 +21,27 @@ export async function patchEntityAs(
   id: number,
   patch: unknown,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector,
+  options?: { skipAssertWritable?: boolean }
 ) {
-  await module.assertWritable(patch, projectId);
+  if (!options?.skipAssertWritable) {
+    await module.assertWritable(patch, projectId);
+  }
   const before = await module.row(id, tx);
   const after = await module.update(id, patch, tx);
   if (before) {
-    const record = () =>
-      logUpdate(
+    if (afterCommit) {
+      afterCommit.addDiff({
+        projectId: module.projectIdOfRow(after),
+        entityType: module.kind,
+        entityId: id,
+        userId: actor.id,
+        before,
+        after,
+        ignoredFields: module.activityIgnoredFields,
+      });
+    } else {
+      await logUpdate(
         activityContext(actor),
         module.kind,
         id,
@@ -36,10 +50,6 @@ export async function patchEntityAs(
         after,
         module.activityIgnoredFields
       );
-    if (afterCommit) {
-      afterCommit.push(record);
-    } else {
-      await record();
     }
   }
   return after;

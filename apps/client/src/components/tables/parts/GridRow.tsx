@@ -18,6 +18,7 @@ import {
   type RowMenuRequest,
 } from "@/components/tables/RowActions";
 import { useRowActions } from "@/components/tables/use-row-actions";
+import { useCellGridConfig } from "./cell-grid-context";
 import type { RowData } from "@tanstack/react-table";
 import {
   ContextMenu,
@@ -143,9 +144,9 @@ function GridRowBody<TData extends RowData, TChild = never>({
     editableCells,
     firstNavigableColumnId,
     leadingColumnCount,
-    cellGrid,
     setMenuRequest,
   } = config;
+  const cellGrid = useCellGridConfig<TData>();
   const buildRowActions = useRowActions<TData, TChild>({
     ...config,
     selectedIds,

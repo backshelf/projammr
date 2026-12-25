@@ -9,8 +9,14 @@ import {
 } from "@backshelf/icons";
 
 import { useHaptics } from "@workspace/ui/components/haptics";
+import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
-import { MENU_POPUP_SURFACE } from "@workspace/ui/lib/overlay";
+import {
+  MENU_POPUP_SURFACE,
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_MAX_HEIGHT,
+  OVERLAY_MAX_WIDTH,
+} from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -77,8 +83,17 @@ function SelectGroup({
   );
 }
 
-function SelectValue({ ...props }: SelectPrimitive.Value.Props) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />;
+function SelectValue({
+  className,
+  ...props
+}: SelectPrimitive.Value.Props & { className?: string }) {
+  return (
+    <SelectPrimitive.Value
+      data-slot="select-value"
+      className={cn("min-w-0 truncate", className)}
+      {...props}
+    />
+  );
 }
 
 function SelectTrigger({
@@ -95,7 +110,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit items-center justify-between gap-1.5 rounded-md border border-input bg-input/20 px-2 py-1.5 text-base/relaxed whitespace-nowrap motion-ink outline-none focus-visible:border-ring focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-7 data-[size=sm]:h-6 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 md:text-xs/relaxed dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 coarse:h-auto coarse:min-h-11 coarse:text-base [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-input/20 px-2 py-1.5 text-base/relaxed whitespace-nowrap motion-ink outline-none focus-visible:border-ring focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-7 data-[size=sm]:h-6 md:text-xs/relaxed dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 coarse:h-auto coarse:min-h-11 coarse:text-base [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className
       )}
       {...props}
@@ -120,15 +135,24 @@ function SelectContent({
   side,
   sideOffset,
   alignOffset,
-  collisionPadding,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
+  modalScope = true,
   children,
   ...props
 }: Omit<SelectPrimitive.Popup.Props, "className" | "render"> &
   Pick<
     SelectPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "collisionPadding"
-  > & { className?: string }) {
+  > & {
+    className?: string;
+    /**
+     * Set false to skip pushing the modal command scope, for non-modal lists
+     * that intentionally leave background shortcuts active beneath them.
+     */
+    modalScope?: boolean;
+  }) {
   const { open, onExitComplete } = useOverlayPresence("SelectContent");
+  useModalScope(modalScope && open);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (
@@ -158,6 +182,7 @@ function SelectContent({
               }
               className={cn(
                 MENU_POPUP_SURFACE,
+                OVERLAY_MAX_WIDTH,
                 "min-w-32 bg-popover/70 ring-1 ring-foreground/10",
                 className
               )}
@@ -166,7 +191,10 @@ function SelectContent({
               <SelectScrollUpButton />
               <SelectPrimitive.List
                 data-slot="select-list"
-                className="max-h-(--available-height) overflow-x-hidden overflow-y-auto"
+                className={cn(
+                  OVERLAY_MAX_HEIGHT,
+                  "overflow-x-hidden overflow-y-auto overscroll-contain"
+                )}
               >
                 {children}
               </SelectPrimitive.List>

@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import type { BackfillFolder, BackfillView } from "../backfill-ipc";
+import { ErrorLine } from "../error-line";
 import { detectPlatform, PlatformContext } from "../platform";
 import { useBackfillActions } from "./actions";
 import { Check } from "./check";
@@ -100,9 +101,21 @@ export function BackfillRoot({
 }): JSX.Element {
   const { view, error } = useBackfill(store);
   if (view === null) {
+    if (error !== null) {
+      return (
+        <div className="p-4">
+          <ErrorLine error={error} />
+        </div>
+      );
+    }
     return (
-      <p className="p-4 text-small text-ink-soft">
-        {error ?? "Waiting for the app…"}
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="p-4 text-small text-ink-soft"
+      >
+        Waiting for the app…
       </p>
     );
   }

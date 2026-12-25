@@ -4,11 +4,18 @@ import type {
   InlineContentSchema,
   StyleSchema,
 } from "@blocknote/core";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
 let mobile = true;
-let keyboardInsetValue = 0;
+let coarsePointer = false;
 let focusedEditor: AnyEditor | null = null;
 let editorFocused = true;
 let activeStyles: Record<string, boolean> = {};
@@ -23,13 +30,8 @@ let canRedo = false;
 mock.module("@workspace/ui/hooks/use-mobile", () => ({
   useIsMobile: () => mobile,
 }));
-mock.module("@workspace/ui/hooks/use-keyboard-inset", () => ({
-  keyboardInset: (
-    layoutHeight: number,
-    visual: { height: number; offsetTop: number }
-  ) =>
-    Math.max(0, Math.round(layoutHeight - (visual.height + visual.offsetTop))),
-  useKeyboardInset: () => keyboardInsetValue,
+mock.module("@workspace/ui/hooks/use-coarse-pointer", () => ({
+  useCoarsePointer: () => coarsePointer,
 }));
 import * as blocknoteReact from "@blocknote/react";
 
@@ -49,6 +51,29 @@ mock.module("@blocknote/react", () => ({
 }));
 
 const { EditorAccessoryBar } = await import("./accessory-bar");
+
+function makeViewport(height = 844) {
+  const listeners = new Map<string, Set<() => void>>();
+  const vp = {
+    height,
+    offsetTop: 0,
+    scale: 1,
+    addEventListener: (type: string, listener: () => void) => {
+      const set = listeners.get(type) ?? new Set<() => void>();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      listeners.get(type)?.delete(listener);
+    },
+  };
+  const emit = (type: string) => {
+    for (const listener of listeners.get(type) ?? []) {
+      listener();
+    }
+  };
+  return { vp, emit };
+}
 
 function makeEditor() {
   const openSuggestionMenu = mock();
@@ -93,8 +118,10 @@ function makeEditor() {
 
 afterEach(() => {
   cleanup();
+  document.body.innerHTML = "";
+  unstubAllGlobals();
   mobile = true;
-  keyboardInsetValue = 0;
+  coarsePointer = false;
   focusedEditor = null;
   editorFocused = true;
   activeStyles = {};
@@ -104,10 +131,11 @@ afterEach(() => {
 });
 
 describe("EditorAccessoryBar", () => {
-  it("renders nothing on desktop or when read-only or unfocused without keyboard", () => {
+  it("renders nothing on desktop fine-pointer or when read-only or unfocused", () => {
     const { editor } = makeEditor();
 
     mobile = false;
+    coarsePointer = false;
     const { rerender } = render(
       <EditorAccessoryBar
         editor={editor}
@@ -128,7 +156,6 @@ describe("EditorAccessoryBar", () => {
     expect(screen.queryByRole("toolbar")).toBeNull();
 
     editorFocused = false;
-    keyboardInsetValue = 0;
     rerender(
       <EditorAccessoryBar
         editor={editor}
@@ -137,6 +164,28 @@ describe("EditorAccessoryBar", () => {
       />
     );
     expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("renders on coarse-pointer tablets even when useIsMobile is false and uses phone/coarse visibility classes", () => {
+    const { editor } = makeEditor();
+    mobile = false;
+    coarsePointer = true;
+
+    render(
+      <EditorAccessoryBar
+        editor={editor}
+        editable
+        lyricsPrefixes={{ rhyme: "~", synonym: "@" }}
+      />
+    );
+
+    const toolbar = screen.getByRole("toolbar", {
+      name: "Lyrics and formatting",
+    });
+    expect(toolbar.className).toContain("hidden");
+    expect(toolbar.className).toContain("phone:block");
+    expect(toolbar.className).toContain("coarse:block");
+    expect(toolbar.className).not.toContain("md:hidden");
   });
 
   it("renders all lyrics and formatting actions on mobile and triggers editor commands", () => {
@@ -221,40 +270,85 @@ describe("EditorAccessoryBar", () => {
     expect(editor.setTextCursorPosition).toHaveBeenCalledWith("b2", "start");
   });
 
-  it("pins directly above iOS visualViewport keyboard inset when present", () => {
+  it("pins above iOS visualViewport keyboard and stays at 0px instead of var(--dock, 0px) during scroll", () => {
     const { editor } = makeEditor();
-    const originalVV = window.visualViewport;
-    const originalHeight = window.innerHeight;
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 844,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: { height: 544, offsetTop: 0 },
-    });
-    keyboardInsetValue = 300;
+    const { vp, emit } = makeViewport(844);
+    stubGlobal("innerWidth", 390);
+    stubGlobal("innerHeight", 844);
+    stubGlobal("visualViewport", vp);
 
-    try {
-      render(<EditorAccessoryBar editor={editor} editable />);
-      const toolbar = screen.getByRole("toolbar");
-      expect(toolbar.style.bottom).toBe("300px");
-    } finally {
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalHeight,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: originalVV,
-      });
-    }
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.appendChild(editable);
+
+    render(<EditorAccessoryBar editor={editor} editable />);
+    const toolbar = screen.getByRole("toolbar");
+    expect(toolbar.style.bottom).toBe("var(--dock, 0px)");
+
+    act(() => {
+      editable.focus();
+      editable.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      vp.height = 544;
+      vp.offsetTop = 0;
+      emit("resize");
+    });
+    expect(toolbar.style.bottom).toBe("300px");
+
+    // Visual viewport scrolls down so vv.height + vv.offsetTop === innerHeight
+    act(() => {
+      vp.offsetTop = 300;
+      emit("scroll");
+    });
+    expect(toolbar.style.bottom).toBe("0px");
+
+    // Keyboard dismisses -> returns to dock fallback
+    act(() => {
+      vp.height = 844;
+      vp.offsetTop = 0;
+      emit("resize");
+    });
+    expect(toolbar.style.bottom).toBe("var(--dock, 0px)");
+  });
+
+  it("stays at 0px on Android resizes-content when the layout viewport shrinks for the keyboard", () => {
+    const { editor } = makeEditor();
+    const { vp } = makeViewport(844);
+    stubGlobal("innerWidth", 390);
+    stubGlobal("innerHeight", 844);
+    stubGlobal("visualViewport", vp);
+
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.appendChild(editable);
+
+    render(<EditorAccessoryBar editor={editor} editable />);
+    const toolbar = screen.getByRole("toolbar");
+    expect(toolbar.style.bottom).toBe("var(--dock, 0px)");
+
+    act(() => {
+      editable.focus();
+      editable.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      stubGlobal("innerHeight", 520);
+      vp.height = 520;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(toolbar.style.bottom).toBe("0px");
+
+    act(() => {
+      stubGlobal("innerHeight", 844);
+      vp.height = 844;
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(toolbar.style.bottom).toBe("var(--dock, 0px)");
   });
 
   it("stays hidden when soft keyboard is open for an unrelated input and never stacks bars across two mounted editors", () => {
     const first = makeEditor();
     const second = makeEditor();
-    keyboardInsetValue = 300;
+    const { vp, emit } = makeViewport(844);
+    stubGlobal("innerWidth", 390);
+    stubGlobal("innerHeight", 844);
+    stubGlobal("visualViewport", vp);
     editorFocused = false;
 
     const { rerender } = render(
@@ -263,6 +357,10 @@ describe("EditorAccessoryBar", () => {
         <EditorAccessoryBar editor={second.editor} editable />
       </>
     );
+    act(() => {
+      vp.height = 544;
+      emit("resize");
+    });
     expect(screen.queryAllByRole("toolbar")).toHaveLength(0);
 
     focusedEditor = second.editor;

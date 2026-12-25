@@ -6,11 +6,19 @@ import { Check, ChevronRight } from "@backshelf/icons";
 import {
   MENU_ITEM,
   MENU_POPUP,
+  MENU_SUB_TRIGGER,
   MENU_TOGGLE_ITEM,
   useSelectableItem,
 } from "@workspace/ui/lib/menu";
+import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
-import { composeRender, MENU_LABEL } from "@workspace/ui/lib/overlay";
+import {
+  composeRender,
+  MENU_LABEL,
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_MAX_HEIGHT,
+  OVERLAY_MAX_WIDTH,
+} from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -66,14 +74,23 @@ function DropdownMenuContent({
   side,
   sideOffset = 4,
   alignOffset,
-  collisionPadding = 8,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
+  modalScope = true,
   ...props
 }: Omit<MenuPrimitive.Popup.Props, "className" | "render"> &
   Pick<
     MenuPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "collisionPadding"
-  > & { className?: string }) {
+  > & {
+    className?: string;
+    /**
+     * Set false to skip pushing the modal command scope, for non-modal menus
+     * that intentionally leave background shortcuts active beneath them.
+     */
+    modalScope?: boolean;
+  }) {
   const { open, onExitComplete } = useOverlayPresence("DropdownMenuContent");
+  useModalScope(modalScope && open);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (
@@ -100,7 +117,9 @@ function DropdownMenuContent({
               }
               className={cn(
                 MENU_POPUP,
-                "max-h-(--available-height) w-(--anchor-width) max-w-[calc(100vw-1rem)] min-w-32 overflow-x-hidden overflow-y-auto",
+                OVERLAY_MAX_WIDTH,
+                OVERLAY_MAX_HEIGHT,
+                "w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto overscroll-contain",
                 className
               )}
               {...props}
@@ -313,10 +332,7 @@ function DropdownMenuSubTrigger({
     <MenuPrimitive.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
-      className={cn(
-        "flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 py-1 text-xs outline-hidden motion-ink select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:pl-7.5 data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        className
-      )}
+      className={cn(MENU_SUB_TRIGGER, className)}
       {...composeRender(props)}
     >
       {children}
@@ -331,7 +347,7 @@ function DropdownMenuSubContent({
   align = "start",
   sideOffset,
   alignOffset,
-  collisionPadding = 8,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
   ...props
 }: Omit<MenuPrimitive.Popup.Props, "className" | "render"> &
   Pick<
@@ -365,7 +381,9 @@ function DropdownMenuSubContent({
               }
               className={cn(
                 MENU_POPUP,
-                "max-h-(--available-height) max-w-[calc(100vw-1rem)] min-w-32 overflow-x-hidden overflow-y-auto",
+                OVERLAY_MAX_WIDTH,
+                OVERLAY_MAX_HEIGHT,
+                "min-w-32 overflow-x-hidden overflow-y-auto overscroll-contain",
                 className
               )}
               {...props}

@@ -192,7 +192,25 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(fixture.adoptOffer.projectsError).toBeNull();
     const _refreshOfferProjects: Commands["refresh_offer_projects"]["args"] =
       undefined;
+    const _untrackRepo: Commands["untrack_repo"]["args"] = {
+      path: "/Users/me/Music/science Project",
+    };
+    const _relocateRepo: Commands["relocate_repo"]["args"] = {
+      oldPath: "/Volumes/Gone/other Project",
+      newPath: "/Volumes/SSD/other Project",
+    };
+    const _listHubProjects: Commands["list_hub_projects"]["args"] = undefined;
+    const _bindRepo: Commands["bind_repo"]["args"] = {
+      path: "/Users/me/Music/science Project",
+      project: "Summer EP",
+    };
     void _refreshOfferProjects;
+    void _untrackRepo;
+    void _relocateRepo;
+    void _listHubProjects;
+    void _bindRepo;
+    expect(typeof fixture.repos[0]?.bound).toBe("boolean");
+    expect(fixture.repos[0]?.failedBind).toBeNull();
     expect(fixture.merge.step.current).toBe(1);
     expect(fixture.merge.step.total).toBe(2);
   });
@@ -200,6 +218,10 @@ describe("IPC snapshot contract & artUrl", () => {
   test("merge/rebase command contracts match expected argument and result shapes", () => {
     const _startMerge: Commands["start_merge"]["args"] = { branch: "alt-mix" };
     const _startRebase: Commands["start_rebase"]["args"] = { branch: "main" };
+    const _openConflict: Commands["open_merge_conflict"]["args"] = {
+      repo: "/Users/me/Music/science Project",
+    };
+    const _closeConflict: Commands["close_merge_conflict"]["args"] = undefined;
     const _pick: Commands["pick_merge_conflict"]["args"] = {
       key: "track:MidiTrack:2",
       pick: "ours",
@@ -208,10 +230,14 @@ describe("IPC snapshot contract & artUrl", () => {
     const _abort: Commands["abort_merge"]["args"] = undefined;
     void _startMerge;
     void _startRebase;
+    void _openConflict;
+    void _closeConflict;
     void _pick;
     void _continue;
     void _abort;
     expect(_pick.pick).toBe("ours");
+    expect(fixture.repos[0]?.pausedConflict?.total).toBe(1);
+    expect(fixture.repos[1]?.pausedConflict).toBeNull();
   });
 
   test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {

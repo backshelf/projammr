@@ -1,3 +1,4 @@
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import {
   cleanup,
   fireEvent,
@@ -5,7 +6,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import {
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_MAX_HEIGHT,
+  OVERLAY_MAX_WIDTH,
+} from "@workspace/ui/lib/overlay";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as React from "react";
 import {
   DropdownMenu,
@@ -17,6 +23,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
+import { ModalScopeProvider } from "../lib/modal-scope";
 import { MotionProvider } from "./motion-provider";
 
 afterEach(cleanup);
@@ -131,36 +138,95 @@ describe("DropdownMenu", () => {
     );
   });
 
-  it("clamps DropdownMenuContent and DropdownMenuSubContent width to calc(100vw - 1rem) with vertical scrolling", () => {
-    render(
-      <DropdownMenu open>
-        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Action</DropdownMenuItem>
-          <DropdownMenuSub open>
-            <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuItem>Nested action</DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        </DropdownMenuContent>
-      </DropdownMenu>,
-      { wrapper: MotionProvider }
+  it("clamps DropdownMenuContent and DropdownMenuSubContent bounds, defaults collisionPadding to 8, and sizes sub-triggers for coarse pointers", () => {
+    const positionerSpy = spyOn(
+      MenuPrimitive.Positioner as unknown as {
+        render: (
+          props: { collisionPadding?: unknown },
+          ref: unknown
+        ) => unknown;
+      },
+      "render"
+    );
+    try {
+      render(
+        <DropdownMenu open>
+          <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Action</DropdownMenuItem>
+            <DropdownMenuSub open>
+              <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem>Nested action</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+        { wrapper: MotionProvider }
+      );
+
+      const menuContent = document.body.querySelector<HTMLElement>(
+        '[data-slot="dropdown-menu-content"]'
+      )!;
+      const subTrigger = document.body.querySelector<HTMLElement>(
+        '[data-slot="dropdown-menu-sub-trigger"]'
+      )!;
+      const subContent = document.body.querySelector<HTMLElement>(
+        '[data-slot="dropdown-menu-sub-content"]'
+      )!;
+
+      expect(menuContent.className).toContain(OVERLAY_MAX_WIDTH);
+      expect(menuContent.className).toContain(OVERLAY_MAX_HEIGHT);
+      expect(menuContent.className).toContain("overflow-y-auto");
+
+      expect(subTrigger.className).toContain("min-h-7");
+      expect(subTrigger.className).toContain("coarse:min-h-11");
+
+      expect(subContent.className).toContain(OVERLAY_MAX_WIDTH);
+      expect(subContent.className).toContain(OVERLAY_MAX_HEIGHT);
+      expect(subContent.className).toContain("overflow-y-auto");
+
+      expect(positionerSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const call of positionerSpy.mock.calls) {
+        expect(call[0]?.collisionPadding).toBe(OVERLAY_COLLISION_PADDING);
+      }
+    } finally {
+      positionerSpy.mockRestore();
+    }
+  });
+
+  it("pushes modal scope while open, releases on close and unmount, and respects modalScope={false}", () => {
+    const release = mock();
+    const push = mock(() => release);
+
+    const renderMenu = (open: boolean, modalScope?: boolean) => (
+      <MotionProvider>
+        <ModalScopeProvider push={push}>
+          <DropdownMenu open={open}>
+            <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+            <DropdownMenuContent modalScope={modalScope}>
+              <DropdownMenuItem>Action</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ModalScopeProvider>
+      </MotionProvider>
     );
 
-    const menuContent = document.body.querySelector<HTMLElement>(
-      '[data-slot="dropdown-menu-content"]'
-    )!;
-    const subContent = document.body.querySelector<HTMLElement>(
-      '[data-slot="dropdown-menu-sub-content"]'
-    )!;
+    const { rerender, unmount } = render(renderMenu(false));
+    expect(push).not.toHaveBeenCalled();
 
-    expect(menuContent.className).toContain("max-w-[calc(100vw-1rem)]");
-    expect(menuContent.className).toContain("max-h-(--available-height)");
-    expect(menuContent.className).toContain("overflow-y-auto");
+    rerender(renderMenu(true));
+    expect(push).toHaveBeenCalledTimes(1);
 
-    expect(subContent.className).toContain("max-w-[calc(100vw-1rem)]");
-    expect(subContent.className).toContain("max-h-(--available-height)");
-    expect(subContent.className).toContain("overflow-y-auto");
+    rerender(renderMenu(false));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    rerender(renderMenu(true, false));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderMenu(true));
+    expect(push).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });
