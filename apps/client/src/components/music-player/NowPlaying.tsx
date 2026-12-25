@@ -446,6 +446,9 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
  * percentage readout on the left, labelled mode pills (`Comments`, `Lab`,
  * `Up next`, `vN`) and playback overflow on the right.
  */
+/** A pill's word, dropped on a phone on its side: there the row has to fit one line to stay on the screen. */
+const PILL_WORD = "short:hidden";
+
 function SecondaryRow({
   current,
   audios,
@@ -509,7 +512,7 @@ function SecondaryRow({
               <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
             )}
             <Message aria-hidden />
-            <span>Comments</span>
+            <span className={PILL_WORD}>Comments</span>
             {commentCount > 0 && (
               <span className={"text-art tabular-nums"}>{commentCount}</span>
             )}
@@ -527,7 +530,7 @@ function SecondaryRow({
             <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
           )}
           <Sliders aria-hidden />
-          <span>Lab</span>
+          <span className={PILL_WORD}>Lab</span>
         </button>
 
         <button
@@ -541,7 +544,7 @@ function SecondaryRow({
             <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
           )}
           <Playlist aria-hidden />
-          <span>Up next</span>
+          <span className={PILL_WORD}>Up next</span>
           {upcoming.length > 0 && (
             <span className={"text-ink-faint tabular-nums"}>
               {upcoming.length}

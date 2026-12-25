@@ -44,14 +44,14 @@ export function TodayReadout({
 }) {
   if (empty) {
     return (
-      <p className="text-body text-ink-soft">
+      <p className="pt-4 text-body text-ink-soft">
         Ready for your first session or audio version
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col gap-3", !hasSaves && "pt-4")}>
       {hasSaves && (
         <WeekStrip
           projectId={projectId}

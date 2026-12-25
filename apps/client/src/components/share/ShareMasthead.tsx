@@ -182,7 +182,7 @@ export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
             <div className="min-w-0 flex-1">
               <m.div
                 {...eyebrowArrival}
-                className={cn(EYEBROW, "flex flex-wrap items-center gap-1.5")}
+                className={cn(EYEBROW, "flex items-baseline gap-1.5")}
               >
                 <span aria-hidden="true" className="text-art">
                   +

@@ -37,7 +37,11 @@ export function CenteredPageShell({
       <div>
         <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>{title}</h1>
         {body && (
-          <p className={cn("max-w-[34ch] text-body text-ink-soft", "mt-2")}>
+          <p
+            className={
+              "mx-auto mt-2 max-w-[34ch] text-body text-balance text-ink-soft"
+            }
+          >
             {body}
           </p>
         )}
