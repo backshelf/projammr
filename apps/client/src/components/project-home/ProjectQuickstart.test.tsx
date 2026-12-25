@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { Machine } from "@workspace/api/api";
 import type { ComponentProps } from "react";
@@ -21,8 +21,14 @@ mock.module("@/components/audio-import/AudioImport", () => ({
   ),
 }));
 
-const { isProjectEmpty, ProjectQuickstart } =
-  await import("./ProjectQuickstart");
+let wanted = true;
+const write = mock(async (_patch: Record<string, unknown>) => ({}));
+mock.module("@/lib/settings/provider", () => ({
+  useSetting: () => wanted,
+  useUserSettingsWrite: () => write,
+}));
+
+const { ProjectQuickstart } = await import("./ProjectQuickstart");
 
 const makeMachine = (over: Partial<Machine> = {}): Machine => ({
   id: "machine-1",
@@ -39,57 +45,98 @@ const makeMachine = (over: Partial<Machine> = {}): Machine => ({
   ...over,
 });
 
+const NOTHING = { hasAudio: false, hasSaves: false, hasCompany: false };
+
+const show = (over: Partial<ComponentProps<typeof ProjectQuickstart>> = {}) =>
+  render(
+    <ProjectQuickstart
+      projectId={5}
+      canEdit
+      canInvite
+      empty
+      setup={NOTHING}
+      machines={[]}
+      {...over}
+    />
+  );
+
 afterEach(() => {
   cleanup();
+  wanted = true;
+  write.mockClear();
 });
 
 describe("ProjectQuickstart", () => {
-  it("renders Connect dit, Upload first audio version, and Invite collaborators for an editor with no paired machines", () => {
-    render(<ProjectQuickstart projectId={5} canEdit={true} machines={[]} />);
+  it("offers an editor audio, dit and inviting people, each with its way in", () => {
+    show();
 
     expect(screen.getByRole("heading", { name: "GET STARTED" })).toBeTruthy();
-
-    const connectLink = screen.getByRole("link", { name: "Connect dit" });
-    expect(connectLink.getAttribute("href")).toBe("/device");
-
     expect(screen.getByRole("button", { name: "Upload audio" })).toBeTruthy();
-
-    const membersLink = screen.getByRole("link", { name: "Manage members" });
-    expect(membersLink.getAttribute("href")).toBe(
-      "/settings/project/5/members"
-    );
+    expect(
+      screen.getByRole("link", { name: "Connect dit" }).getAttribute("href")
+    ).toBe("/device");
+    expect(
+      screen.getByRole("link", { name: "Invite" }).getAttribute("href")
+    ).toBe("/settings/project/5/members");
   });
 
-  it("shows the paired machine status linking to /settings/devices when a machine is paired", () => {
-    render(
-      <ProjectQuickstart
-        projectId={5}
-        canEdit={true}
-        machines={[
-          makeMachine({ id: "m-offline", name: "Tour Laptop", online: false }),
-          makeMachine({ id: "m-online", name: "Studio Mac", online: true }),
-        ]}
-      />
+  it("keeps the steps left and ticks the ones done", () => {
+    show({ empty: false, setup: { ...NOTHING, hasAudio: true } });
+
+    expect(screen.getByText("Audio uploaded").textContent).toBe(
+      "Done: Audio uploaded"
     );
+    expect(screen.queryByRole("button", { name: "Upload audio" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Connect dit" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Invite" })).toBeTruthy();
+  });
+
+  it("does not call a project connected because the account has a machine", () => {
+    show({
+      machines: [
+        makeMachine({ id: "m-offline", name: "Tour Laptop", online: false }),
+        makeMachine({ id: "m-online", name: "Studio Mac", online: true }),
+      ],
+    });
 
     expect(
-      screen.getByRole("heading", {
-        name: "dit connected · Studio Mac (+1 more)",
-      })
+      screen.getByRole("heading", { name: "Track this project's Ableton sets" })
     ).toBeTruthy();
     expect(
-      screen.getByText(
-        /Watch an Ableton Live folder in dit on Studio Mac so saves and diffs appear automatically\./
-      )
+      screen.getByText(/dit is on Studio Mac, but nothing in this project/)
     ).toBeTruthy();
-
-    const devicesLink = screen.getByRole("link", { name: "Manage devices" });
-    expect(devicesLink.getAttribute("href")).toBe("/settings/devices");
+    expect(screen.queryByText(/dit connected/)).toBeNull();
     expect(screen.queryByRole("link", { name: "Connect dit" })).toBeNull();
   });
 
+  it("leaves inviting out for a role that may not", () => {
+    show({ canInvite: false });
+
+    expect(screen.queryByRole("link", { name: "Invite" })).toBeNull();
+  });
+
+  it("can be hidden once the project has work in it, and not before", () => {
+    const { unmount } = show();
+    expect(screen.queryByRole("button", { name: /^Hide/ })).toBeNull();
+    unmount();
+
+    show({ empty: false });
+    fireEvent.click(screen.getByRole("button", { name: /^Hide/ }));
+    expect(write).toHaveBeenCalledWith({ "pages.getStarted": false });
+  });
+
+  it("stays away once hidden, except on an empty project", () => {
+    wanted = false;
+    const { container, unmount } = show({ empty: false });
+    expect(container.innerHTML).toBe("");
+    unmount();
+
+    show({ empty: true });
+    expect(screen.getByRole("heading", { name: "GET STARTED" })).toBeTruthy();
+  });
+
   it("renders plain read-only empty copy with no edit actions for viewers", () => {
-    render(<ProjectQuickstart projectId={5} canEdit={false} machines={[]} />);
+    show({ canEdit: false, canInvite: false });
 
     expect(
       screen.getByText("No tracks or sessions in this project yet")
@@ -97,51 +144,5 @@ describe("ProjectQuickstart", () => {
     expect(screen.queryByRole("heading", { name: "GET STARTED" })).toBeNull();
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
-  });
-});
-
-describe("isProjectEmpty", () => {
-  const emptyCounts = {
-    collections: [],
-    counts: {
-      activeTracks: 0,
-      archivedTracks: 0,
-      archivedCollections: 0,
-      activeSessions: 0,
-    },
-  };
-
-  it("returns true when collections, live tracks, archived tracks, and sessions are all zero", () => {
-    expect(isProjectEmpty(emptyCounts)).toBe(true);
-  });
-
-  it("returns false as soon as a collection, track, archived track, or session exists", () => {
-    expect(isProjectEmpty({ ...emptyCounts, collections: [{ id: 1 }] })).toBe(
-      false
-    );
-    expect(
-      isProjectEmpty({
-        ...emptyCounts,
-        counts: { ...emptyCounts.counts, activeTracks: 1 },
-      })
-    ).toBe(false);
-    expect(
-      isProjectEmpty({
-        ...emptyCounts,
-        counts: { ...emptyCounts.counts, archivedTracks: 1 },
-      })
-    ).toBe(false);
-    expect(
-      isProjectEmpty({
-        ...emptyCounts,
-        counts: { ...emptyCounts.counts, activeSessions: 1 },
-      })
-    ).toBe(false);
-  });
-
-  it("returns false when any count query returns an ActionError", () => {
-    const err = { error: "Failed to fetch" };
-    expect(isProjectEmpty({ ...emptyCounts, collections: err })).toBe(false);
-    expect(isProjectEmpty({ ...emptyCounts, counts: err })).toBe(false);
   });
 });

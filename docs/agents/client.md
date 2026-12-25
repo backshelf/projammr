@@ -590,7 +590,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   tables, summaries) either awaited in `<Suspense>`-wrapped async subcomponents or handed to client components
   that `use()` them. The project page starts `getProjectToday` (`GET /api/projects/{id}/today`) once and hands
   the one promise to `TodayReadout` (a client component that `use()`s it under its own `Suspense`, beside an
-  always-mounted `WeekStrip`), `NewSection` and `QuietSection` (async RSCs, each in `Suspense fallback={null}`);
+  `WeekStrip` that mounts once the project has had a save), `NewSection` and `QuietSection` (async RSCs, each in `Suspense fallback={null}`);
   `RecentActivitySection` reads its own eight rows and `JobsSection` reads the jobs stream.
   `CommentSection`, `ActivityFeed`, `SharingRail`, `PluginInventory` are async RSCs behind `Suspense`.
   Page anatomy: DESIGN.md Layout, Entity page anatomy (`CANVAS` grid → `Masthead className={MASTHEAD_AREA}` + `BODY` + `RightSideBlur`).
@@ -1259,7 +1259,7 @@ gesture constraints and stays on `navigator.clipboard` directly.
 `BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
-collection page's hero `PlayAffordance` sits there), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
+collection page's hero `PlayAffordance` sits there, or Upload audio while `playableTrackCount` is 0), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
 on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of
 blocks is transparent to it),
@@ -3256,8 +3256,12 @@ longest clause when it repeats `current`; filters on its own params `wc/wl/wd/wd
 caption `{n} days in the last 3 months · last save {when}` via `streaks().since`). Both ledes phrase the last
 save through `@workspace/ui/lib/day-label` `lastSaveLabel(since)` (`today`/`yesterday`/`{n} days ago`).
 
-**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): `TodayReadout.tsx` (client; the
-`WeekStrip` above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for renders, saves
+**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): `ProjectQuickstart.tsx` (client; the Get
+started steps: audio, dit, inviting people, from `getProjectSetup`; done steps keep a ticked line, the first one left
+leads, and the invite step needs `project-sharing.whoMayInvite`; `setup.ts` `stepsToShow` decides whether it is there:
+always on an empty project, otherwise until every step is done or the viewer hides it, which writes `pages.getStarted`),
+`AddTrackAction.tsx` (the add line's "+ Track" while the project has no tracks), `TodayReadout.tsx` (client; the
+`WeekStrip`, once the project has had a save, above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for renders, saves
 and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` +
 `week-strip.ts` (`weekStripCaption`; the trailing seven days as a strip, fetched in the viewer's zone), `NewSection.tsx` (async RSC: collapses repeated renders for the same track via `render-groups.ts` `groupTodayRenders` into one `RenderRow` carrying the newest playable and version range label, then hands the saves through `saveEntries` into
 `NewSaves.tsx`, a client leaf that folds raw DAW saves behind a `"N DAW saves across M sets"` collapsible wrapping `SaveTimeline` in `useFormat()`'s zone against the server
