@@ -21,7 +21,10 @@ import {
   type PlayerSlot,
   type SourceSlot,
 } from "@/lib/dsp/processor-protocol";
+import { LabUnavailable } from "@/lib/dsp/lab-error";
 import { loadProcessor } from "@/lib/dsp/processor-module";
+
+export { LabUnavailable };
 
 const MIB = 1024 * 1024;
 
@@ -31,17 +34,6 @@ const MIB = 1024 * 1024;
  * sooner than a desktop.
  */
 const labSizeCap = (coarse: boolean) => (coarse ? 80 : 300) * MIB;
-
-/** Why the Lab cannot play a source; `reason` is written for the listener. */
-export class LabUnavailable extends Error {
-  constructor(
-    readonly reason: string,
-    readonly retryable = false
-  ) {
-    super(reason);
-    this.name = "LabUnavailable";
-  }
-}
 
 /** Where the playhead is, from both sides of a hand-over. */
 export type Handover = { position: number; playing: boolean };

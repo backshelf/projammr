@@ -26,7 +26,6 @@ import type {
   GetTrack,
   MachinePresence,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -204,6 +203,7 @@ const SESSION_DETAIL: GetSession = {
       status: "present",
       held: true,
       object: "obj-1",
+      otherSessions: 2,
     },
   ],
   saveCount: 3,
@@ -325,15 +325,6 @@ const MOCK_REPOS: Repo[] = [
   } as unknown as Repo,
 ];
 
-const MOCK_SAMPLES: SampleUsage[] = [
-  {
-    path: "/Samples/kick.wav",
-    kind: "project",
-    sessionsCount: 1,
-    trackIds: [10],
-  } as unknown as SampleUsage,
-];
-
 const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
 const getSessionMock = mock<() => Promise<GetSession | ActionError>>(
@@ -347,7 +338,6 @@ const getSessionPresenceMock = mock<() => Promise<MachinePresence[]>>(
 );
 const getSessionSavesMock = mock(async () => mockSaves);
 const getSessionCommitsMock = mock(async () => MOCK_COMMITS);
-const getProjectSamplesMock = mock(async () => MOCK_SAMPLES);
 const getSessionDeepDiffMock = mock<
   (
     sessionId: number,
@@ -415,7 +405,6 @@ mock.module("@/lib/client-api", () => ({
   clientGetSessionPresence: getSessionPresenceMock,
   clientGetSessionSaves: getSessionSavesMock,
   clientGetSessionCommits: getSessionCommitsMock,
-  clientGetProjectSamples: getProjectSamplesMock,
   clientGetSessionDiff: getSessionDiffMock,
   getSessionDeepDiff: getSessionDeepDiffMock,
 }));
@@ -518,7 +507,6 @@ afterEach(() => {
   getSessionPresenceMock.mockClear();
   getSessionSavesMock.mockClear();
   getSessionCommitsMock.mockClear();
-  getProjectSamplesMock.mockClear();
   getSessionDiffMock.mockClear();
   getSessionDeepDiffMock.mockClear();
   buildCommitsSpy.mockClear();
@@ -544,7 +532,6 @@ describe("TrackStudioDrawer", () => {
     expect(getSessionPresenceMock).not.toHaveBeenCalled();
     expect(getSessionSavesMock).not.toHaveBeenCalled();
     expect(getSessionCommitsMock).not.toHaveBeenCalled();
-    expect(getProjectSamplesMock).not.toHaveBeenCalled();
   });
 
   it("toggles Track Studio with the w command outside editable inputs without triggering router.replace", async () => {
@@ -765,14 +752,16 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("lazy-loads project samples on Gear & Samples tab", async () => {
+  it("renders embedded per-sample reuse counts on Gear & Samples tab without fetching project samples", async () => {
     renderDrawer({ search: "studio=gear&session=812" });
 
     await waitFor(() => {
-      expect(getProjectSamplesMock).toHaveBeenCalledWith(5);
+      expect(screen.getByText("Serum 2")).toBeTruthy();
     });
-    expect(screen.getByText("Serum 2")).toBeTruthy();
     expect(screen.getByText("1 built-in device")).toBeTruthy();
+    expect(screen.getByText("kick.wav")).toBeTruthy();
+    expect(screen.getByText(/in 2 other sets/)).toBeTruthy();
+    expect("clientGetProjectSamples" in clientApi).toBe(false);
   });
 
   it("gates editing actions for viewers while keeping standalone navigation", async () => {
@@ -2002,34 +1991,6 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("renders inline ReadErrorState for Gear samples failure while keeping Plugins visible and retries on Try again", async () => {
-    getProjectSamplesMock
-      .mockImplementationOnce(async () => {
-        throw new Error("Samples timeout");
-      })
-      .mockImplementationOnce(async () => MOCK_SAMPLES);
-
-    try {
-      renderDrawer({ search: "studio=gear&session=812" });
-
-      await waitFor(() => {
-        expect(screen.getByText("Couldn't load project samples.")).toBeTruthy();
-      });
-      // Plugins & Devices stay visible.
-      expect(screen.getByText("Serum 2")).toBeTruthy();
-
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-      await waitFor(() => {
-        expect(screen.queryByText("Couldn't load project samples.")).toBeNull();
-      });
-      expect(getProjectSamplesMock).toHaveBeenCalledTimes(2);
-      expect(getSessionMock).toHaveBeenCalledTimes(1);
-    } finally {
-      getProjectSamplesMock.mockImplementation(async () => MOCK_SAMPLES);
-    }
-  });
-
   it("renders inline ReadErrorState for all-branch commits failure on multi-branch History while keeping commit log visible", async () => {
     const multiBranches: SessionBranch[] = [
       {
@@ -2096,7 +2057,7 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("does not cache failed History or Gear reads so switching away and returning automatically retries", async () => {
+  it("does not cache failed History reads so switching away and returning automatically retries", async () => {
     getSessionSavesMock
       .mockImplementationOnce(
         async () =>
@@ -2106,15 +2067,6 @@ describe("TrackStudioDrawer", () => {
           }) as unknown as SessionSave[]
       )
       .mockImplementation(async () => mockSaves);
-    getProjectSamplesMock
-      .mockImplementationOnce(
-        async () =>
-          ({
-            error: "Samples transient error",
-            status: 503,
-          }) as unknown as SampleUsage[]
-      )
-      .mockImplementation(async () => MOCK_SAMPLES);
 
     try {
       const { rerender } = renderDrawer({
@@ -2160,59 +2112,8 @@ describe("TrackStudioDrawer", () => {
         expect(screen.getByText("added strings")).toBeTruthy();
       });
       expect(screen.queryByText("Couldn't load session history.")).toBeNull();
-
-      // Open Gear tab -> fails first time.
-      currentSearch = "studio=gear&session=812";
-      await act(async () => {
-        rerender(
-          <TrackStudioDrawer
-            projectId={5}
-            trackId={10}
-            trackTitle="Nightfall"
-            studio={STUDIO_PROP}
-            canEdit={true}
-            viewerId="u1"
-          />
-        );
-      });
-      await waitFor(() => {
-        expect(screen.getByText("Couldn't load project samples.")).toBeTruthy();
-      });
-
-      // Switch to Overview, then back to Gear -> automatically retries Gear!
-      currentSearch = "studio=overview&session=812";
-      await act(async () => {
-        rerender(
-          <TrackStudioDrawer
-            projectId={5}
-            trackId={10}
-            trackTitle="Nightfall"
-            studio={STUDIO_PROP}
-            canEdit={true}
-            viewerId="u1"
-          />
-        );
-      });
-      currentSearch = "studio=gear&session=812";
-      await act(async () => {
-        rerender(
-          <TrackStudioDrawer
-            projectId={5}
-            trackId={10}
-            trackTitle="Nightfall"
-            studio={STUDIO_PROP}
-            canEdit={true}
-            viewerId="u1"
-          />
-        );
-      });
-      await waitFor(() => {
-        expect(screen.queryByText("Couldn't load project samples.")).toBeNull();
-      });
-      expect(getProjectSamplesMock).toHaveBeenCalledTimes(2);
     } finally {
       getSessionSavesMock.mockImplementation(async () => mockSaves);
-      getProjectSamplesMock.mockImplementation(async () => MOCK_SAMPLES);
     }
   });
 });

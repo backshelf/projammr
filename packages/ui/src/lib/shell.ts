@@ -69,7 +69,7 @@ export const PAGE_WIDE = [
  *  the surface behind it along too. `scroll-pb` clears both the dock and the
  *  soft keyboard so caret reveal and `#id` scrolling never land behind them. */
 export const SCROLL =
-  "h-full overflow-y-auto overscroll-y-contain scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]";
+  "h-full overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]";
 
 /** A hover-revealed affordance, gated to pointers that can actually hover:
  *  on a touchscreen the control stays visible instead of hiding behind an

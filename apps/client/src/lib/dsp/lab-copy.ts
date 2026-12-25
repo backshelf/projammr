@@ -2,7 +2,7 @@ import { convertOutcome } from "@/components/uploads/convert-outcome";
 import { FALLBACK_POLL_MS } from "@/components/jobs/jobs-poll";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetJob } from "@/lib/client-api";
-import { LabUnavailable } from "@/lib/dsp/lab-engine";
+import { LabUnavailable } from "@/lib/dsp/lab-error";
 import { mediaProxyUrl } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 

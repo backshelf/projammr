@@ -308,4 +308,77 @@ describe("BulkActionsBar phone sheet", () => {
     });
     expect(onSetField).toHaveBeenCalledWith("cf_1", "b2");
   });
+
+  it("refuses an invalid value with an alert inside the phone sheet without submitting", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fields = [customField(2, "Energy", "number")];
+    const onSetField = mock();
+    renderBar({ fields, onSetField });
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+    fireEvent.change(screen.getByLabelText("Energy"), {
+      target: { value: "loud" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+
+    expect(onSetField).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+  });
+});
+
+describe("BulkActionsBar Set field… fallback", () => {
+  it("falls back to the first field and remounts DraftInput when the selected field is removed", async () => {
+    const energy = customField(2, "Energy", "number");
+    const mood = customField(1, "Mood", "select", [
+      { id: "a1", label: "Dark" },
+      { id: "b2", label: "Mellow" },
+    ]);
+    const onSetField = mock();
+    const { rerender } = renderBar({ fields: [energy, mood], onSetField });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Field" }));
+    });
+    await act(async () => {
+      const item = screen.getByRole("option", { name: "Mood" });
+      fireEvent.pointerDown(item);
+      fireEvent.click(item);
+    });
+
+    // Remove the currently selected "Mood" field so the form falls back to "Energy".
+    rerender(
+      <BulkActionsBar
+        {...BASE_PROPS}
+        fields={[energy]}
+        onSetField={onSetField}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value: "6" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+    expect(onSetField).toHaveBeenCalledWith("cf_2", 6);
+  });
 });

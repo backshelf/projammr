@@ -239,7 +239,7 @@ function ChosenBlock({
   return (
     <>
       <ChosenHead name={chosen.name} path={chosen.folder}>
-        <div className="flex w-52 shrink-0 flex-col gap-1">
+        <div className="flex w-full flex-col gap-1 sm:w-52 sm:shrink-0">
           <span id={projectLabelId} className={cn(LABEL, "text-ink-soft")}>
             Goes into
           </span>

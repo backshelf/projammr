@@ -7,6 +7,7 @@ import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
+import { NativeSelect } from "@workspace/ui/components/native-select";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 import type { Activity, CustomField } from "@workspace/api/api";
@@ -309,14 +310,14 @@ export function ActivityList({
     <div className="flex flex-col gap-3">
       {categories.length > 1 && (
         <div className="flex items-center gap-2">
-          <select
+          <NativeSelect
             value={activeFilter}
             onChange={(event) => {
               setFilter(event.target.value as ActivityFilter);
               setVisibleCount(pageSize);
             }}
             aria-label="Filter activity"
-            className="h-7 rounded-(--radius) border border-rule bg-paper px-2 text-micro text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
+            className="h-7 px-2 text-micro"
           >
             <option value="all">All activity ({rows.length})</option>
             {categories.map((category) => (
@@ -324,7 +325,7 @@ export function ActivityList({
                 {FILTER_LABELS[category]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       )}
       <Chronology>

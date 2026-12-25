@@ -82,6 +82,8 @@ function QueueRow({
   } = useSortable({ id: qIndex });
   const title = trackLabel(track);
 
+  const isFull = size === "full";
+
   return (
     <m.div
       ref={setNodeRef}
@@ -98,9 +100,12 @@ function QueueRow({
       }
       data-dragging={isDragging || undefined}
       data-cursor={isCursor || undefined}
-      className={
-        "relative flex items-center gap-1 px-2 py-1 motion-reveal after:pointer-events-none after:absolute after:inset-0 after:border after:border-art after:opacity-0 after:motion-reveal hover:bg-ink/4 data-cursor:after:opacity-100 data-dragging:opacity-70"
-      }
+      className={cn(
+        "relative motion-reveal after:pointer-events-none after:absolute after:inset-0 after:border after:border-art after:opacity-0 after:motion-reveal hover:bg-ink/4 data-cursor:after:opacity-100 data-dragging:opacity-70",
+        isFull
+          ? "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 border-b border-rule/60 px-1.5 py-1.5 last:border-b-0 sm:flex sm:gap-1 sm:border-b-0 sm:px-2 sm:py-1"
+          : "flex items-center gap-1 px-2 py-1"
+      )}
     >
       <span
         {...attributes}
@@ -109,6 +114,7 @@ function QueueRow({
         suppressHydrationWarning
         className={cn(
           "shrink-0 cursor-grab touch-none text-ink-soft hover:text-ink",
+          isFull && "col-start-1 row-start-1",
           GRIP[size]
         )}
       >
@@ -120,12 +126,20 @@ function QueueRow({
         canMoveDown={canMoveDown}
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
-        size={size === "full" ? "touch" : "default"}
+        size={isFull ? "touch" : "default"}
+        className={
+          isFull
+            ? "col-span-2 col-start-2 row-start-2 justify-self-start"
+            : undefined
+        }
       />
       <button
         type={"button"}
         onClick={onJump}
-        className={"min-w-0 flex-1 text-left"}
+        className={cn(
+          "min-w-0 flex-1 text-left",
+          isFull && "col-start-2 row-start-1"
+        )}
       >
         <p className={"truncate text-small font-medium"}>
           {title}
@@ -139,11 +153,12 @@ function QueueRow({
           </p>
         )}
       </button>
-      {size === "full" ? (
+      {isFull ? (
         <IconButton
           size={"touch"}
           aria-label={"Remove from queue"}
           onClick={onRemove}
+          className={"col-start-3 row-start-1"}
         >
           <X />
         </IconButton>

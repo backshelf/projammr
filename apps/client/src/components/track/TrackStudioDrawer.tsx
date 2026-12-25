@@ -52,7 +52,6 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
 import { onInvalidated } from "@/lib/mutation";
 import {
-  clientGetProjectSamples,
   clientGetSession,
   clientGetSessionBranches,
   clientGetSessionCommits,
@@ -84,7 +83,6 @@ import type {
   GetTrack,
   MachinePresence,
   Repo,
-  SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
@@ -295,10 +293,6 @@ export function TrackStudioDrawer({
   >({ status: "idle" });
   const loadedAllBranchCommitsForRef = useRef<number | null>(null);
   const [allBranchCommitsRetrySeq, setAllBranchCommitsRetrySeq] = useState(0);
-  const [gearSamplesFetch, setGearSamplesFetch] = useState<
-    KeyedFetchState<number, SampleUsage[]>
-  >({ status: "idle" });
-  const [gearRetrySeq, setGearRetrySeq] = useState(0);
   const loadedOverviewRef = useRef<{
     sessionId: number;
     branch: string;
@@ -307,7 +301,6 @@ export function TrackStudioDrawer({
     sessionId: number;
     branch: string;
   } | null>(null);
-  const [loadedGearFor, setLoadedGearFor] = useState<number | null>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -587,11 +580,6 @@ export function TrackStudioDrawer({
     setAllBranchCommitsRetrySeq((seq) => seq + 1);
   }, [activeSessionId]);
 
-  const retryLoadGear = useCallback(() => {
-    setGearSamplesFetch({ status: "loading", key: projectId });
-    setGearRetrySeq((seq) => seq + 1);
-  }, [projectId]);
-
   const needFullHistory = activeTab === "history";
   const overviewSavesLimit = requestedBranch?.trim() ? OVERVIEW_SAVES_LIMIT : 8;
 
@@ -742,43 +730,6 @@ export function TrackStudioDrawer({
       cancelled = true;
     };
   }, [needAllBranches, activeSessionId, allBranchCommitsRetrySeq]);
-
-  // Lazy load project samples when Gear & Samples tab opens.
-  useEffect(() => {
-    if (
-      !open ||
-      activeTab !== "gear" ||
-      activeSessionId == null ||
-      loadedGearFor === projectId
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void clientGetProjectSamples(projectId)
-      .then((res) => {
-        if (cancelled) return;
-        if (isActionError(res)) {
-          setGearSamplesFetch({ status: "error", key: projectId });
-          return;
-        }
-        setGearSamplesFetch({ status: "ok", key: projectId, data: res });
-        setLoadedGearFor(projectId);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setGearSamplesFetch({ status: "error", key: projectId });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    open,
-    activeTab,
-    activeSessionId,
-    projectId,
-    loadedGearFor,
-    gearRetrySeq,
-  ]);
 
   const currentHref = useMemo(() => {
     const qs = new URLSearchParams(searchParams.toString());
@@ -1004,15 +955,6 @@ export function TrackStudioDrawer({
     activeSessionId != null &&
     !historyReady &&
     !historyLoadError;
-  const projectSamples =
-    gearSamplesFetch.status === "ok" && gearSamplesFetch.key === projectId
-      ? gearSamplesFetch.data
-      : undefined;
-  const gearLoadError =
-    open &&
-    activeTab === "gear" &&
-    gearSamplesFetch.status === "error" &&
-    gearSamplesFetch.key === projectId;
   const dawDisplayName =
     session?.dawName ??
     session?.daw ??
@@ -1933,21 +1875,11 @@ export function TrackStudioDrawer({
                         )}
                       </section>
 
-                      {gearLoadError && (
-                        <ReadErrorState
-                          variant="compact"
-                          title="Couldn't load project samples."
-                          detail="Your samples are safe. Retry when your connection stabilizes."
-                          onRetry={retryLoadGear}
-                        />
-                      )}
-
                       {(dawCanReport(session, "samplePaths") ||
                         session.repoId != null) &&
                         (session.samples?.length ?? 0) > 0 && (
                           <SessionSamples
                             session={session}
-                            usage={projectSamples}
                             defaults={shell.inventoryDefaults.samples}
                           />
                         )}

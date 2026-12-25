@@ -1,11 +1,14 @@
 import { HTTPException } from "hono/http-exception";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { db, type Tx } from "../../db/index.js";
+import { ActivityCollector } from "../../db/queries/activity.js";
 import {
   assertStatusUsable,
   type MemberRole,
 } from "../../db/queries/authorization.js";
 import {
+  bulkReplaceEntityLabels,
+  bulkReplaceEntityLabelsByEntity,
   bulkSetEntityLabels,
   createLabel,
   deleteLabel,
@@ -139,7 +142,7 @@ async function ensureProjectLabelIds(
   namesToCreate: readonly string[],
   actorId: string,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<Map<string, number>> {
   const existing = await getLabelsInProject(projectId, tx);
   const byName = new Map(existing.map((l) => [l.name, l.id]));
@@ -185,7 +188,7 @@ async function applyLabelPatch(
   patch: LabelPatch,
   actorId: string,
   tx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<number> {
   if (entityIds.length === 0 || !hasLabelPatch(patch)) return 0;
 
@@ -215,29 +218,15 @@ async function applyLabelPatch(
       return 1;
     }
 
-    const beforeMap = await getEntityLabelsBatch(target, entityIds, tx);
-    const targetIdSet = new Set(targetIds);
-    let updated = 0;
-    for (const id of entityIds) {
-      const before = beforeMap.get(id) ?? [];
-      if (
-        before.length === targetIdSet.size &&
-        before.every((l) => targetIdSet.has(l.id))
-      ) {
-        continue;
-      }
-      await setEntityLabels(
-        projectId,
-        target,
-        id,
-        { labelIds: targetIds },
-        actorId,
-        tx,
-        afterCommit
-      );
-      updated++;
-    }
-    return updated;
+    return bulkReplaceEntityLabels(
+      projectId,
+      target,
+      entityIds,
+      targetIds,
+      actorId,
+      tx,
+      afterCommit
+    );
   }
 
   const addNames = patch.addLabels ?? [];
@@ -675,7 +664,7 @@ const batchUpdateTracksTool = defineTool({
       })
     );
 
-    const afterCommit: (() => Promise<void>)[] = [];
+    const afterCommit = new ActivityCollector();
     await db.transaction(async (tx) => {
       for (const item of prepared) {
         if (Object.keys(item.resolved).length > 0) {
@@ -686,18 +675,8 @@ const batchUpdateTracksTool = defineTool({
             item.id,
             item.resolved,
             tx,
-            afterCommit
-          );
-        }
-        if (hasLabelPatch(item.labelPatch)) {
-          await applyLabelPatch(
-            gate.projectId,
-            "track",
-            [item.id],
-            item.labelPatch,
-            actor.id,
-            tx,
-            afterCommit
+            afterCommit,
+            { skipAssertWritable: true }
           );
         }
         if (item.notes !== undefined) {
@@ -714,11 +693,94 @@ const batchUpdateTracksTool = defineTool({
           await writeLyrics(actor, item.id, item.lyrics, tx, afterCommit);
         }
       }
+
+      const labelItems = prepared.filter((item) =>
+        hasLabelPatch(item.labelPatch)
+      );
+      if (labelItems.length > 0) {
+        const namesToCreate: string[] = [];
+        for (const item of labelItems) {
+          if (item.labelPatch.labels) {
+            namesToCreate.push(...item.labelPatch.labels);
+          }
+          if (item.labelPatch.addLabels) {
+            namesToCreate.push(...item.labelPatch.addLabels);
+          }
+        }
+        const byName = await ensureProjectLabelIds(
+          gate.projectId,
+          namesToCreate,
+          actor.id,
+          tx,
+          afterCommit
+        );
+        const beforeLabels = await getEntityLabelsBatch(
+          "track",
+          labelItems.map((item) => item.id),
+          tx
+        );
+
+        const replaceTargets = new Map<number, number[]>();
+        const deltaGroups = new Map<
+          string,
+          { add: number[]; remove: number[]; entityIds: number[] }
+        >();
+
+        for (const item of labelItems) {
+          if (item.labelPatch.labels !== undefined) {
+            const targetIds = [...new Set(item.labelPatch.labels)]
+              .map((n) => byName.get(n))
+              .filter((id): id is number => id !== undefined);
+            replaceTargets.set(item.id, targetIds);
+          } else {
+            const addIds = [...new Set(item.labelPatch.addLabels ?? [])]
+              .map((n) => byName.get(n))
+              .filter((id): id is number => id !== undefined)
+              .sort((a, b) => a - b);
+            const removeIds = [...new Set(item.labelPatch.removeLabels ?? [])]
+              .map((n) => byName.get(n))
+              .filter((id): id is number => id !== undefined)
+              .sort((a, b) => a - b);
+            if (addIds.length === 0 && removeIds.length === 0) continue;
+            const key = `${addIds.join(",")}|${removeIds.join(",")}`;
+            const group = deltaGroups.get(key) ?? {
+              add: addIds,
+              remove: removeIds,
+              entityIds: [],
+            };
+            group.entityIds.push(item.id);
+            deltaGroups.set(key, group);
+          }
+        }
+
+        if (replaceTargets.size > 0) {
+          await bulkReplaceEntityLabelsByEntity(
+            gate.projectId,
+            "track",
+            replaceTargets,
+            actor.id,
+            tx,
+            afterCommit,
+            beforeLabels
+          );
+        }
+
+        for (const group of deltaGroups.values()) {
+          await bulkSetEntityLabels(
+            gate.projectId,
+            "track",
+            group.entityIds,
+            { add: group.add, remove: group.remove },
+            actor.id,
+            tx,
+            afterCommit,
+            beforeLabels
+          );
+        }
+      }
     });
 
-    for (const record of afterCommit) {
-      await record();
-    }
+    await afterCommit.flush();
 
     return { updated: prepared.length, trackIds };
   },

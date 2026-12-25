@@ -26,6 +26,8 @@ export type Binding<Id extends string = string> = {
   yieldsToCount?: boolean;
   /** Fires even while a text field has focus. Rare: Escape, `mod+Enter`. */
   allowInInput?: boolean;
+  /** Runs again on a held key's auto-repeat; falls back to the keymap's `repeat` option. */
+  allowRepeat?: boolean;
 };
 
 /** A command id to the combos that replace its declared keys; `[]` unbinds it. */

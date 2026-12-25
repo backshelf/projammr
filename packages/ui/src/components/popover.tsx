@@ -1,6 +1,7 @@
 "use client";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import {
   composeRender,
@@ -68,6 +69,7 @@ function PopoverContent({
   alignOffset,
   collisionPadding = 8,
   anchor,
+  modalScope = true,
   ...props
 }: Omit<PopoverPrimitive.Popup.Props, "className" | "render"> &
   Pick<
@@ -78,8 +80,16 @@ function PopoverContent({
     | "alignOffset"
     | "collisionPadding"
     | "anchor"
-  > & { className?: string }) {
+  > & {
+    className?: string;
+    /**
+     * Set false to skip pushing the modal command scope, for non-modal popovers
+     * that intentionally leave background shortcuts active beneath them.
+     */
+    modalScope?: boolean;
+  }) {
   const { open, onExitComplete } = useOverlayPresence("PopoverContent");
+  useModalScope(modalScope && open);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (

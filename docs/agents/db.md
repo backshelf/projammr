@@ -996,6 +996,7 @@ preceding and 1 preceding) < batchSize`) cuts the walk at the row that brings th
   `samplesForSessions(sessionIds, executor = db)` → `Map<sessionId, SessionSample[]>` in position order, no query
   for `[]`; pass the transaction as `executor` to read rows it has not committed;
   `heldSampleObjects(sessionId, repoId)` → path → object id for the newest-save references whose object the repo holds (the detail's `held` and `object`);
+  `otherSessionCountsForSamples(projectId, sessionId, paths)` → path → count of other sessions in `projectId` referencing each path (chunked under `bindParamLimit() - 2`, using `session_sample_project_path`, zero queries for `[]`; feeds the detail's `otherSessions`);
   `getProjectSamples(projectId)` → `SampleUsage[]` (`sampleUsageSchema`: one row per path, `sessions` =
   distinct sessions, `sessionIds` ascending, `missing` = any row `missing`, `kind` from the most recently saved
   session; most sessions first, then path); `getSessionsBySample(projectId, path)` → `SampleSession[]`
