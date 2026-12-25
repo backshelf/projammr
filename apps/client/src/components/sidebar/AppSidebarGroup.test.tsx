@@ -14,6 +14,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
+import { notifyInvalidated } from "@/lib/mutation";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
@@ -364,6 +365,26 @@ describe("AppSidebarGroup", () => {
         screen.getByText("2 missing").closest("a")?.getAttribute("href")
       ).toBe("/project/7/samples?show=missing&library=1");
     });
+  });
+
+  it("reloads only the notes when a note is written, without a route refresh", async () => {
+    setViewportWidth(1280);
+    let note = SAMPLE_NOTE;
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({ "/api/notes": () => okResponse([note]) })
+    );
+    renderSidebarGroup(7);
+    await screen.findByText("Verse 1");
+
+    note = { ...SAMPLE_NOTE, title: "Halogen" };
+    browserApiGet.mockClear();
+    await act(async () => notifyInvalidated("notes"));
+
+    expect(screen.getByText("Halogen")).toBeTruthy();
+    expect(browserApiGet.mock.calls.map(([path]) => path)).toEqual([
+      "/api/notes",
+    ]);
+    expect(routerRefresh).not.toHaveBeenCalled();
   });
 
   it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {

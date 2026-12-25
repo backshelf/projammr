@@ -80,6 +80,10 @@ import {
 } from "../../db/queries/saves.js";
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import {
+  versionedAssets,
+  versionedAssetSchema,
+} from "../../db/queries/track-audios.js";
+import {
   assetSchema,
   attachedAssetSchema,
   attachmentsWithUploadedBy,
@@ -507,6 +511,8 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
   history: sessionHistorySchema,
   /** True when the session's track is archived; false for a session with no track. */
   archived: z.boolean(),
+  /** The files that are versions of the session's track, so an attachment can say which one it is. */
+  trackVersions: z.array(versionedAssetSchema),
 });
 
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
@@ -566,15 +572,23 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
 
   if (!result) throw new HTTPException(404);
 
-  const [openOn, labels, artwork, samples, history, currentBranchName] =
-    await Promise.all([
-      openOnFor(sessionId),
-      getEntityLabels("session", sessionId),
-      artworkForSession(result),
-      samplesWithHeld(sessionId, result.projectId, result.repoId),
-      getSessionHistory(sessionId),
-      activeBranchName(result.currentBranchId),
-    ]);
+  const [
+    openOn,
+    labels,
+    artwork,
+    samples,
+    history,
+    currentBranchName,
+    trackVersions,
+  ] = await Promise.all([
+    openOnFor(sessionId),
+    getEntityLabels("session", sessionId),
+    artworkForSession(result),
+    samplesWithHeld(sessionId, result.projectId, result.repoId),
+    getSessionHistory(sessionId),
+    activeBranchName(result.currentBranchId),
+    result.trackId === null ? [] : versionedAssets(result.trackId),
+  ]);
 
   const { repo, ...session } = result;
   return {
@@ -588,6 +602,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
     saveCount: history.saves,
     history,
     archived: result.track?.archivedAt != null,
+    trackVersions,
   };
 }
 

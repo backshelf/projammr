@@ -35,6 +35,7 @@ export function LinkPickerDialog<T extends { id: number }>({
   renderRow,
   placeholder,
   emptyLabel,
+  linkedChip,
   link,
   linkedLabel,
 }: {
@@ -52,6 +53,7 @@ export function LinkPickerDialog<T extends { id: number }>({
   renderRow: (item: T) => ReactNode;
   placeholder: string;
   emptyLabel: string;
+  linkedChip?: string;
   /** Persists the link. Its failure is reported and the dialog stays open. */
   link: (item: T) => Promise<unknown | ActionError>;
   linkedLabel: (item: T) => string;
@@ -74,6 +76,7 @@ export function LinkPickerDialog<T extends { id: number }>({
             renderRow={renderRow}
             placeholder={placeholder}
             emptyLabel={emptyLabel}
+            linkedChip={linkedChip}
             onPick={async (item) => {
               const result = await link(item);
               if (isActionError(result)) {

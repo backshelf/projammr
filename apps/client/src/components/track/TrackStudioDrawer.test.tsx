@@ -715,7 +715,9 @@ describe("TrackStudioDrawer", () => {
       {
         saveId: 90,
         sessionId: 812,
+        sessionName: "Coast Road.als",
         savedAt: "2026-09-14T10:00:00.000Z",
+        newer: null,
         commit: {
           id: 41,
           message: "added strings",

@@ -169,13 +169,18 @@ describe("EntityList defaultViewTarget", () => {
       query: { view: "list" },
       searchParams: { view: "list" },
     });
+    // The page sits in the audio import that takes files dropped on it.
     const pageHead = (
       tree.props as {
-        children: Array<{
-          props?: { action?: { props?: { className?: string } } };
-        }>;
+        children: {
+          props: {
+            children: Array<{
+              props?: { action?: { props?: { className?: string } } };
+            }>;
+          };
+        };
       }
-    ).children[0];
+    ).children.props.children[0];
     const actionClassName = pageHead?.props?.action?.props?.className ?? "";
     expect(actionClassName.split(/\s+/)).toContain("flex-wrap");
   });

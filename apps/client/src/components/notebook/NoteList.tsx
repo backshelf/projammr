@@ -11,6 +11,7 @@ import { useNotebook } from "@/components/notebook/NotebookShell";
 import { Highlight, Searched } from "@/components/search/Highlight";
 import { useDebouncedRead } from "@/hooks/use-debounced-read";
 import { searchNoteLines } from "@/lib/notes-client";
+import { holdKeyboard } from "@/lib/hold-keyboard";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -190,7 +191,9 @@ export function NoteList() {
 function NewNoteButton() {
   return (
     <Button variant={"ghost"} size={"sm"} asChild>
-      <AppLink href={NEW_NOTE_HREF}>New</AppLink>
+      <AppLink href={NEW_NOTE_HREF} onClick={holdKeyboard}>
+        New
+      </AppLink>
     </Button>
   );
 }

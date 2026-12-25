@@ -339,6 +339,32 @@ describe("sessions", () => {
   });
 });
 
+describe("session detail", () => {
+  it("names the attached files that are versions of its track", async () => {
+    requireProject();
+    const trackId = await mkTrack("Session Versions Track");
+    const session = await mkSession({ trackId });
+    const bounce = await uploadAsset("session-bounce.wav");
+    const loose = await uploadAsset("session-stem.wav");
+    for (const { id } of [bounce, loose]) {
+      await request("owner", `/sessions/${session.id}/attachments`, {
+        method: "POST",
+        body: JSON.stringify({ assetId: id }),
+      });
+    }
+    await request("owner", `/tracks/${trackId}/audios`, {
+      method: "POST",
+      body: JSON.stringify({ assetIds: [bounce.id] }),
+    });
+
+    const detail = await (
+      await request("viewer", `/sessions/${session.id}`)
+    ).json();
+    expect(detail.attachments).toHaveLength(2);
+    expect(detail.trackVersions).toEqual([{ assetId: bounce.id, version: 1 }]);
+  });
+});
+
 describe("sessions list: archived tracks and saves", () => {
   type Row = {
     id: number;

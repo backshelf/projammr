@@ -16,47 +16,54 @@ One version is the **primary**: the one people hear first.
 
 <Steps>
 
-1. Open the track. With no versions yet, the masthead shows **Add a track audio**. Once there are some, open the
-   version menu and choose **Manage track audios…**.
+1. Open the track and select **New version** beside the waveform, or press <kbd>A</kbd>. On a track with no audio
+   yet, use the dashed box that says "Drop the first version here, or choose a file".
 
-2. The "Track audios" window lists every audio file on the track and its sessions. Drop a bounce onto it, or
-   click to browse.
-
-3. Tick each file that is a version of this track, and select **Save** (it counts them, as in "Save 2
-   versions").
+2. Pick a bounce. It uploads and becomes the next version straight away; there is nothing to save. Pick several
+   and they are numbered in the order the files were made.
 
 </Steps>
+
+The page moves to the new version when it arrives, unless you are listening to an older one or have the comments
+open. Then a message offers to take you there.
+
+You can also drop a bounce anywhere on the track's page. When you drop several audio files at once, or drop one on
+the track's **Attachments**, Projammr asks whether they are bounces of the whole track or stems and references to
+keep as attachments.
 
 Projammr takes WAV, MP3, AIFF, FLAC, M4A, AAC and OGG files, up to your instance's upload limit per file (128 MB
 unless whoever runs it has changed it).
 
-An audio file already attached to the track or one of its sessions can become a version too: choose **Add as track
-audio** from the attachment.
+An audio file already attached to the track or one of its sets can become a version too: choose **Add as version**
+from the attachment, or beside the file in **Manage versions…**.
 
 <Aside>
-  If you run [dit](/docs/dit/) on your studio computer, you do not have to upload
-  bounces by hand: dit detects new audio exports from Ableton Live, previews
-  them inline and offers a **New bounce** card that uploads straight into the
-  track as a version linked to the save it was bounced from. See [Bounces and
-  renders](/docs/dit/renders-and-bounces/).
+  If you run [dit](/docs/dit/) on your studio computer, you do not have to
+  upload bounces by hand: dit detects new audio exports from Ableton Live,
+  previews them inline and offers a **New bounce** card that uploads straight
+  into the track as a version linked to the save it was bounced from. See
+  [Bounces and renders](/docs/dit/renders-and-bounces/).
 </Aside>
 
 ### How versions are numbered
 
-Versions are numbered in the order the files were made, using each file's own creation date (or the upload date,
-when the file does not carry one). Add an older bounce later and it slots in where it belongs: the versions after
-it move up a number.
+Each new version takes the next number, and keeps it for good. Removing v2 leaves v1 and v3 as they were, and no
+later version is ever called v2, so "I like v3" always means the same bounce.
 
-### Taking a file off, and deleting it
+### Labels and notes
 
-In "Track audios", untick a file and save to stop it being a version. The file stays in the project, and you can
-tick it again later.
+A version can carry a short label ("Vocal up") and a note about what changed. Choose **Label and note…** from the
+version's menu, or **Add a note** in the message that appears when it is added. Only people in the project see
+them; share links never do.
 
-<Aside type="caution">
-  The bin button in "Track audios" is different: it deletes the file itself,
-  straight away, without asking. Untick a file if you only want it to stop being
-  a version.
-</Aside>
+### Removing a version, and deleting its file
+
+Open the version menu and choose **Manage versions…**. It lists the versions newest first, then the other audio
+files on the track and its sets. Each has its own menu:
+
+- **Remove version…** stops the file being a version. The comments left on it are deleted, so Projammr first tells
+  you which version it is and how many comments go. The file stays with the track's attachments.
+- **Delete file…** deletes the file itself as well, wherever it is attached.
 
 ## Choosing the version you hear
 
@@ -65,7 +72,8 @@ tick it again later.
   alt="The version menu open on a track with three bounces, the primary marked with a star"
 />
 
-The version menu in the track's masthead lists every version with its number and file name.
+The version menu under the track's waveform lists every version with its number, file name, date, and its label
+and note when it has them.
 
 - **Pick a version** to load it into the page: its waveform, comments and measurements.
 - **The star** beside a version makes it the primary: "Make v2 the primary version". The primary shows "· Primary"
@@ -84,7 +92,11 @@ new to hear. Both versions stay.
 
 Projammr measures every new version in the background. While it works, the loudness beside the version reads
 "measuring…", and the jobs tray in the sidebar shows "Analysing audio" with the file's name and its progress. The
-page fills in on its own when it finishes.
+page fills in on its own when it finishes. If automatic analysis is turned off for the project, or it failed, the
+version reads "Not analysed" with an **Analyse now** button.
+
+A version bounced from an Ableton set in [dit](/docs/dit/) names the set it came from. Once the set has moved on,
+the page also says how many commits it has gained since the bounce, with a link to what changed.
 
 Each version gets:
 
@@ -99,10 +111,12 @@ See [Loudness, spectrum and measurements](/docs/guide/loudness-and-spectrum/) fo
 
 ### Key and BPM
 
-A track's **Key** and **BPM** in its rail come from its main session, as your DAW reported them. When the session
-has none (or the track has no main session), the rail shows what Projammr detected in the primary version instead,
-in faint type marked "detected", with a "?" when the detection is unsure. When the track has a main session,
-**Adopt** writes the detected value to it, and from then on it is the track's own.
+A track's **Key** and **BPM** are in its rail. Select either to set it yourself. What you set always wins. Clear
+it, and the track goes back to what its main set says, and with no set, to what Projammr heard in the primary
+version, in faint type marked "detected", with a "?" when the detection is unsure. **Adopt** makes the detected
+value the track's own.
+
+The tracks table shows the same values, detected ones in faint type, and can sort and filter by both.
 
 ## Downloading
 

@@ -10,7 +10,6 @@ import type {
   Styles,
 } from "@blocknote/core";
 import type { Command } from "prosemirror-state";
-import { SuggestionMenu } from "@blocknote/core/extensions";
 import { useEditorFocus, useEditorState } from "@blocknote/react";
 import {
   Undo as UndoIcon,
@@ -33,6 +32,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { LyricsPrefixes } from "./lyrics/context";
+import { openLookup } from "./lyrics/open-lookup";
 
 function isBlockEmpty<
   B extends BlockSchema,
@@ -199,14 +199,6 @@ export function EditorAccessoryBar<
     editor.focus();
   };
 
-  const openLookup = (prefix: string) => {
-    editor.focus();
-    editor.getExtension(SuggestionMenu)?.openSuggestionMenu(prefix, {
-      deleteTriggerCharacter: true,
-      ignoreQueryLength: true,
-    });
-  };
-
   const undo = () => {
     editor.undo();
     editor.focus();
@@ -252,13 +244,13 @@ export function EditorAccessoryBar<
         {rhymePrefix !== null && (
           <AccessoryTextButton
             label="Rhymes"
-            onClick={() => openLookup(rhymePrefix)}
+            onClick={() => openLookup(editor, rhymePrefix)}
           />
         )}
         {synonymPrefix !== null && (
           <AccessoryTextButton
             label="Synonyms"
-            onClick={() => openLookup(synonymPrefix)}
+            onClick={() => openLookup(editor, synonymPrefix)}
           />
         )}
         {hasChecklist && (

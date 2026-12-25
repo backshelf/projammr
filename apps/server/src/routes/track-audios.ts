@@ -3,6 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
 import {
+  editTrackAudio,
+  editTrackAudioSchema,
   enqueueAudioAnalysis,
   getTrackAudioDiff,
   getTrackAudioMeasure,
@@ -26,6 +28,7 @@ import {
   params,
   respond,
   respondMessage,
+  validator,
 } from "../lib/http.js";
 
 const { describe, describeRaw } = describer("Audio versions");
@@ -86,10 +89,30 @@ app.delete(
   }
 );
 
+app.patch(
+  "/:id",
+  describe(
+    "Set a version's label and note. A field left out keeps its value; null or blank clears it.",
+    { schema: messageSchema, description: "Version updated" },
+    400,
+    404
+  ),
+  idParam(),
+  validator("json", editTrackAudioSchema),
+  async (c) => {
+    const row = await editTrackAudio(
+      c.req.valid("param").id,
+      c.req.valid("json")
+    );
+    if (!row) throw new HTTPException(404);
+    return respondMessage(c, "Version updated");
+  }
+);
+
 app.delete(
   "/:id",
   describeRaw(
-    "Unlink a track audio and resequence the track's versions",
+    "Remove a version from its track. The file stays, attached to the track; the version's comments are deleted. The other versions keep their numbers, and the removed number is not given out again.",
     { status: 204, description: "Track audio unlinked" },
     400,
     404

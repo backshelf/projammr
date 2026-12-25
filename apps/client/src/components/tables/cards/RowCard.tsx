@@ -96,7 +96,7 @@ function Identity({ row }: { row: RowCardModel }) {
         <span className="truncate text-body font-medium text-ink">
           <Highlight>{row.title}</Highlight>
         </span>
-        {row.matchedIn ? <MatchNote where={row.matchedIn} /> : null}
+        {row.matchNote ? <MatchNote>{row.matchNote}</MatchNote> : null}
         {row.flag ? (
           <StatusChip flag colour="var(--ink-soft)" className="flex-none">
             {row.flag}

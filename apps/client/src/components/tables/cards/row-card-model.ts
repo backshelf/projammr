@@ -40,8 +40,8 @@ export type RowCardModel = {
   href: string;
   title: string;
   subtitle?: string;
-  /** Where the row matched the search, when nothing on the card shows it. */
-  matchedIn?: string | null;
+  /** What `hiddenMatch` says when nothing on the card shows the match. */
+  matchNote?: string | null;
   image?: string | null;
   /** A mark beside the title for a boolean the row wears, such as "Main". */
   flag?: string;

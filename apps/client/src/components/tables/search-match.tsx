@@ -22,29 +22,36 @@ export type SearchedField = {
 };
 
 /**
- * Where a row matched when the reader cannot see it: "notes", "ISRC". Each
- * searched word is looked for among the shown fields first, then the hidden
- * ones the row carries. A word in none of them matched the notes, the one
- * searched field a listing leaves out. `null` when every word is on show.
+ * What to say of a row whose match the reader cannot see. A hidden field is
+ * named only when the row carries it with a searched word in it: "in ISRC". A
+ * word in no field the row carries is most likely in the notes, which a
+ * listing leaves out, but a row renamed since the search looks the same, so
+ * that is only "match not shown", and nothing when `allSearched` is false:
+ * the word may then be in a column on show that `fields` does not list.
  */
 export function hiddenMatch(
   query: string,
   fields: readonly SearchedField[],
-  isShown: (field: SearchedField) => boolean
+  isShown: (field: SearchedField) => boolean,
+  allSearched: boolean
 ): string | null {
   const labels = new Set<string>();
+  let unplaced = false;
   for (const word of tokenizeSearch(query)) {
     const holding = fields.filter(({ text }) =>
       text?.toLowerCase().includes(word)
     );
     if (holding.some(isShown)) continue;
-    labels.add(holding[0]?.label ?? "notes");
+    if (holding[0]) labels.add(holding[0].label);
+    else unplaced = true;
   }
-  return labels.size > 0 ? [...labels].join(", ") : null;
+  if (labels.size > 0) return `in ${[...labels].join(", ")}`;
+  return unplaced && allSearched ? "match not shown" : null;
 }
 
 type MatchContext = {
   query: string;
+  allSearched: boolean;
   fieldsOf: (row: RowData) => readonly SearchedField[];
   columnShown: (column: string) => boolean;
 };
@@ -55,18 +62,22 @@ const MatchContext = createContext<MatchContext | null>(null);
  * Has a table's cells mark the searched words and its rows say where a match
  * they do not show is. `query` is what the reader has typed; the rows of a
  * server-read table answer it a moment later, so their notes keep to the query
- * that was typed when `rows` last changed.
+ * that was typed when `rows` last changed. `serverRead` is whether the server
+ * did the matching, over `fieldsOf` and the notes; a table filtered in the
+ * browser matches on any of its columns.
  */
 export function TableSearchMatches<TData extends RowData>({
   query,
   rows,
   fieldsOf,
+  serverRead,
   columnVisibility,
   children,
 }: {
   query: string;
   rows: readonly TData[];
   fieldsOf: ((row: TData) => readonly SearchedField[]) | undefined;
+  serverRead: boolean;
   columnVisibility: Readonly<Record<string, boolean>>;
   children: ReactNode;
 }) {
@@ -79,11 +90,12 @@ export function TableSearchMatches<TData extends RowData>({
       fieldsOf && answeredQuery.trim()
         ? {
             query: answeredQuery,
+            allSearched: serverRead,
             fieldsOf: (row) => fieldsOf(row as TData),
             columnShown: (column) => columnVisibility[column] !== false,
           }
         : null,
-    [fieldsOf, answeredQuery, columnVisibility]
+    [fieldsOf, answeredQuery, serverRead, columnVisibility]
   );
 
   return (
@@ -100,7 +112,8 @@ export function useHiddenMatch(row: RowData): string | null {
   return hiddenMatch(
     match.query,
     match.fieldsOf(row),
-    ({ column }) => column !== undefined && match.columnShown(column)
+    ({ column }) => column !== undefined && match.columnShown(column),
+    match.allSearched
   );
 }
 
@@ -116,13 +129,14 @@ export function useCardHiddenMatch(): (
       hiddenMatch(
         match.query,
         match.fieldsOf(row),
-        ({ text }) => text != null && shown.includes(text)
+        ({ text }) => text != null && shown.includes(text),
+        match.allSearched
       ),
     [match]
   );
 }
 
-/** The quiet "in notes" beside a title. */
-export function MatchNote({ where }: { where: string }) {
-  return <span className="shrink-0 text-micro text-ink-soft">in {where}</span>;
+/** The quiet "in ISRC" beside a title. */
+export function MatchNote({ children }: { children: string }) {
+  return <span className="shrink-0 text-micro text-ink-soft">{children}</span>;
 }

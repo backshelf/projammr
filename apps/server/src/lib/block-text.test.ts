@@ -51,6 +51,21 @@ describe("blockLines and noteSummaryText", () => {
       ])
     ).toEqual({ title: "Verse one", preview: "the preview line" });
 
+    // A lyric's opening section name is not what it is called.
+    expect(
+      noteSummaryText([
+        { type: "section", content: [{ type: "text", text: "Verse 1" }] },
+        paragraph("Halogen in the hallway"),
+        paragraph("[Chorus]"),
+        paragraph("Burn it down"),
+      ])
+    ).toEqual({ title: "Halogen in the hallway", preview: "Burn it down" });
+    expect(
+      noteSummaryText([
+        { type: "section", content: [{ type: "text", text: "Verse 1" }] },
+      ])
+    ).toEqual({ title: "Verse 1", preview: "" });
+
     expect(noteSummaryText([])).toEqual({ title: "", preview: "" });
 
     const long = "a".repeat(500);

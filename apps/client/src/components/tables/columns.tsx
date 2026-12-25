@@ -115,12 +115,12 @@ function MatchedTitle({
   row: RowData;
   children: ReactNode;
 }) {
-  const where = useHiddenMatch(row);
-  if (!where) return children;
+  const note = useHiddenMatch(row);
+  if (!note) return children;
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className="min-w-0">{children}</span>
-      <MatchNote where={where} />
+      <MatchNote>{note}</MatchNote>
     </span>
   );
 }

@@ -398,8 +398,8 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   };
   /**
    * The fields the table's search reads that a row carries, so a row can say
-   * where it matched when no column on show does. The notes are never among
-   * them: a listing leaves them out, and a word found nowhere else is in them.
+   * where it matched when no column on show does. The notes, which the server
+   * searches too, are left out: a listing does not carry them.
    */
   searchedFields?: (row: TData) => readonly SearchedField[];
   rowActions?: {

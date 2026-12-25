@@ -25,7 +25,28 @@ const session = (fields: Partial<MusicSession> = {}): MusicSession => ({
 
 const NO_KEY = { key: null, keyTonic: null, keyScale: null };
 
+/** A track nobody gave a key or a tempo. */
+const bare = { rootNote: null, scale: null, tempo: null };
+
 describe("deriveTrackMusicMeta", () => {
+  it("takes what a person gave the track over its main session, a key as one value", () => {
+    const main = session({
+      main: true,
+      rootNote: "A",
+      scale: "Dorian",
+      tempo: "174",
+    });
+    expect(
+      deriveTrackMusicMeta({ ...bare, rootNote: "C", tempo: "87" }, [main])
+    ).toEqual({ key: "C", keyTonic: "C", keyScale: null, bpm: "87" });
+    expect(deriveTrackMusicMeta({ ...bare, tempo: "87" }, [main])).toEqual({
+      key: "A Dorian",
+      keyTonic: "A",
+      keyScale: "Dorian",
+      bpm: "87",
+    });
+  });
+
   it("derives key and tempo solely from the main session, supporting partial halves and ignoring non-main sessions", () => {
     const other = session({ rootNote: "F", scale: "major", tempo: "90" });
     const main = session({
@@ -34,19 +55,24 @@ describe("deriveTrackMusicMeta", () => {
       scale: "minor",
       tempo: "174",
     });
-    expect(deriveTrackMusicMeta([other, main])).toEqual({
+    expect(deriveTrackMusicMeta(bare, [other, main])).toEqual({
       key: "A minor",
       keyTonic: "A",
       keyScale: "minor",
       bpm: "174",
     });
-    expect(deriveTrackMusicMeta([other])).toEqual({ ...NO_KEY, bpm: null });
-    expect(deriveTrackMusicMeta([])).toEqual({ ...NO_KEY, bpm: null });
+    expect(deriveTrackMusicMeta(bare, [other])).toEqual({
+      ...NO_KEY,
+      bpm: null,
+    });
+    expect(deriveTrackMusicMeta(bare, [])).toEqual({ ...NO_KEY, bpm: null });
     expect(
-      deriveTrackMusicMeta([session({ main: true, rootNote: "E#" })])
+      deriveTrackMusicMeta(bare, [session({ main: true, rootNote: "E#" })])
     ).toEqual({ key: "E#", keyTonic: "E#", keyScale: null, bpm: null });
     expect(
-      deriveTrackMusicMeta([session({ main: true, rootNote: "", scale: "" })])
+      deriveTrackMusicMeta(bare, [
+        session({ main: true, rootNote: "", scale: "" }),
+      ])
     ).toEqual({ ...NO_KEY, bpm: null });
   });
 });
@@ -188,6 +214,57 @@ describe("getTracksPage audit filters and flags", () => {
 
   const pageWith = (params: Record<string, unknown>) =>
     getTracksPage(suite.projectId, trackQuerySchema.parse(params));
+
+  it("lists, sorts, filters and counts by the key and tempo a track shows", async () => {
+    const typed = await suite.mkTrack("Typed");
+    await db
+      .update(tracks)
+      .set({ rootNote: "F#", scale: "Minor", tempo: "90" })
+      .where(eq(tracks.id, typed));
+    await suite.mkPrimaryAudioWithLoudness(typed, -10, undefined, {
+      bpm: 180,
+      musicalKey: "A major",
+    });
+    const fromSet = await suite.mkTrack("From its set");
+    await suite.mkSession({
+      trackId: fromSet,
+      main: true,
+      rootNote: "C",
+      scale: "Major",
+      tempo: "120",
+    });
+    const heard = await suite.mkTrack("Only detected");
+    await suite.mkPrimaryAudioWithLoudness(heard, -10, undefined, {
+      bpm: 140.2,
+      musicalKey: "F♯ minor",
+    });
+    const unknown = await suite.mkTrack("Unknown");
+
+    const page = await pageWith({ sort: "bpm.asc" });
+    expect(page.rows.map((r) => r.id)).toEqual([
+      typed,
+      fromSet,
+      heard,
+      unknown,
+    ]);
+    expect(page.rows[2]).toMatchObject({
+      key: null,
+      bpm: null,
+      detectedKey: "F♯ minor",
+      detectedBpm: 140.2,
+    });
+    expect(page.facets.key).toMatchObject({ "F# Minor": 2, "C Major": 1 });
+    expect((await pageWith({ sort: "key.asc" })).rows.map((r) => r.id)).toEqual(
+      [fromSet, typed, heard, unknown]
+    );
+
+    const ids = async (params: Record<string, unknown>) =>
+      (await pageWith({ sort: "bpm.asc", ...params })).rows.map((r) => r.id);
+    expect(await ids({ key: "F# Minor" })).toEqual([typed, heard]);
+    expect(await ids({ bpm: "100..150" })).toEqual([fromSet, heard]);
+    expect(await ids({ bpm: "..100" })).toEqual([typed]);
+    expect(await ids({ bpm: "quick.." })).toHaveLength(4);
+  });
 
   it("computes hasNotes/audioCount and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
     const empty = await suite.mkTrack("Empty");

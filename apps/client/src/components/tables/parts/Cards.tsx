@@ -87,7 +87,7 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
         flag: peekRow.flag,
         status: peekRow.status,
         priority: peekRow.priority,
-        matchedIn: hiddenMatch(original, [
+        matchNote: hiddenMatch(original, [
           peekRow.title,
           peekRow.subtitle,
           ...fields.map(({ value }) =>

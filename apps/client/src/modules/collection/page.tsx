@@ -14,6 +14,7 @@ import { getCollectionTotalStatus } from "@/actions/collections";
 import type { getStatuses } from "@/actions/statuses";
 import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
+import { AudioImportProvider } from "@/components/audio-import/AudioImport";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PinButton } from "@/components/pins/PinButton";
@@ -194,348 +195,352 @@ export default async function CollectionPage({
     readinessPct < 100;
 
   return (
-    <ArtProvider
-      artwork={collection.artwork}
-      playing={{ kind: "collection", id: collectionId }}
-      className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
-    >
-      {(runtimePending || loudnessPending || spectrumPending) && (
-        <AudioAnalysisWatcher />
-      )}
-      <Masthead
-        className={MASTHEAD_AREA}
-        hasRail
-        cover={
-          <ImageUploader
-            kind={"collection"}
-            parentId={collectionId}
-            currentImage={collection.image}
-            fallbackImage={collection.artwork?.assetPath}
-            variant="sleeve"
-          />
-        }
-        collapsedStatus={
-          collection.status ? (
-            <StatusChip
-              colour={collection.status.colourHex}
-              percentage={collection.status.percentage}
-            >
-              {collection.status.name}
-            </StatusChip>
-          ) : undefined
-        }
-        crumbs={
-          <Breadcrumbs crumbs={createBreadcrumbs(project, { collection })} />
-        }
-        barcode={
-          collection.upc
-            ? { value: collection.upc, kind: "UPC" }
-            : {
-                value: `COL-${String(collection.id).padStart(4, "0")}`,
-                kind: "Catalogue",
-              }
-        }
-        eyebrow={
-          release ? (
-            <>
-              <span className="whitespace-nowrap">Collection&nbsp;·</span>{" "}
-              <span className={cn(releaseNotReady && "text-warn")}>
-                {release.label}
-              </span>
-            </>
-          ) : (
-            "Collection"
-          )
-        }
-        title={
-          <InlineTitleEditor
-            value={collection.title}
-            entityType="collection"
-            entityId={collectionId}
-            fieldName="title"
-          />
-        }
-        byline={
-          <>
-            <span>
-              {[
-                pluralizeCount(trackCount, "track"),
-                ...(runtimeLabel ? [runtimeLabel] : []),
-              ].join(" · ")}
-            </span>
-            <NowPlayingFlag
-              owner={{ kind: "collection", id: collectionId }}
-              projectId={projectId}
-            />
-            <PinButton
-              kind="collection"
-              id={collectionId}
-              title={collection.title}
-            />
-          </>
-        }
+    <AudioImportProvider projectId={projectId} collectionId={collectionId}>
+      <ArtProvider
+        artwork={collection.artwork}
+        playing={{ kind: "collection", id: collectionId }}
+        className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
       >
-        <div className={"mt-6"}>
-          <PlayAffordance
-            kind={"collection"}
-            id={collectionId}
-            title={collection.title}
-            hero
-          />
-        </div>
-      </Masthead>
-      <div className={BODY}>
-        <SectionFold>
-          <PageSections
-            order={shell.entityPageSections.collection}
-            sections={{
-              overview: (
-                <EmptySection
-                  label={"NOTES"}
-                  empty={isBlankStoredDocument(collection.notes)}
-                  add={canEdit ? "Notes" : undefined}
-                >
-                  <section className={"min-w-0"}>
-                    <Description
-                      entityType="collection"
-                      entityId={collection.id}
-                      fieldName="notes"
-                      text={
-                        collection.notes ? JSON.stringify(collection.notes) : ""
-                      }
-                      label="NOTES"
-                    />
-                  </section>
-                </EmptySection>
-              ),
-              tracks: (
-                <EmptySection
-                  label={"TRACKS"}
-                  empty={
-                    isActionError(totalStatus)
-                      ? false
-                      : totalStatus.trackCount === 0
-                  }
-                  add={canEdit ? "Track" : undefined}
-                >
-                  <section>
-                    <SectionHead
-                      action={
-                        <div className={"flex items-center gap-2"}>
-                          <ViewSwitcher current={view} />
-                          <AddTrackMenu
-                            projectId={projectId}
-                            collectionId={collectionId}
-                            statusesPromise={statusesPromise}
-                            customFields={trackCustomFields}
-                          />
-                        </div>
-                      }
-                    >
-                      TRACKS
-                    </SectionHead>
-                    <Suspense fallback={<TableSkeleton />}>
-                      <Arrive>
-                        {view === "board" || !tracksPagePromise ? (
-                          <CollectionTracksBoard
-                            projectId={projectId}
-                            collectionId={collectionId}
-                            statusesPromise={statusesPromise}
-                            query={query}
-                          />
-                        ) : (
-                          <CollectionTracksTable
-                            projectId={projectId}
-                            collectionId={collectionId}
-                            pagePromise={tracksPagePromise}
-                            statusesPromise={statusesPromise}
-                          />
-                        )}
-                      </Arrive>
-                    </Suspense>
-                  </section>
-                </EmptySection>
-              ),
-              attachments: (
-                <EmptySection
-                  label={"ATTACHMENTS"}
-                  empty={collection.attachments.length === 0}
-                  add={canEdit ? "Attachment" : undefined}
-                >
-                  <section>
-                    <SectionHead>ATTACHMENTS</SectionHead>
-                    <AttachmentList
-                      attachments={collection.attachments}
-                      attachTo={"collection"}
-                      parentId={collectionId}
-                    />
-                  </section>
-                </EmptySection>
-              ),
-              comments: (
-                <Suspense fallback={<CommentSectionFallback />}>
-                  <SafeStreamSection
-                    render={() =>
-                      CommentSection({
-                        entityType: "collection",
-                        entityId: collectionId,
-                      })
-                    }
-                  />
-                </Suspense>
-              ),
-              add: <AddLine label={"Add to this collection"} />,
-              activity: (
-                <Suspense fallback={<ActivityFeedFallback />}>
-                  <SafeStreamSection
-                    render={() =>
-                      ActivityFeed({
-                        projectId,
-                        entityType: "collection",
-                        entityId: collectionId,
-                      })
-                    }
-                  />
-                </Suspense>
-              ),
-            }}
-          />
-        </SectionFold>
-      </div>
-      <RightSideBlur
-        more={
-          <>
-            {loudness && (
-              <RailBlock>
-                <CollectionLoudness
-                  collectionId={collectionId}
-                  loudness={loudness}
-                  format={format}
-                />
-              </RailBlock>
-            )}
-            {spectrum && (
-              <RailBlock>
-                <CollectionSpectrum
-                  collectionId={collectionId}
-                  spectrum={spectrum}
-                />
-              </RailBlock>
-            )}
-            {tempo && (
-              <RailBlock>
-                <CollectionTempo tempo={tempo} format={format} />
-              </RailBlock>
-            )}
-            {keys.length > 0 && (
-              <RailBlock>
-                <CollectionKeys keys={keys} tempo={tempo} />
-              </RailBlock>
-            )}
-            <RailBlock>
-              <InlinePropertyEditor
-                label="UPC"
-                value={collection.upc || undefined}
-                type="text"
-                entityType="collection"
-                entityId={collectionId}
-                fieldName="upc"
-                placeholder="e.g. 123456789012"
-              />
-            </RailBlock>
-            <CustomFieldsBlock
-              fields={customFields}
-              values={collection.fields}
+        {(runtimePending || loudnessPending || spectrumPending) && (
+          <AudioAnalysisWatcher />
+        )}
+        <Masthead
+          className={MASTHEAD_AREA}
+          hasRail
+          cover={
+            <ImageUploader
+              kind={"collection"}
+              parentId={collectionId}
+              currentImage={collection.image}
+              fallbackImage={collection.artwork?.assetPath}
+              variant="sleeve"
+            />
+          }
+          collapsedStatus={
+            collection.status ? (
+              <StatusChip
+                colour={collection.status.colourHex}
+                percentage={collection.status.percentage}
+              >
+                {collection.status.name}
+              </StatusChip>
+            ) : undefined
+          }
+          crumbs={
+            <Breadcrumbs crumbs={createBreadcrumbs(project, { collection })} />
+          }
+          barcode={
+            collection.upc
+              ? { value: collection.upc, kind: "UPC" }
+              : {
+                  value: `COL-${String(collection.id).padStart(4, "0")}`,
+                  kind: "Catalogue",
+                }
+          }
+          eyebrow={
+            release ? (
+              <>
+                <span className="whitespace-nowrap">Collection&nbsp;·</span>{" "}
+                <span className={cn(releaseNotReady && "text-warn")}>
+                  {release.label}
+                </span>
+              </>
+            ) : (
+              "Collection"
+            )
+          }
+          title={
+            <InlineTitleEditor
+              value={collection.title}
               entityType="collection"
               entityId={collectionId}
-              format={format}
+              fieldName="title"
             />
-            <RailBlock grid>
-              <div>
-                <RailLabel>TRACKS</RailLabel>
-                <MetadataItem>{trackCount}</MetadataItem>
-              </div>
-              <div>
-                <RailLabel>RUNTIME</RailLabel>
-                <MetadataItem pending={runtimePending}>
-                  {runtimeLabel}
-                </MetadataItem>
-              </div>
-            </RailBlock>
-            <RailBlock rows>
-              <div>
-                <RailLabel>CREATED</RailLabel>
-                <MetadataItem>{format.dateTime(createdAtDate)}</MetadataItem>
-              </div>
-              <div>
-                <RailLabel>UPDATED</RailLabel>
-                <MetadataItem>{format.dateTime(updatedAtDate)}</MetadataItem>
-              </div>
-            </RailBlock>
-          </>
-        }
-      >
-        <RailIdentity
-          title={collection.title}
-          action={<RailCollapseButton />}
-          subtitle={[
-            pluralizeCount(trackCount, "track"),
-            ...(runtimeLabel ? [runtimeLabel] : []),
-          ].join(" · ")}
-        />
-        <RailBlock>
-          <RailLabel>STATUS</RailLabel>
-          <StatusDropdown
-            statuses={statusesPromise}
-            targetId={collectionId}
-            targetKind={"collection"}
-            className={"w-full"}
-            current={collection.status}
-            variant={"icon-title"}
-          />
-        </RailBlock>
-        {isActionError(totalStatus) || (
-          <RailBlock>
-            <CollectionProgress
-              value={totalStatus.totalStatus}
-              trackCount={totalStatus.trackCount}
-              completeCount={totalStatus.completeTrackCount}
-            />
-          </RailBlock>
-        )}
-        <RailBlock>
-          <InlinePropertyEditor
-            label="RELEASE DATE"
-            value={collection.releaseDate || undefined}
-            displayValue={
-              collection.releaseDate
-                ? format.date(collection.releaseDate)
-                : undefined
-            }
-            hint={release?.label}
-            type="date"
-            entityType="collection"
-            entityId={collectionId}
-            fieldName="releaseDate"
-          />
-        </RailBlock>
-        {canEdit && (
-          <RailBlock>
-            <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
-              <SafeStreamSection
-                fallback={<RailLabel>SHARING</RailLabel>}
-                render={() =>
-                  SharingRail({
-                    entityType: "collection",
-                    entityId: collectionId,
-                  })
-                }
+          }
+          byline={
+            <>
+              <span>
+                {[
+                  pluralizeCount(trackCount, "track"),
+                  ...(runtimeLabel ? [runtimeLabel] : []),
+                ].join(" · ")}
+              </span>
+              <NowPlayingFlag
+                owner={{ kind: "collection", id: collectionId }}
+                projectId={projectId}
               />
-            </Suspense>
+              <PinButton
+                kind="collection"
+                id={collectionId}
+                title={collection.title}
+              />
+            </>
+          }
+        >
+          <div className={"mt-6"}>
+            <PlayAffordance
+              kind={"collection"}
+              id={collectionId}
+              title={collection.title}
+              hero
+            />
+          </div>
+        </Masthead>
+        <div className={BODY}>
+          <SectionFold>
+            <PageSections
+              order={shell.entityPageSections.collection}
+              sections={{
+                overview: (
+                  <EmptySection
+                    label={"NOTES"}
+                    empty={isBlankStoredDocument(collection.notes)}
+                    add={canEdit ? "Notes" : undefined}
+                  >
+                    <section className={"min-w-0"}>
+                      <Description
+                        entityType="collection"
+                        entityId={collection.id}
+                        fieldName="notes"
+                        text={
+                          collection.notes
+                            ? JSON.stringify(collection.notes)
+                            : ""
+                        }
+                        label="NOTES"
+                      />
+                    </section>
+                  </EmptySection>
+                ),
+                tracks: (
+                  <EmptySection
+                    label={"TRACKS"}
+                    empty={
+                      isActionError(totalStatus)
+                        ? false
+                        : totalStatus.trackCount === 0
+                    }
+                    add={canEdit ? "Track" : undefined}
+                  >
+                    <section>
+                      <SectionHead
+                        action={
+                          <div className={"flex items-center gap-2"}>
+                            <ViewSwitcher current={view} />
+                            <AddTrackMenu
+                              projectId={projectId}
+                              collectionId={collectionId}
+                              statusesPromise={statusesPromise}
+                              customFields={trackCustomFields}
+                            />
+                          </div>
+                        }
+                      >
+                        TRACKS
+                      </SectionHead>
+                      <Suspense fallback={<TableSkeleton />}>
+                        <Arrive>
+                          {view === "board" || !tracksPagePromise ? (
+                            <CollectionTracksBoard
+                              projectId={projectId}
+                              collectionId={collectionId}
+                              statusesPromise={statusesPromise}
+                              query={query}
+                            />
+                          ) : (
+                            <CollectionTracksTable
+                              projectId={projectId}
+                              collectionId={collectionId}
+                              pagePromise={tracksPagePromise}
+                              statusesPromise={statusesPromise}
+                            />
+                          )}
+                        </Arrive>
+                      </Suspense>
+                    </section>
+                  </EmptySection>
+                ),
+                attachments: (
+                  <EmptySection
+                    label={"ATTACHMENTS"}
+                    empty={collection.attachments.length === 0}
+                    add={canEdit ? "Attachment" : undefined}
+                  >
+                    <section>
+                      <SectionHead>ATTACHMENTS</SectionHead>
+                      <AttachmentList
+                        attachments={collection.attachments}
+                        attachTo={"collection"}
+                        parentId={collectionId}
+                      />
+                    </section>
+                  </EmptySection>
+                ),
+                comments: (
+                  <Suspense fallback={<CommentSectionFallback />}>
+                    <SafeStreamSection
+                      render={() =>
+                        CommentSection({
+                          entityType: "collection",
+                          entityId: collectionId,
+                        })
+                      }
+                    />
+                  </Suspense>
+                ),
+                add: <AddLine label={"Add to this collection"} />,
+                activity: (
+                  <Suspense fallback={<ActivityFeedFallback />}>
+                    <SafeStreamSection
+                      render={() =>
+                        ActivityFeed({
+                          projectId,
+                          entityType: "collection",
+                          entityId: collectionId,
+                        })
+                      }
+                    />
+                  </Suspense>
+                ),
+              }}
+            />
+          </SectionFold>
+        </div>
+        <RightSideBlur
+          more={
+            <>
+              {loudness && (
+                <RailBlock>
+                  <CollectionLoudness
+                    collectionId={collectionId}
+                    loudness={loudness}
+                    format={format}
+                  />
+                </RailBlock>
+              )}
+              {spectrum && (
+                <RailBlock>
+                  <CollectionSpectrum
+                    collectionId={collectionId}
+                    spectrum={spectrum}
+                  />
+                </RailBlock>
+              )}
+              {tempo && (
+                <RailBlock>
+                  <CollectionTempo tempo={tempo} format={format} />
+                </RailBlock>
+              )}
+              {keys.length > 0 && (
+                <RailBlock>
+                  <CollectionKeys keys={keys} tempo={tempo} />
+                </RailBlock>
+              )}
+              <RailBlock>
+                <InlinePropertyEditor
+                  label="UPC"
+                  value={collection.upc || undefined}
+                  type="text"
+                  entityType="collection"
+                  entityId={collectionId}
+                  fieldName="upc"
+                  placeholder="e.g. 123456789012"
+                />
+              </RailBlock>
+              <CustomFieldsBlock
+                fields={customFields}
+                values={collection.fields}
+                entityType="collection"
+                entityId={collectionId}
+                format={format}
+              />
+              <RailBlock grid>
+                <div>
+                  <RailLabel>TRACKS</RailLabel>
+                  <MetadataItem>{trackCount}</MetadataItem>
+                </div>
+                <div>
+                  <RailLabel>RUNTIME</RailLabel>
+                  <MetadataItem pending={runtimePending}>
+                    {runtimeLabel}
+                  </MetadataItem>
+                </div>
+              </RailBlock>
+              <RailBlock rows>
+                <div>
+                  <RailLabel>CREATED</RailLabel>
+                  <MetadataItem>{format.dateTime(createdAtDate)}</MetadataItem>
+                </div>
+                <div>
+                  <RailLabel>UPDATED</RailLabel>
+                  <MetadataItem>{format.dateTime(updatedAtDate)}</MetadataItem>
+                </div>
+              </RailBlock>
+            </>
+          }
+        >
+          <RailIdentity
+            title={collection.title}
+            action={<RailCollapseButton />}
+            subtitle={[
+              pluralizeCount(trackCount, "track"),
+              ...(runtimeLabel ? [runtimeLabel] : []),
+            ].join(" · ")}
+          />
+          <RailBlock>
+            <RailLabel>STATUS</RailLabel>
+            <StatusDropdown
+              statuses={statusesPromise}
+              targetId={collectionId}
+              targetKind={"collection"}
+              className={"w-full"}
+              current={collection.status}
+              variant={"icon-title"}
+            />
           </RailBlock>
-        )}
-      </RightSideBlur>
-    </ArtProvider>
+          {isActionError(totalStatus) || (
+            <RailBlock>
+              <CollectionProgress
+                value={totalStatus.totalStatus}
+                trackCount={totalStatus.trackCount}
+                completeCount={totalStatus.completeTrackCount}
+              />
+            </RailBlock>
+          )}
+          <RailBlock>
+            <InlinePropertyEditor
+              label="RELEASE DATE"
+              value={collection.releaseDate || undefined}
+              displayValue={
+                collection.releaseDate
+                  ? format.date(collection.releaseDate)
+                  : undefined
+              }
+              hint={release?.label}
+              type="date"
+              entityType="collection"
+              entityId={collectionId}
+              fieldName="releaseDate"
+            />
+          </RailBlock>
+          {canEdit && (
+            <RailBlock>
+              <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
+                <SafeStreamSection
+                  fallback={<RailLabel>SHARING</RailLabel>}
+                  render={() =>
+                    SharingRail({
+                      entityType: "collection",
+                      entityId: collectionId,
+                    })
+                  }
+                />
+              </Suspense>
+            </RailBlock>
+          )}
+        </RightSideBlur>
+      </ArtProvider>
+    </AudioImportProvider>
   );
 }
 

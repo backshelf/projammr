@@ -79,6 +79,7 @@ import {
   priorityLevelColumns,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
+import { numberRangeWhere } from "../../db/queries/custom-field-types.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import { trackSaveStats } from "../../db/queries/saves.js";
 import {
@@ -192,7 +193,7 @@ const getTrackSchema = withFieldValues(
     relations: z.array(trackRelationEdgeSchema),
     labels: z.array(labelSchema),
     note: trackNoteSchema.nullable(),
-    /** Derived from the track's main session — see `deriveTrackMusicMeta`. */
+    /** The track's own, else its main session's — see `deriveTrackMusicMeta`. */
     key: z.string().nullable(),
     keyTonic: z.string().nullable(),
     keyScale: z.string().nullable(),
@@ -250,6 +251,10 @@ export const listTrackSchema = withFieldValues(
     keyTonic: z.string().nullable(),
     keyScale: z.string().nullable(),
     bpm: z.string().nullable(),
+    /** What was measured in the primary audio, for a track with no `key` or
+     *  `bpm` of its own; null until measured. */
+    detectedKey: z.string().nullable(),
+    detectedBpm: z.number().nullable(),
     trackNumber: z.number().nullable().optional(),
     /** Integrated loudness of the primary audio, null until measured. */
     lufs: z.number().nullable(),
@@ -271,15 +276,19 @@ export const listTrackSchema = withFieldValues(
 
 export type ListTrack = z.infer<typeof listTrackSchema>;
 
+type MusicFields = Pick<Session, "rootNote" | "scale" | "tempo">;
+
 /**
- * A track's key and tempo live on its main session (the DAW project file),
- * not the track. Composes the wire values the API exposes on a track from
- * that session: `key` as "<root note> <scale>" for search and sorting, its
- * two halves as `keyTonic` and `keyScale` for a reader that spells the key
- * its own way, and `bpm` as the raw tempo.
+ * The key and tempo a track goes by: what a person gave the track, else what
+ * its main session (the DAW project file) says. Composes the wire values the
+ * API exposes: `key` as "<root note> <scale>" for search and sorting, its two
+ * halves as `keyTonic` and `keyScale` for a reader that spells the key its own
+ * way, and `bpm` as the raw tempo. A key is taken whole from one of the two,
+ * so a root note never pairs with the other's scale.
  */
 export function deriveTrackMusicMeta(
-  sessions: Pick<Session, "main" | "rootNote" | "scale" | "tempo">[]
+  track: MusicFields,
+  sessions: (MusicFields & Pick<Session, "main">)[]
 ): {
   key: string | null;
   keyTonic: string | null;
@@ -287,10 +296,11 @@ export function deriveTrackMusicMeta(
   bpm: string | null;
 } {
   const main = sessions.find((s) => s.main);
-  const keyTonic = main?.rootNote || null;
-  const keyScale = main?.scale || null;
+  const keyed = track.rootNote || track.scale ? track : main;
+  const keyTonic = keyed?.rootNote || null;
+  const keyScale = keyed?.scale || null;
   const key = [keyTonic, keyScale].filter(Boolean).join(" ") || null;
-  return { key, keyTonic, keyScale, bpm: main?.tempo ?? null };
+  return { key, keyTonic, keyScale, bpm: track.tempo ?? main?.tempo ?? null };
 }
 
 /**
@@ -451,7 +461,7 @@ export async function getTrack(trackId: number): Promise<TrackDetail> {
     studio,
     audios,
     primaryAudio,
-    ...deriveTrackMusicMeta(result.sessions),
+    ...deriveTrackMusicMeta(result, result.sessions),
     relations,
     labels,
     artwork,
@@ -613,14 +623,25 @@ export async function createTrack(
  * paginated page, the bulk writes and the summary list.
  */
 
-/**
- * `key` and `bpm` are derived from the track's main session, so sorting by
- * them orders on that session's columns. `mainSessionKey` recomposes the
- * "<root note> <scale>" string the API exposes.
- */
-const mainSessionKey = sql`nullif(trim(concat_ws(' ', ${sessions.rootNote}, ${sessions.scale})), '')`;
+const ofMainSession = (value: SQL) =>
+  sql`(select ${value} from ${sessions} where ${sessions.trackId} = ${tracks.id} and ${sessions.main} = true limit 1)`;
 
-const primaryAudioLufs = sql`(select ${trackAudios.lufs} from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id} and ${trackAudios.isPrimary} = true)`;
+const ofPrimaryAudio = (value: SQL) =>
+  sql`(select ${value} from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id} and ${trackAudios.isPrimary} = true)`;
+
+const joinedKey = (rootNote: SQL, scale: SQL) =>
+  sql`nullif(trim(concat_ws(' ', ${rootNote}, ${scale})), '')`;
+
+/**
+ * The key and tempo a listing sorts and filters by, which is what its cells
+ * show: the track's own, else its main session's (`deriveTrackMusicMeta`),
+ * else the ones detected in its primary audio. A detected key is respelt from
+ * the estimator's `F♯ minor` to the stored `F# Minor`.
+ */
+const shownKey = sql`coalesce(${joinedKey(sql`${tracks.rootNote}`, sql`${tracks.scale}`)}, ${ofMainSession(joinedKey(sql`${sessions.rootNote}`, sql`${sessions.scale}`))}, ${ofPrimaryAudio(sql`initcap(replace(${trackAudios.musicalKey}, '♯', '#'))`)})`;
+const shownBpm = sql`coalesce(${tracks.tempo}, ${ofMainSession(sql`${sessions.tempo}`)}, ${ofPrimaryAudio(sql`${trackAudios.bpm}::numeric`)})`;
+
+const primaryAudioLufs = ofPrimaryAudio(sql`${trackAudios.lufs}`);
 
 /**
  * "Last save" and "Saves" aggregate the saves of every session on the
@@ -643,8 +664,8 @@ const trackSortColumns = {
   id: tracks.id,
   title: tracks.title,
   priority: priorityLevels.rank,
-  bpm: sessions.tempo,
-  key: mainSessionKey,
+  bpm: shownBpm,
+  key: shownKey,
   isrc: tracks.isrc,
   iswc: tracks.iswc,
   releaseDate: tracks.releaseDate,
@@ -682,8 +703,6 @@ const trackSortJoins: Partial<
 > = {
   status: [statusJoin],
   priority: [priorityJoin],
-  bpm: [mainSessionJoin],
-  key: [mainSessionJoin],
   tracks: [mainSessionJoin],
 };
 
@@ -760,6 +779,8 @@ type TrackFilters = {
   label?: number;
   artist?: string;
   explicit?: boolean;
+  key?: string;
+  bpm?: string;
   unlabeled?: boolean;
   uncollected?: boolean;
   hasNotes?: boolean;
@@ -841,6 +862,14 @@ export async function getProjectArtists(projectId: number): Promise<string[]> {
 
 function explicitFilterSql(explicit: boolean | undefined): SQL | undefined {
   return explicit == null ? undefined : eq(tracks.explicit, explicit);
+}
+
+function keyFilterSql(key: string | undefined): SQL | undefined {
+  return key ? eq(shownKey, key) : undefined;
+}
+
+function bpmFilterSql(range: string | undefined): SQL | undefined {
+  return range ? numberRangeWhere(range, shownBpm) : undefined;
 }
 
 function collectionFilterSql(
@@ -927,6 +956,8 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
     labelFilterSql(f.label),
     artistFilterSql(f.artist),
     explicitFilterSql(f.explicit),
+    keyFilterSql(f.key),
+    bpmFilterSql(f.bpm),
     unlabeledFilterSql(f.unlabeled),
     uncollectedFilterSql(f.uncollected),
     booleanPredicateSql(f.hasNotes, trackHasNotesSql),
@@ -970,6 +1001,8 @@ export async function getTracksPage(
     { dimension: "label", where: labelFilterSql(query.label) },
     { dimension: "artist", where: artistFilterSql(query.artist) },
     { dimension: "explicit", where: explicitFilterSql(query.explicit) },
+    { dimension: "key", where: keyFilterSql(query.key) },
+    { dimension: "bpm", where: bpmFilterSql(query.bpm) },
     { dimension: "unlabeled", where: unlabeledFilterSql(query.unlabeled) },
     {
       dimension: "uncollected",
@@ -1118,6 +1151,7 @@ export async function getTracksPage(
     ),
     limit(() => artistCounts(whereExcept("artist"))),
     limit(() => facetCounts(tracks.explicit, tracks, whereExcept("explicit"))),
+    limit(() => facetCounts(shownKey, tracks, whereExcept("key"))),
     // Each field facet leaves out its own field's filter itself.
     fields.facets(whereExcept("fields"), limit),
     expandedGroup
@@ -1164,7 +1198,14 @@ export async function getTracksPage(
               tempo: true,
             },
           },
-          primaryAudio: { columns: { lufs: true, duplicateOfId: true } },
+          primaryAudio: {
+            columns: {
+              lufs: true,
+              duplicateOfId: true,
+              bpm: true,
+              musicalKey: true,
+            },
+          },
         },
       })
     );
@@ -1276,7 +1317,9 @@ export async function getTracksPage(
       hasNotes: tracksWithNotes.has(row.id),
       hasLyrics: tracksWithLyrics.has(row.id),
       audioCount: audioCounts.get(row.id) ?? 0,
-      ...deriveTrackMusicMeta(row.sessions),
+      ...deriveTrackMusicMeta(row, row.sessions),
+      detectedKey: primaryAudio?.musicalKey ?? null,
+      detectedBpm: primaryAudio?.bpm ?? null,
       relations: relationsByTrack.get(row.id) ?? [],
       labels: labelsByTrack.get(row.id) ?? [],
       ...(query.collection != null
@@ -1298,6 +1341,7 @@ export async function getTracksPage(
       labelRows,
       artistRows,
       explicit,
+      key,
       fieldFacets,
       groups,
     ],
@@ -1324,6 +1368,7 @@ export async function getTracksPage(
     label,
     artist,
     explicit,
+    key,
     ...fieldFacets,
   };
 
@@ -1363,6 +1408,8 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
     label: selectionNumber(f.label),
     artist: selectionString(f.artist),
     explicit: booleanFilterValue(f.explicit),
+    key: selectionString(f.key),
+    bpm: selectionString(f.bpm),
     unlabeled: booleanFilterValue(f.unlabeled),
     uncollected: booleanFilterValue(f.uncollected),
     hasNotes: booleanFilterValue(f.hasNotes),
@@ -1515,7 +1562,7 @@ export const trackSummarySchema = trackSchema
   })
   .extend({
     artists: z.array(z.string()),
-    /** Derived from the track's sessions, the same way the detail routes do. */
+    /** Derived the same way the detail routes do. */
     bpm: z.string().nullable(),
     key: z.string().nullable(),
     keyTonic: z.string().nullable(),
@@ -1526,6 +1573,8 @@ export const trackSummarySchema = trackSchema
     lastTouchedAt: z.date(),
     /** The newest save of any of the track's sets, null with none. */
     lastSaveAt: z.date().nullable(),
+    /** Whether a note is linked as its lyrics; a track takes only one. */
+    hasLyrics: z.boolean(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
@@ -1546,6 +1595,9 @@ export async function getTrackSummaries(
         statusId: true,
         updatedAt: true,
         archivedAt: true,
+        tempo: true,
+        rootNote: true,
+        scale: true,
       },
       // Only the four columns `deriveTrackMusicMeta` reads — the same subset the
       // paginated tracks listing hydrates.
@@ -1555,6 +1607,10 @@ export async function getTrackSummaries(
         },
         // The covers a track without its own falls back to before the project's.
         collections: { columns: { id: true, title: true, image: true } },
+      },
+      extras: {
+        hasLyrics: (t, { sql }) =>
+          sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${t.id})`,
       },
     }),
     db
@@ -1592,7 +1648,8 @@ export async function getTrackSummaries(
     archivedAt: row.archivedAt,
     lastTouchedAt: row.lastTouchedAt,
     lastSaveAt: row.lastSaveAt,
-    ...deriveTrackMusicMeta(row.sessions),
+    hasLyrics: row.hasLyrics,
+    ...deriveTrackMusicMeta(row, row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
       null,

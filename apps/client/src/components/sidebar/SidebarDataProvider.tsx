@@ -2,6 +2,7 @@
 
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import { browserApi } from "@/lib/browser-api";
+import { onInvalidated } from "@/lib/mutation";
 import { roleSatisfies } from "@/lib/roles";
 import type {
   CollectionSummary,
@@ -237,6 +238,20 @@ export function SidebarDataProvider({
       controller.abort();
     };
   }, [isDesktop, activeProjectId, renderId, reloadCount, router]);
+
+  // The note editor saves without a route refresh, which would take the caret.
+  useEffect(() => {
+    if (!isDesktop) return;
+    return onInvalidated("notes", () => {
+      void safeGet<NoteSummary[]>(
+        browserApi.GET("/api/notes"),
+        "Failed to load notes"
+      ).then((notes) => {
+        if (isActionError(notes)) return;
+        setState((shown) => shown && { ...shown, notes });
+      });
+    });
+  }, [isDesktop]);
 
   const loaded =
     isDesktop && state?.projectId === activeProjectId ? state : null;

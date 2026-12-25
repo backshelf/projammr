@@ -11,11 +11,11 @@ import { useProjectRole } from "@/hooks/use-project-role";
 import {
   byNewest,
   duplicateOfVersion,
-  fromCommitLabel,
+  fromSetLabel,
   primaryStarLabel,
   versionRowLine,
 } from "@/components/track-audio/version-rows";
-import { Star, StarFilled } from "@backshelf/icons";
+import { Star, StarFilled, Upload } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -33,68 +33,53 @@ import { cn } from "@workspace/ui/lib/utils";
 import { useState } from "react";
 import { toast } from "sonner";
 
-const MANAGE_LABEL = "Manage track audios…";
+const UPLOAD_LABEL = "Upload new version…";
+const MANAGE_LABEL = "Manage versions…";
 const UNPIN_LABEL = "Unpin primary version";
 
 /**
- * What one version says of itself: its badge, its filename, and the loudness
- * and date beside them. One line in the menu; stacked into two where a row is
- * touch-sized and the filename needs the width to itself.
+ * What one version says of itself. Its number and filename have a line to
+ * themselves, since the end of the name is often what tells two bounces apart;
+ * the loudness, date and set it came from share the next, and a person's own
+ * words for it follow.
  */
 function VersionRowBody({
   audio,
   selected,
   duplicateVersion,
-  stacked,
 }: {
   audio: TrackAudioWithAsset;
   selected: boolean;
   /** The version this one's fingerprint matches, or null. */
   duplicateVersion: number | null;
-  stacked?: boolean;
 }) {
   const format = useFormat();
-  const name = (
-    <>
-      <VersionBadge version={audio.version} active={selected} />
-      {audio.isPrimary && audio.primaryPinned && (
-        <span className="shrink-0 text-micro text-ink-faint">Pinned</span>
-      )}
-      {duplicateVersion != null && (
-        <DuplicateFlag version={duplicateVersion} className="flex-none" />
-      )}
-      <span className="min-w-0 flex-1 truncate">{audio.asset.name}</span>
-    </>
-  );
-  const meta = (
-    <span
-      className={cn(
-        "text-micro text-ink-soft tabular-nums",
-        !stacked && "shrink-0"
-      )}
-    >
-      {versionRowLine(audio, format)}
-    </span>
-  );
-
-  const from = fromCommitLabel(audio.bouncedFrom);
-  const fromLine = from && (
-    <span className="min-w-0 truncate text-micro text-ink-soft">{from}</span>
-  );
-
-  if (!stacked && !fromLine)
-    return (
-      <>
-        {name}
-        {meta}
-      </>
-    );
+  const from = fromSetLabel(audio.bouncedFrom);
+  const words = [audio.label, audio.note].filter(Boolean).join(": ");
 
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="flex min-w-0 items-center gap-2.5">{name}</span>
-      {meta}
-      {fromLine}
+      <span className="flex min-w-0 items-center gap-2.5">
+        <VersionBadge version={audio.version} active={selected} />
+        <span className="min-w-0 flex-1 truncate" title={audio.asset.name}>
+          {audio.asset.name}
+        </span>
+        {audio.isPrimary && audio.primaryPinned && (
+          <span className="shrink-0 text-micro text-ink-faint">Pinned</span>
+        )}
+        {duplicateVersion != null && (
+          <DuplicateFlag version={duplicateVersion} className="flex-none" />
+        )}
+      </span>
+      <span className="min-w-0 truncate text-micro text-ink-soft tabular-nums">
+        {versionRowLine(audio, format)}
+        {from && ` · ${from}`}
+      </span>
+      {words && (
+        <span className="min-w-0 truncate text-micro text-ink" title={words}>
+          {words}
+        </span>
+      )}
     </span>
   );
 }
@@ -126,6 +111,7 @@ type VersionShellProps = {
   versions: TrackAudioWithAsset[];
   selectedAudioId: number;
   onSelect: (audioId: number) => void;
+  onUpload?: () => void;
   onManage?: () => void;
   canEdit: boolean;
   promoting: number | null;
@@ -142,6 +128,7 @@ function VersionMenu({
   versions,
   selectedAudioId,
   onSelect,
+  onUpload,
   onManage,
   canEdit,
   promoting,
@@ -157,8 +144,20 @@ function VersionMenu({
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="w-[min(24rem,calc(100vw-3rem))] p-0 font-mono"
+        className="w-[min(28rem,calc(100vw-3rem))] p-0 font-mono"
       >
+        {onUpload && (
+          <>
+            <DropdownMenuItem
+              onSelect={onUpload}
+              className="m-1 rounded-sm font-mono text-micro text-ink-soft"
+            >
+              <Upload aria-hidden />
+              {UPLOAD_LABEL}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="my-0" />
+          </>
+        )}
         <div className="max-h-80 overflow-y-auto py-1">
           {versions.map((audio) => {
             const selected = audio.id === selectedAudioId;
@@ -260,6 +259,7 @@ function VersionSheet({
   versions,
   selectedAudioId,
   onSelect,
+  onUpload,
   onManage,
   canEdit,
   promoting,
@@ -272,6 +272,15 @@ function VersionSheet({
   );
   return (
     <BottomSheet title="Versions" trigger={trigger}>
+      {onUpload && (
+        <SheetClose
+          className={cn(SHEET_ROW, "border-b border-rule")}
+          onClick={onUpload}
+        >
+          <Upload className="size-5 shrink-0 text-ink-soft" aria-hidden />
+          {UPLOAD_LABEL}
+        </SheetClose>
+      )}
       {versions.map((audio) => {
         const selected = audio.id === selectedAudioId;
         return (
@@ -292,7 +301,6 @@ function VersionSheet({
                   audio.duplicateOfId,
                   versions
                 )}
-                stacked
               />
             </SheetClose>
             {canEdit ? (
@@ -339,13 +347,16 @@ export function TrackAudioDropdown({
   audios,
   selectedAudioId,
   onSelect,
+  onUpload,
   onManage,
   children,
 }: {
   audios: TrackAudioWithAsset[];
   selectedAudioId: number;
   onSelect: (audioId: number) => void;
-  /** Offers "Manage track audios…" below the list when given. */
+  /** Offers "Upload new version…" above the list when given. */
+  onUpload?: () => void;
+  /** Offers "Manage versions…" below the list when given. */
   onManage?: () => void;
   children: React.ReactNode;
 }) {
@@ -379,6 +390,7 @@ export function TrackAudioDropdown({
     versions: byNewest(audios),
     selectedAudioId,
     onSelect,
+    onUpload,
     onManage,
     canEdit,
     promoting,

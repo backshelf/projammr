@@ -395,6 +395,7 @@ export function DataTable<TData extends RowData, TChild = never>(
               query={view.urlState.state.globalFilter}
               rows={data}
               fieldsOf={props.searchedFields}
+              serverRead={view.serverDriven}
               columnVisibility={view.columnVisibility}
             >
               {children}

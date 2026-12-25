@@ -56,10 +56,11 @@ mock.module("next/dynamic", () => ({
 
 mock.module("@/actions/notes", () => ({
   deleteNote: mock(async () => ({ ok: true })),
+  linkNote: mock(async () => ({ ok: true })),
   unlinkNote: mock(async () => ({ ok: true })),
 }));
-mock.module("@/components/notebook/copy-note-text", () => ({
-  copyNoteText: mock(async () => {}),
+mock.module("@/components/copy-text/CopyTextProvider", () => ({
+  useCopyText: () => mock(async () => {}),
 }));
 mock.module("@/components/notebook/LinkNoteDialog", () => ({
   LinkNoteDialog: () => null,
@@ -77,6 +78,7 @@ mock.module("@/components/track/LinkNoteAction", () => ({
 }));
 mock.module("@/lib/notes-client", () => ({
   createNoteClient: mock(),
+  getNoteClient: mock(),
   saveNoteClient: mock(),
 }));
 mock.module("@/lib/settings/provider", () => ({
@@ -88,7 +90,9 @@ mock.module("@workspace/ui/hooks/use-mobile", () => ({
 mock.module("@/components/theme/AppThemeProvider", () => ({
   useTheme: () => ({ resolvedTheme: "light" }),
 }));
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+mock.module("sonner", () => ({
+  toast: { success: mock(), error: mock(), dismiss: mock() },
+}));
 
 let mayEditRole = true;
 mock.module("@/hooks/use-project-role", () => ({

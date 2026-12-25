@@ -735,6 +735,46 @@ describe("searchProject", () => {
     }
   });
 
+  it("matches the tempo and key a track was given over its set's", async () => {
+    const find = async (query: string) =>
+      (await searchProject(projectId, query, ["track"], 20)).map(
+        (hit) => hit.id
+      );
+    await db
+      .update(tracks)
+      .set({ tempo: "97", rootNote: "A", scale: "Minor" })
+      .where(eq(tracks.id, artistTrackId));
+
+    try {
+      expect(await find("97 bpm")).toContain(artistTrackId);
+      expect(await find("a minor")).toContain(artistTrackId);
+      expect(await find("124 bpm")).not.toContain(artistTrackId);
+      expect(await find("f# minor")).not.toContain(artistTrackId);
+    } finally {
+      await db
+        .update(tracks)
+        .set({ tempo: null, rootNote: null, scale: null })
+        .where(eq(tracks.id, artistTrackId));
+    }
+  });
+
+  it("matches a sharp key detected in the audio, which is spelt with ♯", async () => {
+    await db
+      .update(trackAudios)
+      .set({ musicalKey: "F♯ minor" })
+      .where(eq(trackAudios.id, commentTrackAudioId));
+
+    try {
+      const hits = await searchProject(projectId, "f# minor", ["track"], 20);
+      expect(hits.map((hit) => hit.id)).toContain(commentAudioParentTrackId);
+    } finally {
+      await db
+        .update(trackAudios)
+        .set({ musicalKey: null })
+        .where(eq(trackAudios.id, commentTrackAudioId));
+    }
+  });
+
   it("searches studio repos, commits, plugins (name + manufacturer), and samples (with missing flag)", async () => {
     const repoHits = await searchProject(projectId, "Canopy", ["repo"], 10);
     expect(repoHits.find((r) => r.id === studioRepoId)?.subtitle).toBe("1 set");

@@ -101,7 +101,7 @@ app.get(
 app.post(
   "/:id/audios",
   describe(
-    "Link assets to a track as audio versions. Idempotent; resequences versions and optionally sets the primary. Asset ids that are not audio files are ignored, so `audios` is what is actually linked. `primaryAssetId`, when given, must be one of `assetIds`. `analysisJobIds` carries the ids of the `audio_analysis` jobs queued for the newly linked rows, so a caller can follow them without a second read.",
+    "Link assets to a track as audio versions. Idempotent; each new version takes the next number the track has not used, and optionally sets the primary. Asset ids that are not audio files are ignored, so `audios` is what is actually linked. `primaryAssetId`, when given, must be one of `assetIds`. `analysisJobIds` carries the ids of the `audio_analysis` jobs queued for the newly linked rows, so a caller can follow them without a second read.",
     {
       status: 201,
       schema: linkTrackAudiosResultSchema,
@@ -133,7 +133,7 @@ app.post(
 app.get(
   "/:id/candidate-audios",
   describe(
-    "The audio that could become versions of a track. Every audio asset that could be a version of this track — its attachments and its sessions' attachments — each carrying its existing track-audio link or null.",
+    "The audio that could become versions of a track. Every audio asset that is or could be a version of this track — its versions, its attachments and its sessions' attachments — each carrying its existing track-audio link or null.",
     {
       schema: candidateAudiosSchema,
       description: "Candidate audios fetched successfully",
