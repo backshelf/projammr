@@ -27,13 +27,19 @@ import {
   addTracksToCollectionSchema,
   addTrackToCollection,
   bulkAddTracksToCollection,
+  collectionOrderResultSchema,
   collectionPrimaryAudiosQuerySchema,
   collectionPrimaryAudiosSchema,
   collectionTrackSummarySchema,
   getCollectionPrimaryAudios,
   getCollectionTrackSummaries,
   getTracksInCollection,
+  removedTracksSchema,
   removeTrackFromCollection,
+  removeTracksFromCollection,
+  removeTracksFromCollectionSchema,
+  setCollectionOrder,
+  setCollectionOrderSchema,
   trackNumberSchema,
   tracksInCollectionSchema,
   updateTrackNumberInCollection,
@@ -208,6 +214,60 @@ app.patch(
       await getTracksInCollection(id)
     );
   }
+);
+
+app.put(
+  "/:id/tracks/order",
+  describe(
+    "Set a collection's running order. Numbers `trackIds` 1 to N in the order " +
+      "given, adding any that are not members yet. A member left out stays in " +
+      "the collection without a number.",
+    {
+      schema: collectionOrderResultSchema,
+      description: "Running order set",
+    },
+    400,
+    404
+  ),
+  idParam(),
+  validator("json", setCollectionOrderSchema),
+  async (c) => {
+    const { trackIds } = c.req.valid("json");
+    await assertInProject(tracks, trackIds, gatedProject(c), "Track");
+
+    return respond(
+      c,
+      collectionOrderResultSchema,
+      await setCollectionOrder(
+        c.req.valid("param").id,
+        trackIds,
+        c.get("user").id
+      )
+    );
+  }
+);
+
+app.delete(
+  "/:id/tracks/bulk",
+  describe(
+    "Remove many tracks from a collection at once. The tracks stay in the " +
+      "project.",
+    { schema: removedTracksSchema, description: "Tracks removed" },
+    400,
+    404
+  ),
+  idParam(),
+  validator("json", removeTracksFromCollectionSchema),
+  async (c) =>
+    respond(
+      c,
+      removedTracksSchema,
+      await removeTracksFromCollection(
+        c.req.valid("param").id,
+        c.req.valid("json").trackIds,
+        c.get("user").id
+      )
+    )
 );
 
 app.post(

@@ -93,6 +93,7 @@ import {
   collections,
   collectionSchema,
   collectionTracks,
+  collectionTrackSchema,
   type NewCollection,
 } from "../../db/schema/collections.js";
 import { commentSchema } from "../../db/schema/comments.js";
@@ -332,7 +333,7 @@ async function collectionProjectId(
  */
 async function orderedTitles(
   exec: Executor,
-  memberships: { trackId: number; trackNumber: number | null }[]
+  memberships: Membership[]
 ): Promise<string[]> {
   if (memberships.length === 0) return [];
   const rows = await exec
@@ -346,13 +347,37 @@ async function orderedTitles(
     );
   const titleById = new Map(rows.map((r) => [r.id, r.title]));
 
-  return [...memberships]
-    .sort((a, b) => {
-      if (a.trackNumber == null) return b.trackNumber == null ? 0 : 1;
-      if (b.trackNumber == null) return -1;
-      return a.trackNumber - b.trackNumber;
-    })
-    .map((m) => titleById.get(m.trackId) ?? "");
+  return inRunningOrder(memberships).map((m) => titleById.get(m.trackId) ?? "");
+}
+
+type Membership = { trackId: number; trackNumber: number | null };
+
+/** Memberships as a tracklist lists them: by number, the unnumbered last by id. */
+function inRunningOrder(memberships: Membership[]): Membership[] {
+  return [...memberships].sort((a, b) => {
+    if (a.trackNumber === b.trackNumber) return a.trackId - b.trackId;
+    if (a.trackNumber == null) return 1;
+    if (b.trackNumber == null) return -1;
+    return a.trackNumber - b.trackNumber;
+  });
+}
+
+/**
+ * The numbering that puts `added` at the end of a tracklist, in the order
+ * given. Members that have no number yet are listed after the numbered ones,
+ * so they are numbered too, or a track added last would list above them.
+ */
+function appendedNumbers(
+  memberships: Membership[],
+  added: number[]
+): Map<number, number> {
+  let last = Math.max(0, ...memberships.map((m) => m.trackNumber ?? 0));
+  const numbers = new Map<number, number>();
+  for (const { trackId, trackNumber } of inRunningOrder(memberships)) {
+    numbers.set(trackId, trackNumber ?? ++last);
+  }
+  for (const trackId of added) numbers.set(trackId, ++last);
+  return numbers;
 }
 
 /**
@@ -373,6 +398,10 @@ async function lockCollectionTracklist(tx: Tx, collectionId: number) {
   return { projectId: row.projectId, memberships };
 }
 
+/**
+ * Adds one track to a collection: at `trackNumber` when given, else at the end
+ * of the tracklist with the next number.
+ */
 export async function addTrackToCollection(
   trackId: number,
   collectionId: number,
@@ -432,11 +461,22 @@ export async function addTrackToCollection(
         });
       }
 
-      const after = await orderedTitles(tx, [
-        ...memberships,
-        { trackId: result.trackId, trackNumber: result.trackNumber },
-      ]);
-      return { projectId, before, after, result };
+      if (trackNumber != null) {
+        const after = await orderedTitles(tx, [...memberships, result]);
+        return { projectId, before, after, result };
+      }
+
+      const rows = await applyTrackNumbers(
+        tx,
+        collectionId,
+        appendedNumbers(memberships, [trackId])
+      );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        result: rows.find((row) => row.trackId === trackId) ?? result,
+      };
     }
   );
 
@@ -461,8 +501,8 @@ export const addedCountSchema = z.object({ added: z.number() });
 
 /**
  * Add many tracks to a collection at once. Existing memberships are left as-is
- * (`onConflictDoNothing`); new rows get no track number, matching the per-row
- * add. Returns how many memberships were created.
+ * (`onConflictDoNothing`); new rows are numbered after the current last track
+ * in `trackIds` order. Returns how many memberships were created.
  */
 export async function bulkAddTracksToCollection(
   collectionId: number,
@@ -483,16 +523,26 @@ export async function bulkAddTracksToCollection(
         .insert(collectionTracks)
         .values(trackIds.map((trackId) => ({ collectionId, trackId })))
         .onConflictDoNothing()
-        .returning({
-          trackId: collectionTracks.trackId,
-          trackNumber: collectionTracks.trackNumber,
-        });
+        .returning({ trackId: collectionTracks.trackId });
+      if (inserted.length === 0) {
+        return { projectId, before, after: before, added: 0 };
+      }
 
-      const after =
-        inserted.length === 0
-          ? before
-          : await orderedTitles(tx, [...memberships, ...inserted]);
-      return { projectId, before, after, added: inserted.length };
+      const insertedIds = new Set(inserted.map((row) => row.trackId));
+      const rows = await applyTrackNumbers(
+        tx,
+        collectionId,
+        appendedNumbers(
+          memberships,
+          [...new Set(trackIds)].filter((id) => insertedIds.has(id))
+        )
+      );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        added: inserted.length,
+      };
     }
   );
 
@@ -510,51 +560,103 @@ export async function bulkAddTracksToCollection(
   return { added };
 }
 
-export async function removeTrackFromCollection(
+/** Body of `DELETE /collections/:id/tracks/bulk`. */
+export const removeTracksFromCollectionSchema = z.object({
+  trackIds: z.array(positiveInt4).min(1),
+});
+
+export const removedTracksSchema = z.object({
+  /** The memberships that were removed, as they stood. */
+  removed: z.array(collectionTrackSchema),
+  /** Every member's id in running order before the removal; sent back as an
+   *  order, it undoes it. */
+  previousOrder: z.array(z.number()),
+});
+
+/**
+ * Takes tracks out of a collection; the tracks themselves stay in the project.
+ * Every later number moves down to close the gap, so the running order has no
+ * holes the removal made. Ids that are not members are ignored.
+ */
+export async function removeTracksFromCollection(
   collectionId: number,
-  trackId: number,
+  trackIds: number[],
   actorId: string
-): Promise<typeof collectionTracks.$inferSelect> {
-  const { projectId, before, after, result } = await db.transaction(
-    async (tx) => {
+): Promise<z.infer<typeof removedTracksSchema>> {
+  const { projectId, before, after, removed, previousOrder } =
+    await db.transaction(async (tx) => {
       const { projectId, memberships } = await lockCollectionTracklist(
         tx,
         collectionId
       );
       const before = await orderedTitles(tx, memberships);
+      const previousOrder = inRunningOrder(memberships).map((m) => m.trackId);
 
-      const [result] = await tx
+      const removed = await tx
         .delete(collectionTracks)
         .where(
           and(
             eq(collectionTracks.collectionId, collectionId),
-            eq(collectionTracks.trackId, trackId)
+            inArray(collectionTracks.trackId, trackIds)
           )
         )
         .returning();
+      if (removed.length === 0) {
+        return { projectId, before, after: before, removed, previousOrder };
+      }
 
-      if (!result)
-        throw new HTTPException(404, {
-          message: "Track not found in collection",
-        });
-
-      const after = await orderedTitles(
+      const removedIds = new Set(removed.map((row) => row.trackId));
+      const removedNumbers = removed.flatMap((row) => row.trackNumber ?? []);
+      const rows = await applyTrackNumbers(
         tx,
-        memberships.filter((m) => m.trackId !== trackId)
+        collectionId,
+        new Map(
+          memberships
+            .filter((m) => !removedIds.has(m.trackId))
+            .map(({ trackId, trackNumber }) => [
+              trackId,
+              trackNumber == null
+                ? null
+                : trackNumber -
+                  removedNumbers.filter((n) => n < trackNumber).length,
+            ])
+        )
       );
-      return { projectId, before, after, result };
-    }
-  );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        removed,
+        previousOrder,
+      };
+    });
 
-  await recordActivity({
-    projectId,
-    entityType: "collection",
-    entityId: collectionId,
-    userId: actorId,
-    action: "updated",
-    before: { tracks: before },
-    after: { tracks: after },
-  });
+  if (removed.length > 0) {
+    await recordActivity({
+      projectId,
+      entityType: "collection",
+      entityId: collectionId,
+      userId: actorId,
+      action: "updated",
+      before: { tracks: before },
+      after: { tracks: after },
+    });
+  }
+  return { removed, previousOrder };
+}
+
+/** Takes one track out of a collection; 404s when it is not a member. */
+export async function removeTrackFromCollection(
+  collectionId: number,
+  trackId: number,
+  actorId: string
+): Promise<typeof collectionTracks.$inferSelect> {
+  const {
+    removed: [result],
+  } = await removeTracksFromCollection(collectionId, [trackId], actorId);
+  if (!result) {
+    throw new HTTPException(404, { message: "Track not found in collection" });
+  }
   return result;
 }
 
@@ -711,7 +813,8 @@ export const trackNumberSchema = z.object({ trackNumber: positiveInt4 });
 
 /**
  * Update a single track's number in a collection.
- * If the new number conflicts with another track, swap them.
+ * If the new number conflicts with another track, swap them; a track that had
+ * no number to swap is inserted there and the later ones move up by one.
  */
 export async function updateTrackNumberInCollection(
   collectionId: number,
@@ -736,7 +839,15 @@ export async function updateTrackNumberInCollection(
       current.map((r) => [r.trackId, r.trackNumber])
     );
     numbers.set(trackId, newNumber);
-    if (conflict) numbers.set(conflict.trackId, target.trackNumber);
+    if (conflict && target.trackNumber != null) {
+      numbers.set(conflict.trackId, target.trackNumber);
+    } else if (conflict) {
+      for (const { trackId: id, trackNumber } of current) {
+        if (trackNumber != null && trackNumber >= newNumber) {
+          numbers.set(id, trackNumber + 1);
+        }
+      }
+    }
 
     // Read both orderings inside the transaction the write already opened,
     // off the memberships it already locked, rather than a fresh
@@ -763,7 +874,10 @@ export async function updateTrackNumberInCollection(
   return rows;
 }
 
-/** Body of `set_collection_order`: ordered list of track ids to number `1..N`. */
+/**
+ * Body of `PUT /collections/:id/tracks/order` and of `set_collection_order`:
+ * ordered list of track ids to number `1..N`.
+ */
 export const setCollectionOrderSchema = z.object({
   trackIds: z.array(z.number().int()),
 });

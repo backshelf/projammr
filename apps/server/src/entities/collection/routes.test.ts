@@ -312,6 +312,40 @@ describe("collections", () => {
     expect(afterSingle[t3]).toBe(1);
   });
 
+  it("sets the whole running order, and refuses another project's track", async () => {
+    requireProject();
+    const collectionId = await mkCollection("Ordered Collection");
+    const a = await mkTrack("Order A");
+    const b = await mkTrack("Order B");
+    const added = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/bulk`,
+      { method: "POST", body: JSON.stringify({ trackIds: [a, b] }) }
+    );
+    expect(await added.json()).toEqual({ added: 2 });
+
+    const res = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/order`,
+      { method: "PUT", body: JSON.stringify({ trackIds: [b, a] }) }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      count: 2,
+      tracks: [
+        { trackId: b, trackNumber: 1 },
+        { trackId: a, trackNumber: 2 },
+      ],
+    });
+
+    const foreign = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/order`,
+      { method: "PUT", body: JSON.stringify({ trackIds: [999_999_999] }) }
+    );
+    expect(foreign.status).toBe(404);
+  });
+
   it("keeps an archived track listed, numbered and counted in its collection", async () => {
     requireProject();
     const collectionId = await mkCollection("Archived Member Collection");
@@ -425,6 +459,18 @@ describe("collections", () => {
       `/collections/${collectionId}/tracks/${trackId}/number`,
       { viewer: 403, editor: 200 },
       { trackNumber: 2 }
+    );
+    await expectAccess(
+      "PUT",
+      `/collections/${collectionId}/tracks/order`,
+      { viewer: 403, editor: 200 },
+      { trackIds: [trackId] }
+    );
+    await expectAccess(
+      "DELETE",
+      `/collections/${collectionId}/tracks/bulk`,
+      { viewer: 403, editor: 200 },
+      { trackIds: [999_999_999] }
     );
     await expectAccess(
       "DELETE",

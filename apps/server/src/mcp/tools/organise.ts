@@ -1112,8 +1112,8 @@ const addTracksToCollectionTool = defineTool({
   name: "add_tracks_to_collection",
   title: "Add tracks to collection",
   description:
-    "Adds tracks from the collection's project to a collection, unnumbered; " +
-    "a track already in it keeps its place.",
+    "Adds tracks from the collection's project to the end of a collection, " +
+    "numbered in the order given; a track already in it keeps its place.",
   scope: "write",
   auth: {
     kind: "entity",
@@ -1136,8 +1136,8 @@ const removeTrackFromCollectionTool = defineTool({
   name: "remove_track_from_collection",
   title: "Remove track from collection",
   description:
-    "Takes a track out of a collection, dropping its track number there; " +
-    "the track itself is kept.",
+    "Takes a track out of a collection; the later tracks move up to close the " +
+    "gap in the numbering, and the track itself is kept.",
   scope: "write",
   auth: {
     kind: "entity",
@@ -1160,7 +1160,8 @@ const setTrackNumberTool = defineTool({
   title: "Set track number",
   description:
     "Sets a track's number in a collection. When another track already holds " +
-    "that number, the two swap. Answers the collection's tracks in their new order.",
+    "that number, the two swap; a track that had no number is inserted there " +
+    "instead. Answers the collection's tracks in their new order.",
   scope: "write",
   auth: {
     kind: "entity",

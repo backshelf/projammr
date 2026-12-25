@@ -16,6 +16,10 @@ import { projects } from "../../db/schema/projects.js";
 import { tracks } from "../../db/schema/tracks.js";
 import { seedScale } from "../../test/priority.js";
 import {
+  addTrackToCollection,
+  bulkAddTracksToCollection,
+  removeTrackFromCollection,
+  removeTracksFromCollection,
   setCollectionOrder,
   updateTrackNumberInCollection,
 } from "./queries.js";
@@ -114,8 +118,95 @@ function countMembershipStatements(calls: unknown[][]) {
   }).length;
 }
 
+/** Creates tracks in the project that are not in the collection. */
+async function mkLooseTracks(...titles: string[]): Promise<number[]> {
+  const rows = await db
+    .insert(tracks)
+    .values(
+      titles.map((title) => ({ title, artists: [], projectId, priorityId }))
+    )
+    .returning({ id: tracks.id });
+  return rows.map((row) => row.id);
+}
+
 beforeEach(async () => {
   await resetNumbering();
+});
+
+describe("adding tracks to a collection", () => {
+  it("numbers bulk-added tracks after the last one, in the order given", async () => {
+    const [a, b] = (await mkLooseTracks("Add A", "Add B")) as [number, number];
+
+    expect(
+      await bulkAddTracksToCollection(collectionId, [b, a, b], actorId)
+    ).toEqual({ added: 2 });
+
+    const numbering = await currentNumbering();
+    expect(numbering.get(b)).toBe(TRACK_COUNT + 1);
+    expect(numbering.get(a)).toBe(TRACK_COUNT + 2);
+  });
+
+  it("numbers one added track after the last unless a number is given", async () => {
+    const [a, b] = (await mkLooseTracks("One A", "One B")) as [number, number];
+
+    const added = await addTrackToCollection(a, collectionId, actorId);
+    expect(added.trackNumber).toBe(TRACK_COUNT + 1);
+    const placed = await addTrackToCollection(b, collectionId, actorId, 40);
+    expect(placed.trackNumber).toBe(40);
+  });
+
+  it("numbers members that had no number first, so the added track lists last", async () => {
+    await db
+      .update(collectionTracks)
+      .set({ trackNumber: null })
+      .where(eq(collectionTracks.collectionId, collectionId));
+    const [added] = (await mkLooseTracks("Last")) as [number];
+
+    await bulkAddTracksToCollection(collectionId, [added], actorId);
+
+    const numbering = await currentNumbering();
+    expect(trackIds.map((id) => numbering.get(id))).toEqual([1, 2, 3, 4, 5]);
+    expect(numbering.get(added)).toBe(6);
+  });
+});
+
+describe("removing tracks from a collection", () => {
+  it("closes the gap, and the previous order sent back undoes it", async () => {
+    const [first, second, third, fourth, fifth] = trackIds as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+
+    const { removed, previousOrder } = await removeTracksFromCollection(
+      collectionId,
+      [fourth, second],
+      actorId
+    );
+
+    expect(removed.map((row) => row.trackId).sort((a, b) => a - b)).toEqual([
+      second,
+      fourth,
+    ]);
+    expect([...(await currentNumbering())]).toEqual([
+      [first, 1],
+      [third, 2],
+      [fifth, 3],
+    ]);
+
+    await setCollectionOrder(collectionId, previousOrder, actorId);
+    const restored = await currentNumbering();
+    expect(trackIds.map((id) => restored.get(id))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("404s for a single track that is not a member", async () => {
+    const [absent] = (await mkLooseTracks("Absent")) as [number];
+    await expect(
+      removeTrackFromCollection(collectionId, absent, actorId)
+    ).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 describe("updateTrackNumberInCollection", () => {
@@ -127,6 +218,27 @@ describe("updateTrackNumberInCollection", () => {
     const numbering = await currentNumbering();
     expect(numbering.get(first)).toBe(3);
     expect(numbering.get(third)).toBe(1);
+  });
+
+  it("inserts a track that had no number instead of blanking the holder", async () => {
+    const [first, second, , , fifth] = trackIds as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    await db
+      .update(collectionTracks)
+      .set({ trackNumber: null })
+      .where(eq(collectionTracks.trackId, fifth));
+
+    await updateTrackNumberInCollection(collectionId, fifth, 2, actorId);
+
+    const numbering = await currentNumbering();
+    expect(numbering.get(first)).toBe(1);
+    expect(numbering.get(fifth)).toBe(2);
+    expect(numbering.get(second)).toBe(3);
   });
 
   it("leaves every other membership on its own number", async () => {
