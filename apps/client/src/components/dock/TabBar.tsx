@@ -156,20 +156,9 @@ function TabItem({
           className={"absolute inset-x-0 top-0 h-0.5 bg-art"}
         />
       )}
-      <span className={"relative inline-flex"}>
-        <tab.icon
-          className={"size-5 motion-press group-active/tab:scale-[0.98]"}
-        />
-        {shortcut !== null && (
-          <span
-            aria-hidden
-            data-slot={"tab-shortcut-hint"}
-            className={
-              "absolute -top-0.5 -right-1 size-1 rounded-full bg-ink-faint"
-            }
-          />
-        )}
-      </span>
+      <tab.icon
+        className={"size-5 shrink-0 motion-press group-active/tab:scale-[0.98]"}
+      />
       <span
         className={cn(LABEL, "max-w-full truncate px-0.5 tracking-[0.04em]")}
       >
@@ -179,7 +168,7 @@ function TabItem({
   );
 
   const className = cn(
-    "group/tab relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 select-none [-webkit-touch-callout:none]",
+    "group/tab relative flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 select-none [-webkit-touch-callout:none] short:flex-row short:gap-2",
     active ? "text-ink" : "text-ink-soft",
     shortcut !== null && "motion-settle data-pressing:scale-[0.95]"
   );
