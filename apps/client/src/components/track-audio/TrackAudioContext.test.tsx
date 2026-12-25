@@ -77,11 +77,7 @@ const makeComment = (
     replies: [],
   }) as unknown as CommentWithReplies;
 
-function Probe({
-  onScrollNode,
-}: {
-  onScrollNode?: (id: number) => void;
-} = {}) {
+function Probe() {
   const {
     selected,
     comments,
@@ -89,7 +85,7 @@ function Probe({
     commentsError,
     commentMarks,
     commentsOpen,
-    registerScrollTarget,
+    linkedCommentId,
   } = useTrackAudio();
 
   return (
@@ -100,17 +96,7 @@ function Probe({
       <span data-testid="marks-count">{commentMarks.length}</span>
       <span data-testid="comments-loading">{String(commentsLoading)}</span>
       <span data-testid="comments-error">{commentsError?.error ?? ""}</span>
-      {comments.map((comment) => (
-        <div
-          key={comment.id}
-          ref={(node) => {
-            if (node && onScrollNode) {
-              node.scrollIntoView = () => onScrollNode(comment.id);
-            }
-            registerScrollTarget(comment.id, node);
-          }}
-        />
-      ))}
+      <span data-testid="linked">{String(linkedCommentId)}</span>
     </div>
   );
 }
@@ -131,12 +117,11 @@ afterEach(() => {
 });
 
 describe("TrackAudioProvider URL sync", () => {
-  it("updates selected version, opens comments, and scrolls when ?version= and ?comment= change after mount", async () => {
-    const scrolled: number[] = [];
+  it("updates selected version, opens comments, and names the linked one when ?version= and ?comment= change after mount", async () => {
     currentSearch = "version=1";
     const view = render(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
-        <Probe onScrollNode={(id) => scrolled.push(id)} />
+        <Probe />
       </TrackAudioProvider>
     );
 
@@ -146,15 +131,27 @@ describe("TrackAudioProvider URL sync", () => {
     currentSearch = "version=2&comment=22";
     view.rerender(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
-        <Probe onScrollNode={(id) => scrolled.push(id)} />
+        <Probe />
       </TrackAudioProvider>
     );
 
     expect(screen.getByTestId("version").textContent).toBe("2");
     expect(screen.getByTestId("comments-open").textContent).toBe("true");
-    await waitFor(() => {
-      expect(scrolled).toContain(22);
-    });
+    expect(screen.getByTestId("linked").textContent).toBe("22");
+    await waitFor(() =>
+      expect(screen.getByTestId("comments-count").textContent).toBe("1")
+    );
+  });
+
+  it("leaves the panel shut for a comment on the song, which is not in it", () => {
+    currentSearch = "songComment=9";
+    render(
+      <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
+        <Probe />
+      </TrackAudioProvider>
+    );
+    expect(screen.getByTestId("comments-open").textContent).toBe("false");
+    expect(screen.getByTestId("linked").textContent).toBe("null");
   });
 });
 

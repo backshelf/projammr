@@ -16,6 +16,7 @@ import type {
   PlayerStore,
 } from "@/components/music-player/player-store";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
@@ -90,6 +91,7 @@ const { CommentBackendProvider } =
   await import("@/components/comments/comment-backend");
 const { PlayerStoreContext, showsRoutedNotice } =
   await import("@/components/music-player/player-hooks");
+const { resetDrafts } = await import("@/components/comments/comment-drafts");
 const { NowPlayingComments } =
   await import("@/components/music-player/NowPlayingComments");
 const { KeyboardMiniBar } =
@@ -194,22 +196,24 @@ function Wrapper({
 }) {
   return (
     <MotionProvider>
-      <TooltipProvider>
-        <PoliciesProvider
-          policies={{
-            ...DEFAULT_POLICIES,
-            visuals: { ...DEFAULT_POLICIES.visuals, lavaField },
-          }}
-        >
-          <PlayerStoreContext
-            value={makeStore(duration, { current, isPlaying, routed })}
+      <CopyTextProvider>
+        <TooltipProvider>
+          <PoliciesProvider
+            policies={{
+              ...DEFAULT_POLICIES,
+              visuals: { ...DEFAULT_POLICIES.visuals, lavaField },
+            }}
           >
-            <CommentBackendProvider backend={backend}>
-              {children}
-            </CommentBackendProvider>
-          </PlayerStoreContext>
-        </PoliciesProvider>
-      </TooltipProvider>
+            <PlayerStoreContext
+              value={makeStore(duration, { current, isPlaying, routed })}
+            >
+              <CommentBackendProvider backend={backend}>
+                {children}
+              </CommentBackendProvider>
+            </PlayerStoreContext>
+          </PoliciesProvider>
+        </TooltipProvider>
+      </CopyTextProvider>
     </MotionProvider>
   );
 }
@@ -258,6 +262,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.removeAttribute("data-keyboard");
   cleanup();
+  resetDrafts();
 });
 
 describe("showsRoutedNotice", () => {
@@ -271,10 +276,10 @@ describe("showsRoutedNotice", () => {
 });
 
 describe("NowPlayingComments", () => {
-  it("renders version comments, seeks on timestamp click, and stamps current playback position in one tap", async () => {
+  it("renders version comments, seeks on timestamp click, and takes the playback position as the composer opens", async () => {
     const reload = mock();
     render(
-      <Wrapper>
+      <Wrapper current={TRACK}>
         <NowPlayingComments
           current={TRACK}
           thread={{
@@ -308,12 +313,13 @@ describe("NowPlayingComments", () => {
     fireEvent.click(screen.getByRole("button", { name: "0:15" }));
     expect(seek).toHaveBeenCalledWith(15);
 
-    // One-tap "Stamp at 0:42" captures the current playhead and focuses the composer.
+    // One row and no time until somebody writes.
+    expect(screen.queryByRole("button", { name: /^At / })).toBeNull();
     progressSeconds = 65;
-    fireEvent.click(screen.getByRole("button", { name: /Stamp at/ }));
     const textarea = screen.getByPlaceholderText("Write a comment…");
-    expect(document.activeElement).toBe(textarea);
-    expect(screen.getByText("At 1:05")).toBeTruthy();
+    act(() => textarea.focus());
+    progressSeconds = 70;
+    expect(screen.getAllByRole("button", { name: /^At 1:05/ })).toHaveLength(1);
 
     fireEvent.change(textarea, { target: { value: "Lift the vocal 1 dB" } });
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
@@ -464,7 +470,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     );
     expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
@@ -492,7 +498,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     );
     expect(screen.queryByRole("slider", { name: "Seek" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Shuffle" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Stamp at/ })).toBeNull();
+    expect(screen.queryByText("Comments (1)")).toBeNull();
 
     // Tapping Pause in the mini-bar toggles playback without blurring the textarea.
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
@@ -505,7 +511,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     )!;
     progressSeconds = 95;
     fireEvent.click(within(miniBar).getByRole("button", { name: /Stamp / }));
-    expect(screen.getByText("At 1:35")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^At 1:35/ })).toBeTruthy();
     expect(textarea.value).toBe("Vocal reverb tail feels slightly muddy");
     expect(document.activeElement).toBe(textarea);
 
@@ -518,7 +524,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
       expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy()
     );
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
@@ -539,7 +545,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
       expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy()
     );
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();

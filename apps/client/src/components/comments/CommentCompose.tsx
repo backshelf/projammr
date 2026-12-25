@@ -2,87 +2,78 @@
 
 import { useCommentBackend } from "@/components/comments/comment-backend";
 import {
+  useCommentDraft,
+  writeDraft,
+} from "@/components/comments/comment-drafts";
+import {
   Compose,
   ComposeField,
   ComposeFoot,
   ComposeHint,
-  ComposeInput,
-  Stamp,
-  StampRefresh,
 } from "@/components/comments/compose-ui";
+import { MentionInput } from "@/components/comments/MentionInput";
+import { TimeChip } from "@/components/comments/TimeChip";
 import { useComposeKey } from "@/components/comments/use-compose-key";
-import {
-  useProgressFrames,
-  writeText,
-} from "@/components/music-player/player-hooks";
-import { formatTimecode } from "@workspace/ui/lib/format";
-import { Clock, Repeat } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 export type CommentEntityType =
   "project" | "collection" | "track" | "session" | "track_audio";
 
-function StampNowButton({
-  pinned,
-  onStampNow,
-}: {
-  pinned: boolean;
-  onStampNow: () => void;
-}) {
-  const timeRef = useRef<HTMLSpanElement>(null);
+/** How a composer on something with a timeline knows the time. */
+export type ComposeTime = {
+  /** The player's time in this version in milliseconds, or null while it is not loaded. */
+  now: () => number | null;
+  /** Whether opening the composer takes the player's time by itself. */
+  catches: boolean;
+  durationMs?: number | null;
+};
 
-  useProgressFrames((seconds) => {
-    writeText(timeRef.current, formatTimecode(Math.round(seconds * 1000)));
-  });
-
-  return (
-    <StampRefresh
-      onClick={onStampNow}
-      title={
-        pinned
-          ? "Update timestamp to the current playhead"
-          : "Pin this comment to the current playhead"
-      }
-    >
-      <Repeat aria-hidden />
-      <span>
-        Stamp{" "}
-        <span ref={timeRef} className="tabular-nums">
-          0:00
-        </span>
-      </span>
-    </StampRefresh>
-  );
-}
-
+/**
+ * Writes a comment on one target. One line until somebody writes in it, then
+ * the field, what it is about and the send button. What is typed is a draft
+ * kept outside the component, so closing the panel, changing version or leaving
+ * the page does not lose it.
+ *
+ * The moment is caught when the composer opens and stays put while the music
+ * plays on; from then only the time chip changes it.
+ */
 export default function CommentCompose({
   entityType,
   entityId,
-  positionMs,
-  onTogglePinned,
-  onComposeStart,
-  onStampNow,
+  time,
+  destination,
   onPosted,
   inputRef,
 }: {
   entityType: CommentEntityType;
   entityId: number;
-  positionMs?: number | null;
-  onTogglePinned?: () => void;
-  onComposeStart?: () => void;
-  onStampNow?: () => void;
+  /** Given for a target with a timeline; others take no time. */
+  time?: ComposeTime;
+  /** A control beside the time saying where the comment goes, where there is a choice. */
+  destination?: ReactNode;
   onPosted?: () => void;
   /** The composer's textarea, for a caller that moves focus into it. */
   inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   const backend = useCommentBackend();
   const apple = useIsApplePlatform();
+  const target = { targetType: entityType, targetId: entityId };
+  const { draft, write, change } = useCommentDraft(target);
+  const { content } = draft;
+  const positionMs = time ? (draft.positionMs ?? null) : null;
 
-  const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [within, setWithin] = useState(false);
   const submittingRef = useRef(false);
   const localInputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -98,10 +89,9 @@ export default function CommentCompose({
     setSaving(true);
     try {
       const result = await backend.create({
-        targetType: entityType,
-        targetId: entityId,
+        ...target,
         content: content.trim(),
-        positionMs: positionMs ?? null,
+        positionMs,
       });
 
       if (isActionError(result)) {
@@ -109,9 +99,11 @@ export default function CommentCompose({
         return;
       }
 
-      setContent("");
-
+      // The next comment on the same target catches its own moment.
+      writeDraft(backend, target, null);
       onPosted?.();
+    } catch {
+      toast.error("Failed to post comment");
     } finally {
       submittingRef.current = false;
       setSaving(false);
@@ -120,69 +112,83 @@ export default function CommentCompose({
 
   const composeKey = useComposeKey(handleSubmit);
 
-  const pinned = positionMs !== null && positionMs !== undefined;
-
-  const handleStampNow = () => {
-    onStampNow?.();
-    localInputRef.current?.focus();
+  const catchTime = () => {
+    if (!time?.catches || draft.positionMs !== undefined || content !== "") {
+      return;
+    }
+    const at = time.now();
+    if (at !== null) change({ positionMs: at });
   };
 
+  const handleFocus = () => {
+    composeKey.focusProps.onFocus();
+    setWithin(true);
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLElement>) => {
+    composeKey.focusProps.onBlur(event);
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    // Another window took the focus; this composer still has it here.
+    if (document.activeElement === event.target) return;
+    setWithin(false);
+    if (content.trim() === "") write(null);
+  };
+
+  const open = within || content !== "" || draft.positionMs !== undefined;
+
   return (
-    <Compose {...composeKey.focusProps}>
+    <Compose onFocus={handleFocus} onBlur={handleBlur}>
       <ComposeField>
-        <ComposeInput
+        <MentionInput
           ref={localInputRef}
           aria-label="Write a comment"
           onKeyDown={composeKey.onKeyDown}
           value={content}
-          onChange={(e) => {
-            const next = e.target.value;
-            if (content === "" && next !== "") onComposeStart?.();
-            setContent(next);
+          readOnly={saving}
+          onValueChange={(next) => {
+            catchTime();
+            change({ content: next });
           }}
-          onFocus={() => {
-            if (content === "") onComposeStart?.();
-          }}
+          onFocus={catchTime}
           placeholder="Write a comment…"
-          rows={2}
+          rows={open ? 2 : 1}
+          className={open ? undefined : "min-h-6"}
         />
-        <ComposeFoot>
-          {onTogglePinned || onStampNow ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {onTogglePinned && (
-                <Stamp
-                  onClick={onTogglePinned}
-                  aria-pressed={pinned}
-                  title={
-                    pinned
-                      ? "Switch to a general comment"
-                      : "Pin this comment to the playhead"
-                  }
-                >
-                  <Clock aria-hidden="true" />
-                  {pinned
-                    ? `At ${formatTimecode(positionMs)}`
-                    : "General comment"}
-                </Stamp>
-              )}
-              {onStampNow && (
-                <StampNowButton pinned={pinned} onStampNow={handleStampNow} />
-              )}
-            </div>
-          ) : (
-            <ComposeHint className="coarse:hidden">
-              {apple ? "⌘+Enter to post" : "Ctrl+Enter to post"}
-            </ComposeHint>
-          )}
-          <button
-            type="button"
-            className="flex items-center text-small coarse:min-h-11"
-            onClick={handleSubmit}
-            disabled={saving || content.trim() === ""}
+        {open && (
+          <ComposeFoot
+            // Pressing a control here leaves the caret, and on a phone the
+            // keyboard, where they are. A field in the row still takes focus.
+            onMouseDown={(event) => {
+              if (!(event.target instanceof HTMLInputElement)) {
+                event.preventDefault();
+              }
+            }}
           >
-            {saving ? "Posting…" : "Comment"}
-          </button>
-        </ComposeFoot>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              {time && (
+                <TimeChip
+                  positionMs={positionMs}
+                  onChange={(next) => change({ positionMs: next })}
+                  onSettled={() => localInputRef.current?.focus()}
+                  now={time.now}
+                  durationMs={time.durationMs}
+                />
+              )}
+              {destination}
+              <ComposeHint className="coarse:hidden">
+                {apple ? "⌘+Enter to post" : "Ctrl+Enter to post"}
+              </ComposeHint>
+            </div>
+            <button
+              type="button"
+              className="flex shrink-0 cursor-pointer items-center text-small focus-visible:focus-ring coarse:min-h-11"
+              onClick={handleSubmit}
+              disabled={saving || content.trim() === ""}
+            >
+              {saving ? "Posting…" : "Comment"}
+            </button>
+          </ComposeFoot>
+        )}
       </ComposeField>
     </Compose>
   );

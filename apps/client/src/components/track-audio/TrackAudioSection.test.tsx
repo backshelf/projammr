@@ -156,6 +156,10 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
     registerScrollTarget: mock(),
     scrollToComment: mock(),
     commentsOpen: mockCommentsOpen,
+    linkedCommentId: null,
+    compose: mock(),
+    composerRef: { current: null },
+    composingRef: { current: false },
     setCommentsOpen: (open: boolean) => {
       mockCommentsOpen = open;
     },

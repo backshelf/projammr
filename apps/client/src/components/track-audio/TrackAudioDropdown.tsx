@@ -18,6 +18,7 @@ import {
 import { Star, StarFilled, Upload } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
   DropdownMenu,
@@ -67,6 +68,14 @@ function VersionRowBody({
         {audio.isPrimary && audio.primaryPinned && (
           <span className="shrink-0 text-micro text-ink-faint">Pinned</span>
         )}
+        {audio.openComments ? (
+          <span
+            className="shrink-0 text-micro text-ink-soft tabular-nums"
+            title={pluralizeCount(audio.openComments, "open comment")}
+          >
+            {audio.openComments} open
+          </span>
+        ) : null}
         {duplicateVersion != null && (
           <DuplicateFlag version={duplicateVersion} className="flex-none" />
         )}

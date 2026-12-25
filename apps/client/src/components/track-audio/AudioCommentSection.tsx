@@ -3,7 +3,9 @@
 import CommentCompose from "@/components/comments/CommentCompose";
 import CommentList from "@/components/comments/CommentList";
 import { excerptOf } from "@/components/comments/excerpt";
-import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
+import { authorName } from "@/components/comments/CommentAuthor";
+import { useComposeTime } from "@/components/comments/use-compose-time";
+import { commentHref } from "@/lib/comment-href";
 import {
   useCurrentAssetId,
   usePlayerActions,
@@ -17,7 +19,11 @@ import {
   commentStoreKey,
   IDLE_COMMENT_ENTRY,
 } from "@/components/comments/comment-store";
-import type { ActionError, CommentWithReplies } from "@workspace/api/api";
+import type {
+  ActionError,
+  CommentWithReplies,
+  CommentWithUser,
+} from "@workspace/api/api";
 import {
   type Ref,
   useCallback,
@@ -26,6 +32,32 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+
+/** The version of a track a thread is on, for a link to a comment in it. */
+export type VersionPlace = { trackId: number; version: number };
+
+/** The address of any comment on one version; undefined where it has none to give. */
+export function useVersionCommentHref(place: VersionPlace | undefined) {
+  const trackId = place?.trackId;
+  const version = place?.version;
+  return useMemo(
+    () =>
+      trackId == null || version == null
+        ? undefined
+        : (comment: CommentWithReplies | CommentWithUser) =>
+            commentHref(
+              comment.projectId,
+              {
+                type: "track",
+                id: trackId,
+                version,
+                positionMs: comment.positionMs,
+              },
+              comment.id
+            ),
+    [trackId, version]
+  );
+}
 
 /**
  * Comments pinned to a point in one audio version. Markers for these are drawn
@@ -43,6 +75,10 @@ export function AudioCommentSection({
   registerScrollTarget,
   onSeek,
   composerRef,
+  composerBelow = false,
+  durationMs,
+  place,
+  linkedId,
 }: {
   /** The composer's textarea, for a caller that moves focus into it. */
   composerRef?: Ref<HTMLTextAreaElement>;
@@ -60,13 +96,20 @@ export function AudioCommentSection({
   /** What following a timecode means here. Without one, a timecode leads
    *  somewhere only while this audio is the loaded one. */
   onSeek?: (positionMs: number) => void;
+  /** Puts the threads first and the composer after them. */
+  composerBelow?: boolean;
+  durationMs?: number | null;
+  /** Where the version is, for a surface whose comments can be linked to. */
+  place?: VersionPlace;
+  /** The comment a link led here for. */
+  linkedId?: number | null;
 }) {
   const { seek } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
 
   const isLoaded = currentAssetId === assetId;
-  const { pinned, composePosition, capturePosition, togglePinned, pinNow } =
-    usePinnedPlayhead(trackAudioId, isLoaded);
+  const time = useComposeTime(assetId, durationMs);
+  const hrefOf = useVersionCommentHref(place);
 
   const handleSeek = useCallback(
     (positionMs: number) => {
@@ -76,20 +119,19 @@ export function AudioCommentSection({
     [isLoaded, seek]
   );
 
+  const composer = (
+    <CommentCompose
+      entityType="track_audio"
+      entityId={trackAudioId}
+      inputRef={composerRef}
+      time={time}
+      onPosted={onCommentsChange}
+    />
+  );
+
   return (
     <div>
-      <div className="mb-4">
-        <CommentCompose
-          entityType="track_audio"
-          entityId={trackAudioId}
-          inputRef={composerRef}
-          positionMs={pinned ? composePosition : null}
-          onTogglePinned={isLoaded ? togglePinned : undefined}
-          onComposeStart={isLoaded && pinned ? capturePosition : undefined}
-          onStampNow={isLoaded ? pinNow : undefined}
-          onPosted={onCommentsChange}
-        />
-      </div>
+      {!composerBelow && <div className="mb-4">{composer}</div>}
       <CommentList
         comments={comments}
         loading={loading}
@@ -98,7 +140,10 @@ export function AudioCommentSection({
         onSeek={onSeek ?? (isLoaded ? handleSeek : undefined)}
         onChange={onCommentsChange}
         registerItem={registerScrollTarget}
+        linkedId={linkedId}
+        hrefOf={hrefOf}
       />
+      {composerBelow && composer}
     </div>
   );
 }
@@ -174,7 +219,7 @@ export const useCommentThread = (
         .map((comment) => ({
           id: comment.id,
           positionMs: comment.positionMs,
-          author: comment.user?.name,
+          author: authorName(comment),
           excerpt: excerptOf(comment.content),
           resolved: comment.resolvedAt != null,
           resolvedBy: comment.resolver?.name,

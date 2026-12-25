@@ -13,10 +13,15 @@ import {
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { versionHref } from "@/lib/comment-href";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { usePlayback } from "@/components/music-player/use-playback";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
-import { AudioCommentPanel } from "@/components/track-audio/AudioCommentPanel";
+import {
+  AudioCommentPanel,
+  KEEPS_COMMENTS_OPEN,
+} from "@/components/track-audio/AudioCommentPanel";
 import {
   AudioCompareControls,
   CompareChangeStrip,
@@ -30,6 +35,7 @@ import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioDialog } from "@/components/track-audio/TrackAudioDialog";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { WaveformMenu } from "@/components/track-audio/WaveformMenu";
 import {
   AUDIO_PILL,
   VERSION_CHEVRON,
@@ -42,6 +48,7 @@ import {
   audioDate,
   duplicateOfVersion,
 } from "@/components/track-audio/version-rows";
+import { useLinkedMoment } from "@/components/track-audio/use-linked-moment";
 import { useVersionUploads } from "@/components/track-audio/version-uploads-context";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
@@ -55,6 +62,7 @@ import {
   Link as LinkIcon,
   PinFilled,
   Upload,
+  Users,
 } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { AUDIO_ACCEPT } from "@workspace/api/lib/upload";
@@ -82,6 +90,7 @@ function VersionOverflowMenu({
   trackId,
   title,
   playable,
+  link,
   canEdit,
   onUpload,
   onEditWords,
@@ -91,6 +100,8 @@ function VersionOverflowMenu({
   trackId: number;
   title: string;
   playable: MusicPlayerTrack;
+  /** The version being shown, and its own address. */
+  link: { version: number; href: string };
   canEdit: boolean;
   onUpload?: () => void;
   onEditWords?: () => void;
@@ -104,6 +115,7 @@ function VersionOverflowMenu({
     playable,
   });
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const copyText = useCopyText();
 
   return (
     <>
@@ -137,6 +149,17 @@ function VersionOverflowMenu({
             Add to queue
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              void copyText(
+                new URL(link.href, window.location.origin).toString(),
+                { success: "Link copied" }
+              )
+            }
+          >
+            <LinkIcon aria-hidden />
+            Copy link to v{link.version}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
             <DownloadIcon aria-hidden />
             Download
@@ -145,7 +168,7 @@ function VersionOverflowMenu({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onShare}>
-                <LinkIcon aria-hidden />
+                <Users aria-hidden />
                 Share
               </DropdownMenuItem>
               {onEditWords && (
@@ -266,6 +289,8 @@ export function TrackAudioSection({
     [commentMarks, handleCommentSeek, setCommentsOpen, scrollToComment]
   );
 
+  useLinkedMoment(selectedPlayable, selected?.version);
+
   const getSeconds = useCallback(
     () => (isActiveAsset ? store.getProgress() : 0),
     [isActiveAsset, store]
@@ -342,7 +367,10 @@ export function TrackAudioSection({
     <m.div {...useArrival("audio")} className="group/track-play mt-7">
       {selected && selectedPlayable ? (
         <>
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5">
+          <div
+            {...KEEPS_COMMENTS_OPEN}
+            className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5"
+          >
             <PlayAffordance
               kind="track"
               id={trackId}
@@ -359,17 +387,25 @@ export function TrackAudioSection({
                   className={waveformHeight === "lg" ? "h-20" : "h-12"}
                 />
               ) : (
-                <TrackWaveform
-                  assetId={selected.assetId}
-                  playerTrack={selectedPlayable}
-                  peaks={hearingB ? peaksB : peaksA}
-                  comparePeaks={hearingB ? peaksA : peaksB}
-                  scale={scale}
+                <WaveformMenu
+                  projectId={selected.asset.projectId}
+                  trackId={trackId}
+                  version={selected.version}
                   durationSeconds={durationSeconds}
-                  size={waveformHeight}
-                  commentMarks={commentMarks}
-                  onMarkerClick={handleMarkerClick}
-                />
+                  getSeconds={getSeconds}
+                >
+                  <TrackWaveform
+                    assetId={selected.assetId}
+                    playerTrack={selectedPlayable}
+                    peaks={hearingB ? peaksB : peaksA}
+                    comparePeaks={hearingB ? peaksA : peaksB}
+                    scale={scale}
+                    durationSeconds={durationSeconds}
+                    size={waveformHeight}
+                    commentMarks={commentMarks}
+                    onMarkerClick={handleMarkerClick}
+                  />
+                </WaveformMenu>
               )}
             </div>
 
@@ -499,11 +535,23 @@ export function TrackAudioSection({
                   comparing={comparing}
                   onEnd={handleEndCompare}
                 />
-                <AudioCommentPanel onSeek={handleCommentSeek} />
+                <AudioCommentPanel
+                  trackId={trackId}
+                  onSeek={handleCommentSeek}
+                  onSelectVersion={handleSelect}
+                />
                 <VersionOverflowMenu
                   trackId={trackId}
                   title={title}
                   playable={selectedPlayable}
+                  link={{
+                    version: selected.version,
+                    href: versionHref(
+                      selected.asset.projectId,
+                      trackId,
+                      selected.version
+                    ),
+                  }}
                   canEdit={canEdit}
                   onUpload={uploads?.openPicker}
                   onEditWords={

@@ -144,6 +144,25 @@ describe("TrackAudioDropdown", () => {
     expect(unpinPrimaryTrackAudio).toHaveBeenCalledWith(1);
   });
 
+  it("says which versions still have open comments", async () => {
+    render(
+      <TrackAudioDropdown
+        audios={[
+          makeAudio({ id: 2, version: 2, openComments: 3 }),
+          makeAudio(),
+        ]}
+        selectedAudioId={1}
+        onSelect={() => {}}
+      >
+        <button type="button">Choose version</button>
+      </TrackAudioDropdown>,
+      { wrapper: wrapRole("viewer") }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose version" }));
+    expect((await screen.findByText("3 open")).title).toBe("3 open comments");
+    expect(screen.getAllByText(/\d open$/)).toHaveLength(1);
+  });
+
   it("offers an upload first, and shows a version's label and note", async () => {
     render(
       <TrackAudioDropdown
