@@ -11,6 +11,7 @@ import {
   deletionPlan,
   deletionPlanSchema,
 } from "../db/queries/account-deletion.js";
+import { addPin, removePin } from "../db/queries/pins.js";
 import { getSaveHeatmap, userHeatmapDaySchema } from "../db/queries/saves.js";
 import {
   getProjectsForUser,
@@ -22,11 +23,12 @@ import {
   searchTitlesElsewhere,
 } from "../db/queries/search.js";
 import { users, userSchema, type InstanceRole } from "../db/schema/auth.js";
+import { pinKindSchema } from "../db/schema/pins.js";
 import { emailEnabled } from "../lib/env.js";
 import { describer, respond, validator } from "../lib/http.js";
 import { isSupportedTimeZone } from "../lib/timezone.js";
 
-const { describe } = describer("Account");
+const { describe, describeRaw } = describer("Account");
 
 const app = new Hono<AuthedEnv>();
 
@@ -157,6 +159,42 @@ app.get(
       ? await searchTitlesElsewhere(c.get("user").id, q, except)
       : [];
     return respond(c, searchResultsSchema, hits);
+  }
+);
+
+const pinParam = validator(
+  "param",
+  z.object({ kind: pinKindSchema, id: z.coerce.number().int().positive() })
+);
+
+app.put(
+  "/pins/:kind/:id",
+  describeRaw(
+    "Pin a track or collection for the signed-in user alone. Any member of its project may.",
+    { status: 204, description: "Pinned" },
+    400,
+    404
+  ),
+  pinParam,
+  async (c) => {
+    const { kind, id } = c.req.valid("param");
+    await addPin(c.get("user").id, kind, id);
+    return c.body(null, 204);
+  }
+);
+
+app.delete(
+  "/pins/:kind/:id",
+  describeRaw(
+    "Take one of the signed-in user's pins off",
+    { status: 204, description: "Unpinned" },
+    400
+  ),
+  pinParam,
+  async (c) => {
+    const { kind, id } = c.req.valid("param");
+    await removePin(c.get("user").id, kind, id);
+    return c.body(null, 204);
   }
 );
 

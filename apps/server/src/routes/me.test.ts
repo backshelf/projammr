@@ -212,3 +212,46 @@ describe("GET /me/search", () => {
     expect(gone.status).toBe(204);
   });
 });
+
+describe("/me/pins", () => {
+  const pinned = async (caller: "owner" | "viewer") => {
+    const res = await request(caller, `/projects/${suite.projectId}/pins`);
+    expect(res.status).toBe(200);
+    return await res.json();
+  };
+
+  it("keeps each member's pins to themselves, in the order they were pinned", async () => {
+    const track = await suite.mkTrack("Pinned Track");
+    const collection = await suite.mkCollection("Pinned Collection");
+    const put = (caller: "owner" | "viewer" | "outsider", path: string) =>
+      request(caller, `/me/pins/${path}`, { method: "PUT" });
+
+    expect((await put("viewer", `collection/${collection}`)).status).toBe(204);
+    expect((await put("viewer", `track/${track}`)).status).toBe(204);
+    expect((await put("viewer", `track/${track}`)).status).toBe(204);
+
+    expect(await pinned("viewer")).toEqual([
+      { kind: "collection", id: collection },
+      { kind: "track", id: track },
+    ]);
+    expect(await pinned("owner")).toEqual([]);
+
+    const remove = await request("viewer", `/me/pins/track/${track}`, {
+      method: "DELETE",
+    });
+    expect(remove.status).toBe(204);
+    expect(await pinned("viewer")).toEqual([
+      { kind: "collection", id: collection },
+    ]);
+  });
+
+  it("answers 404 for something the caller cannot see", async () => {
+    const track = await suite.mkTrack("Hidden Track");
+    const statusOf = async (caller: "outsider" | "owner", path: string) =>
+      (await request(caller, `/me/pins/${path}`, { method: "PUT" })).status;
+
+    expect(await statusOf("outsider", `track/${track}`)).toBe(404);
+    expect(await statusOf("owner", "track/999999999")).toBe(404);
+    expect(await statusOf("owner", "session/1")).toBe(400);
+  });
+});
