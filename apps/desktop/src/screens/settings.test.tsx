@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 
 import type { Settings as SettingsValues, Snapshot } from "../ipc";
 import type { SettingsTab } from "../panel-actions";
@@ -94,12 +95,16 @@ describe("Settings", () => {
     );
 
     const record = (): HTMLElement => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /^Global shortcut:/ })
-      );
-      return screen.getByRole("button", {
-        name: "Press the new keys for the global shortcut",
+      const trigger = screen.getByRole("button", {
+        name: /global shortcut\. Press to change it\.|Record global shortcut/,
       });
+      expectLabelInName(trigger);
+      fireEvent.click(trigger);
+      const recordingButton = screen.getByRole("button", {
+        name: "Press keys… for the global shortcut",
+      });
+      expectLabelInName(recordingButton);
+      return recordingButton;
     };
 
     let leakedEsc = false;
@@ -128,6 +133,14 @@ describe("Settings", () => {
         { key: "shortcut", value: null },
       ])
     );
+
+    await teardown();
+    mockApp(base);
+    show(settingsOf({ shortcut: null }));
+    const unsetButton = screen.getByRole("button", {
+      name: "Record global shortcut",
+    });
+    expectLabelInName(unsetButton);
   });
 
   test("validates max upload size and manages watch/excluded folders and picker errors", async () => {
@@ -419,16 +432,16 @@ describe("Settings", () => {
       );
 
       const shortcutBtn = screen.getByRole("button", {
-        name: /^Global shortcut:/,
+        name: /global shortcut\. Press to change it\./,
       });
-      expect(shortcutBtn.textContent).toBe(spec.shortcutText);
+      expectLabelInName(shortcutBtn);
+      expect(shortcutBtn.textContent).toContain(spec.shortcutText);
       fireEvent.click(shortcutBtn);
-      fireEvent.keyDown(
-        screen.getByRole("button", {
-          name: "Press the new keys for the global shortcut",
-        }),
-        { key: "d", code: "KeyD" }
-      );
+      const recordingBtn = screen.getByRole("button", {
+        name: "Press keys… for the global shortcut",
+      });
+      expectLabelInName(recordingBtn);
+      fireEvent.keyDown(recordingBtn, { key: "d", code: "KeyD" });
       expect(screen.getByRole("alert").textContent).toMatch(spec.refusalText);
       expect(screen.getByText(spec.cliText)).toBeTruthy();
 

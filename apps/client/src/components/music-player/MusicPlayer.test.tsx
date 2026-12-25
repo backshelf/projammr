@@ -284,7 +284,7 @@ describe("MiniPlayer", () => {
     const retry = mock();
     render(wrap(makeStore(track, { retry }), <MiniPlayer />));
 
-    fireEvent.click(screen.getByRole("button", { name: "Now playing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Now playing$/ }));
     expect(openFromCover).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
   });
@@ -301,7 +301,7 @@ describe("MiniPlayer", () => {
       )
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry playback$/ }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(openFromCover).not.toHaveBeenCalled();
 

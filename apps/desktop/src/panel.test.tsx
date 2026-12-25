@@ -350,11 +350,13 @@ describe("Panel", () => {
     ).toBe("true");
 
     fireEvent.click(
-      await screen.findByRole("button", { name: /^Global shortcut:/ })
+      await screen.findByRole("button", {
+        name: /global shortcut\. Press to change it\.|Record global shortcut/,
+      })
     );
     fireEvent.keyDown(
       screen.getByRole("button", {
-        name: "Press the new keys for the global shortcut",
+        name: "Press keys… for the global shortcut",
       }),
       { key: "Escape", code: "Escape" }
     );

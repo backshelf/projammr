@@ -110,7 +110,6 @@ export function MiniPlayer() {
 
       <button
         type={"button"}
-        aria-label={failed ? "Retry playback" : "Now playing"}
         onClick={failed ? retry : openFromCover}
         onPointerDownCapture={startPull}
         onClickCapture={swallowPullClick}
@@ -146,6 +145,9 @@ export function MiniPlayer() {
             </span>
           </span>
         </TrackCell>
+        <span className={"sr-only"}>
+          {failed ? " — Retry playback" : " — Now playing"}
+        </span>
       </button>
 
       {labAltering && (
