@@ -64,6 +64,7 @@ import {
 } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { keyParts } from "@workspace/session-diff/musical-key";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
 import { useRouter } from "next/navigation";
@@ -85,6 +86,9 @@ type TrackPeekFieldId =
   | "lastSave"
   | "bpm"
   | "key"
+  | "duration"
+  | "version"
+  | "openComments"
   | "collections"
   | "releaseDate"
   | "isrc"
@@ -107,6 +111,24 @@ function trackToPeekRow(row: ListTrack): PeekRow {
       id: "key",
       label: "Key",
       value: (row.key ?? row.detectedKey) != null && <TrackKey row={row} />,
+    },
+    {
+      id: "duration",
+      label: "Duration",
+      value: row.durationMs != null && (
+        <Formatted>{(format) => format.duration(row.durationMs!)}</Formatted>
+      ),
+    },
+    {
+      id: "version",
+      label: "Version",
+      value: row.primaryVersion != null && `v${row.primaryVersion}`,
+    },
+    {
+      id: "openComments",
+      label: "Open comments",
+      value: row.openComments || null,
+      cardValue: pluralizeCount(row.openComments, "open comment"),
     },
     {
       id: "collections",
@@ -175,6 +197,14 @@ function trackToPeekRow(row: ListTrack): PeekRow {
 /** Where a track lives and its tempo: the two things a phone list can carry
  *  beside the artists. */
 const TRACK_CARD_FIELDS: TrackPeekFieldId[] = ["collections", "bpm"];
+
+/** The same card on a collection's own page, whose name it would only repeat:
+ *  how long the track runs, which version it plays, and what is unresolved. */
+export const COLLECTION_TRACK_CARD_FIELDS: TrackPeekFieldId[] = [
+  "duration",
+  "version",
+  "openComments",
+];
 
 /**
  * Duplicate, Archive on a live track, Unarchive on an archived one, and in a collection's
@@ -815,7 +845,10 @@ export const trackTable = {
 
     const cards = useMemo(
       () => ({
-        keyFields: TRACK_CARD_FIELDS,
+        keyFields:
+          collectionId === undefined
+            ? TRACK_CARD_FIELDS
+            : COLLECTION_TRACK_CARD_FIELDS,
         play: (row: ListTrack) => ({
           kind: "track" as const,
           id: row.id,
@@ -833,6 +866,7 @@ export const trackTable = {
             .join(" · "),
           href: sessionHref(session, projectId, collectionId),
         }),
+        childNoun: "set",
       }),
       [projectId, collectionId, format]
     );

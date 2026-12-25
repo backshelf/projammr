@@ -62,6 +62,42 @@ describe("RowActionSheet", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("lists Move and Delete last, under everything that edits the row", () => {
+    render(
+      <RowActionSheet
+        open
+        onOpenChange={mock()}
+        title="Midnight Echo"
+        config={{
+          onCopyLink: mock(),
+          labels: [
+            { id: 1, name: "Demo", colourHex: "var(--ink-soft)" } as never,
+          ],
+          onSetLabels: mock(),
+          artists: { current: [], onSave: async () => true },
+          onMove: mock(),
+          onDelete: mock(),
+        }}
+        target={{ count: 1, label: "track" }}
+        onRenameSave={async () => true}
+      />,
+      { wrapper: MotionProvider }
+    );
+
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent)
+    ).toEqual([
+      "Copy link",
+      "Rename",
+      "Labels",
+      "Artists",
+      "Move to project…",
+      "Delete",
+      "Cancel",
+      "Close",
+    ]);
+  });
+
   it("handles Rename inline without calling desktop onRename and validates empty input", async () => {
     const onOpenChange = mock<(open: boolean) => void>();
     const desktopRename = mock(() => {});

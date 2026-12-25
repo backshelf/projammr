@@ -1,8 +1,8 @@
 /**
  * The service worker's routing rule set, kept in a module so it can be tested.
  * `public/sw.js` is a classic worker script and cannot import this file, so it
- * carries the same `classify`, `shellKey`, and `extractOfflineStaticAssets`
- * bodies verbatim; `sw-classify.test.ts` compares the two texts, which is what
+ * carries the same `classify`, `shellKey`, `extractOfflineStaticAssets` and
+ * `scriptFreeHtml` bodies verbatim; `sw-classify.test.ts` compares the two texts, which is what
  * holds them equal.
  */
 
@@ -85,4 +85,16 @@ export function shellKey(url: URL): string {
 export function extractOfflineStaticAssets(html: string): string[] {
   const matches = html.match(/\/_next\/static\/[^"'\s<>]+\.(?:css|woff2)/g);
   return matches ? Array.from(new Set(matches)) : [];
+}
+
+/**
+ * The offline document without the framework's script files. The page says all
+ * it has to say in its HTML and inline scripts; with no connection the
+ * framework's own chunks may not load, and a runtime that starts with some of
+ * them missing replaces the page with its error screen.
+ */
+export function scriptFreeHtml(html: string): string {
+  return html
+    .replace(/<script\b[^>]*\ssrc=[^>]*><\/script>/g, "")
+    .replace(/<link\b[^>]*\sas="script"[^>]*>/g, "");
 }

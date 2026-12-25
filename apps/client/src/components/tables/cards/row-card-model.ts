@@ -14,6 +14,9 @@ export type RowCardChild = {
   subtitle?: string;
   /** The child's own page. A child with nowhere to go is a plain line. */
   href?: string;
+  status?: StatusDisplayType | null;
+  /** What the line's own play button plays; absent on a child never played. */
+  play?: RowCardPlay;
 };
 
 /**
@@ -49,10 +52,12 @@ export type RowCardModel = {
   flag?: string;
   status?: StatusDisplayType | null;
   priority?: PriorityLevel;
-  /** At most two, already chosen by `cardFieldsFrom`. */
+  /** At most three, already chosen by `cardFieldsFrom`. */
   fields: PeekField[];
   /** The rows the card discloses. Empty or absent means no expand affordance. */
   children?: RowCardChild[];
+  /** How many of what the card discloses, on the control that does it. */
+  childrenLabel?: string;
   play?: RowCardPlay;
   /**
    * The row's position in the table's page rows — the same index

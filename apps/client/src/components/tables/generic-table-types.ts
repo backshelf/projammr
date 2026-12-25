@@ -408,7 +408,7 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * grid, because a table of real columns cannot be read at that width. The
    * card comes from `peek.toPeekRow` — title, subtitle, image, status,
    * priority — and `keyFields` names which of that row's `fields` appear on
-   * the card, in the order given, at most two. Tapping a card opens
+   * the card, in the order given, at most three. Tapping a card opens
    * `peek.href`; the row's actions are behind a long press.
    *
    * Only meaningful alongside `peek`, which is what gives a row both its card
@@ -428,6 +428,8 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
      * have, so the hierarchy only reaches a card through this.
      */
     childCard?: (child: TChild) => RowCardChild;
+    /** What one child is called, for the count on the card's disclosure. */
+    childNoun?: string;
   };
   /**
    * Per-row actions: a bar that appears on hover in a cell pinned to the

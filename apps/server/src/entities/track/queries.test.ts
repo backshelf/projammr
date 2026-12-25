@@ -276,7 +276,7 @@ describe("getTracksPage audit filters and flags", () => {
     expect(await ids({ bpm: "quick.." })).toHaveLength(4);
   });
 
-  it("computes hasNotes/audioCount and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
+  it("computes hasNotes, audioCount and the primary version's length, and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
     const empty = await suite.mkTrack("Empty");
     const media = await suite.mkTrack("With media");
 
@@ -291,6 +291,10 @@ describe("getTracksPage audit filters and flags", () => {
       })
       .where(eq(tracks.id, media));
     await suite.mkPrimaryAudioWithLoudness(media, -12);
+    await db
+      .update(trackAudios)
+      .set({ durationMs: 221_000 })
+      .where(eq(trackAudios.trackId, media));
     await suite.mkSession({ trackId: media, main: true });
 
     const byId = new Map((await pageWith({})).rows.map((r) => [r.id, r]));
@@ -298,11 +302,15 @@ describe("getTracksPage audit filters and flags", () => {
       hasNotes: false,
       audioCount: 0,
       latestVersion: null,
+      primaryVersion: null,
+      durationMs: null,
     });
     expect(byId.get(media)).toMatchObject({
       hasNotes: true,
       audioCount: 1,
       latestVersion: 1,
+      primaryVersion: 1,
+      durationMs: 221_000,
     });
 
     for (const key of ["hasNotes", "hasImage", "hasAudio", "hasSessions"]) {

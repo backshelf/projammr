@@ -234,6 +234,8 @@ describe("ProjectPage summary counts", () => {
     const [railCounts] = findElementsByName(tree, "ProjectRailCounts");
     const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
 
+    // The title is the project's name already.
+    expect(findElementsByName(tree, "Breadcrumbs")).toHaveLength(0);
     expect(bylineSection).toBeDefined();
     expect(homeBody).toBeDefined();
     expect(railCounts).toBeDefined();

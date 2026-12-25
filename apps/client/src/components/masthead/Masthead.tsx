@@ -153,12 +153,7 @@ export function Masthead({
                     "peer-[:not(:empty)]:col-start-2 peer-[:not(:empty)]:row-start-1 peer-[:not(:empty)]:self-end phone:peer-[:not(:empty)]:mb-0 phone:peer-[:not(:empty)]:flex-col phone:peer-[:not(:empty)]:items-start phone:peer-[:not(:empty)]:gap-y-1"
                 )}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="text-art">
-                    +
-                  </span>
-                  <span className="inline-flex items-center">{eyebrow}</span>
-                </span>
+                <span className="inline-flex items-center">{eyebrow}</span>
                 {barcode && (
                   <span aria-hidden="true" className="font-mono text-ink/75">
                     {"// "}

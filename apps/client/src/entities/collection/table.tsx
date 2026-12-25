@@ -261,9 +261,16 @@ export const collectionTable = {
         childCard: (track: EntityTableChild["collection"]) => ({
           id: track.id,
           title: track.title,
-          subtitle: track.priority.name,
           href: collectionTrackHref(track, projectId),
+          status: track.status,
+          play: {
+            kind: "track" as const,
+            id: track.id,
+            title: track.title,
+            noAudio: !track.hasPlayableAudio,
+          },
         }),
+        childNoun: "track",
       }),
       [projectId]
     );

@@ -9,6 +9,7 @@ import { DockBridgeProvider } from "@/components/dock/DockContext";
 import { JobsProvider } from "@/components/jobs/JobsProvider";
 import { FeedbackProvider } from "@/components/feedback/FeedbackProvider";
 import { ShortcutsOverlay } from "@/components/hotkeys/ShortcutsOverlay";
+import { InstallSheet } from "@/components/pwa/InstallSheet";
 import { CurrentProjectProvider } from "@/components/layout/CurrentProjectProvider";
 import { RailStateProvider } from "@/components/layout/RailStateProvider";
 import {
@@ -119,6 +120,7 @@ export default async function AppLayout({
                                   Skip to content
                                 </a>
                                 <ShortcutsOverlay />
+                                <InstallSheet />
                                 <PageDropGuard />
                                 <AppSidebar
                                   hasCurrentProject={shellProject.id != null}

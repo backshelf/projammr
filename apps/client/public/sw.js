@@ -1,7 +1,7 @@
 /**
  * Projammr's service worker. A `public/` script cannot import a module, so the
- * `classify`, `shellKey`, and `extractOfflineStaticAssets` bodies below are
- * the same text as `src/lib/sw-classify.ts`, which is where the rule set is
+ * `classify`, `shellKey`, `extractOfflineStaticAssets` and `scriptFreeHtml`
+ * bodies below are the same text as `src/lib/sw-classify.ts`, which is where the rule set is
  * documented and tested; `sw-classify.test.ts` compares the two.
  *
  * The worker never calls `skipWaiting()` during `install`: a new worker
@@ -93,6 +93,12 @@ function shellKey(url) {
 function extractOfflineStaticAssets(html) {
   const matches = html.match(/\/_next\/static\/[^"'\s<>]+\.(?:css|woff2)/g);
   return matches ? Array.from(new Set(matches)) : [];
+}
+
+function scriptFreeHtml(html) {
+  return html
+    .replace(/<script\b[^>]*\ssrc=[^>]*><\/script>/g, "")
+    .replace(/<link\b[^>]*\sas="script"[^>]*>/g, "");
 }
 
 self.addEventListener("install", (event) => {
@@ -216,9 +222,7 @@ async function precache() {
   // Fetched without the member's cookies, so the root layout renders it as a
   // signed-out visitor: from the instance's theme, which is `system` unless an
   // admin set one, and then `THEME_SCRIPT` picks the class from the theme the
-  // member last saved in `localStorage`; the theme provider follows the same
-  // saved theme once it hydrates, as on every signed-out page (the sign-in
-  // page included) whose theme is `system`. With their cookies the page would
+  // member last saved in `localStorage`. With their cookies the page would
   // carry whichever theme they had at install and keep it after a change. An
   // instance that sets an explicit theme shows it offline to everyone.
   const offlineRes = await fetch(
@@ -227,9 +231,15 @@ async function precache() {
   if (!offlineRes.ok) {
     throw new Error(`Offline precache failed with ${offlineRes.status}`);
   }
-  await cache.put(OFFLINE_URL, offlineRes.clone());
+  const html = scriptFreeHtml(await offlineRes.text());
+  // The headers carry the content security policy that allows the page's
+  // inline scripts by their hashes; the length and encoding were the network's.
+  const headers = new Headers(offlineRes.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  await cache.put(OFFLINE_URL, new Response(html, { headers }));
 
-  const staticAssets = extractOfflineStaticAssets(await offlineRes.text());
+  const staticAssets = extractOfflineStaticAssets(html);
   const warmStatic =
     staticAssets.length > 0
       ? caches

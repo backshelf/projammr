@@ -142,12 +142,13 @@ const getCollectionSchema = withFieldValues(
 );
 
 /**
- * A track as a listed collection draws it in its sub-rows: a link, a cover and
- * a priority badge.
+ * A track as a listed collection draws it in its sub-rows: a link, a cover, a
+ * status and a priority badge.
  */
 const listCollectionTrackSchema = trackSchema
   .pick({ id: true, title: true, image: true })
   .extend({
+    status: statusSchema.nullable(),
     priority: priorityLevelSchema,
     /** Whether the track has a version or an audio attachment to play. */
     hasPlayableAudio: z.boolean(),
@@ -1389,8 +1390,9 @@ export async function getCollectionsPage(
       db.select({ value: count() }).from(collections).where(where),
     ]);
     const rowCount = countRows[0]?.value ?? 0;
-    // See `listCollectionSchema`: the sub-rows draw a link, a cover and a
-    // priority badge per track, and nothing on the collection page's own tabs.
+    // See `listCollectionSchema`: the sub-rows draw a link, a cover, a status
+    // and a priority badge per track, and nothing on the collection page's own
+    // tabs.
     const hydrated = await hydratePage(ids, (ids) =>
       db.query.collections.findMany({
         where: { id: { in: ids } },
@@ -1402,7 +1404,10 @@ export async function getCollectionsPage(
           tracks: {
             columns: { id: true, title: true, image: true },
             extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
-            with: { priority: { columns: priorityLevelColumns } },
+            with: {
+              status: true,
+              priority: { columns: priorityLevelColumns },
+            },
           },
         },
       })

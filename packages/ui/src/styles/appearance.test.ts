@@ -545,7 +545,7 @@ describe("appearance stylesheet invariants", () => {
     const keyboard = files["foundation.css"]!.find(
       (b) =>
         b.prelude === "body[data-keyboard]" &&
-        b.context.join() === "@media (width < 768px)"
+        b.context.join() === "@variant phone"
     );
     expect(keyboard?.declarations["--dock"]).toBe("0px");
 
@@ -565,9 +565,7 @@ describe("appearance stylesheet invariants", () => {
 
     const desktopRule = (prelude: string) =>
       files["foundation.css"]!.find(
-        (b) =>
-          b.prelude === prelude &&
-          b.context.join() === "@media (width >= 768px)"
+        (b) => b.prelude === prelude && b.context.join() === "@variant md"
       );
 
     expect(desktopRule("body")?.declarations["--dock"]).toBe(
@@ -605,7 +603,7 @@ describe("appearance stylesheet invariants", () => {
 
   it("halts ambient wash drift and releases grain will-change on phones", () => {
     const phoneMotion = files["motion.css"]!.filter(
-      (b) => b.context.join() === "@media (width < 768px)"
+      (b) => b.context.join() === "@variant phone"
     );
     const halted = phoneMotion.find((b) =>
       b.prelude.includes(".wash__lobe--deep")
@@ -702,9 +700,7 @@ describe("appearance stylesheet invariants", () => {
     );
     expect(grainRules.length).toBeGreaterThan(0);
     for (const rule of grainRules) {
-      expect(rule.context, selectorOf(rule)).toContain(
-        "@media (width >= 768px)"
-      );
+      expect(rule.context, selectorOf(rule)).toContain("@variant md");
     }
 
     const reducedRemovedToast = files["motion.css"]!.find(

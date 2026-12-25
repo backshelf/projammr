@@ -48,6 +48,26 @@ export function shownSections<S extends PageSection<string>>(
   });
 }
 
+/**
+ * `sections` with `lead` first, for a phone, where one column holds the page
+ * and what comes first is most of what is seen. An order the viewer has
+ * arranged is theirs on every screen, so only the `shipped` one changes.
+ */
+export function leadingOnPhone<Id extends string>(
+  sections: readonly PageSection<Id>[],
+  shipped: readonly Id[],
+  lead: Id
+): readonly PageSection<Id>[] {
+  const arranged =
+    sections.length !== shipped.length ||
+    sections.some(({ id }, index) => id !== shipped[index]);
+  if (arranged) return sections;
+  return [
+    ...sections.filter(({ id }) => id === lead),
+    ...sections.filter(({ id }) => id !== lead),
+  ];
+}
+
 const allShown = <Id extends string>(ids: readonly Id[]): PageSection<Id>[] =>
   ids.map((id) => ({ id, shown: true }));
 

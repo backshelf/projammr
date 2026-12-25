@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { MOBILE_BREAKPOINT, useIsMobile, ViewportProvider } from "./use-mobile";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  MOBILE_BREAKPOINT,
+  MOBILE_QUERY,
+  useIsMobile,
+  ViewportProvider,
+} from "./use-mobile";
 
 afterEach(() => {
   cleanup();
@@ -20,13 +27,36 @@ function Probe() {
 }
 
 describe("useIsMobile", () => {
-  it("subscribes to (width < 768px) and matches fractional viewport widths consistently with CSS", () => {
+  it("asks the same query as the phone variant, whose complement is md", () => {
+    const css = readFileSync(
+      join(import.meta.dir, "../styles/foundation.css"),
+      "utf8"
+    );
+    expect(css).toContain(`@custom-variant phone (@media ${MOBILE_QUERY});`);
+    expect(css).toContain(`@custom-variant md (@media not (${MOBILE_QUERY}));`);
+  });
+
+  it("counts a touchscreen on its side as a phone while it is short", () => {
+    expect(MOBILE_QUERY).toContain(
+      "(orientation: landscape) and (height < 31.25rem)"
+    );
+    stubGlobal("innerWidth", 844);
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: query === MOBILE_QUERY,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    expect(renderHook(() => useIsMobile()).result.current).toBe(true);
+  });
+
+  it("subscribes to the phone query and matches fractional viewport widths consistently with CSS", () => {
     const queries: string[] = [];
     stubGlobal("innerWidth", MOBILE_BREAKPOINT);
     stubGlobal("matchMedia", (query: string) => {
       queries.push(query);
       return {
-        matches: query === `(width < ${MOBILE_BREAKPOINT}px)`,
+        matches: query === MOBILE_QUERY,
         media: query,
         addEventListener() {},
         removeEventListener() {},
@@ -34,7 +64,7 @@ describe("useIsMobile", () => {
     });
 
     const { result } = renderHook(() => useIsMobile());
-    expect(queries).toContain(`(width < ${MOBILE_BREAKPOINT}px)`);
+    expect(queries).toContain(MOBILE_QUERY);
     expect(result.current).toBe(true);
   });
 

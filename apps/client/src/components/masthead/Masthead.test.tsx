@@ -114,4 +114,13 @@ describe("Masthead", () => {
     );
     expect(mastheadTitle(false)).toContain("phone:max-w-none");
   });
+
+  it("names the page's kind without a plus, which on this page adds something", () => {
+    const { container } = render(
+      <MotionProvider>
+        <Masthead eyebrow="Track" title="Halogen" />
+      </MotionProvider>
+    );
+    expect(container.textContent).toBe("TrackHalogen");
+  });
 });

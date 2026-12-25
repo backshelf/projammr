@@ -80,6 +80,7 @@ describe("collections", () => {
             finishedTrackCount: number;
             lastSaveAt: string | null;
             lastActivityAt: string;
+            tracks: { id: number; status: { name: string } | null }[];
           }[];
         }
       ).rows;
@@ -98,6 +99,13 @@ describe("collections", () => {
         finishedTrackCount: 1,
         lastSaveAt: "2026-01-03T00:00:00.000Z",
         lastActivityAt: "2026-01-03T00:00:00.000Z",
+        // What a phone card's own tracks show.
+        tracks: expect.arrayContaining([
+          expect.objectContaining({
+            id: finished,
+            status: expect.objectContaining({ name: done.name }),
+          }),
+        ]),
       },
       { id: quiet, finishedTrackCount: 0, lastSaveAt: null },
     ]);

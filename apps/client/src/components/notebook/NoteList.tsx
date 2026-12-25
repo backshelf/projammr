@@ -227,9 +227,6 @@ function NoteSection({
   return (
     <div>
       <h2 className={cn(LABEL, "mb-1 flex items-center gap-1.5 text-ink-soft")}>
-        <span aria-hidden="true" className="text-art">
-          +
-        </span>
         <span>{label}</span>
         <span
           aria-hidden="true"

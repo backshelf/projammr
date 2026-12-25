@@ -180,14 +180,8 @@ export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <m.div
-                {...eyebrowArrival}
-                className={cn(EYEBROW, "flex items-baseline gap-1.5")}
-              >
-                <span aria-hidden="true" className="text-art">
-                  +
-                </span>
-                <span>{shareFacts(sharelink, format)}</span>
+              <m.div {...eyebrowArrival} className={EYEBROW}>
+                {shareFacts(sharelink, format)}
               </m.div>
               <m.h1 {...titleArrival} className={mastheadTitle(false)}>
                 {shareTitle(sharelink)}

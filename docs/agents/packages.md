@@ -388,8 +388,8 @@ transition={SPRING.control}`, whose `reducedMotion` follows `data-motion` on `<h
 - **`layout/`** — `rail.tsx` (`RailIdentity`, `RailBlock` with a `grid` prop (a two-up pair, key/BPM) and a
   `rows` prop (a vertical pair of full-width fields, for values too long for a column at rail width —
   created/updated timestamps), `RailLabel`), `rail-more.tsx`
-  (`RailMore({children, more})` — folds `more`, the rail's tail, behind a "More details" toggle below `md:`, dissolves into
-  `md:contents` above it; uses the `hidden` _class_, not the `hidden` _attribute_, because Tailwind
+  (`RailMore({children, phoneMore, more})` — folds `more`, the rail's tail, behind a "More details" toggle at `stack:`,
+  and `phoneMore` with it at `phone:` alone; both are `contents` wrappers above that; uses the `hidden` _class_, not the `hidden` _attribute_, because Tailwind
   preflight's `[hidden]{display:none!important}` beats any utility), `rows.tsx` (`Rows`/`Row`/`RowMain`/
   `RowTitle`/`RowMeta`/`RowNum` — polymorphic `as` prop, hairline-divided list rows), `collapsible-section.tsx`
   (`CollapsibleSection` wraps `<CollapsibleTrigger>` in `<h2>`, `keepMounted` prop for content holding state a remount would lose, `prominence`; the
@@ -668,7 +668,8 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
   coordinates, the box at three quarters of the view, never past the whole drawing).
 - `lib/day-label.ts` — `lastSaveLabel(since)`. A save's `Today`/`Yesterday` is the formatter set's `dayLabel`.
 - `lib/globals.d.ts` — `declare module "*.css"`.
-- `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768` (exported), `useIsMobile()` via
+- `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768`, `MOBILE_QUERY` (narrower than that, or a touchscreen on its side
+  under 31.25rem tall and 960px wide), `useIsMobile()` on it via
   `useSyncExternalStore`, server snapshot `false`. `useReducedMotion` (motion a stylesheet can't reach, e.g.
   a canvas loop) is in `lib/motion.ts`.
 - `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
@@ -715,8 +716,8 @@ motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` an
 `@source` into `../../node_modules/@blocknote/shadcn` and into `../**/*.{ts,tsx}` (no
 tailwind.config; PostCSS via `@tailwindcss/postcss`). It is the only sheet that emits utilities: a lazily loaded
 sheet that did would land after it in the same layer and beat its responsive variants. Custom variants: `dark` (`.dark *`), `stack`
-(`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
-and JS tiers can't drift), `short` (landscape and `height < 31.25rem`), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
+(`width <= 1180px`), `phone` (the condition `useIsMobile` reads as `MOBILE_QUERY`; a test compares
+the two) and `md`, redefined as its complement, `short` (landscape and `height < 31.25rem`), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and
 `motion-reduce`/`motion-safe`, which take over Tailwind's own names so that the OS preference is overridden
 by `data-motion` on `<html>` (`reduce` everywhere, `full` never); each branch wraps its condition in
@@ -738,7 +739,7 @@ the four font vars (injected by the client's `next/font/local`). Also here: `.wa
 `--wash-core/-deep/-lift` off `--art`, dithered via a pre-baked PNG noise mask), `body::after` grain (the same seamless PNG tile), `.on-art` (75% paper shadow) / `.on-art-soft` (90% ink), `.masthead__scrim` (48%→64%→86% light, 46%→62%→86% dark), the `.doc`
 BlockNote-output treatment (`--font-doc: var(--font-body)` following `data-font`, `--art` links, `1px solid var(--rule)` `<code>`, mono lyrics gutter counts including `.doc[data-variant="lyrics"]`'s syllable/rhyme gutter and phone `padding-right: 9rem` on `[data-section-lines]`), `.wave` bars, `.masthead__art` / `__tone` / `__field` blur and drift, the
 `motion-ink`/`-reveal`/`-move`/`-press`/`-settle` utilities, the running-order and cover-morph
-`::view-transition-*` keyframes, `@media (min-width: 1800px)`/`(width < 768px)` layout overrides, and the
+`::view-transition-*` keyframes, `@media (min-width: 1800px)`/`@variant phone` layout overrides, and the
 ambient-loop reduced-motion block.
 `@layer base`: border reset, `* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }`, `html { font-family: var(--font-body) }`, `body { touch-action: manipulation }`, pointer
 cursor on enabled buttons/`[role=button]`.

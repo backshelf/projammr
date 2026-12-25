@@ -17,7 +17,10 @@ mock.module("next/navigation", () => ({
   useSearchParams: mock(() => new URLSearchParams()),
 }));
 
-const { trackTable, trackTableActions } = await import("./table");
+const { COLLECTION_TRACK_CARD_FIELDS, trackTable, trackTableActions } =
+  await import("./table");
+const { cardFieldsFrom } =
+  await import("@/components/tables/cards/card-fields");
 const { trackColumns } = await import("./columns");
 const { selectionScopeOf } = await import("@/entities/api");
 
@@ -129,5 +132,28 @@ describe("track columns in an export", () => {
         ],
       } as ListTrack)
     ).toBe("Remix of Low Tide");
+  });
+});
+
+describe("a track's card on its collection's own page", () => {
+  const shown = (row: Partial<ListTrack>) =>
+    cardFieldsFrom(
+      trackTable.toPeekRow({
+        ...live,
+        openComments: 0,
+        collections: [{ id: 3, title: "Longshore", image: null }],
+        ...row,
+      } as ListTrack),
+      COLLECTION_TRACK_CARD_FIELDS
+    ).map((field) => field.id);
+
+  it("shows the length, the version and the open comments, not the collection", () => {
+    expect(
+      shown({ durationMs: 221_000, primaryVersion: 3, openComments: 2 })
+    ).toEqual(["duration", "version", "openComments"]);
+  });
+
+  it("leaves out what the track does not have", () => {
+    expect(shown({ durationMs: null, primaryVersion: null })).toEqual([]);
   });
 });
