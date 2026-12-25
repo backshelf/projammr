@@ -436,8 +436,18 @@ resolved by `archivedScopeOf` (`entities/track/api.ts`) for both `pageQueryOf` a
 scope's value, else `"include"` when the table is scoped to a collection (archived tracks keep their place there,
 flagged; the collection page's first-page fetch sends the same), else absent, which the route reads as live only.
 
-The track and session tables end their data columns with "Last save" (`lastSaveAt`) and "Saves" (`saveCount`),
-both server sort keys, so the column id is the key sent. They come from two factories in
+Every list opens most recently worked on first: `lastActivityAt`, the newest of a row's own edit, its saves and its
+audio versions, worked out by the server and shown as "Last activity" (`lastActivityColumn`). A collection's tracks
+open in track order instead. `DataTable`'s `defaultSort` names that order (`assembleEntityTableProps` fills
+`lastActivityAt` descending, the track definition `trackNumber` when scoped to a collection), and
+`components/tables/shown-sort.ts` shows it on the column's header and in the phone sheet without writing it to the
+URL or a saved view. `updatedAt` moves only on an edit of the row's details, so its column reads "Details edited"
+and is hidden by default, with Relations, Last save and Saves on tracks. A session's name carries a second line, the
+folder its set sits in or its repo (`sessionFolder`), through `titleColumn`'s `detail`. A numbered collection shows
+"#"; one that numbers none of its tracks hides it.
+
+"Last save" (`lastSaveAt`) and "Saves" (`saveCount`) are server sort keys, so the column id is the key sent, as are
+a collection's "Tracks" (`trackCount`) and "Finished" (`finishedTrackCount`). They come from two factories in
 `components/tables/columns.tsx`: `relativeDateColumn` (`format.relative` through `<Formatted>`, the absolute
 `format.dateTime` as the `<time>` title, "—" when null) and `countColumn` (right-aligned tabular figures, 0 when
 the row has none). `textColumn`'s optional `display(row, format)` writes a raw figure (a key from its

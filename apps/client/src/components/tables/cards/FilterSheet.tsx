@@ -36,6 +36,7 @@ import type {
 import { SaveViewForm } from "../SaveViewForm";
 import { SavedViewRowExtras } from "../SavedViewRowExtras";
 import type { ColumnFilterState } from "../use-table-url-state";
+import type { DefaultSort } from "../shown-sort";
 import { sortRowsFrom, type SortableColumn } from "./filter-sheet";
 
 const SECTION_LABEL = cn(LABEL, "px-4 pt-4 pb-1 text-ink-soft");
@@ -188,6 +189,8 @@ export type FilterSheetProps = {
   facets?: Facets;
   onFilterChange: (param: string, value: string | null) => void;
   sortColumns: SortableColumn[];
+  /** The order shown while no column is sorted. */
+  defaultSort?: DefaultSort;
   groupByOptions?: { id: string; label: string }[];
   activeGroupKey: string | null;
   onGroupChange: (id: string | null) => void;
@@ -214,6 +217,7 @@ export function FilterSheet({
   facets,
   onFilterChange,
   sortColumns,
+  defaultSort,
   groupByOptions,
   activeGroupKey,
   onGroupChange,
@@ -224,7 +228,7 @@ export function FilterSheet({
   selectMode,
   onToggleSelectMode,
 }: FilterSheetProps) {
-  const sortRows = sortRowsFrom(sortColumns);
+  const sortRows = sortRowsFrom(sortColumns, defaultSort);
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
     savedViews?.onDelete(view.id)
   );

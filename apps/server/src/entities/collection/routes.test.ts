@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { db } from "../../db/index.js";
 import { withProjectPolicyForTest } from "../../db/queries/project-policy.js";
+import { collections } from "../../db/schema/collections.js";
+import { saves } from "../../db/schema/saves.js";
 import { tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 
@@ -12,6 +14,7 @@ const {
   expectAccess,
   mkTrack,
   mkCollection,
+  mkSession,
   mkStatus,
   mkPrimaryAudioWithLoudness,
   uploadAsset,
@@ -34,6 +37,79 @@ describe("collections", () => {
     };
     expect(page.rows.map((r) => r.title)).toEqual(["esc_col literal"]);
     expect(page.rowCount).toBe(1);
+  });
+
+  it("lists the most recently worked on first, with each one's finished tracks and last save", async () => {
+    requireProject();
+    const quiet = await mkCollection("colwork quiet");
+    const busy = await mkCollection("colwork busy");
+    const done = await mkStatus("colwork done", 100);
+    const finished = await mkTrack("colwork finished");
+    const open = await mkTrack("colwork open");
+    for (const [i, trackId] of [finished, open].entries()) {
+      await request("owner", `/collections/${busy}/tracks`, {
+        method: "POST",
+        body: JSON.stringify({ trackId, trackNumber: i + 1 }),
+      });
+    }
+    const past = new Date("2026-01-01T00:00:00.000Z");
+    await db
+      .update(tracks)
+      .set({ updatedAt: past, statusId: done.id })
+      .where(eq(tracks.id, finished));
+    await db.update(tracks).set({ updatedAt: past }).where(eq(tracks.id, open));
+    await db
+      .update(collections)
+      .set({ updatedAt: past })
+      .where(eq(collections.id, busy));
+    await db
+      .update(collections)
+      .set({ updatedAt: new Date("2026-01-02T00:00:00.000Z") })
+      .where(eq(collections.id, quiet));
+
+    const list = async (params = "") =>
+      (
+        (await (
+          await request(
+            "viewer",
+            `/projects/${suite.projectId}/collections/paginated?q=colwork${params}`
+          )
+        ).json()) as {
+          rows: {
+            id: number;
+            finishedTrackCount: number;
+            lastSaveAt: string | null;
+            lastActivityAt: string;
+          }[];
+        }
+      ).rows;
+    expect((await list()).map((r) => r.id)).toEqual([quiet, busy]);
+
+    const session = await mkSession({ trackId: open });
+    await db.insert(saves).values({
+      sessionId: session.id,
+      projectId: suite.projectId,
+      fileUpdatedAt: new Date("2026-01-03T00:00:00.000Z"),
+      source: "scan",
+    });
+    expect(await list()).toMatchObject([
+      {
+        id: busy,
+        finishedTrackCount: 1,
+        lastSaveAt: "2026-01-03T00:00:00.000Z",
+        lastActivityAt: "2026-01-03T00:00:00.000Z",
+      },
+      { id: quiet, finishedTrackCount: 0, lastSaveAt: null },
+    ]);
+    for (const key of ["trackCount", "finishedTrackCount", "lastSaveAt"]) {
+      expect((await list(`&sort=${key}.desc`)).map((r) => r.id)).toEqual([
+        busy,
+        quiet,
+      ]);
+    }
+    expect(
+      (await list("&groupBy=status")).map((r) => r.id).sort((a, b) => a - b)
+    ).toEqual([quiet, busy]);
   });
 
   it("creates, reads, updates, deletes a collection and manages its tracks and status", async () => {

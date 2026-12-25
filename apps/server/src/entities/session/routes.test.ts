@@ -478,6 +478,40 @@ describe("sessions list: archived tracks and saves", () => {
       f.never.id,
     ]);
   });
+
+  it("lists the most recently worked on first by default", async () => {
+    requireProject();
+    const older = await mkSession({ name: "RecentList older" });
+    const newer = await mkSession({ name: "RecentList newer" });
+    await db
+      .update(sessions)
+      .set({ updatedAt: new Date("2026-01-01T00:00:00.000Z") })
+      .where(eq(sessions.id, older.id));
+    await db
+      .update(sessions)
+      .set({ updatedAt: new Date("2026-01-02T00:00:00.000Z") })
+      .where(eq(sessions.id, newer.id));
+    const list = async () =>
+      (await (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/sessions/paginated?q=RecentList`
+        )
+      ).json()) as Page;
+    expect(ids(await list())).toEqual([newer.id, older.id]);
+
+    await db.insert(saves).values({
+      sessionId: older.id,
+      projectId: suite.projectId,
+      fileUpdatedAt: new Date("2026-01-03T00:00:00.000Z"),
+      source: "scan",
+    });
+    const after = await list();
+    expect(ids(after)).toEqual([older.id, newer.id]);
+    expect(after.rows[0]).toMatchObject({
+      lastActivityAt: "2026-01-03T00:00:00.000Z",
+    });
+  });
 });
 
 describe("session create under the project's defaults", () => {

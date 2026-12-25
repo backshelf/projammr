@@ -110,6 +110,7 @@ export type EntityTableParts<Row extends RowData, Child = never> = Pick<
   | "subRows"
   | "cards"
   | "initiallyHiddenColumns"
+  | "defaultSort"
   | "rowAccent"
   | "bulkCollections"
   | "onBulkAddToCollection"

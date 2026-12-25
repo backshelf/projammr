@@ -36,10 +36,10 @@ type SessionPeekFieldId =
   | "dawVersion"
   | "localFilepath";
 
-/** The card's meta line: the DAW and the parent track. A session's counts mean
- *  little without the file open. */
+/** The card's meta line: the parent track, the subtitle already naming the
+ *  DAW. A session's counts mean little without the file open. */
 const SESSION_CARDS: { keyFields: SessionPeekFieldId[] } = {
-  keyFields: ["daw", "track"],
+  keyFields: ["track"],
 };
 
 export const sessionTable = {
@@ -69,7 +69,7 @@ export const sessionTable = {
         ),
       },
       { id: "timeSignature", label: "Time", value: row.timeSignature },
-      { id: "tracksCount", label: "Tracks", value: row.tracksCount },
+      { id: "tracksCount", label: "DAW tracks", value: row.tracksCount },
       { id: "scenesCount", label: "Scenes", value: row.scenesCount },
       { id: "dawVersion", label: "Version", value: row.dawVersion },
       {
@@ -176,11 +176,18 @@ export const sessionTable = {
     );
 
     const initiallyHiddenColumns = useMemo(
-      () =>
-        embedded
-          ? ["id", "createdAt", "track", "collection"]
-          : ["id", "createdAt"],
-      [embedded]
+      () => [
+        "id",
+        "scenes",
+        "inDit",
+        "lastSaveAt",
+        "updatedAt",
+        "createdAt",
+        // One DAW across the whole project says nothing about a row.
+        ...(daws.length === 1 ? ["daw"] : []),
+        ...(embedded ? ["track", "collection"] : []),
+      ],
+      [embedded, daws]
     );
 
     const newRow: NewRowConfig = useMemo(

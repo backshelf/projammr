@@ -9,6 +9,7 @@ import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   countColumn,
   idColumn,
+  lastActivityColumn,
   labelsColumn,
   PLAY_COLUMN_SIZE,
   priorityColumn,
@@ -116,7 +117,6 @@ export function trackColumns(
         cell: (info) => info.getValue().join(", "),
       }
     ),
-    priorityColumn(columnHelper),
     columnHelper.accessor((row) => row.status?.percentage ?? null, {
       id: "status",
       header: "Status",
@@ -153,6 +153,23 @@ export function trackColumns(
         />
       ),
     }),
+    lastActivityColumn(columnHelper),
+    textColumn(columnHelper, {
+      id: "key",
+      header: "Key",
+      size: 92,
+      value: (row) => row.key,
+      display: (row, format) => format.key(row.keyTonic, row.keyScale),
+    }),
+    textColumn(columnHelper, {
+      id: "bpm",
+      header: "BPM",
+      size: 92,
+      value: (row) => row.bpm,
+      display: (row, format) => row.bpm && format.tempo(row.bpm),
+    }),
+    labelsColumn(columnHelper, "track", projectLabels),
+    priorityColumn(columnHelper),
     columnHelper.accessor((row) => row.relations?.length ?? 0, {
       id: "relations",
       header: "Relations",
@@ -182,7 +199,6 @@ export function trackColumns(
         />
       ),
     }),
-    labelsColumn(columnHelper, "track", projectLabels),
     releaseDateColumn(columnHelper),
     textColumn(columnHelper, {
       id: "isrc",
@@ -201,20 +217,6 @@ export function trackColumns(
       cell: (info) => (
         <CheckboxDisplay value={info.getValue()} label="Explicit" />
       ),
-    }),
-    textColumn(columnHelper, {
-      id: "key",
-      header: "Key",
-      size: 92,
-      value: (row) => row.key,
-      display: (row, format) => format.key(row.keyTonic, row.keyScale),
-    }),
-    textColumn(columnHelper, {
-      id: "bpm",
-      header: "BPM",
-      size: 92,
-      value: (row) => row.bpm,
-      display: (row, format) => row.bpm && format.tempo(row.bpm),
     }),
     textColumn(columnHelper, {
       id: "lufs",

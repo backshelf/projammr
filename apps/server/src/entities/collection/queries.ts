@@ -76,6 +76,11 @@ import {
   priorityLevelColumns,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
+import {
+  latestDate,
+  trackLastActivityAt,
+  trackLastSaveAt,
+} from "../../db/queries/saves.js";
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
@@ -141,6 +146,12 @@ export const listCollectionSchema = withFieldValues(
     priority: priorityLevelSchema,
     tracks: z.array(listCollectionTrackSchema),
     labels: z.array(labelSchema),
+    /** How many of the collection's tracks have a finished status. */
+    finishedTrackCount: z.number(),
+    /** The newest save across the collection's tracks, null with none. */
+    lastSaveAt: z.date().nullable(),
+    /** The newest edit, save or audio version of the collection or a track in it. */
+    lastActivityAt: z.date(),
   })
 );
 
@@ -932,6 +943,20 @@ export async function getCollectionTrackSummaries(
  * paginated page, the bulk writes and the summary list.
  */
 
+/**
+ * `value` over the tracks of the collection a row lists. A correlated
+ * subquery, so it neither multiplies the row nor needs a grouping.
+ */
+const overMemberTracks = (value: SQL) =>
+  sql`(select ${value} from ${collectionTracks} join ${tracks} on ${tracks.id} = ${collectionTracks.trackId} left join ${statuses} as ${memberStatus} on ${memberStatus.id} = ${tracks.statusId} where ${collectionTracks.collectionId} = ${collections.id})`;
+
+/** A member track's status, apart from the collection's own that `statusJoin` reads. */
+const memberStatus = alias(statuses, "member_status");
+const finishedTracks = sql<number>`count(*) filter (where ${memberStatus.percentage} >= 100)`;
+
+/** When a collection was last worked on: its own last edit, or a member track's last activity. */
+const collectionLastActivityAt = sql`greatest(${collections.updatedAt}, ${overMemberTracks(sql`max(${trackLastActivityAt})`)})`;
+
 export const collectionSortColumns = {
   id: collections.id,
   title: collections.title,
@@ -939,6 +964,10 @@ export const collectionSortColumns = {
   upc: collections.upc,
   releaseDate: collections.releaseDate,
   status: statuses.percentage,
+  trackCount: overMemberTracks(sql`count(*)`),
+  finishedTrackCount: overMemberTracks(finishedTracks),
+  lastSaveAt: overMemberTracks(sql`max(${trackLastSaveAt})`),
+  lastActivityAt: collectionLastActivityAt,
   createdAt: collections.createdAt,
   updatedAt: collections.updatedAt,
 } as const;
@@ -1045,7 +1074,7 @@ export async function getCollectionsPage(
   const orderKey = sort
     ? (fieldSort?.order ??
       collectionSortColumns[sort.key as keyof typeof collectionSortColumns])
-    : collections.updatedAt;
+    : collectionLastActivityAt;
   const group = query.groupBy
     ? (ownGroupKey(collectionGroupKeys, query.groupBy) ??
       fields.group(query.groupBy) ??
@@ -1057,8 +1086,9 @@ export async function getCollectionsPage(
       [])
     : [];
   const sortSql = [
-    sortTerm(orderKey, sort?.desc ?? false),
-    sql`${asc(collections.id)}`,
+    // With no sort asked for, the most recently worked on lead.
+    sortTerm(orderKey, sort?.desc ?? true),
+    sort ? asc(collections.id) : desc(collections.id),
   ];
 
   const pageIds = async (): Promise<number[]> => {
@@ -1133,12 +1163,39 @@ export async function getCollectionsPage(
       })
     );
     const hydratedIds = hydrated.map((r) => r.id);
-    const [labelsByCollection, fieldValues] = await settleAll([
+    const workRowsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({
+              id: collectionTracks.collectionId,
+              finishedTrackCount: finishedTracks.mapWith(Number),
+              lastSaveAt: sql<Date | null>`max(${trackLastSaveAt})`.mapWith(
+                tracks.updatedAt
+              ),
+              lastActivityAt: sql<Date>`max(${trackLastActivityAt})`.mapWith(
+                tracks.updatedAt
+              ),
+            })
+            .from(collectionTracks)
+            .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
+            .leftJoin(memberStatus, eq(memberStatus.id, tracks.statusId))
+            .where(inArray(collectionTracks.collectionId, hydratedIds))
+            .groupBy(collectionTracks.collectionId)
+        : Promise.resolve([]);
+    const [labelsByCollection, fieldValues, workRows] = await settleAll([
       getEntityLabelsBatch("collection", hydratedIds),
       valuesFor("collection", hydratedIds),
+      workRowsQuery,
     ]);
+    const work = new Map(workRows.map((r) => [r.id, r]));
     const rows = hydrated.map((row) => ({
       ...row,
+      finishedTrackCount: work.get(row.id)?.finishedTrackCount ?? 0,
+      lastSaveAt: work.get(row.id)?.lastSaveAt ?? null,
+      lastActivityAt: latestDate(
+        row.updatedAt,
+        work.get(row.id)?.lastActivityAt
+      ),
       labels: labelsByCollection.get(row.id) ?? [],
       fields: fieldValues.get(row.id) ?? {},
     }));

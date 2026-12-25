@@ -511,7 +511,9 @@ selection)` (`entities/types.ts`) is the resolver every bulk write's `selection`
   `facetCounts` reads a single table with no joins, so any predicate in `base` is self-contained (an
   `EXISTS` subquery, not a join). Every sort key's order term comes from `sortTerm(column, descending)`
   (`db/queries/pagination.ts`): nulls sort last in both directions, then the `id` tiebreak ascending, on
-  the plain and the grouped page alike. A sort key that reads another table names its join in the kind's
+  the plain and the grouped page alike. With no `sort`, every kind lists `lastActivityAt` descending (the newest of
+  the row's `updated_at`, its saves and its audio versions; `trackLastActivityAt` in `db/queries/saves.ts`), ties by
+  `id` descending; tracks filtered to a collection list in track order instead. A sort key that reads another table names its join in the kind's
   `{kind}SortJoins` map (`status` → `statusJoin` for tracks and collections, `bpm`/`key` →
   `mainSessionJoin` for tracks, `track` → `trackJoin` for sessions); the plain page applies it through
   `withJoins` and `groupedIdRows` takes it as `sortJoins` beside the group's own `spec.joins`, and
@@ -1195,7 +1197,7 @@ filters the same way, a malformed `archived` reading as absent.
 The detail also carries `history: {commits, saves, machines, firstSeenAt, contentRetentionDays}` (the last is the instance's save-content retention days, told to every member for the pruned-save message) (`getSessionHistory`,
 `db/queries/commits.ts`): the session's whole dit history counted over every commit and save (distinct non-null
 save machines, the oldest save's file time, null before any save), whatever page of commits a reader loaded.
-Each row carries `archived`, `lastSaveAt` (the session's newest `saves.file_updated_at`, null
+Each row carries `archived`, `repoName`, `lastActivityAt`, `lastSaveAt` (the session's newest `saves.file_updated_at`, null
 when it has none) and `saveCount` (its saves); `sessionSaveStats(sessionIds)`
 (`db/queries/saves.ts`) fills the pair for the page in one grouped query. The sort keys
 `lastSaveAt` and `saveCount` are correlated subqueries over the session's own saves. Like every

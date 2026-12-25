@@ -139,6 +139,7 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   groupByOptions: DataTableProps<TData, TChild>["groupByOptions"];
   savedViews: DataTableProps<TData, TChild>["savedViews"];
   activeGroupKey: string | null;
+  defaultSort: DataTableProps<TData, TChild>["defaultSort"];
   /** Undefined unless the table can edit. */
   newRow: DataTableProps<TData, TChild>["newRow"];
   setSelectMode: Dispatch<SetStateAction<boolean>>;

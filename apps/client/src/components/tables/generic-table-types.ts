@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 import type { RowCardChild, RowCardPlay } from "./cards/row-card-model";
 import type { NewRowConfig } from "./DraftRow";
 import type { PeekRow } from "./PeekPanel";
+import type { DefaultSort } from "./shown-sort";
 
 /**
  * A value a cell edit saves: what an editor produces, or a checkbox's state.
@@ -245,6 +246,11 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * menu; the choice persists in the URL. An ID absent here is visible.
    */
   initiallyHiddenColumns?: string[];
+  /**
+   * The order `data` arrives in when the view names no sort, shown on that
+   * column's header. It is never written to the URL or a saved view.
+   */
+  defaultSort?: DefaultSort;
   /**
    * Turns on the leading checkbox column, shift-range selection, and the
    * floating action bar. The bar shows only the actions whose handler is

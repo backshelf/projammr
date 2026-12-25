@@ -100,6 +100,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
     selectMode,
     setSelectMode,
     registerSearch,
+    defaultSort,
   } = useDataTable<TData, TChild>();
 
   const columnVisibility = table.state.columnVisibility;
@@ -412,6 +413,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             facets={facets}
             onFilterChange={urlState.setColumnFilter}
             sortColumns={sortableColumns}
+            defaultSort={defaultSort}
             groupByOptions={ownsUrl ? groupByOptions : undefined}
             activeGroupKey={activeGroupKey}
             onGroupChange={(id) => urlState.setGrouping(id ? [id] : [])}

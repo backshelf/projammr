@@ -37,6 +37,9 @@ import type {
  */
 export const EMPTY_LIST: never[] = [];
 
+/** The order the server lists every kind in when no sort is asked for. */
+const RECENT_FIRST = { id: "lastActivityAt", desc: true };
+
 /** The handlers `useEntityMutations` hands a table. */
 export type EntityMutationHandlers = ReturnType<typeof useEntityMutations>;
 
@@ -152,6 +155,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
   return {
     ...fromParts,
     data: rows,
+    defaultSort: parts.defaultSort ?? RECENT_FIRST,
     // The kind's own set wins; otherwise the identity column plus whatever the
     // kind made editable, which is the same answer for every kind.
     navigableColumns:

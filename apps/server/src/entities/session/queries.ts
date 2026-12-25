@@ -73,6 +73,7 @@ import {
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import {
+  latestDate,
   recordRevisions,
   saveFromSession,
   sessionSaveStats,
@@ -473,6 +474,10 @@ export const listSessionSchema = sessionSchema
     lastSaveAt: z.date().nullable(),
     /** How many saves the session has recorded. */
     saveCount: z.number(),
+    /** The folder name of the repo holding the session's set; null for a session in no repo. */
+    repoName: z.string().nullable(),
+    /** The newer of the session's last save and its `updatedAt`. */
+    lastActivityAt: z.date(),
     /** Whether the session's set is in a dit repo: a repo holds it. */
     inDit: z.boolean(),
   });
@@ -802,6 +807,11 @@ function unassignedFilterSql(unassigned: boolean | undefined): SQL | undefined {
       : isNotNull(sessions.trackId);
 }
 
+const sessionLastSaveAt = sql`(select max(${saves.fileUpdatedAt}) from ${saves} where ${saves.sessionId} = ${sessions.id})`;
+
+/** When a session was last worked on: the newer of its last save and its own `updated_at`. */
+const sessionLastActivityAt = sql`greatest(${sessionLastSaveAt}, ${sessions.updatedAt})`;
+
 export const sessionSortColumns = {
   id: sessions.id,
   name: sessions.name,
@@ -818,7 +828,8 @@ export const sessionSortColumns = {
   localFileCreatedAt: sessions.localFileCreatedAt,
   createdAt: sessions.createdAt,
   updatedAt: sessions.updatedAt,
-  lastSaveAt: sql`(select max(${saves.fileUpdatedAt}) from ${saves} where ${saves.sessionId} = ${sessions.id})`,
+  lastSaveAt: sessionLastSaveAt,
+  lastActivityAt: sessionLastActivityAt,
   saveCount: sql`(select count(*) from ${saves} where ${saves.sessionId} = ${sessions.id})`,
   inDit: inDitSql,
 } as const;
@@ -970,7 +981,7 @@ export async function getSessionsPage(
 
   const orderKey = sort
     ? sessionSortColumns[sort.key as keyof typeof sessionSortColumns]
-    : sessions.updatedAt;
+    : sessionLastActivityAt;
   const group = query.groupBy
     ? (ownGroupKey(sessionGroupKeys, query.groupBy) ?? null)
     : null;
@@ -978,8 +989,9 @@ export async function getSessionsPage(
     ? (sessionSortJoins[sort.key as keyof typeof sessionSortColumns] ?? [])
     : [];
   const sortSql = [
-    sortTerm(orderKey, sort?.desc ?? false),
-    sql`${asc(sessions.id)}`,
+    // With no sort asked for, the most recently worked on lead.
+    sortTerm(orderKey, sort?.desc ?? true),
+    sort ? asc(sessions.id) : desc(sessions.id),
   ];
 
   const pageIds = async (): Promise<number[]> => {
@@ -1091,6 +1103,7 @@ export async function getSessionsPage(
         },
         with: {
           priority: { columns: priorityLevelColumns },
+          repo: { columns: { name: true } },
           track: {
             columns: { id: true, title: true, archivedAt: true },
             with: { collections: { columns: { id: true, title: true } } },
@@ -1103,8 +1116,9 @@ export async function getSessionsPage(
       getEntityLabelsBatch("session", hydratedIds),
       sessionSaveStats(hydratedIds),
     ]);
-    const rows = hydrated.map(({ track, ...row }) => ({
+    const rows = hydrated.map(({ track, repo, ...row }) => ({
       ...row,
+      repoName: repo?.name ?? null,
       track: track
         ? { id: track.id, title: track.title, collections: track.collections }
         : null,
@@ -1113,6 +1127,10 @@ export async function getSessionsPage(
       inDit: row.repoId != null,
       lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
       saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
+      lastActivityAt: latestDate(
+        row.updatedAt,
+        statsBySession.get(row.id)?.lastSaveAt
+      ),
     }));
     return { rows, rowCount };
   })();

@@ -87,6 +87,8 @@ export function titleColumn<T extends RowData>(
     image?: (row: T) => string | null | undefined;
     leading?: (row: T) => ReactNode;
     trailing?: (row: T) => ReactNode;
+    /** A quieter second line, for rows whose titles alone do not tell them apart. */
+    detail?: (row: T) => { text: string; title?: string } | null;
   }
 ) {
   return helper.accessor((row) => config.title(row), {
@@ -115,6 +117,7 @@ export function TitleCell<T>({
     image?: (row: T) => string | null | undefined;
     leading?: (row: T) => ReactNode;
     trailing?: (row: T) => ReactNode;
+    detail?: (row: T) => { text: string; title?: string } | null;
   };
   children: ReactNode;
 }) {
@@ -136,14 +139,29 @@ export function TitleCell<T>({
   );
   const leading = config.leading?.(row);
   const trailing = config.trailing?.(row);
-  return leading || trailing ? (
-    <span className="flex min-w-0 items-center gap-2">
-      {leading}
-      {link}
-      {trailing}
+  const detail = config.detail?.(row);
+  const line =
+    leading || trailing ? (
+      <span className="flex min-w-0 items-center gap-2">
+        {leading}
+        {link}
+        {trailing}
+      </span>
+    ) : (
+      link
+    );
+  return detail ? (
+    <span className="block min-w-0 leading-tight">
+      {line}
+      <span
+        className="block truncate text-micro text-ink-soft"
+        title={detail.title}
+      >
+        {detail.text}
+      </span>
     </span>
   ) : (
-    link
+    line
   );
 }
 
@@ -319,6 +337,7 @@ export function releaseDateColumn<
   return helper.accessor((row) => row.releaseDate ?? undefined, {
     id: "releaseDate",
     header: "Release",
+    size: 184,
     cell: (info) => {
       const releaseDate = info.getValue();
       if (!releaseDate) return undefined;
@@ -335,14 +354,33 @@ export function releaseDateColumn<
   });
 }
 
-/** The trailing `updatedAt` / `createdAt` pair every entity table ends with. */
+/**
+ * When a row was last worked on: its newest edit, save or audio version, as
+ * the server works it out. The order every list opens in.
+ */
+export function lastActivityColumn<T extends { lastActivityAt: string }>(
+  helper: Helper<T>
+) {
+  return relativeDateColumn(helper, {
+    id: "lastActivityAt",
+    header: "Last activity",
+    size: 140,
+    value: (row) => row.lastActivityAt,
+  });
+}
+
+/**
+ * The trailing `updatedAt` / `createdAt` pair every entity table ends with.
+ * `updatedAt` moves only when the row's own details are edited, never on a
+ * save, so it says so.
+ */
 export function timestampColumns<
   T extends { updatedAt: string; createdAt: string },
 >(helper: Helper<T>) {
   return [
     dateTimeColumn(helper, {
       id: "updatedAt",
-      header: "Last Updated",
+      header: "Details edited",
       value: (row) => row.updatedAt,
     }),
     dateTimeColumn(helper, {

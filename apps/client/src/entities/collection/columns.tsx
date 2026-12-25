@@ -2,10 +2,13 @@
 
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
+  countColumn,
   idColumn,
+  lastActivityColumn,
   labelsColumn,
   PLAY_COLUMN_SIZE,
   priorityColumn,
+  relativeDateColumn,
   releaseDateColumn,
   TABLE_THUMB_WIDTH,
   textColumn,
@@ -52,7 +55,6 @@ export function collectionColumns(
       href: (row) => collectionHref(row, projectId),
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
     }),
-    priorityColumn(columnHelper),
     columnHelper.accessor((row) => row.status?.percentage ?? null, {
       id: "status",
       header: "Status",
@@ -62,8 +64,36 @@ export function collectionColumns(
         return <StatusDisplay status={status} variant="chip" />;
       },
     }),
-    labelsColumn(columnHelper, "collection", projectLabels),
+    countColumn(columnHelper, {
+      id: "trackCount",
+      header: "Tracks",
+      size: 104,
+      value: (row) => row.tracks.length,
+    }),
+    columnHelper.accessor((row) => row.finishedTrackCount, {
+      id: "finishedTrackCount",
+      header: "Finished",
+      size: 124,
+      cell: (info) => {
+        const total = info.row.original.tracks.length;
+        if (total === 0) return <span className="text-ink-soft">—</span>;
+        return (
+          <span className="tabular-nums">
+            {info.getValue()} of {total}
+          </span>
+        );
+      },
+    }),
+    lastActivityColumn(columnHelper),
+    relativeDateColumn(columnHelper, {
+      id: "lastSaveAt",
+      header: "Last save",
+      size: 132,
+      value: (row) => row.lastSaveAt,
+    }),
     releaseDateColumn(columnHelper),
+    labelsColumn(columnHelper, "collection", projectLabels),
+    priorityColumn(columnHelper),
     textColumn(columnHelper, {
       id: "upc",
       header: "UPC",

@@ -31,6 +31,7 @@ import { columnLabel } from "../column-label";
 import { useDataTable } from "../data-table-context";
 import { useTableAtom } from "../data-table-hook";
 import { isLeadingColumnId } from "../leading-columns";
+import { shownSort, toggleShownSort } from "../shown-sort";
 import { useCellGrid } from "../use-cell-grid";
 import { CellGridProvider } from "./cell-grid-context";
 import { GridSections } from "./GridSections";
@@ -225,6 +226,8 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     pinnedColumnId,
     sections,
     totalRows,
+    defaultSort,
+    urlState,
   } = useDataTable<TData, TChild>();
 
   const tableId = useId();
@@ -337,7 +340,11 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 {headerGroup.headers.map((header) => {
                   const canSort =
                     !header.isPlaceholder && header.column.getCanSort();
-                  const sorted = header.column.getIsSorted();
+                  const sorted = shownSort(
+                    header.column,
+                    urlState.state.sorting.length > 0,
+                    defaultSort
+                  );
                   const Icon =
                     sorted === "asc"
                       ? ArrowUp
@@ -385,7 +392,13 @@ export function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                           size="sm"
                           title={headerTitle}
                           className="max-w-full"
-                          onClick={header.column.getToggleSortingHandler()}
+                          onClick={(event) =>
+                            // Shift adds a column to the sort, as TanStack's
+                            // own handler reads it.
+                            event.shiftKey
+                              ? header.column.toggleSorting(undefined, true)
+                              : toggleShownSort(header.column, defaultSort)
+                          }
                         >
                           <span className="truncate">
                             <table.FlexRender header={header} />

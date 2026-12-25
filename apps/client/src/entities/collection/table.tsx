@@ -189,7 +189,14 @@ export const collectionTable = {
     );
 
     const initiallyHiddenColumns = useMemo(
-      () => ["id", "createdAt", ...customFieldKeys(customFields)],
+      () => [
+        "id",
+        "priority",
+        "upc",
+        "updatedAt",
+        "createdAt",
+        ...customFieldKeys(customFields),
+      ],
       [customFields]
     );
 

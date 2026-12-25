@@ -40,6 +40,26 @@ describe("Grid", () => {
     expect(screen.getByRole("columnheader", { name: /Title/ })).not.toBeNull();
   });
 
+  it("shows the default order on its header, unwritten, and lets a click reverse it and return", () => {
+    renderGrid(undefined, undefined, {
+      defaultSort: { id: "genre", desc: true },
+    });
+    const sortOf = (name: RegExp) =>
+      screen.getByRole("columnheader", { name }).getAttribute("aria-sort");
+    const genre = screen.getByRole("button", { name: /Genre/ });
+
+    expect(sortOf(/Genre/)).toBe("descending");
+    expect(window.location.search).not.toContain("sort=");
+    fireEvent.click(genre);
+    expect(sortOf(/Genre/)).toBe("ascending");
+    fireEvent.click(genre);
+    expect(sortOf(/Genre/)).toBe("descending");
+
+    fireEvent.click(screen.getByRole("button", { name: /Title/ }));
+    expect(sortOf(/Genre/)).toBe("none");
+    expect(sortOf(/Title/)).toBe("ascending");
+  });
+
   it("shows emptyText only when the table has no rows", () => {
     const empty = renderGrid(undefined, undefined, {
       data: [],

@@ -32,6 +32,7 @@ type TableViewInput<TData extends RowData, TChild = never> = Pick<
   | "editableCells"
   | "navigableColumns"
   | "initiallyHiddenColumns"
+  | "defaultSort"
   | "subRows"
   | "urlState"
   | "serverPage"
@@ -63,6 +64,7 @@ export function useTableView<TData extends RowData, TChild = never>(
     editableCells: ungatedEditableCells,
     navigableColumns,
     initiallyHiddenColumns,
+    defaultSort,
     subRows,
     urlState: urlSource,
     serverPage,
@@ -236,6 +238,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       serverGroups,
       rowAccent,
       pinnedColumnId,
+      defaultSort,
     }),
     [
       ownsUrl,
@@ -260,6 +263,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       serverGroups,
       rowAccent,
       pinnedColumnId,
+      defaultSort,
     ]
   );
 

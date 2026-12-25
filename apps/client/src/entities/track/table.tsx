@@ -647,6 +647,8 @@ export const trackTable = {
       []
     );
 
+    const unnumbered =
+      tracks.length > 0 && tracks.every((track) => track.trackNumber == null);
     const initiallyHiddenColumns = useMemo(
       () => [
         "id",
@@ -654,13 +656,25 @@ export const trackTable = {
         "isrc",
         "iswc",
         "explicit",
+        "relations",
+        "lastSaveAt",
+        "saveCount",
+        "updatedAt",
         "createdAt",
         ...(embedded ? ["collections"] : []),
-        // Only a collection gives a track a number.
-        ...(collectionId == null ? ["trackNumber"] : []),
+        // Only a collection gives a track a number, and one that numbers none
+        // of its tracks would show a column of blanks. Its page 1 is in track
+        // order with the unnumbered last, so that page answers for them all.
+        ...(collectionId == null || unnumbered ? ["trackNumber"] : []),
         ...customFieldKeys(customFields),
       ],
-      [embedded, collectionId, customFields]
+      [embedded, collectionId, unnumbered, customFields]
+    );
+
+    const defaultSort = useMemo(
+      () =>
+        collectionId == null ? undefined : { id: "trackNumber", desc: false },
+      [collectionId]
     );
 
     const reorder = useMemo(
@@ -696,6 +710,7 @@ export const trackTable = {
       rowAccent,
       reorder,
       initiallyHiddenColumns,
+      defaultSort,
       bulkCollections: collections,
       onBulkAddToCollection,
       mutationOptions,

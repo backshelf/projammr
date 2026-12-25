@@ -32797,7 +32797,7 @@
           "Collections"
         ],
         "summary": "Get a page of a project's collections",
-        "description": "Get a page of a project's collections. Filtered, sorted and paginated. Sort keys: id, title, priority, upc, releaseDate, status, createdAt, updatedAt.",
+        "description": "Get a page of a project's collections. Filtered, sorted and paginated. Sort keys: id, title, priority, upc, releaseDate, status, trackCount, finishedTrackCount, lastSaveAt, lastActivityAt, createdAt, updatedAt.",
         "responses": {
           "200": {
             "description": "Collection page fetched",
@@ -33017,6 +33017,24 @@
                               "additionalProperties": false
                             }
                           },
+                          "finishedTrackCount": {
+                            "type": "number"
+                          },
+                          "lastSaveAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "fields": {
                             "type": "object",
                             "propertyNames": {
@@ -33048,6 +33066,9 @@
                           "priority",
                           "tracks",
                           "labels",
+                          "finishedTrackCount",
+                          "lastSaveAt",
+                          "lastActivityAt",
                           "fields"
                         ],
                         "additionalProperties": false
@@ -33383,7 +33404,7 @@
           "Tracks"
         ],
         "summary": "Get a page of a project's tracks",
-        "description": "Get a page of a project's tracks. Filtered, sorted and paginated. Sort keys: id, title, priority, bpm, key, isrc, iswc, releaseDate, explicit, tracks, status, lufs, lastSaveAt, saveCount, createdAt, updatedAt, trackNumber.",
+        "description": "Get a page of a project's tracks. Filtered, sorted and paginated. Sort keys: id, title, priority, bpm, key, isrc, iswc, releaseDate, explicit, tracks, status, lufs, lastSaveAt, saveCount, lastActivityAt, createdAt, updatedAt, trackNumber.",
         "responses": {
           "200": {
             "description": "Track page fetched",
@@ -33808,6 +33829,10 @@
                           "saveCount": {
                             "type": "number"
                           },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "hasNotes": {
                             "type": "boolean"
                           },
@@ -33862,6 +33887,7 @@
                           "duplicateOfVersion",
                           "lastSaveAt",
                           "saveCount",
+                          "lastActivityAt",
                           "hasNotes",
                           "hasLyrics",
                           "audioCount",
@@ -34363,7 +34389,7 @@
           "Sessions"
         ],
         "summary": "Get a page of a project's sessions",
-        "description": "Get a page of a project's sessions. Filtered, sorted and paginated. Sort keys: id, name, daw, priority, tempo, main, track, key, tracks, scenes, machine, localFileUpdatedAt, localFileCreatedAt, createdAt, updatedAt, lastSaveAt, saveCount, inDit.",
+        "description": "Get a page of a project's sessions. Filtered, sorted and paginated. Sort keys: id, name, daw, priority, tempo, main, track, key, tracks, scenes, machine, localFileUpdatedAt, localFileCreatedAt, createdAt, updatedAt, lastSaveAt, lastActivityAt, saveCount, inDit.",
         "responses": {
           "200": {
             "description": "Session page fetched",
@@ -34704,6 +34730,16 @@
                           "saveCount": {
                             "type": "number"
                           },
+                          "repoName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastActivityAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "inDit": {
                             "type": "boolean"
                           }
@@ -34743,6 +34779,8 @@
                           "archived",
                           "lastSaveAt",
                           "saveCount",
+                          "repoName",
+                          "lastActivityAt",
                           "inDit"
                         ],
                         "additionalProperties": false

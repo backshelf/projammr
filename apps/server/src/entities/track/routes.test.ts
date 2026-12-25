@@ -883,6 +883,41 @@ describe("tracks list archive scope and saves", () => {
     }
   });
 
+  it("lists the most recently worked on first by default, but a collection in track order", async () => {
+    requireProject();
+    const edited = await mkTrack("recentsort edited");
+    const saved = await mkTrack("recentsort saved");
+    const stale = await mkTrack("recentsort stale");
+    const editedAt = (id: number, at: string) =>
+      db
+        .update(tracks)
+        .set({ updatedAt: new Date(at) })
+        .where(eq(tracks.id, id));
+    await editedAt(edited, "2026-04-03T10:00:00.000Z");
+    await editedAt(saved, "2026-04-01T10:00:00.000Z");
+    await editedAt(stale, "2026-04-02T10:00:00.000Z");
+    const session = await mkSession({ trackId: saved });
+    await seedSaves(session.id, [new Date("2026-04-04T10:00:00.000Z")]);
+
+    const byDefault = await page("q=recentsort");
+    expect(byDefault.rows.map((r) => r.id)).toEqual([saved, edited, stale]);
+    expect(byDefault.rows[0]).toMatchObject({
+      lastActivityAt: "2026-04-04T10:00:00.000Z",
+    });
+    const oldest = await page("q=recentsort&sort=lastActivityAt.asc");
+    expect(oldest.rows.map((r) => r.id)).toEqual([stale, edited, saved]);
+
+    const collectionId = await mkCollection("recentsort order");
+    for (const [i, trackId] of [stale, saved, edited].entries()) {
+      await request("owner", `/collections/${collectionId}/tracks`, {
+        method: "POST",
+        body: JSON.stringify({ trackId, trackNumber: i + 1 }),
+      });
+    }
+    const inOrder = await page(`collection=${collectionId}`);
+    expect(inOrder.rows.map((r) => r.id)).toEqual([stale, saved, edited]);
+  });
+
   it("ranks rows inside a many-to-many group by the active sort, both ways", async () => {
     requireProject();
     // The later-created track sorts first by title, so title order and id

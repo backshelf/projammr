@@ -80,7 +80,12 @@ import {
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
-import { trackSaveStats } from "../../db/queries/saves.js";
+import {
+  latestDate,
+  trackLastActivityAt,
+  trackLastSaveAt,
+  trackSaveStats,
+} from "../../db/queries/saves.js";
 import {
   columnsFilterQuery,
   tracksArtistsTextSql,
@@ -260,6 +265,8 @@ export const listTrackSchema = withFieldValues(
     lastSaveAt: z.date().nullable(),
     /** How many saves the track's sessions have recorded. */
     saveCount: z.number(),
+    /** The newest of the track's last save, its last audio version and its `updatedAt`. */
+    lastActivityAt: z.date(),
     /** Whether the track has a non-empty notes document. */
     hasNotes: z.boolean(),
     /** Whether the track has a linked lyrics note. */
@@ -623,13 +630,11 @@ const mainSessionKey = sql`nullif(trim(concat_ws(' ', ${sessions.rootNote}, ${se
 const primaryAudioLufs = sql`(select ${trackAudios.lufs} from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id} and ${trackAudios.isPrimary} = true)`;
 
 /**
- * "Last save" and "Saves" aggregate the saves of every session on the
- * track. Like `primaryAudioLufs` they are correlated subqueries rather than
- * joins, so they sort a grouped page as well as a plain one.
+ * "Saves" counts the saves of every session on the track. Like
+ * `primaryAudioLufs` and `trackLastSaveAt` it is a correlated subquery rather
+ * than a join, so it sorts a grouped page as well as a plain one.
  */
-const trackSavesFrom = sql`from ${saves} join ${sessions} on ${sessions.id} = ${saves.sessionId} where ${sessions.trackId} = ${tracks.id}`;
-const trackLastSaveAt = sql`(select max(${saves.fileUpdatedAt}) ${trackSavesFrom})`;
-const trackSaveCount = sql`(select count(*) ${trackSavesFrom})`;
+const trackSaveCount = sql`(select count(*) from ${saves} join ${sessions} on ${sessions.id} = ${saves.sessionId} where ${sessions.trackId} = ${tracks.id})`;
 
 const trackSortColumns = {
   id: tracks.id,
@@ -646,6 +651,7 @@ const trackSortColumns = {
   lufs: primaryAudioLufs,
   lastSaveAt: trackLastSaveAt,
   saveCount: trackSaveCount,
+  lastActivityAt: trackLastActivityAt,
   createdAt: tracks.createdAt,
   updatedAt: tracks.updatedAt,
 } as const;
@@ -994,14 +1000,15 @@ export async function getTracksPage(
   const where = whereExcept();
 
   // A collection is an ordered tracklist, so its own page defaults to track
-  // order rather than the recency default the unscoped listing uses. Outside a
-  // collection filter, `sort=trackNumber` has no collection to read from and
+  // order rather than the unscoped listing's default, most recently worked on
+  // first. Outside a collection filter, `sort=trackNumber` has no collection to read from and
   // falls back to the default order instead of binding `undefined`.
   const collectionNumberSql =
     query.collection != null
       ? sql`(select ${collectionTracks.trackNumber} from ${collectionTracks} where ${collectionTracks.trackId} = ${tracks.id} and ${collectionTracks.collectionId} = ${query.collection})`
       : null;
-  const defaultOrderKey = collectionNumberSql ?? tracks.updatedAt;
+  const defaultOrderKey = collectionNumberSql ?? trackLastActivityAt;
+  const newestFirst = !sort && collectionNumberSql == null;
   const fieldSort = sort ? fields.sort(sort.key) : undefined;
   const orderKey = sort
     ? (fieldSort?.order ??
@@ -1023,8 +1030,8 @@ export async function getTracksPage(
       [])
     : [];
   const sortSql = [
-    sortTerm(orderKey, sort?.desc ?? false),
-    sql`${asc(tracks.id)}`,
+    sortTerm(orderKey, sort?.desc ?? newestFirst),
+    newestFirst ? desc(tracks.id) : asc(tracks.id),
   ];
 
   const pageIds = async (): Promise<number[]> => {
@@ -1215,7 +1222,11 @@ export async function getTracksPage(
     const audioCountRowsQuery =
       hydratedIds.length > 0
         ? db
-            .select({ trackId: trackAudios.trackId, audioCount: count() })
+            .select({
+              trackId: trackAudios.trackId,
+              audioCount: count(),
+              lastAudioAt: max(trackAudios.createdAt),
+            })
             .from(trackAudios)
             .where(inArray(trackAudios.trackId, hydratedIds))
             .groupBy(trackAudios.trackId)
@@ -1253,9 +1264,7 @@ export async function getTracksPage(
     const tracksWithLyrics = new Set<number>(
       lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
     );
-    const audioCounts = new Map<number, number>(
-      audioCountRows.map((r) => [r.trackId, r.audioCount])
-    );
+    const audioStats = new Map(audioCountRows.map((r) => [r.trackId, r]));
     const rows = hydrated.map(({ primaryAudio, ...row }) => ({
       ...row,
       lufs: primaryAudio?.lufs ?? null,
@@ -1265,9 +1274,14 @@ export async function getTracksPage(
           : null,
       lastSaveAt: saveStats.get(row.id)?.lastSaveAt ?? null,
       saveCount: saveStats.get(row.id)?.saveCount ?? 0,
+      lastActivityAt: latestDate(
+        row.updatedAt,
+        saveStats.get(row.id)?.lastSaveAt,
+        audioStats.get(row.id)?.lastAudioAt
+      ),
       hasNotes: tracksWithNotes.has(row.id),
       hasLyrics: tracksWithLyrics.has(row.id),
-      audioCount: audioCounts.get(row.id) ?? 0,
+      audioCount: audioStats.get(row.id)?.audioCount ?? 0,
       ...deriveTrackMusicMeta(row.sessions),
       relations: relationsByTrack.get(row.id) ?? [],
       labels: labelsByTrack.get(row.id) ?? [],
@@ -1576,7 +1590,7 @@ export const quietTrackSchema = trackSchema
     status: statusSchema
       .pick({ name: true, colourHex: true, percentage: true })
       .nullable(),
-    /** The newest of the track's last save, its `updated_at` and its last render linked. */
+    /** See `trackLastActivityAt`. */
     lastTouchedAt: z.date(),
   });
 
@@ -1585,18 +1599,13 @@ export type QuietTrack = z.infer<typeof quietTrackSchema>;
 /**
  * The live, unfinished tracks of a project nobody has touched since `before`,
  * oldest touch first. `total` counts every such track, not just the `limit`
- * returned. A track with no status is not done; `greatest` skips a null arm,
- * so a track with no saves and no renders falls back to `updated_at`.
+ * returned. A track with no status is not done.
  */
 export async function getQuietTracks(
   projectId: number,
   opts: { before: Date; limit: number }
 ): Promise<{ tracks: QuietTrack[]; total: number }> {
-  const lastRenderLinkedAt = sql`(select max(${trackAudios.createdAt}) from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id})`;
-  const lastTouchedAt =
-    sql<Date>`greatest(${trackLastSaveAt}, ${tracks.updatedAt}, ${lastRenderLinkedAt})`.mapWith(
-      tracks.updatedAt
-    );
+  const lastTouchedAt = trackLastActivityAt;
 
   const rows = await db
     .select({

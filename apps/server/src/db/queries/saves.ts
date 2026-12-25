@@ -39,7 +39,7 @@ import {
   sessions,
   type WithSamples,
 } from "../schema/sessions.js";
-import { tracks } from "../schema/tracks.js";
+import { trackAudios, tracks } from "../schema/tracks.js";
 import { withCurrentMachineNames } from "./machines.js";
 
 /** The DAW-derived fields a session row carries, picked for a save's `meta`. */
@@ -532,6 +532,36 @@ export async function sessionSaveStats(
     rows.flatMap(({ sessionId, lastSaveAt, saveCount }) =>
       lastSaveAt ? [[sessionId, { lastSaveAt, saveCount }] as const] : []
     )
+  );
+}
+
+/**
+ * A track's newest save across its sessions, for a query that selects from
+ * `tracks`. A correlated subquery, so it never multiplies the track's row.
+ */
+export const trackLastSaveAt =
+  sql<Date | null>`(select max(${saves.fileUpdatedAt}) from ${saves} join ${sessions} on ${sessions.id} = ${saves.sessionId} where ${sessions.trackId} = ${tracks.id})`.mapWith(
+    tracks.updatedAt
+  );
+
+/**
+ * When a track was last worked on: the newest of its last save, its last audio
+ * version and its own `updated_at`. `greatest` skips a null arm, so a track
+ * with no saves and no audio falls back to `updated_at`.
+ */
+export const trackLastActivityAt =
+  sql<Date>`greatest(${trackLastSaveAt}, ${tracks.updatedAt}, (select max(${trackAudios.createdAt}) from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id}))`.mapWith(
+    tracks.updatedAt
+  );
+
+/** The newest of `first` and whichever of `others` there are. */
+export function latestDate(
+  first: Date,
+  ...others: (Date | null | undefined)[]
+): Date {
+  return others.reduce<Date>(
+    (latest, date) => (date && date > latest ? date : latest),
+    first
   );
 }
 

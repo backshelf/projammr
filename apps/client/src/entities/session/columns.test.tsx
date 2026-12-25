@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 
 mock.module("server-only", () => ({}));
 const { ProjectProvider } = await import("@/hooks/use-project-role");
-const { sessionColumns } = await import("./columns");
+const { sessionColumns, sessionFolder } = await import("./columns");
 const { trackColumns } = await import("../track/columns");
 
 afterEach(cleanup);
@@ -60,6 +60,17 @@ describe("session table columns", () => {
     expect(
       screen.getByRole("button", { name: "Assign to a track" })
     ).toBeTruthy();
+  });
+
+  it("tells sets apart by the folder they sit in, or by the repo holding them", () => {
+    const row = (localFilepath: string | null, repoName: string | null = null) =>
+      sessionFolder({ localFilepath, repoName });
+    expect(row("D:\\Music\\Halogen Project\\Halogen 2.als")?.text).toBe(
+      "Halogen Project"
+    );
+    expect(row("/music/halogen/halogen.als", "studio")?.text).toBe("halogen");
+    expect(row(null, "studio")?.text).toBe("studio");
+    expect(row("halogen.als")).toBeNull();
   });
 
   it("allocates enough default width for DAW, priority, and numeric headers across session and track tables", () => {
