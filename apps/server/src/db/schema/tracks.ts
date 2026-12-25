@@ -305,16 +305,74 @@ export type TrackAudio = typeof trackAudios.$inferSelect;
 export type NewTrackAudio = typeof trackAudios.$inferInsert;
 
 /**
- * A version's columns as a share reader may see them. The primary pin and the
- * bounce link are the project's own bookkeeping, so they are left out.
+ * The measurement columns big enough that no read pulls them by default: each
+ * is served lazily, through the measures route — `entities/track-audio/
+ * measures.ts`'s registry checks its own column set against this list at load
+ * time, so the two cannot silently drift apart. Every mask below is derived
+ * from this one list rather than repeating the column names of its own.
  */
-export function sharedTrackAudioColumns() {
+export const LAZY_TRACK_AUDIO_COLUMNS = [
+  "audioPeaks",
+  "ltas",
+  "sections",
+  "loudnessCurve",
+  "correlationCurve",
+  "clipping",
+  "pitchTrack",
+  "bandEnvelope",
+] as const;
+
+export type LazyTrackAudioColumn = (typeof LAZY_TRACK_AUDIO_COLUMNS)[number];
+
+const SHARED_TRACK_AUDIO_OMITTED = new Set<string>([
+  "primaryPinned",
+  "bouncedFromSaveId",
+  ...LAZY_TRACK_AUDIO_COLUMNS,
+]);
+
+const SHARED_TRACK_AUDIO_OMITTED_WITH_PEAKS = new Set<string>(
+  [...SHARED_TRACK_AUDIO_OMITTED].filter((key) => key !== "audioPeaks")
+);
+
+type TrackAudioColumns = ReturnType<typeof getColumns<typeof trackAudios>>;
+
+type SharedTrackAudioColumnsBase = Omit<
+  TrackAudioColumns,
+  "primaryPinned" | "bouncedFromSaveId" | LazyTrackAudioColumn
+>;
+
+type SharedTrackAudioColumnsWithPeaks = Omit<
+  TrackAudioColumns,
+  | "primaryPinned"
+  | "bouncedFromSaveId"
+  | Exclude<LazyTrackAudioColumn, "audioPeaks">
+>;
+
+/**
+ * A version's columns as a share reader may see them. Project-internal
+ * bookkeeping (`primaryPinned`, `bouncedFromSaveId`) and all lazy DSP analysis
+ * blobs are omitted by default; pass `{ includeAudioPeaks: true }` only for
+ * guest share page loads that draw waveforms.
+ */
+export function sharedTrackAudioColumns(options: {
+  includeAudioPeaks: true;
+}): SharedTrackAudioColumnsWithPeaks;
+export function sharedTrackAudioColumns(options?: {
+  includeAudioPeaks?: false;
+}): SharedTrackAudioColumnsBase;
+export function sharedTrackAudioColumns(options?: {
+  includeAudioPeaks?: boolean;
+}): SharedTrackAudioColumnsBase | SharedTrackAudioColumnsWithPeaks;
+export function sharedTrackAudioColumns(options?: {
+  includeAudioPeaks?: boolean;
+}) {
   const columns = getColumns(trackAudios);
+  const omitted = options?.includeAudioPeaks
+    ? SHARED_TRACK_AUDIO_OMITTED_WITH_PEAKS
+    : SHARED_TRACK_AUDIO_OMITTED;
   return Object.fromEntries(
-    Object.entries(columns).filter(
-      ([key]) => key !== "primaryPinned" && key !== "bouncedFromSaveId"
-    )
-  ) as Omit<typeof columns, "primaryPinned" | "bouncedFromSaveId">;
+    Object.entries(columns).filter(([key]) => !omitted.has(key))
+  ) as SharedTrackAudioColumnsBase | SharedTrackAudioColumnsWithPeaks;
 }
 
 /** A measured curve on the wire: band centres in Hz and the level per band in dB. */
@@ -349,26 +407,6 @@ export const bandEnvelopeSchema = z.object({
   bands: z.number(),
   data: z.string(),
 });
-
-/**
- * The measurement columns big enough that no read pulls them by default: each
- * is served lazily, through the measures route — `entities/track-audio/
- * measures.ts`'s registry checks its own column set against this list at load
- * time, so the two cannot silently drift apart. Every mask below is derived
- * from this one list rather than repeating the column names of its own.
- */
-export const LAZY_TRACK_AUDIO_COLUMNS = [
-  "audioPeaks",
-  "ltas",
-  "sections",
-  "loudnessCurve",
-  "correlationCurve",
-  "clipping",
-  "pitchTrack",
-  "bandEnvelope",
-] as const;
-
-type LazyTrackAudioColumn = (typeof LAZY_TRACK_AUDIO_COLUMNS)[number];
 
 function lazyColumnMask<const V>(value: V): Record<LazyTrackAudioColumn, V> {
   return Object.fromEntries(

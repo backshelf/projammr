@@ -12,6 +12,7 @@ import {
   MENU_TOGGLE_ITEM,
   useSelectableItem,
 } from "@workspace/ui/lib/menu";
+import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import {
   composeRender,
@@ -86,13 +87,22 @@ function ContextMenuContent({
   sideOffset,
   alignOffset,
   collisionPadding = OVERLAY_COLLISION_PADDING,
+  modalScope = true,
   ...props
 }: Omit<ContextMenuPrimitive.Popup.Props, "className" | "render"> &
   Pick<
     ContextMenuPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "collisionPadding"
-  > & { className?: string }) {
+  > & {
+    className?: string;
+    /**
+     * Set false to skip pushing the modal command scope, for non-modal menus
+     * that intentionally leave background shortcuts active beneath them.
+     */
+    modalScope?: boolean;
+  }) {
   const { open, onExitComplete } = useOverlayPresence("ContextMenuContent");
+  useModalScope(modalScope && open);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (

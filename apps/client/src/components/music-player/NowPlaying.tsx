@@ -51,7 +51,7 @@ import {
 import { AppLink } from "@/components/navigation/AppLink";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
-import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
+import { hrefFromParsedRoute, IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -133,9 +133,18 @@ const ownerHref = (track: MusicPlayerTrack | null) => {
     : null;
 };
 
+const COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
+
 /** The artwork at full studio sleeve scale, or the recessed mark panel when bare. */
 function Cover({ cover }: { cover: string | undefined }) {
   const url = imageUrl(cover, 1024);
+  const smallUrl = imageUrl(cover, 256);
+  const srcSet =
+    url && smallUrl && smallUrl !== url
+      ? COVER_WIDTHS.map((width) => `${imageUrl(cover, width)} ${width}w`).join(
+          ", "
+        )
+      : undefined;
   const isPhone = useIsMobile();
   const { coverInSheet } = useNowPlaying();
 
@@ -150,6 +159,9 @@ function Cover({ cover }: { cover: string | undefined }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={url}
+            srcSet={srcSet}
+            sizes={srcSet ? "(max-width: 767px) 40dvh, 400px" : undefined}
+            decoding={"async"}
             alt={""}
             className={cn(
               "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",

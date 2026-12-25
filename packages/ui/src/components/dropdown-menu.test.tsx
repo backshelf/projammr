@@ -23,6 +23,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
+import { ModalScopeProvider } from "../lib/modal-scope";
 import { MotionProvider } from "./motion-provider";
 
 afterEach(cleanup);
@@ -192,5 +193,40 @@ describe("DropdownMenu", () => {
     } finally {
       positionerSpy.mockRestore();
     }
+  });
+
+  it("pushes modal scope while open, releases on close and unmount, and respects modalScope={false}", () => {
+    const release = mock();
+    const push = mock(() => release);
+
+    const renderMenu = (open: boolean, modalScope?: boolean) => (
+      <MotionProvider>
+        <ModalScopeProvider push={push}>
+          <DropdownMenu open={open}>
+            <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+            <DropdownMenuContent modalScope={modalScope}>
+              <DropdownMenuItem>Action</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ModalScopeProvider>
+      </MotionProvider>
+    );
+
+    const { rerender, unmount } = render(renderMenu(false));
+    expect(push).not.toHaveBeenCalled();
+
+    rerender(renderMenu(true));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderMenu(false));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    rerender(renderMenu(true, false));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderMenu(true));
+    expect(push).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });

@@ -269,6 +269,70 @@ export async function hydratePage<T extends { id: number }>(
 }
 
 /**
+ * Maximum simultaneous facet and group summary queries per paginated request.
+ * Kept conservative relative to `DB_POOL_MAX ?? 20` and `--pool-max=8` so
+ * overlapping side queries with page selection (`pageIds` + `count`) stays
+ * below the pool limit.
+ */
+export const PAGINATION_QUERY_CONCURRENCY = 4;
+
+/** Schedules an async task under a bounded concurrency budget. */
+export type ConcurrencyLimiter = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * Creates a FIFO concurrency limiter that runs at most `concurrency` tasks at
+ * once. Wrap leaf database queries (never composite callers that themselves
+ * acquire slots) to avoid deadlocks.
+ */
+export function createConcurrencyLimiter(
+  concurrency: number = PAGINATION_QUERY_CONCURRENCY
+): ConcurrencyLimiter {
+  const max = Math.max(1, Math.floor(concurrency));
+  let active = 0;
+  const queue: (() => void)[] = [];
+
+  const release = () => {
+    active -= 1;
+    const next = queue.shift();
+    if (next) next();
+  };
+
+  return async function limit<T>(fn: () => Promise<T>): Promise<T> {
+    if (active >= max) {
+      await new Promise<void>((resolve) => {
+        queue.push(resolve);
+      });
+    }
+    active += 1;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
+}
+
+/**
+ * Waits for every promise in `promises` to settle, then rethrows the first
+ * rejection (if any) or returns the fulfilled values in order. Prevents
+ * unhandled promise rejections and dangling in-flight queries when one branch
+ * of a concurrent page load fails.
+ */
+export async function settleAll<const T extends readonly Promise<unknown>[]>(
+  promises: T
+): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  const results = await Promise.allSettled(promises);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+  }
+  return results.map(
+    (result) => (result as PromiseFulfilledResult<unknown>).value
+  ) as { [K in keyof T]: Awaited<T[K]> };
+}
+
+/**
  * Counts rows grouped by `key` (a column or an expression over one), returned
  * as `{ [stringified key]: count }`. `null` keys (e.g. a track with no status)
  * are dropped — a "none" option is the client's concern. `where` is the

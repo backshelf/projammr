@@ -5,6 +5,7 @@ import { CoverMorph } from "@/components/music-player/CoverMorph";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { flickCommits } from "@/components/music-player/flick";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
+import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import {
   useCurrentArt,
   useCurrentTrack,
@@ -57,6 +58,7 @@ export function MiniPlayer() {
   const pulledRef = useRef(false);
 
   const startPull = (event: ReactPointerEvent) => {
+    preloadNowPlaying();
     pulledRef.current = false;
     if (event.pointerType !== "touch") return;
     pull.start(event, { distanceThreshold: PULL_SLOP });

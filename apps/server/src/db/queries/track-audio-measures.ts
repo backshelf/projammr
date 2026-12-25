@@ -1,4 +1,4 @@
-import { getTableColumns } from "drizzle-orm";
+import { getColumns } from "drizzle-orm";
 import { z } from "zod";
 import {
   bandEnvelopeSchema,
@@ -50,7 +50,7 @@ export const MEASURE_NAMES = Object.keys(TRACK_AUDIO_MEASURES) as MeasureName[];
  */
 (function checkRegistryMatchesLazyColumns() {
   const keyByColumn = new Map(
-    Object.entries(getTableColumns(trackAudios)).map(([key, column]) => [
+    Object.entries(getColumns(trackAudios)).map(([key, column]) => [
       column,
       key,
     ])

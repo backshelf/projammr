@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { errorFields, log } from "../../lib/log.js";
 import { db } from "../index.js";
 import {
@@ -128,28 +129,43 @@ export async function recordActivity(
 }
 
 /**
- * Appends one row per entry in a single insert, for an action that carries no
- * diff — a bulk delete names the rows it removed and nothing else. Never
- * throws, for the same reason `recordActivity` does not.
+ * Maximum bind parameters per `activity` row (all 7 insertable columns:
+ * `projectId`, `entityType`, `entityId`, `userId`, `action`, `changes`,
+ * `commentId`).
+ */
+const ACTIVITY_PARAMS_PER_ROW = 7;
+
+function activityRowChunkSize(): number {
+  return Math.max(1, Math.floor(bindParamLimit() / ACTIVITY_PARAMS_PER_ROW));
+}
+
+export type ActivityBatchInput = Omit<
+  RecordActivityInput,
+  "before" | "after" | "ignoredFields" | "commentId"
+>;
+
+/**
+ * Appends one row per entry in chunked bulk inserts, for an action that
+ * carries no diff — a bulk delete names the rows it removed and nothing else.
+ * Never throws, for the same reason `recordActivity` does not.
  */
 export async function recordActivityBatch(
-  rows: Omit<
-    RecordActivityInput,
-    "before" | "after" | "ignoredFields" | "commentId"
-  >[]
+  rows: ActivityBatchInput[]
 ): Promise<void> {
   if (rows.length === 0) return;
 
+  const values: NewActivity[] = rows.map((row) => ({
+    projectId: row.projectId,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    userId: row.userId,
+    action: row.action,
+  }));
+
   try {
-    await db.insert(activity).values(
-      rows.map((row) => ({
-        projectId: row.projectId,
-        entityType: row.entityType,
-        entityId: row.entityId,
-        userId: row.userId,
-        action: row.action,
-      }))
-    );
+    for (const batch of chunk(values, activityRowChunkSize())) {
+      await db.insert(activity).values(batch);
+    }
   } catch (err) {
     logger.error("failed to record activity", errorFields(err));
   }
@@ -168,12 +184,12 @@ export type ActivityDiffInput = {
 };
 
 /**
- * Appends one `updated` row per entry, each diffed against its own before/after
- * rather than one shared diff — a bulk patch that sets the same field on ten
- * rows still records what each row actually had before, and a row the patch
- * left unchanged (already at the target value) is dropped, the same as a
- * single `recordActivity` call would drop it. Never throws, for the same
- * reason `recordActivity` does not.
+ * Appends one `updated` row per entry in chunked bulk inserts, each diffed
+ * against its own before/after rather than one shared diff — a bulk patch that
+ * sets the same field on ten rows still records what each row actually had
+ * before, and a row the patch left unchanged (already at the target value) is
+ * dropped, the same as a single `recordActivity` call would drop it. Never
+ * throws, for the same reason `recordActivity` does not.
  */
 export async function recordActivityDiffs(
   rows: ActivityDiffInput[]
@@ -196,8 +212,49 @@ export async function recordActivityDiffs(
   if (values.length === 0) return;
 
   try {
-    await db.insert(activity).values(values);
+    for (const batch of chunk(values, activityRowChunkSize())) {
+      await db.insert(activity).values(batch);
+    }
   } catch (err) {
     logger.error("failed to record activity", errorFields(err));
+  }
+}
+
+/**
+ * Buffers activity diffs, batch entries, and arbitrary post-commit callbacks
+ * during a transaction so they flush in chunked bulk inserts once the
+ * transaction commits (and are discarded if it rolls back).
+ */
+export class ActivityCollector {
+  private readonly diffs: ActivityDiffInput[] = [];
+  private readonly batch: ActivityBatchInput[] = [];
+  private readonly callbacks: (() => Promise<void>)[] = [];
+
+  addDiff(diff: ActivityDiffInput): void {
+    this.diffs.push(diff);
+  }
+
+  addDiffs(diffs: readonly ActivityDiffInput[]): void {
+    this.diffs.push(...diffs);
+  }
+
+  addBatch(entry: ActivityBatchInput): void {
+    this.batch.push(entry);
+  }
+
+  addCallback(fn: () => Promise<void>): void {
+    this.callbacks.push(fn);
+  }
+
+  async flush(): Promise<void> {
+    if (this.diffs.length > 0) {
+      await recordActivityDiffs(this.diffs);
+    }
+    if (this.batch.length > 0) {
+      await recordActivityBatch(this.batch);
+    }
+    for (const cb of this.callbacks) {
+      await cb();
+    }
   }
 }

@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import pg from "pg";
 import { db } from "../db/index.js";
+import { activity } from "../db/schema/activity.js";
 import { bulkSelectionSchema } from "../db/queries/pagination.js";
 import { levelByName } from "../db/queries/priority-levels.js";
 import { tracks } from "../db/schema/tracks.js";
@@ -9,6 +11,15 @@ import { setBindParamLimitForTest } from "../lib/chunk.js";
 import type { Actor, Caller } from "../test/fixtures.js";
 import { ENTITIES } from "./index.js";
 import { setupSuite } from "../test/fixtures.js";
+
+const sqlTextOf = ([first]: unknown[]): string =>
+  typeof first === "string"
+    ? first
+    : String((first as { text?: unknown } | undefined)?.text ?? "");
+
+const countActivityInserts = (calls: unknown[][]): number =>
+  calls.filter((args) => /insert\s+into\s+"activity"/i.test(sqlTextOf(args)))
+    .length;
 
 const suite = setupSuite("Bulk");
 const {
@@ -300,6 +311,56 @@ describe("bulk labels", () => {
       }
     } finally {
       setBindParamLimitForTest(undefined);
+    }
+  });
+
+  it("batches activity inserts in constant queries for a 50-track bulk label update", async () => {
+    requireProject();
+    const label = await mkLabel("Bulk Label Batched 50");
+    const priority = await levelByName(suite.projectId, "Medium");
+    const seeded = await db
+      .insert(tracks)
+      .values(
+        Array.from({ length: 50 }, (_, i) => ({
+          projectId: suite.projectId,
+          priorityId: priority!.id,
+          title: `Bulk Label 50 #${i}`,
+          artists: [],
+        }))
+      )
+      .returning({ id: tracks.id });
+    const trackIds = seeded.map((t) => t.id);
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    try {
+      const res = await bulkLabels({
+        selection: { ids: trackIds },
+        add: [label.id],
+        remove: [],
+      });
+      expect(res.status).toBe(200);
+      expect((await res.json()).updated).toBe(50);
+      expect(countActivityInserts(querySpy.mock.calls)).toBe(1);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const rows = await db
+      .select()
+      .from(activity)
+      .where(
+        and(
+          eq(activity.projectId, suite.projectId),
+          eq(activity.entityType, "track"),
+          inArray(activity.entityId, trackIds)
+        )
+      );
+    expect(rows).toHaveLength(50);
+    for (const row of rows) {
+      expect(row.action).toBe("updated");
+      expect(row.changes).toEqual({
+        labels: { from: [], to: ["Bulk Label Batched 50"] },
+      });
     }
   });
 });
@@ -624,6 +685,57 @@ describe("moving an entity between projects", () => {
         await moveBulk("tracks", { all: true, status: -1 }, targetProjectId)
       ).json()
     ).toEqual({ moved: 0, droppedFields: [], priorityFallbacks: [] });
+  });
+
+  it("batches activity inserts in constant queries for a 50-track bulk move", async () => {
+    requireFixture();
+    const priority = await levelByName(suite.projectId, "Medium");
+    const seeded = await db
+      .insert(tracks)
+      .values(
+        Array.from({ length: 50 }, (_, i) => ({
+          projectId: suite.projectId,
+          priorityId: priority!.id,
+          title: `Bulk Move 50 #${i}`,
+          artists: [],
+        }))
+      )
+      .returning({ id: tracks.id });
+    const trackIds = seeded.map((t) => t.id);
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    try {
+      const res = await moveBulk("tracks", { ids: trackIds }, targetProjectId);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        moved: 50,
+        droppedFields: [],
+        priorityFallbacks: [],
+      });
+      expect(countActivityInserts(querySpy.mock.calls)).toBe(1);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    for (const pid of [suite.projectId, targetProjectId]) {
+      const rows = await db
+        .select()
+        .from(activity)
+        .where(
+          and(
+            eq(activity.projectId, pid),
+            eq(activity.entityType, "track"),
+            inArray(activity.entityId, trackIds)
+          )
+        );
+      expect(rows).toHaveLength(50);
+      for (const row of rows) {
+        expect(row.action).toBe("updated");
+        expect(row.changes).toEqual({
+          projectId: { from: suite.projectId, to: targetProjectId },
+        });
+      }
+    }
   });
 });
 

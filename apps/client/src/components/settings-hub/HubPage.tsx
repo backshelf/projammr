@@ -6,7 +6,7 @@ import { loaded } from "@/lib/loaded";
 import {
   cachedIsInstanceAdmin,
   cachedProject,
-  cachedShellData,
+  currentProjectIdCookie,
 } from "@/lib/server-data";
 import { roleSatisfies } from "@/lib/roles";
 import { getCachedSession, sessionUser } from "@/lib/session";
@@ -85,22 +85,20 @@ function HubFrame({ children }: { children: ReactNode }) {
 }
 
 /**
- * The project a hub page resolves its settings with: the one the URL names in
- * the Project section, which must be the caller's (a 404 otherwise), or the
- * current project elsewhere, dropped rather than failing when it cannot be read.
+ * Resolves the page's project from a pre-fetched project read: a URL-named
+ * project must be readable (404/redirect via `loaded` otherwise), while a
+ * cookie-selected project is dropped when it cannot be read.
  */
-async function pageProject(
+function resolveHubProject(
   named: number | undefined,
-  current: number | undefined
-): Promise<HubProject | null> {
+  rawProject: Awaited<ReturnType<typeof cachedProject>> | null
+): HubProject | null {
   if (named !== undefined) {
-    const { id, name, role } = loaded(await cachedProject(named));
+    const { id, name, role } = loaded(rawProject!);
     return { id, name, role };
   }
-  if (current === undefined) return null;
-  const project = await cachedProject(current);
-  if (isActionError(project)) return null;
-  return { id: project.id, name: project.name, role: project.role };
+  if (rawProject === null || isActionError(rawProject)) return null;
+  return { id: rawProject.id, name: rawProject.name, role: rawProject.role };
 }
 
 const navOf = (sections: readonly HubSectionView[]): HubNavSection[] =>
@@ -139,20 +137,29 @@ export async function HubPage({
   notice?: HubNotice;
   searchParams: SearchParams;
 }) {
-  const [session, shell, isAdmin] = await Promise.all([
-    getCachedSession(),
-    cachedShellData(),
-    cachedIsInstanceAdmin(),
-  ]);
+  const targetProjectId =
+    projectId ?? ((await currentProjectIdCookie()) || undefined);
+  const wantProjectSettings =
+    section === "project" && targetProjectId !== undefined;
+
+  const [session, isAdmin, rawProject, rawHub, projectSettings] =
+    await Promise.all([
+      getCachedSession(),
+      cachedIsInstanceAdmin(),
+      targetProjectId !== undefined ? cachedProject(targetProjectId) : null,
+      cachedSettingsHub(targetProjectId),
+      wantProjectSettings ? cachedEffectiveSettings(targetProjectId) : null,
+    ]);
   const user = sessionUser(session);
   if (!user) redirect("/");
 
-  const project = await pageProject(projectId, shell.currentProject?.id);
+  const project = resolveHubProject(projectId, rawProject);
+  const cookieProjectFailed =
+    projectId === undefined &&
+    targetProjectId !== undefined &&
+    project === null;
+  const hub = cookieProjectFailed ? await cachedSettingsHub(undefined) : rawHub;
   const inProject = section === "project" && project !== null;
-  const [hub, projectSettings] = await Promise.all([
-    cachedSettingsHub(project?.id),
-    inProject ? cachedEffectiveSettings(project.id) : null,
-  ]);
   const rows = loaded(hub);
 
   const { sections, index } = hubLayout({

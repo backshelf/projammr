@@ -9,6 +9,7 @@ import {
 } from "@backshelf/icons";
 
 import { useHaptics } from "@workspace/ui/components/haptics";
+import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import {
   MENU_POPUP_SURFACE,
@@ -126,14 +127,23 @@ function SelectContent({
   sideOffset,
   alignOffset,
   collisionPadding = OVERLAY_COLLISION_PADDING,
+  modalScope = true,
   children,
   ...props
 }: Omit<SelectPrimitive.Popup.Props, "className" | "render"> &
   Pick<
     SelectPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "collisionPadding"
-  > & { className?: string }) {
+  > & {
+    className?: string;
+    /**
+     * Set false to skip pushing the modal command scope, for non-modal lists
+     * that intentionally leave background shortcuts active beneath them.
+     */
+    modalScope?: boolean;
+  }) {
   const { open, onExitComplete } = useOverlayPresence("SelectContent");
+  useModalScope(modalScope && open);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (

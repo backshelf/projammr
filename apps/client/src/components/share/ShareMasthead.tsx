@@ -96,7 +96,7 @@ const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
  * `ArtProvider`; without artwork the field is grayscale and the type keeps its
  * plain colours.
  */
-export function ShareMasthead() {
+export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
   const {
     sharelink,
     entries,
@@ -127,7 +127,12 @@ export function ShareMasthead() {
     ) : null;
 
   return (
-    <div className={cn("pt-[env(safe-area-inset-top)]", onArt && "on-art")}>
+    <div
+      className={cn(
+        !hasTopBar && "pt-[env(safe-area-inset-top)]",
+        onArt && "on-art"
+      )}
+    >
       <header
         className={cn(
           "masthead relative flex min-h-(--masthead-head) flex-col p-(--gutter) pb-7",

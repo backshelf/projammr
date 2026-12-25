@@ -394,3 +394,205 @@ describe("NoteEditor keys", () => {
     }
   });
 });
+
+describe("NoteEditor read-first mode", () => {
+  const lyricsNote = (
+    overrides: Partial<NoteDetail> = {},
+    can: Partial<NoteDetail["can"]> = {}
+  ): NoteDetail => ({
+    ...detail(can),
+    lyricsMode: true,
+    body: [
+      {
+        type: "section",
+        content: [{ type: "text", text: "Chorus", styles: {} }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Hold the night\nWait for dawn", styles: {} },
+        ],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "link",
+            href: "https://example.com",
+            content: [{ type: "text", text: "Demo link", styles: {} }],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+
+  it("renders static ReadOnlyBlocks at rest on the track surface without mounting BlockNoteEditor", () => {
+    const { container } = render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="track"
+          note={lyricsNote()}
+          layout={({ editAction, editing, editor }) => (
+            <div data-editing={String(editing)}>
+              {editAction}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    expect(latestEditorProps).toBeNull();
+    expect(container.querySelector('[data-editing="false"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-content-type="section"]')?.textContent
+    ).toBe("Chorus");
+    expect(screen.getByText("Hold the night")).toBeTruthy();
+    expect(screen.getByText("Wait for dawn")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+
+  it("never mounts BlockNoteEditor for read-only viewers even when clicking the text", () => {
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="track"
+          note={lyricsNote({}, { write: false, delete: false })}
+          layout={({ editAction, editor }) => (
+            <div>
+              {editAction}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByText("Hold the night"));
+    expect(latestEditorProps).toBeNull();
+  });
+
+  it("ignores link clicks and enters edit mode on lyrics click or Edit button without spurious saves", () => {
+    const { unmount } = render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="track"
+          note={lyricsNote()}
+          layout={({ editAction, editor }) => (
+            <div>
+              {editAction}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    // Clicking a link inside static lyrics does not hydrate the editor.
+    fireEvent.click(screen.getByRole("link", { name: "Demo link" }));
+    expect(latestEditorProps).toBeNull();
+
+    // Clicking the lyrics text hydrates BlockNoteEditor with the note's variant.
+    fireEvent.click(screen.getByText("Hold the night"));
+    expect(latestEditorProps).not.toBeNull();
+    expect(latestEditorProps?.variant).toBe("lyrics");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(saveNoteClient).not.toHaveBeenCalled();
+
+    unmount();
+    latestEditorProps = null;
+
+    // Clicking the explicit Edit button also hydrates BlockNoteEditor.
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="track"
+          note={lyricsNote({ lyricsMode: false })}
+          layout={({ editAction, editor }) => (
+            <div>
+              {editAction}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    const readLatestEditorProps = () => latestEditorProps;
+    expect(readLatestEditorProps()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(readLatestEditorProps()?.variant).toBe("plain");
+    expect(saveNoteClient).not.toHaveBeenCalled();
+  });
+
+  it("toggles Lyrics mode from the note menu while in static read mode and re-renders accurately", async () => {
+    mobile = true;
+    saveNoteClient.mockImplementation(async (_id, version, patch) => ({
+      data: { ...detail(), version: version + 1, ...patch },
+      response: new Response(null, { status: 200 }),
+    }));
+
+    const { container } = render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="track"
+          note={lyricsNote({ lyricsMode: false })}
+          layout={({ editAction, menu, editor }) => (
+            <div>
+              {editAction}
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    expect(latestEditorProps).toBeNull();
+    expect(container.querySelector('[data-variant="plain"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Lyrics mode" }));
+    });
+
+    expect(saveNoteClient).toHaveBeenCalledTimes(1);
+    expect(saveNoteClient).toHaveBeenLastCalledWith(
+      7,
+      1,
+      expect.objectContaining({ lyricsMode: true })
+    );
+    // Remains in static read mode with updated variant and split soft breaks.
+    expect(latestEditorProps).toBeNull();
+    expect(container.querySelector('[data-variant="lyrics"]')).toBeTruthy();
+    expect(screen.getByText("Hold the night")).toBeTruthy();
+    expect(screen.getByText("Wait for dawn")).toBeTruthy();
+
+    // Entering edit mode afterwards mounts BlockNoteEditor with the new variant.
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(latestEditorProps?.variant).toBe("lyrics");
+  });
+
+  it("keeps surface='notebook' in eager edit mode when writable", () => {
+    renderEditor("notebook", lyricsNote());
+    expect(latestEditorProps).not.toBeNull();
+    expect(latestEditorProps?.variant).toBe("lyrics");
+  });
+});

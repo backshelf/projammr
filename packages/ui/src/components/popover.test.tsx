@@ -1,7 +1,8 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cleanup, render, screen } from "@testing-library/react";
 import { OVERLAY_COLLISION_PADDING } from "@workspace/ui/lib/overlay";
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { ModalScopeProvider } from "../lib/modal-scope";
 import { MotionProvider } from "./motion-provider";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
@@ -46,5 +47,40 @@ describe("Popover", () => {
     } finally {
       positionerSpy.mockRestore();
     }
+  });
+
+  it("pushes modal scope while open, releases on close and unmount, and respects modalScope={false}", () => {
+    const release = mock();
+    const push = mock(() => release);
+
+    const renderPopover = (open: boolean, modalScope?: boolean) => (
+      <MotionProvider>
+        <ModalScopeProvider push={push}>
+          <Popover open={open}>
+            <PopoverTrigger>Open</PopoverTrigger>
+            <PopoverContent modalScope={modalScope}>
+              <p>Popover body</p>
+            </PopoverContent>
+          </Popover>
+        </ModalScopeProvider>
+      </MotionProvider>
+    );
+
+    const { rerender, unmount } = render(renderPopover(false));
+    expect(push).not.toHaveBeenCalled();
+
+    rerender(renderPopover(true));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderPopover(false));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    rerender(renderPopover(true, false));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    rerender(renderPopover(true));
+    expect(push).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });
