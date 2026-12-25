@@ -5,7 +5,7 @@ import type { ProjectToday } from "@workspace/api/api";
  * How a first visit's window reads: "since yesterday" at 24 hours, "in the
  * last N days" at a whole number of days above that, else "in the last N hours".
  */
-export function newWindowLabel(hours: number): string {
+function newWindowLabel(hours: number): string {
   if (hours === 24) return "since yesterday";
   if (hours === 1) return "in the last hour";
   if (hours % 24 === 0 && hours > 24) return `in the last ${hours / 24} days`;
