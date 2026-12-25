@@ -17,3 +17,13 @@ export const SITE = {
  * latest release.
  */
 export const DESKTOP_APP_DOWNLOAD_URL = `${SITE.repository}/releases/latest/download/dit-macos-arm64.dmg`;
+
+/**
+ * The pages of the public docs the app links to. `site.test.ts` checks each
+ * one against `apps/web`'s content, which this package cannot import.
+ */
+export const DOCS = {
+  guide: `${SITE.url}/docs/guide/`,
+  dit: `${SITE.url}/docs/dit/`,
+  installDit: `${SITE.url}/docs/dit/installing-and-signing-in/`,
+} as const;

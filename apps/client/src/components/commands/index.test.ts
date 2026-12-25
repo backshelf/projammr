@@ -70,6 +70,8 @@ describe("matchActions", () => {
       "connect dit": first("connect dit"),
       "sign out": first("sign out"),
       "log out": first("log out"),
+      help: first("help"),
+      docs: first("docs"),
     }).toEqual({
       tracks: "go-to-tracks",
       collections: "go-to-collections",
@@ -85,6 +87,8 @@ describe("matchActions", () => {
       "connect dit": "go-to-connect-dit",
       "sign out": "sign-out",
       "log out": "sign-out",
+      help: "help-and-docs",
+      docs: "help-and-docs",
     });
   });
 

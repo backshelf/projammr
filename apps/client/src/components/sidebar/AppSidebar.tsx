@@ -1,5 +1,6 @@
 import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { AppLink } from "@/components/navigation/AppLink";
+import { AccountHelpItems } from "@/components/sidebar/AccountHelpItems";
 import { AppSidebarGroup } from "@/components/sidebar/AppSidebarGroup";
 import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
 import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
@@ -241,6 +242,7 @@ async function SidebarAccount() {
             Profile
           </AppLink>
         </DropdownMenuItem>
+        <AccountHelpItems />
         <DropdownMenuSeparator />
         <SignOutDropdownMenuItem />
       </DropdownMenuContent>

@@ -1,5 +1,6 @@
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
+import { DocsLink } from "@/components/navigation/DocsLink";
 import { ProjectReposList } from "@/components/settings/ProjectReposList";
 import { cachedFormatters } from "@/lib/formatters";
 import { loaded } from "@/lib/loaded";
@@ -16,6 +17,7 @@ import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { PAGE } from "@workspace/ui/lib/shell";
+import { DOCS } from "@workspace/ui/lib/site";
 
 export default async function ReposPage({ projectId }: { projectId: number }) {
   const [projectResult, reposResult, format] = await Promise.all([
@@ -68,6 +70,10 @@ export default async function ReposPage({ projectId }: { projectId: number }) {
               here.
             </p>
             <div className="flex flex-wrap items-center gap-2 text-small text-ink-soft">
+              <DocsLink href={DOCS.installDit}>Set up dit</DocsLink>
+              <span aria-hidden="true" className="text-ink-faint">
+                ·
+              </span>
               <AppLink
                 href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?inDit=false`}
                 className="text-ink underline decoration-rule underline-offset-4 motion-ink hover:decoration-ink-soft focus-visible:decoration-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"

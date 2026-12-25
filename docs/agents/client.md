@@ -1188,7 +1188,7 @@ RightSideBlur, `shell.ts`), `loudness`, `masthead`, `motion` (`ArtMorph.tsx` vie
 the pure `scrolled(offset, end, pair)` and `mastheadScroll(phone)` behind them, and
 `useMastheadScroll(part)`, the `style` the art and scrim bind — `undefined` until the
 arrival has settled, so the entrance and the scroll never write the same property at once),
-`music-player`, `navigation` (`AppLink`, the one link component the client uses — wraps `next/link`,
+`music-player`, `navigation` (`DocsLink`, a link to one of the public docs' pages in `DOCS`, `@workspace/ui/lib/site`; `AppLink`, the one link component the client uses — wraps `next/link`,
 forwarding every prop untouched, and marks itself `data-pending` via `useLinkStatus` so `link-pending`
 (`packages/ui/src/styles/globals.css`) can fade and pulse its content while a navigation it started is
 still in flight), `notebook`,
@@ -2098,7 +2098,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   `g u` plugins, and the palette's "Go to"/"New" destinations. The ones without a key (all projects, new project,
   project settings, members, statuses, labels, Connect dit, profile) are palette only.
 - `palette.ts` (`PALETTE_COMMANDS`) — `command-palette` `mod+k`, `search` `/`, and `keyboard-shortcuts` `?`, off on
-  a coarse pointer, there being no keyboard to list; `SHORTCUTS_SCOPE`'s `close-keyboard-shortcuts`, also `?`.
+  a coarse pointer, there being no keyboard to list; `help-and-docs`, keyless, opens `DOCS.guide`; `help-and-docs`, keyless, opens `DOCS.guide`; `SHORTCUTS_SCOPE`'s `close-keyboard-shortcuts`, also `?`.
 - `player.ts` (`PLAYER_COMMANDS`) — transport and queue for whatever is loaded. `space`, which with nothing loaded
   on a track page plays the route's track through `playRouteTrack` (`tracks.ts`) and elsewhere does nothing; the
   arrows ± a small step and `shift`+arrow a large one; `]`/`[`; `m` mute (`shift+m` does not mute); `-`/`=` volume
@@ -3337,7 +3337,8 @@ inventing a second shape.
 4. Browser and server API clients are cookie-authenticated through the `/api` rewrite; there is no Bearer token
    or interceptor in the client. Uploads bypass server actions (1 MB cap). Media URLs go through `/media/*`
    (project pages) or `/share/:token/*` (share pages).
-5. Every in-app link is `AppLink` (`components/navigation/AppLink.tsx`), never `next/link` directly, so the
+5. A link to the public docs is `navigation/DocsLink.tsx` with one of `DOCS` (`@workspace/ui/lib/site`).
+   Every in-app link is `AppLink` (`components/navigation/AppLink.tsx`), never `next/link` directly, so the
    pending hint needs nobody to remember it. A `no-restricted-imports` rule in `apps/client/eslint.config.js`
    forbids `next/link`'s default import in `src/**`, with `AppLink.tsx` itself the one exemption; named
    exports such as `useLinkStatus` are untouched.
