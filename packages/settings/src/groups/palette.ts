@@ -2,11 +2,13 @@ import { z } from "zod";
 import { defineGroup, defineSetting } from "../define.js";
 import { allShown, arrangedList, optionsOf } from "../options.js";
 
-/** What an empty palette query offers, in the order it has always offered it. */
+/** What an empty palette query offers: what was worked on last, then what the palette can do. */
 export const PALETTE_EMPTY_GROUPS = [
-  "actions",
   "recent-tracks",
   "recent-sessions",
+  "collections",
+  "typed",
+  "actions",
 ] as const;
 
 /** The ids of the palette's prefix commands, the values an alias may open. */
@@ -87,9 +89,11 @@ export const settings = [
       kind: "custom",
       component: "ordered-list",
       options: optionsOf({
-        actions: "Actions",
         "recent-tracks": "Recent tracks",
         "recent-sessions": "Recent sessions",
+        collections: "Collections",
+        typed: "Type a command",
+        actions: "Actions",
       }),
     },
     audience: "all",

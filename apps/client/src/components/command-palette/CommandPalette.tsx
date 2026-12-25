@@ -8,7 +8,9 @@ import {
   matchActions,
   matchPrefixCommand,
   PREFIX_COMMANDS,
+  promotedActions,
   resultHref,
+  typedCommandExamples,
 } from "@/components/command-palette/action-context";
 import {
   matchCollectionOpPrefix,
@@ -75,6 +77,7 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { type ParsedRoute } from "@/lib/route-parser";
 import { hrefFromParsedRoute } from "@/lib/utils";
+import { startsWord } from "@/lib/search-scoring";
 import { X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
@@ -145,7 +148,10 @@ export function CommandPalette({
   // Outside a project, non-project scopes only include All, Notes & Comments, Commands & Settings.
   const effectiveScope: SearchScopeId =
     projectId === undefined &&
-    (scope === "collections" || scope === "tracks" || scope === "studio")
+    (scope === "collections" ||
+      scope === "tracks" ||
+      scope === "studio" ||
+      scope === "files")
       ? "all"
       : scope;
 
@@ -294,8 +300,7 @@ export function CommandPalette({
     return filtered.map((s) => s.entry);
   }, [effectiveScope, trimmedQuery.length, hasCatalogueHits, scoredSettings]);
 
-  const notesAndCommentsCount =
-    commentHits.length + noteHits.length + assetHits.length;
+  const notesAndCommentsCount = commentHits.length + noteHits.length;
   const commandsAndSettingsCount =
     matchedActions.length + commandCandidates.length + matchedSettings.length;
 
@@ -305,6 +310,7 @@ export function CommandPalette({
       tracks: trackHits.length,
       studio: studioHits.length,
       notes: notesAndCommentsCount,
+      files: assetHits.length,
       commands: commandsAndSettingsCount,
     }),
     [
@@ -312,6 +318,7 @@ export function CommandPalette({
       trackHits.length,
       studioHits.length,
       notesAndCommentsCount,
+      assetHits.length,
       commandsAndSettingsCount,
     ]
   );
@@ -323,6 +330,7 @@ export function CommandPalette({
   const showTracks = effectiveScope === "all" || effectiveScope === "tracks";
   const showStudio = effectiveScope === "all" || effectiveScope === "studio";
   const showNotes = effectiveScope === "all" || effectiveScope === "notes";
+  const showFiles = effectiveScope === "all" || effectiveScope === "files";
   const showCommands =
     effectiveScope === "all" || effectiveScope === "commands";
   const showProjects = effectiveScope === "all";
@@ -337,22 +345,31 @@ export function CommandPalette({
   );
   const visibleStudio = showStudio ? studioHits.slice(0, cap) : [];
 
-  // Combine Comments + Notes + Assets under one capped "Comments & Notebook" section.
+  // Combine Comments + Notes under one capped "Comments & Notebook" section.
   const visibleComments = showNotes ? commentHits.slice(0, cap) : [];
   const remainingNotesSlots = showNotes
     ? Math.max(0, cap - visibleComments.length)
     : 0;
   const visibleNotes = showNotes ? noteHits.slice(0, remainingNotesSlots) : [];
-  const remainingAssetSlots = showNotes
-    ? Math.max(0, remainingNotesSlots - visibleNotes.length)
-    : 0;
-  const visibleAssets = showNotes
-    ? assetHits.slice(0, remainingAssetSlots)
-    : [];
+  const visibleAssets = showFiles ? assetHits.slice(0, cap) : [];
 
   // Combine Actions + Prefix candidates + Settings under "Commands & Settings".
+  // Read off the local index alone, so a late server answer never moves a row
+  // that is already under the reader's finger.
+  const promotedCommands =
+    effectiveScope === "all"
+      ? promotedActions(
+          matchedActions,
+          trimmedQuery,
+          localHits.projectResults.some(({ title }) =>
+            startsWord(title, trimmedQuery)
+          )
+        )
+      : [];
   const visibleActions = showCommands
-    ? matchedActions.slice(0, effectiveScope === "all" ? 3 : SEARCH_LIMIT)
+    ? matchedActions
+        .filter((command) => !promotedCommands.includes(command))
+        .slice(0, effectiveScope === "all" ? 3 : SEARCH_LIMIT)
     : [];
   const visibleCandidates = showCommands
     ? commandCandidates.slice(0, effectiveScope === "all" ? 2 : SEARCH_LIMIT)
@@ -368,6 +385,7 @@ export function CommandPalette({
   const visibleProjects = showProjects ? projectHits.slice(0, 4) : [];
 
   const totalVisibleMatches =
+    promotedCommands.length +
     visibleCollections.length +
     visibleTracks.length +
     visibleStudio.length +
@@ -479,6 +497,13 @@ export function CommandPalette({
 
   if (!shouldRenderPalette(current?.projectId, route)) return null;
 
+  // The highlighted row may not be in the new scope: letting go of it has the
+  // list highlight its own first row.
+  function changeScope(next: SearchScopeId) {
+    setScope(next);
+    setSelectedValue("");
+  }
+
   function go(href: string) {
     onOpenChange(false);
     router.push(href);
@@ -588,7 +613,7 @@ export function CommandPalette({
         event.preventDefault();
         event.stopPropagation();
         event.nativeEvent.stopImmediatePropagation();
-        setScope("all");
+        changeScope("all");
         return;
       }
     }
@@ -662,7 +687,7 @@ export function CommandPalette({
         {!inSubMode && (
           <SearchScopeBar
             activeScope={effectiveScope}
-            onSelect={setScope}
+            onSelect={changeScope}
             counts={scopeCounts}
             showCounts={trimmedQuery.length > 0}
             projectScoped={projectId !== undefined}
@@ -700,6 +725,7 @@ export function CommandPalette({
               paletteCommands={paletteCommands}
               paletteEmptyGroups={paletteEmptyGroups}
               quickJumps={quickJumps}
+              typedExamples={typedCommandExamples(actionContext)}
               settings={settings}
               canPlay={canPlay}
               commandShortcut={commandShortcut}
@@ -707,6 +733,7 @@ export function CommandPalette({
               onSelectRoute={select}
               onOpenResult={openResult}
               onRunCommand={runCommandRow}
+              onPickCandidate={pickCommandCandidate}
               onPlay={(target) => void playTarget(target)}
             />
           ) : activePrefixMatch ? (
@@ -727,7 +754,9 @@ export function CommandPalette({
               trackHitsCount={trackHits.length}
               studioHitsCount={studioHits.length}
               notesAndCommentsCount={notesAndCommentsCount}
+              assetHitsCount={assetHits.length}
               commandsAndSettingsCount={commandsAndSettingsCount}
+              promotedCommands={promotedCommands}
               visibleCollections={visibleCollections}
               visibleTracks={visibleTracks}
               visibleStudio={visibleStudio}
@@ -740,7 +769,7 @@ export function CommandPalette({
               visibleProjects={visibleProjects}
               canPlay={canPlay}
               commandShortcut={commandShortcut}
-              onSetScope={setScope}
+              onSetScope={changeScope}
               onOpenResult={openResult}
               onGo={go}
               onRunCommand={runCommandRow}

@@ -20,11 +20,13 @@ import {
   SettingSearchRow,
   StudioSearchRow,
   TrackSearchRow,
+  TypedCommandRow,
 } from "@/components/command-palette/SearchRows";
 import {
   settingResultKey,
   type SettingResult,
 } from "@/components/command-palette/settings-results";
+import type { PrefixCommand } from "@/components/command-palette/prefix/types";
 import type { TabQuickJump } from "@/components/command-palette/tab-shortcuts";
 import type { SearchResult } from "@/components/command-palette/use-search";
 import type { ListedCommand } from "@/components/commands/types";
@@ -51,6 +53,8 @@ type PaletteEmptyViewProps = {
   paletteCommands: readonly PaletteCommand[];
   paletteEmptyGroups: readonly PaletteEmptyGroup[];
   quickJumps: readonly TabQuickJump[];
+  /** Typed commands to show by example. */
+  typedExamples: readonly PrefixCommand[];
   settings: readonly SettingResult[];
   canPlay: boolean;
   commandShortcut: (command: ListedCommand) => ReactNode;
@@ -58,6 +62,7 @@ type PaletteEmptyViewProps = {
   onSelectRoute: (route: ParsedRoute) => void;
   onOpenResult: (result: SearchResult) => void;
   onRunCommand: (command: PaletteCommand) => void;
+  onPickCandidate: (command: PrefixCommand) => void;
   onPlay: (target: PlayTarget) => void;
 };
 
@@ -72,6 +77,7 @@ export function PaletteEmptyView({
   paletteCommands,
   paletteEmptyGroups,
   quickJumps,
+  typedExamples,
   settings,
   canPlay,
   commandShortcut,
@@ -79,18 +85,76 @@ export function PaletteEmptyView({
   onSelectRoute,
   onOpenResult,
   onRunCommand,
+  onPickCandidate,
   onPlay,
 }: PaletteEmptyViewProps) {
+  // A quick jump is the same command under its phone gesture.
+  const jumped = new Set(quickJumps.map(({ commandId }) => commandId));
   const emptyQueryActions = paletteCommands.filter(
-    (command) => !command.palette.hidden
+    (command) => !command.palette.hidden && !jumped.has(command.id)
   );
   const emptyQuery = emptyQueryGroups(paletteEmptyGroups, {
     actions: emptyQueryActions.length,
     "recent-tracks": recentTracks.length,
     "recent-sessions": recentSessions.length,
+    collections: recentCollections.length,
+    typed: typedExamples.length,
   });
 
   const emptyGroup: Record<PaletteEmptyGroup, ReactNode> = {
+    collections: (
+      <CommandGroup heading="Collections">
+        {recentCollections.map((col) => {
+          const itemValue = `recent-collection-${col.id}`;
+          const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
+          return (
+            <PlayableRow
+              key={itemValue}
+              playLabel={`Play ${col.title}`}
+              onPlay={
+                canPlay
+                  ? () =>
+                      onPlay({
+                        kind: "collection",
+                        id: col.id,
+                        title: col.title,
+                      })
+                  : undefined
+              }
+            >
+              <CommandItem
+                value={itemValue}
+                onSelect={() =>
+                  onSelectRoute({ kind: "collection", collectionId: col.id })
+                }
+                className={canPlay ? "pr-10" : undefined}
+              >
+                <RecordSleeve artwork={col.artwork} kind="collection" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">
+                    {col.title}
+                  </span>
+                  <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
+                    {count}
+                  </span>
+                </span>
+              </CommandItem>
+            </PlayableRow>
+          );
+        })}
+      </CommandGroup>
+    ),
+    typed: (
+      <CommandGroup heading="Type a command">
+        {typedExamples.map((command) => (
+          <TypedCommandRow
+            key={command.id}
+            command={command}
+            onSelect={() => onPickCandidate(command)}
+          />
+        ))}
+      </CommandGroup>
+    ),
     actions: actionGroups(emptyQueryActions).map(([group, groupCommands]) => (
       <CommandGroup key={group} heading={group}>
         {groupCommands.map((command) => (
@@ -362,9 +426,7 @@ export function PaletteEmptyView({
   if (effectiveScope === "notes") {
     const notes = recents?.notes ?? [];
     if (notes.length === 0) {
-      return (
-        <CommandEmpty>Type to search comments, notes, or assets</CommandEmpty>
-      );
+      return <CommandEmpty>Type to search comments or notes</CommandEmpty>;
     }
     return (
       <CommandGroup heading="Notebook">
@@ -380,9 +442,14 @@ export function PaletteEmptyView({
     );
   }
 
+  if (effectiveScope === "files") {
+    return <CommandEmpty>Type to search this project's files</CommandEmpty>;
+  }
+
   if (effectiveScope === "commands") {
     return (
       <>
+        {emptyGroup.typed}
         {emptyGroup.actions}
         {settings.length > 0 && (
           <CommandGroup heading="Settings">
@@ -400,76 +467,37 @@ export function PaletteEmptyView({
     );
   }
 
+  const quickJumpGroup = quickJumps.length > 0 && (
+    <CommandGroup heading="Quick jump">
+      {quickJumps.map((jump) => (
+        <CommandItem
+          key={`quick-jump-${jump.id}`}
+          value={`quick-jump-${jump.id}`}
+          onSelect={() => onGo(jump.href)}
+        >
+          <SearchIconSlot>
+            <jump.icon />
+          </SearchIconSlot>
+          <span className="truncate">{jump.label}</span>
+          <CommandShortcut>{jump.hint}</CommandShortcut>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+
   // Default `all` empty state
   return (
     <>
-      {emptyQuery.none &&
-        quickJumps.length === 0 &&
-        recentCollections.length === 0 && (
-          <CommandEmpty>Type to search this project</CommandEmpty>
-        )}
-      {quickJumps.length > 0 && (
-        <CommandGroup heading="Quick jump">
-          {quickJumps.map((jump) => (
-            <CommandItem
-              key={`quick-jump-${jump.id}`}
-              value={`quick-jump-${jump.id}`}
-              onSelect={() => onGo(jump.href)}
-            >
-              <SearchIconSlot>
-                <jump.icon />
-              </SearchIconSlot>
-              <span className="truncate">{jump.label}</span>
-              <CommandShortcut>{jump.hint}</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      )}
-      {recentCollections.length > 0 && (
-        <CommandGroup heading="Collections">
-          {recentCollections.map((col) => {
-            const itemValue = `recent-collection-${col.id}`;
-            const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
-            return (
-              <PlayableRow
-                key={itemValue}
-                playLabel={`Play ${col.title}`}
-                onPlay={
-                  canPlay
-                    ? () =>
-                        onPlay({
-                          kind: "collection",
-                          id: col.id,
-                          title: col.title,
-                        })
-                    : undefined
-                }
-              >
-                <CommandItem
-                  value={itemValue}
-                  onSelect={() =>
-                    onSelectRoute({ kind: "collection", collectionId: col.id })
-                  }
-                  className={canPlay ? "pr-10" : undefined}
-                >
-                  <RecordSleeve artwork={col.artwork} kind="collection" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-ink">
-                      {col.title}
-                    </span>
-                    <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-                      {count}
-                    </span>
-                  </span>
-                </CommandItem>
-              </PlayableRow>
-            );
-          })}
-        </CommandGroup>
+      {emptyQuery.none && quickJumps.length === 0 && (
+        <CommandEmpty>Type to search this project</CommandEmpty>
       )}
       {emptyQuery.groups.map((group) => (
-        <Fragment key={group}>{emptyGroup[group]}</Fragment>
+        <Fragment key={group}>
+          {group === "actions" && quickJumpGroup}
+          {emptyGroup[group]}
+        </Fragment>
       ))}
+      {!emptyQuery.groups.includes("actions") && quickJumpGroup}
     </>
   );
 }

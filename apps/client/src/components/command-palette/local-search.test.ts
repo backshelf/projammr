@@ -137,7 +137,8 @@ describe("local-search", () => {
       "plugin",
       "sample",
     ]);
-    expect(scopeServerTypes("notes")).toEqual(["comment", "asset"]);
+    expect(scopeServerTypes("notes")).toEqual(["comment"]);
+    expect(scopeServerTypes("files")).toEqual(["asset"]);
     expect(scopeServerTypes("commands")).toEqual([]);
   });
 });

@@ -97,6 +97,7 @@ export const SEARCH_SCOPES = [
   { id: "tracks", label: "Tracks" },
   { id: "studio", label: "Studio" },
   { id: "notes", label: "Notes & Comments" },
+  { id: "files", label: "Files" },
   { id: "commands", label: "Commands & Settings" },
 ] as const;
 
@@ -112,8 +113,6 @@ const STUDIO_TYPES: readonly SearchResultType[] = [
   "plugin",
   "sample",
 ];
-
-const NOTES_SERVER_TYPES: readonly SearchResultType[] = ["comment", "asset"];
 
 const STUDIO_TYPE_ORDER: Record<string, number> = {
   session: 0,
@@ -149,7 +148,9 @@ export function scopeServerTypes(
     case "studio":
       return STUDIO_TYPES;
     case "notes":
-      return NOTES_SERVER_TYPES;
+      return ["comment"];
+    case "files":
+      return ["asset"];
     case "commands":
       return [];
   }

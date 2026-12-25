@@ -22,6 +22,7 @@ import {
   SettingSearchRow,
   StudioSearchRow,
   TrackSearchRow,
+  TypedCommandRow,
 } from "@/components/command-palette/SearchRows";
 import {
   settingResultKey,
@@ -36,7 +37,6 @@ import {
   CommandGroup,
   CommandItem,
   CommandItemDetail,
-  CommandItemKind,
 } from "@workspace/ui/components/command";
 import type { ReactNode } from "react";
 
@@ -49,7 +49,10 @@ type PaletteSearchResultsProps = {
   trackHitsCount: number;
   studioHitsCount: number;
   notesAndCommentsCount: number;
+  assetHitsCount: number;
   commandsAndSettingsCount: number;
+  /** Commands the query names outright, shown above everything it only resembles. */
+  promotedCommands: readonly PaletteCommand[];
   visibleCollections: readonly SearchResult[];
   visibleTracks: readonly SearchResult[];
   visibleStudio: readonly SearchResult[];
@@ -79,7 +82,9 @@ export function PaletteSearchResults({
   trackHitsCount,
   studioHitsCount,
   notesAndCommentsCount,
+  assetHitsCount,
   commandsAndSettingsCount,
+  promotedCommands,
   visibleCollections,
   visibleTracks,
   visibleStudio,
@@ -99,8 +104,31 @@ export function PaletteSearchResults({
   onPickCandidate,
   onPlay,
 }: PaletteSearchResultsProps) {
+  const actionRow = (command: PaletteCommand) => (
+    <CommandItem
+      key={command.id}
+      value={command.id}
+      onSelect={() => onRunCommand(command)}
+    >
+      <SearchIconSlot>
+        <command.palette.icon />
+      </SearchIconSlot>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-ink">{command.label}</span>
+        <CommandItemDetail className="block">{command.group}</CommandItemDetail>
+      </span>
+      {commandShortcut(command)}
+    </CommandItem>
+  );
+
   return (
     <>
+      {promotedCommands.length > 0 && (
+        <CommandGroup heading="Commands">
+          {promotedCommands.map(actionRow)}
+        </CommandGroup>
+      )}
+
       {totalVisibleMatches === 0 && !isRemoteLoading && (
         <CommandEmpty>
           {effectiveScope === "all"
@@ -213,10 +241,8 @@ export function PaletteSearchResults({
         </CommandGroup>
       )}
 
-      {/* 4. Comments, Notebook & Assets */}
-      {(visibleComments.length > 0 ||
-        visibleNotes.length > 0 ||
-        visibleAssets.length > 0) && (
+      {/* 4. Comments & Notebook */}
+      {(visibleComments.length > 0 || visibleNotes.length > 0) && (
         <CommandGroup heading="Comments & Notebook">
           {visibleComments.map((result) => {
             const val = searchResultKey(result);
@@ -237,22 +263,9 @@ export function PaletteSearchResults({
               onSelect={() => onGo(noteHref(note.id))}
             />
           ))}
-          {visibleAssets.map((result) => {
-            const val = searchResultKey(result);
-            return (
-              <AssetSearchRow
-                key={val}
-                value={val}
-                result={result}
-                onSelect={() => onOpenResult(result)}
-              />
-            );
-          })}
           {effectiveScope === "all" &&
             notesAndCommentsCount >
-              visibleComments.length +
-                visibleNotes.length +
-                visibleAssets.length && (
+              visibleComments.length + visibleNotes.length && (
               <CommandItem
                 value="overflow-notes"
                 onSelect={() => onSetScope("notes")}
@@ -267,48 +280,46 @@ export function PaletteSearchResults({
         </CommandGroup>
       )}
 
-      {/* 5. Commands & Settings */}
+      {/* 5. Files */}
+      {visibleAssets.length > 0 && (
+        <CommandGroup heading="Files">
+          {visibleAssets.map((result) => {
+            const val = searchResultKey(result);
+            return (
+              <AssetSearchRow
+                key={val}
+                value={val}
+                result={result}
+                onSelect={() => onOpenResult(result)}
+              />
+            );
+          })}
+          {effectiveScope === "all" &&
+            assetHitsCount > visibleAssets.length && (
+              <CommandItem
+                value="overflow-files"
+                onSelect={() => onSetScope("files")}
+                className="text-small text-art"
+              >
+                <ArrowRight className="size-3.5 text-art" />
+                <span>Show all {assetHitsCount} files</span>
+              </CommandItem>
+            )}
+        </CommandGroup>
+      )}
+
+      {/* 6. Commands & Settings */}
       {(visibleActions.length > 0 ||
         visibleCandidates.length > 0 ||
         visibleSettings.length > 0) && (
         <CommandGroup heading="Commands & Settings">
-          {visibleActions.map((command) => (
-            <CommandItem
-              key={command.id}
-              value={command.id}
-              onSelect={() => onRunCommand(command)}
-            >
-              <SearchIconSlot>
-                <command.palette.icon />
-              </SearchIconSlot>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-ink">{command.label}</span>
-                <CommandItemDetail className="block">
-                  {command.group}
-                </CommandItemDetail>
-              </span>
-              {commandShortcut(command)}
-            </CommandItem>
-          ))}
+          {visibleActions.map(actionRow)}
           {visibleCandidates.map((command) => (
-            <CommandItem
-              key={`command-${command.id}`}
-              value={`command-${command.id}`}
+            <TypedCommandRow
+              key={command.id}
+              command={command}
               onSelect={() => onPickCandidate(command)}
-            >
-              <SearchIconSlot>
-                <command.icon />
-              </SearchIconSlot>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-ink">
-                  {command.prefix.trim()}…
-                </span>
-                <CommandItemDetail className="block">
-                  {command.description}
-                </CommandItemDetail>
-              </span>
-              <CommandItemKind>Command</CommandItemKind>
-            </CommandItem>
+            />
           ))}
           {visibleSettings.map((setting) => (
             <SettingSearchRow
@@ -320,7 +331,8 @@ export function PaletteSearchResults({
           ))}
           {effectiveScope === "all" &&
             commandsAndSettingsCount >
-              visibleActions.length +
+              promotedCommands.length +
+                visibleActions.length +
                 visibleCandidates.length +
                 visibleSettings.length && (
               <CommandItem
@@ -337,7 +349,7 @@ export function PaletteSearchResults({
         </CommandGroup>
       )}
 
-      {/* 6. Switch project */}
+      {/* 7. Switch project */}
       {visibleProjects.length > 0 && (
         <CommandGroup heading="Switch project">
           {visibleProjects.map(({ item: project }) => (

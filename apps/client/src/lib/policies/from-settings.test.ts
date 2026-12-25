@@ -109,7 +109,12 @@ describe("from-settings", () => {
       "tracks",
       "search",
     ]);
-    expect(shell.paletteEmptyGroups).toEqual(["actions", "recent-tracks"]);
+    expect(shell.paletteEmptyGroups).toEqual([
+      "recent-tracks",
+      "collections",
+      "typed",
+      "actions",
+    ]);
     const trackSectionIds = shell.entityPageSections.track.map(({ id }) => id);
     expect(trackSectionIds.slice(0, 2)).toEqual(["lyrics", "overview"]);
     expect(trackSectionIds).toContain("relations");

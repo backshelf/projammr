@@ -5,6 +5,7 @@ import type {
   PaletteNoteItem,
   PaletteProjectItem,
 } from "@/components/command-palette/local-search";
+import type { PrefixCommand } from "@/components/command-palette/prefix/types";
 import type { SettingResult } from "@/components/command-palette/settings-results";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { entityModule } from "@/entities";
@@ -64,7 +65,7 @@ const NON_ENTITY_KIND_LABEL: Record<
   plugin: "Plugin",
   sample: "Sample",
   comment: "Comment",
-  asset: "Asset",
+  asset: "File",
 };
 
 export function searchKindLabel(result: Pick<SearchResult, "type">): string {
@@ -372,7 +373,7 @@ export function AssetSearchRow({
           </span>
         )}
       </span>
-      <CommandItemKind>Asset</CommandItemKind>
+      <CommandItemKind>File</CommandItemKind>
     </CommandItem>
   );
 }
@@ -398,6 +399,32 @@ export function SettingSearchRow({
         </CommandItemDetail>
       </span>
       <CommandItemKind>Setting</CommandItemKind>
+    </CommandItem>
+  );
+}
+
+/** A command run by typing its word and an argument; choosing it types the word. */
+export function TypedCommandRow({
+  command,
+  onSelect,
+}: {
+  command: PrefixCommand;
+  onSelect: () => void;
+}) {
+  return (
+    <CommandItem value={`command-${command.id}`} onSelect={onSelect}>
+      <SearchIconSlot>
+        <command.icon />
+      </SearchIconSlot>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-mono text-ink">
+          {command.prefix.trim()}…
+        </span>
+        <CommandItemDetail className="block">
+          {command.description}
+        </CommandItemDetail>
+      </span>
+      <CommandItemKind>Command</CommandItemKind>
     </CommandItem>
   );
 }
