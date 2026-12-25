@@ -2,6 +2,7 @@ import { AboutPane } from "./AboutPane";
 import { AssetsPane } from "./AssetsPane";
 import { DangerPane } from "./DangerPane";
 import { DevicesPane } from "./DevicesPane";
+import { ExportPane } from "./ExportPane";
 import { FieldsPane } from "./FieldsPane";
 import { ImagesPane } from "./ImagesPane";
 import { LabelsPane } from "./LabelsPane";
@@ -20,6 +21,7 @@ export const HUB_PANES: readonly HubPane[] = [
   AssetsPane,
   DangerPane,
   DevicesPane,
+  ExportPane,
   FieldsPane,
   ImagesPane,
   LabelsPane,

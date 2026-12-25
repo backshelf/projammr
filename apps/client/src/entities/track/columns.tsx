@@ -57,6 +57,13 @@ export function trackCoverImage(row: ListTrack): string | null | undefined {
   return row.image || row.collections?.[0]?.image;
 }
 
+/** One relation from this track's side: "Remix of Low Tide". */
+function relationText(rel: ListTrack["relations"][number]): string {
+  return rel.direction === "from"
+    ? relationLabel(rel.relationType.name, rel.otherTrack.title)
+    : inverseRelationLabel(rel.relationType.name, rel.otherTrack.title);
+}
+
 export function trackColumns(
   projectId: number,
   projectLabels: Label[],
@@ -121,6 +128,7 @@ export function trackColumns(
     columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListTrack) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;
@@ -131,6 +139,10 @@ export function trackColumns(
       id: "collections",
       header: "Collections",
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.collections.map((collection) => collection.title).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -158,6 +170,10 @@ export function trackColumns(
       id: "relations",
       header: "Relations",
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.relations.map(relationText).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -172,12 +188,7 @@ export function trackColumns(
               )}
               onRemove={() => onRemoveRelation(info.row.original.id, rel.id)}
             >
-              {rel.direction === "from"
-                ? relationLabel(rel.relationType.name, rel.otherTrack.title)
-                : inverseRelationLabel(
-                    rel.relationType.name,
-                    rel.otherTrack.title
-                  )}
+              {relationText(rel)}
             </Tag>
           )}
         />

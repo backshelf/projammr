@@ -10,6 +10,12 @@ function triggerDownload(url: string, fileName: string) {
   a.remove();
 }
 
+const twoDigits = (n: number) => String(n).padStart(2, "0");
+
+/** A file name ending in the day it was made, in the reader's own calendar. */
+export const datedFileName = (stem: string, extension: string, date: Date) =>
+  `${stem}-${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}.${extension}`;
+
 const REVOKE_DELAY_MS = 10_000;
 
 /** Has the browser save `blob` as `fileName`, revoking the object URL after a

@@ -120,4 +120,17 @@ Each project has its own settings: open Settings with the project open and choos
 | Images         | Every image uploaded to the project. See [Artwork and colour](/docs/guide/artwork/#every-image-in-the-project).                                               |
 | Assets         | Storage, dit repositories and every file in the project. See [Every file in the project](/docs/guide/relations-attachments-links/#every-file-in-the-project). |
 | Members        | [Who is in the project, and their roles](/docs/collaboration/members-and-roles/).                                                                             |
+| Export         | A copy of the project's catalogue to download. See [Exporting a project](#exporting-a-project).                                                               |
 | Danger zone    | Deleting the project, for its owner only. See [Deleting a project](/docs/guide/creating-and-editing/#deleting-a-project).                                     |
+
+### Exporting a project
+
+Anyone in a project can download its catalogue: in Settings, choose **Project** → **Export**, then **Export project**.
+You get a zip with:
+
+- a spreadsheet each for tracks, collections, running orders and sets
+- one JSON file with all of it, along with the statuses, priorities, labels and custom fields
+- every track's lyrics and notes as text files
+
+Archived tracks and collections are included. Audio, set files, samples, images and comments are not, and an export cannot
+be imported back. To be able to restore an instance, [take a backup](/docs/self-hosting/backups/).

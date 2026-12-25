@@ -18,6 +18,7 @@ mock.module("next/navigation", () => ({
 }));
 
 const { trackTable, trackTableActions } = await import("./table");
+const { trackColumns } = await import("./columns");
 const { selectionScopeOf } = await import("@/entities/api");
 
 const router = { refresh: mock() };
@@ -95,5 +96,38 @@ describe("trackTableActions", () => {
     expect(archiveTracks.mock.calls[0]?.[0].title).toBe("Live one");
     expect(archiveTracks.mock.calls[1]?.[0].title).toBeUndefined();
     expect(archiveTracks.mock.calls[2]?.[0].title).toBeUndefined();
+  });
+});
+
+describe("track columns in an export", () => {
+  const exported = (id: string, row: Partial<ListTrack>) =>
+    trackColumns(7, [], undefined, mock(), mock())
+      .find((column) => column.id === id)
+      ?.meta?.exportText?.(row);
+
+  it("name what the row shows, not the rank or count it sorts by", () => {
+    expect(
+      exported("status", { status: { name: "Mixing" } } as ListTrack)
+    ).toBe("Mixing");
+    expect(exported("status", { status: null })).toBe("");
+    expect(
+      exported("collections", {
+        collections: [{ title: "EP" }, { title: "Live" }],
+      } as ListTrack)
+    ).toBe("EP, Live");
+    expect(
+      exported("labels", { labels: [{ name: "vocal" }] } as ListTrack)
+    ).toBe("vocal");
+    expect(
+      exported("relations", {
+        relations: [
+          {
+            direction: "from",
+            relationType: { name: "Remix" },
+            otherTrack: { title: "Low Tide" },
+          },
+        ],
+      } as ListTrack)
+    ).toBe("Remix of Low Tide");
   });
 });

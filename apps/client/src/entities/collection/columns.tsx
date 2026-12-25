@@ -58,6 +58,7 @@ export function collectionColumns(
     columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListCollection) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;

@@ -1121,7 +1121,8 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   A pane is a page of its own in its section (`/settings/<section>/<id>`, the id after the project's), listed in the
   nav with the groups; Devices, whose URL has no segment, stacks its panes on its one page. `Content` is a server
   component taking `{ project, searchParams }`. The Project section's panes are Statuses, Labels, Priorities (25),
-  Fields (27), Images, Assets, Members (orders 10 to 50, any member) and Danger
+  Fields (27), Images, Assets, Members (orders 10 to 50, any member), Export (55, any member: `ApiDownloadLink` to
+  `GET /api/projects/:id/export`, the catalogue as a zip) and Danger
   zone (60, the owner); the Project section's groups (`packages.md`, Groups, Project groups) order from 70, after
   every pane, so the section still opens on Statuses. Fields is two `ColourList`s, Tracks and
   Collections, of `CustomFieldItem` rows (`components/settings/SettingsFields.tsx`): up/down buttons and a
@@ -1293,8 +1294,8 @@ registered cell component is `PeekHandle`). `table-hook-contexts.ts` holds the t
 
 The table is a compound. `tables/DataTable.tsx` (`DataTable<TData, TChild>`, client) is the root: it takes the data,
 the columns and the config props, and renders its `children`, the parts, which are its static properties
-(`DataTable.Toolbar`, `.SavedViews`, `.Cards`, `.Grid`, `.Paging`, `.Selection`, `.Peek`, `.Move`). A caller
-composes the parts it wants, in the order it wants them: `EntityTable` renders all eight (`EntityTableLayout`),
+(`DataTable.Toolbar`, `.SavedViews`, `.ExportCsv`, `.Cards`, `.Grid`, `.Paging`, `.Selection`, `.Peek`, `.Move`). A caller
+composes the parts it wants, in the order it wants them: `EntityTable` renders all nine (`EntityTableLayout`),
 `AssetsTable` renders `Toolbar`, `Grid`, `Paging` and `Selection` only. `DataTableProps` is defined in full in
 `generic-table-types.ts`, `urlState`, `hotkeys`, `peek.inUrl` and `children` included, and re-exported from
 `DataTable.tsx`. The root owns the table (`useAppTable`, with the disclosure and selection columns from
@@ -1436,6 +1437,10 @@ The parts, each in `tables/parts/`:
   menu. `cards/FilterSheet.tsx` is the sheet the button opens, loaded with `next/dynamic` (`ssr: false`) behind the
   `filterSheetLoaded` latch.
 - `SavedViews.tsx`: the saved-views picker, placed inside `Toolbar`.
+- `ExportCsvButton.tsx`: "Export CSV", placed inside `Toolbar`, so on the desktop row only. `tables/csv-export.ts` reads
+  every page of the current search, filters and sort (`everyMatchingRow`, ungrouped) and writes the visible columns in
+  their order (`tableCsv`). A column whose value is only what it sorts by (a status's rank, a labels count) names what
+  to write in its `meta.exportText`; a new column like that needs one.
 - `Cards.tsx`: the rows as the phone's stacked list (`cards/`). The root decides when it replaces the grid
   (`showCards`: a phone with `cards` and `peek` configured) and owns select mode.
 - `Grid.tsx`: the keyboard, paste and pointer wrapper around the header, the pinned column and the body

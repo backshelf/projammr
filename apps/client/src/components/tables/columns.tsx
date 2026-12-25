@@ -176,6 +176,10 @@ export function labelsColumn<T extends { id: number; labels?: Label[] }>(
     id: "labels",
     header: "Labels",
     enableSorting: false,
+    meta: {
+      exportText: (row: T) =>
+        (row.labels ?? []).map((label) => label.name).join(", "),
+    },
     cell: (info) => (
       <LabelsCell
         entityType={entityType}

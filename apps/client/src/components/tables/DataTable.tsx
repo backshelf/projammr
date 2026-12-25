@@ -27,6 +27,7 @@ import { Grid } from "./parts/Grid";
 import { Move } from "./parts/Move";
 import { Paging } from "./parts/Paging";
 import { Peek } from "./parts/Peek";
+import { ExportCsvButton } from "./parts/ExportCsvButton";
 import { SavedViews } from "./parts/SavedViews";
 import { Selection } from "./parts/Selection";
 import { Toolbar } from "./parts/Toolbar";
@@ -421,6 +422,7 @@ export function DataTable<TData extends RowData, TChild = never>(
 
 DataTable.Toolbar = Toolbar;
 DataTable.SavedViews = SavedViews;
+DataTable.ExportCsv = ExportCsvButton;
 DataTable.Cards = Cards;
 DataTable.Grid = Grid;
 DataTable.Paging = Paging;

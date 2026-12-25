@@ -23,6 +23,10 @@ const projectPaneIds = (role: MemberRole) =>
     ?.entries.map(({ id }) => id);
 
 describe("the hub's panes", () => {
+  it("offers the export to every member", () => {
+    expect(projectPaneIds("viewer")).toContain("export");
+  });
+
   it("shows the danger zone only to the project's owner", () => {
     expect(projectPaneIds("viewer")).not.toContain("danger");
     expect(projectPaneIds("editor")).not.toContain("danger");
