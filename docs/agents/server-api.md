@@ -567,7 +567,7 @@ module.policy)`, then `genericBulkRoutes(module)`, then the entity's own router
   `tables.rowsPerLoad` setting as `pageSize`, and a value over the max is clamped down to it rather than
   rejected (`min(1)` still rejects). The `/summary` reads return every row, archived
   ones included, and carry the archive state for the client to hide: `/tracks/summary` has `archivedAt`
-  and lists live tracks first (each group newest first); `/sessions/summary` and `GET /sessions/:id`
+  and `hasLyrics` (a note is linked; never which) and lists live tracks first (each group newest first); `/sessions/summary` and `GET /sessions/:id`
   have a derived `archived` (true when the session's track is archived, false with no track).
 
 | Kind         | `mountPath`    | `table` file               | has `list`? | has `labels`?  | notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
