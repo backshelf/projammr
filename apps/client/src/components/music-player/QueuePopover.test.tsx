@@ -28,6 +28,7 @@ mock.module("@/components/music-player/now-playing-context", () => ({
 mock.module("@/components/commands/provider", () => ({
   useCommandScope: () => {},
   useInCommandRegistry: () => false,
+  useCommandKey: () => undefined,
 }));
 
 type Shown = {

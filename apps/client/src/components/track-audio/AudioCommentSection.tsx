@@ -5,7 +5,8 @@ import CommentList from "@/components/comments/CommentList";
 import { excerptOf } from "@/components/comments/excerpt";
 import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import {
-  useCurrentAssetId,
+  useHeardOffset,
+  useHeardTrack,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import {
@@ -62,18 +63,19 @@ export function AudioCommentSection({
   onSeek?: (positionMs: number) => void;
 }) {
   const { seek } = usePlayerActions();
-  const currentAssetId = useCurrentAssetId();
+  const heard = useHeardTrack();
+  const offset = useHeardOffset();
 
-  const isLoaded = currentAssetId === assetId;
+  const isLoaded = heard?.asset.id === assetId;
   const { pinned, composePosition, capturePosition, togglePinned, pinNow } =
     usePinnedPlayhead(trackAudioId, isLoaded);
 
   const handleSeek = useCallback(
     (positionMs: number) => {
       if (!isLoaded) return;
-      seek(positionMs / 1000);
+      seek(Math.max(0, positionMs / 1000 - offset));
     },
-    [isLoaded, seek]
+    [isLoaded, seek, offset]
   );
 
   return (

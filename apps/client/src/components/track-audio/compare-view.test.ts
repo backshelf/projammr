@@ -84,14 +84,19 @@ describe("compare-view", () => {
   });
 
   it("reports which side is louder and by how much when both LUFS exist, else falls back", () => {
-    expect(unmatchedCompareLine(-12, -10)).toBe(
-      "Levels not matched · B is +2.0 LU"
+    const versions = { a: 2, b: 1 };
+    expect(unmatchedCompareLine(-12, -10, versions)).toBe(
+      "Levels not matched · B v1 is +2.0 LU"
     );
-    expect(unmatchedCompareLine(-10, -12)).toBe(
-      "Levels not matched · A is +2.0 LU"
+    expect(unmatchedCompareLine(-10, -12, versions)).toBe(
+      "Levels not matched · A v2 is +2.0 LU"
     );
-    expect(unmatchedCompareLine(-12, null)).toBe("Levels not matched");
-    expect(unmatchedCompareLine(undefined, -10)).toBe("Levels not matched");
+    expect(unmatchedCompareLine(-12, null, versions)).toBe(
+      "Levels not matched"
+    );
+    expect(unmatchedCompareLine(undefined, -10, versions)).toBe(
+      "Levels not matched"
+    );
   });
 
   it("builds compareStripProps for non-empty diffs and returns null when missing or empty", () => {

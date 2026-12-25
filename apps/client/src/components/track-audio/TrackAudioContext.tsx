@@ -1,5 +1,10 @@
 "use client";
 
+import { hearsCompared } from "@/components/music-player/audible-side";
+import {
+  useCompare,
+  useCurrentAssetId,
+} from "@/components/music-player/player-hooks";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import type {
   ActionError,
@@ -21,6 +26,13 @@ import { useSearchParams } from "next/navigation";
 type TrackAudioContextValue = {
   audios: TrackAudioWithAsset[];
   primaryAudio: TrackAudioWithAsset | null;
+  /** The version the page is on, which a comparison started here plays as A. */
+  picked: TrackAudioWithAsset | null;
+  /**
+   * The version the page shows: `picked`, or the one it is compared against
+   * while that is the side being heard. Everything that names, draws or
+   * comments on a version reads this.
+   */
   selected: TrackAudioWithAsset | null;
   selectedAudioId: number;
   setSelectedAudioId: (id: number) => void;
@@ -107,8 +119,15 @@ export function TrackAudioProvider({
     }
   }
 
-  const selected =
+  const picked =
     audios.find((audio) => audio.id === selectedAudioId) ?? primaryAudio;
+  const loadedAssetId = useCurrentAssetId();
+  const compare = useCompare();
+  const heardId =
+    hearsCompared(compare) && loadedAssetId === picked?.assetId
+      ? compare?.b.trackAudio?.id
+      : undefined;
+  const selected = audios.find((audio) => audio.id === heardId) ?? picked;
 
   const {
     comments,
@@ -141,6 +160,7 @@ export function TrackAudioProvider({
     () => ({
       audios,
       primaryAudio,
+      picked,
       selected,
       selectedAudioId,
       setSelectedAudioId,
@@ -157,6 +177,7 @@ export function TrackAudioProvider({
     [
       audios,
       primaryAudio,
+      picked,
       selected,
       selectedAudioId,
       comments,

@@ -7,7 +7,8 @@ import CommentList, {
 import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
-  useCurrentAssetId,
+  useHeardOffset,
+  useHeardTrack,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
@@ -56,11 +57,12 @@ export function TrackCommentsSection({
     reloadComments,
   } = useTrackAudio();
   const { playAt, seek } = usePlayerActions();
-  const currentAssetId = useCurrentAssetId();
+  const heard = useHeardTrack();
+  const offset = useHeardOffset();
 
   const [tab, setTab] = useState<CommentTab>("all");
 
-  const isLoaded = selected != null && currentAssetId === selected.assetId;
+  const isLoaded = selected != null && heard?.asset.id === selected.assetId;
   const selectedId = selected?.id ?? 0;
   const {
     pinned,
@@ -88,10 +90,10 @@ export function TrackCommentsSection({
   const handleSeek = useCallback(
     (positionMs: number) => {
       const at = positionMs / 1000;
-      if (isLoaded) seek(at);
+      if (isLoaded) seek(Math.max(0, at - offset));
       else if (playable) playAt(playable, at);
     },
-    [isLoaded, seek, playable, playAt]
+    [isLoaded, seek, offset, playable, playAt]
   );
 
   const generalList = useMemo(

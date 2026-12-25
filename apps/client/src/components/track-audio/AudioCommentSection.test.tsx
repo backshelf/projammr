@@ -28,6 +28,8 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 const LOADED_ASSET = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => LOADED_ASSET,
+  useHeardTrack: () => ({ asset: { id: LOADED_ASSET } }),
+  useHeardOffset: () => 0,
   useMusicPlayerStore: () => ({
     getProgress: () => 0,
     subscribeProgress: () => () => {},

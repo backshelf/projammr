@@ -1,6 +1,7 @@
 "use client";
 
 import { NOW_PLAYING_SCOPE } from "@/components/commands/define";
+import { TRACK_AUDIO_SCOPE } from "@/components/commands/lab";
 import { useCommandScope } from "@/components/commands/provider";
 import { ArtField } from "@/components/music-player/ArtField";
 import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
@@ -12,8 +13,11 @@ import { ownerRoute } from "@/components/music-player/owners";
 import {
   useAnalyser,
   useAnalysis,
+  useCompare,
   useCurrentArt,
   useCurrentTrack,
+  useHeardOffset,
+  useHeardTrack,
   useIsPlaying,
   useLabAltering,
   useLoadError,
@@ -26,6 +30,7 @@ import {
   useVolumeControllable,
   type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
+import { marksOnPlayerClock } from "@/components/music-player/audible-side";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
 import { KeyboardMiniBar } from "@/components/music-player/KeyboardMiniBar";
 import { QueueEmpty } from "@/components/music-player/QueueEmpty";
@@ -52,6 +57,7 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
+import { CompareSwitch } from "@/components/track-audio/CompareSwitch";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute, IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
@@ -82,7 +88,7 @@ import type { TrackAudioWithAsset } from "@workspace/api/api";
 import dynamic from "next/dynamic";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { useVersionSwitch } from "@/components/track-audio/use-version-switch";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 
 // The sortable list pulls in dnd-kit, which the view would otherwise carry for
 // a pane most sessions never flip to.
@@ -187,6 +193,17 @@ function Cover({ cover }: { cover: string | undefined }) {
   );
 }
 
+/** The playing version by name, or both and which is heard while comparing. */
+function PlayingVersion({ version }: { version: number }) {
+  const compare = useCompare();
+  const loaded = useCurrentTrack();
+  return compare?.phase === "ready" ? (
+    <CompareSwitch comparing={compare} version={loaded?.trackAudio?.version} />
+  ) : (
+    <VersionBadge version={version} active />
+  );
+}
+
 /** The playing track's identity: editorial title, version chip, and collection/artist byline. */
 function Identity({
   current,
@@ -226,7 +243,7 @@ function Identity({
       {(current.trackAudio || byline) && (
         <div className={"mt-2 flex flex-wrap items-center gap-x-2 gap-y-1"}>
           {current.trackAudio && (
-            <VersionBadge version={current.trackAudio.version} active />
+            <PlayingVersion version={current.trackAudio.version} />
           )}
           {byline && (
             <span
@@ -550,6 +567,10 @@ function RoutedNotice() {
 
 function NowPlayingScope({ open }: { open: boolean }) {
   useCommandScope(NOW_PLAYING_SCOPE, undefined, open);
+  // A comparison outlives the track page that started it, and `v` with it.
+  const comparing = useCompare();
+  const surface = useMemo(() => ({ comparing }), [comparing]);
+  useCommandScope(TRACK_AUDIO_SCOPE, surface, open && comparing !== null);
   return null;
 }
 
@@ -594,7 +615,11 @@ const VIEW_SUFFIX: Partial<
 
 export default function NowPlaying() {
   const { open, setOpen, view, fromCover } = useNowPlaying();
-  const current = useCurrentTrack();
+  // What the sheet names and measures is what is heard; the queue, the Lab
+  // and the file that failed to load are the loaded track's.
+  const loaded = useCurrentTrack();
+  const current = useHeardTrack();
+  const heardOffset = useHeardOffset();
   const origin = useQueueOrigin();
   const art = useCurrentArt();
   const loadError = useLoadError();
@@ -610,8 +635,8 @@ export default function NowPlaying() {
   const href = ownerHref(current);
   const failed =
     loadError !== null &&
-    current !== null &&
-    loadError.assetId === current.asset.id;
+    loaded !== null &&
+    loadError.assetId === loaded.asset.id;
 
   // Only a queue played from a collection carries on through it, so only that
   // says so: a track played on its own just knows which one it is on.
@@ -738,7 +763,7 @@ export default function NowPlaying() {
               {view === "queue" ? (
                 <QueueView current={current} />
               ) : view === "lab" ? (
-                <LabView current={current} audios={versionAudios} />
+                <LabView current={loaded} audios={versionAudios} />
               ) : view === "comments" &&
                 commentsAvailable &&
                 current?.trackAudio ? (
@@ -767,7 +792,11 @@ export default function NowPlaying() {
                 ) : (
                   <Scrub
                     size={"full"}
-                    marks={commentsAvailable ? thread.commentMarks : undefined}
+                    marks={
+                      commentsAvailable
+                        ? marksOnPlayerClock(thread.commentMarks, heardOffset)
+                        : undefined
+                    }
                   />
                 )}
               </div>

@@ -5,6 +5,7 @@ import CommentList from "@/components/comments/CommentList";
 import { Stamp } from "@/components/comments/compose-ui";
 import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import {
+  useHeardOffset,
   usePlayerActions,
   useProgressFrames,
   writeText,
@@ -41,6 +42,7 @@ export function NowPlayingComments({
   stampActionRef?: RefObject<(() => void) | null>;
 }) {
   const { seek } = usePlayerActions();
+  const offset = useHeardOffset();
   const { trackAudio } = current;
   const { comments, loading, error, reload, registerScrollTarget } = thread;
   const visibleCount = !loading && !error ? comments.length : 0;
@@ -57,7 +59,10 @@ export function NowPlayingComments({
   } = usePinnedPlayhead(trackAudio.id, true);
 
   useProgressFrames((seconds) => {
-    writeText(stampTimeRef.current, formatTimecode(Math.round(seconds * 1000)));
+    writeText(
+      stampTimeRef.current,
+      formatTimecode(Math.max(0, Math.round((seconds + offset) * 1000)))
+    );
   }, !compactKeyboard);
 
   const handleStampNow = useCallback(() => {
@@ -75,9 +80,9 @@ export function NowPlayingComments({
 
   const handleSeek = useCallback(
     (positionMs: number) => {
-      seek(positionMs / 1000);
+      seek(Math.max(0, positionMs / 1000 - offset));
     },
-    [seek]
+    [seek, offset]
   );
 
   return (

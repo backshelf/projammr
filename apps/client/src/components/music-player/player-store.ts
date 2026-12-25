@@ -25,6 +25,7 @@ import {
   updateMediaMetadata,
 } from "@/components/music-player/player-media-session";
 import { createMetadataLoader } from "@/components/music-player/player-metadata";
+import { compareOffsetSeconds } from "@/components/music-player/audible-side";
 import * as Q from "@/components/music-player/player-queue";
 import {
   browserStorage,
@@ -502,12 +503,6 @@ async function fetchTrackAudioDiff(
 ): Promise<TrackAudioDiff | null> {
   const result = await clientGetTrackAudioDiff(trackAudioId, otherId);
   return result === null || isActionError(result) ? null : result;
-}
-
-/** Seconds B plays ahead of A by the pair's diff; 0 when the two did not align. */
-function compareOffsetSeconds(diff: TrackAudioDiff | null): number {
-  if (!diff?.aligned || diff.offsetMs == null) return 0;
-  return diff.offsetMs / 1000;
 }
 
 export function createPlayerStore({

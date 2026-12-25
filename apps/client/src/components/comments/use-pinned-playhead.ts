@@ -1,6 +1,9 @@
 "use client";
 
-import { useMusicPlayerStore } from "@/components/music-player/player-hooks";
+import {
+  useHeardOffset,
+  useMusicPlayerStore,
+} from "@/components/music-player/player-hooks";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { useCallback, useState } from "react";
 
@@ -13,24 +16,29 @@ import { useCallback, useState } from "react";
  */
 export function usePinnedPlayhead(key: number, isLoaded: boolean) {
   const store = useMusicPlayerStore();
+  const offset = useHeardOffset();
+  const positionNow = useCallback(
+    () => Math.max(0, Math.round((store.getProgress() + offset) * 1000)),
+    [store, offset]
+  );
   const { audioCommentPinned } = useShellPolicy();
 
   const pinnedByDefault = audioCommentPinned && isLoaded;
   const [pinned, setPinned] = useState(pinnedByDefault);
   const [composePosition, setComposePosition] = useState(() =>
-    isLoaded ? Math.round(store.getProgress() * 1000) : 0
+    isLoaded ? positionNow() : 0
   );
   const [pinnedFor, setPinnedFor] = useState({ key, isLoaded });
 
   if (pinnedFor.key !== key || pinnedFor.isLoaded !== isLoaded) {
     setPinnedFor({ key, isLoaded });
     setPinned(pinnedByDefault);
-    if (isLoaded) setComposePosition(Math.round(store.getProgress() * 1000));
+    if (isLoaded) setComposePosition(positionNow());
   }
 
   const capturePosition = useCallback(() => {
-    setComposePosition(Math.round(store.getProgress() * 1000));
-  }, [store]);
+    setComposePosition(positionNow());
+  }, [positionNow]);
 
   const togglePinned = useCallback(() => {
     if (!pinned) capturePosition();

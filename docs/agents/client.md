@@ -2884,7 +2884,9 @@ re-exports the registry's own lookup) and the `open-lab` action; hotkeys `l`, `h
 `LAB_COMMANDS`, chords rather than `shift+m`/`shift+d`, for reach (see the hotkeys section's `lab.ts` bullet).
 
 **Track audio and loudness** (`track-audio/`, `loudness/`): `GET /api/tracks/{id}` returns `audios` +
-`primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `selected`,
+`primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `picked` (the page's version, side
+A of a comparison started there), `selected` (the version the page shows: `picked`, or side B while B is heard, so
+everything that names or measures a version reads `selected` and the wave, clock and compare controls read `picked`),
 `setSelectedAudioId`, `comments`, `reloadComments`, `commentMarks`, `registerScrollTarget`, `scrollToComment`,
 `commentsOpen`. `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
 version's `analysisVersion` is null or behind `@workspace/dsp/version`'s `ANALYSIS_VERSION`, not just `lufs ==
@@ -2897,17 +2899,24 @@ the star is an `IconButton size="touch"` beside the row, and choosing a version 
 `AudioCompareControls` (meta row): idle, a "Compare" `TrackAudioDropdown` of the other versions →
 `startCompare(toPlayable(other))` + `play()`; while `useCompare()`'s A side is the selected version, a visually
 hidden `role="status"` line per phase, then `ComparePhase` (a `Meter` and "Preparing comparison · v4 62%", or the
-unavailable reason; also shown in the Lab's TIME & PITCH block) until ready, then an `A · B` segmented pill
-(`swapCompare`) and, on a fine pointer, a "Match loudness" `TogglePill` (`setCompareMatched`; disabled unless both
+unavailable reason; also shown in the Lab's TIME & PITCH block) until ready, then `CompareSwitch` (a segmented pill
+naming both, `A v2 · B v1`, with the `v` key beside it; `swapCompare`; the now-playing sheet shows it in place of the
+version badge) and, on a fine pointer, a "Match loudness" `TogglePill` (`setCompareMatched`; disabled unless both
 LUFS are known) — `comparing.unmatched` shows `unmatchedCompareLine(selected.lufs,
-comparing.b.trackAudio?.lufs)` in its place instead, since there is nothing to match: "Levels not matched" alone,
-or with "· B is +1.4 LU" / "· A is +0.8 LU" naming whichever version is louder and by how much, when both carry a
-LUFS figure — and an × (`onEnd`: `TrackAudioSection` ends the comparison and selects B's version when B was
+comparing.b.trackAudio?.lufs, versions)` in its place instead, since there is nothing to match: "Levels not matched"
+alone, or with "· B v1 is +1.4 LU" naming whichever version is louder and by how much, when both carry a LUFS figure — and an × (`onEnd`: `TrackAudioSection` ends the comparison and selects B's version when B was
 heard). Pushes the `track-audio` hotkey scope and binds `v` (swap A/B) while ready. `CompareChangeStrip` renders
 `ChangeStrip` (label "Change to v4") from `compare.diff` in the section's grid under the waveform, on A's
 timeline, reading and seeking through the store — null for an unmatched comparison, which never reads a diff.
 `compare-view.ts` holds the pure view state (`compareControlsView`, `compareAnnouncement`, `loudnessMatchable`,
-`unmatchedCompareLine`, `hearSideLabel`, `compareStripProps`).
+`unmatchedCompareLine`, `sideLabel`, `hearSideLabel`, `compareStripProps`).
+**Which version is heard**: `current` stays side A for the whole comparison, and the player's clock is A's.
+`music-player/audible-side.ts` `heardTrack` / `heardOffsetSeconds` / `marksOnPlayerClock`, through the hooks
+`useHeardTrack`, `useHeardSide` and `useHeardOffset`, give the version that sounds and how far its own time is ahead
+of that clock. Player surfaces that show a version, its loudness, spectrum or comments use `useHeardTrack`, add the
+offset to the clock when they read a position in the version, and take it off when they seek to one. The queue, the
+Lab, the Bounce and load errors stay with `useCurrentTrack`. Choosing either compared version in a version picker
+swaps sides; any other version ends the comparison.
 The section hoists both versions' peaks through `measures.ts` `useTrackAudioMeasure<number[]>(id, "peaks")` (`?? []`
 at the call site) and draws them against one `peakCeiling`; the audible side is the played wave, the other sits
 behind it.

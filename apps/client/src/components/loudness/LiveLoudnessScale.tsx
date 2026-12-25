@@ -12,11 +12,13 @@ import {
 } from "@/components/loudness/use-loudness-frames";
 import { LabCaption } from "@/components/loudness/LabCaption";
 import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
+import { sideLabel } from "@/components/track-audio/compare-view";
 import {
   useAnalysis,
   useAudibleSide,
   useComparedSide,
   useCurrentTrack,
+  useHeardTrack,
   useIsPlaying,
 } from "@/components/music-player/player-hooks";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -114,6 +116,7 @@ export function LiveLoudnessScale({
   const current = useCurrentTrack();
   const isPlaying = useIsPlaying();
   const audible = useAudibleSide();
+  const heardVersion = useHeardTrack()?.trackAudio?.version;
   const other = useComparedSide();
   const reduced = useReducedMotion();
   const format = useFormat();
@@ -284,7 +287,7 @@ export function LiveLoudnessScale({
             )}
             {comparing && (
               <span className={cn(LABEL, "text-ink")}>
-                {audible.toUpperCase()}
+                {sideLabel(audible === "b" ? "b" : "a", heardVersion)}
               </span>
             )}
             <span>

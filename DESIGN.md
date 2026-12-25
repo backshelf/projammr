@@ -865,8 +865,8 @@ momentary bar over the baseline (under the ticks, so measurements stay readable)
 recent momentary level, and a full-height ink needle with a 5px head for the short-term level. Above the ruler,
 `M`, `S` and `Peak` figures in `text-micro` update about six times a second, so they read with the scale and never
 with whatever sits below it; the now-playing sheet captions that row `LOUDNESS` and gathers the figures at the
-right, the rails leave it uncaptioned with `Peak` pushed right. During an A/B comparison an `A`/`B` label leads
-the figures and the inaudible side draws as an `ink/30` needle. The levels come from an AudioWorklet that
+right, the rails leave it uncaptioned with `Peak` pushed right. During an A/B comparison the heard side and its
+version (`B v1`) lead the figures and the inaudible side draws as an `ink/30` needle. The levels come from an AudioWorklet that
 measures each source before its gain (BS.1770 K-weighting, R 128's 400ms and 3s windows), so a loudness-matched
 comparison still shows the masters' real difference. Measuring means routing playback through Web Audio, and a
 phone will not play with the screen off once it is routed, so the player only starts measuring for a surface the

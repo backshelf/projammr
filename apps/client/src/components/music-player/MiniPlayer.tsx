@@ -10,6 +10,8 @@ import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import {
   useCurrentArt,
   useCurrentTrack,
+  useHeardSide,
+  useHeardTrack,
   useIsPlaying,
   useLabAltering,
   useLoadError,
@@ -47,6 +49,8 @@ const PULL_SLOP = 8;
  */
 export function MiniPlayer() {
   const current = useCurrentTrack();
+  const heard = useHeardTrack();
+  const side = useHeardSide();
   const art = useCurrentArt();
   const isPlaying = useIsPlaying();
   const loadError = useLoadError();
@@ -129,8 +133,12 @@ export function MiniPlayer() {
               }
             >
               <span className={"min-w-0 truncate"}>{trackLabel(current)}</span>
-              {current.trackAudio && (
-                <VersionBadge version={current.trackAudio.version} active />
+              {heard?.trackAudio && (
+                <VersionBadge
+                  version={heard.trackAudio.version}
+                  side={side}
+                  active
+                />
               )}
             </span>
             <span

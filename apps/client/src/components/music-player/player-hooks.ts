@@ -4,6 +4,8 @@ import { labHasChanges } from "@/components/lab/lab-view-model";
 import {
   audibleSide,
   comparedSide,
+  heardOffsetSeconds,
+  heardTrack,
 } from "@/components/music-player/audible-side";
 import {
   PlayerSnapshot,
@@ -76,9 +78,26 @@ const selectCompareProgress = (s: PlayerSnapshot) => s.compareProgress;
 const selectAudibleSide = (s: PlayerSnapshot) =>
   audibleSide(s.compare, s.lab.phase === "live");
 const selectComparedSide = (s: PlayerSnapshot) => comparedSide(s.compare);
+const selectHeardSide = (s: PlayerSnapshot) =>
+  s.compare?.phase === "ready" ? s.compare.active : null;
+const selectHeardOffset = (s: PlayerSnapshot) => heardOffsetSeconds(s.compare);
 
 export const useCurrentTrack = () => usePlayer(selectCurrent);
 export const useCurrentAssetId = () => usePlayer(selectCurrentAssetId);
+/**
+ * The loaded track as it sounds: at the compared version while a comparison
+ * is on B. For whatever names the version, or reads its loudness, comments or
+ * measures; the queue and the loaded file are {@link useCurrentTrack}'s.
+ */
+export const useHeardTrack = () => {
+  const current = usePlayer(selectCurrent);
+  const compare = usePlayer(selectCompare);
+  return useMemo(() => heardTrack(current, compare), [current, compare]);
+};
+/** Which side of a ready comparison is heard, or null without one. */
+export const useHeardSide = () => usePlayer(selectHeardSide);
+/** Seconds to add to the player's clock for the time in the version heard. */
+export const useHeardOffset = () => usePlayer(selectHeardOffset);
 export const useUpcoming = () => usePlayer(selectUpcoming);
 /** The collection the queue was played from, or null for any other queue. */
 export const useQueueOrigin = () => usePlayer(selectOrigin);

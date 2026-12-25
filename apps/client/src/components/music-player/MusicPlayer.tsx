@@ -5,6 +5,8 @@ import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNo
 import {
   useCurrentArt,
   useCurrentTrack,
+  useHeardSide,
+  useHeardTrack,
   useLabAltering,
   useLabSpeed,
   useLoadError,
@@ -80,6 +82,9 @@ function PlayerDeck({
   const upcoming = useUpcoming();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
+  // Null for the moment the deck folds away, when `current` is what it held.
+  const heard = useHeardTrack() ?? current;
+  const side = useHeardSide();
 
   const bare = !current.cover;
   const coverUrl = imageUrl(current.cover, 256);
@@ -150,8 +155,12 @@ function PlayerDeck({
                 trackLabel(current)
               )}
             </span>
-            {current.trackAudio && (
-              <VersionBadge version={current.trackAudio.version} active />
+            {heard.trackAudio && (
+              <VersionBadge
+                version={heard.trackAudio.version}
+                side={side}
+                active
+              />
             )}
           </div>
           {byline && (

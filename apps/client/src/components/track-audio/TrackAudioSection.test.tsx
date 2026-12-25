@@ -148,6 +148,7 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
     audios: selectedAudio ? [selectedAudio] : [],
     primaryAudio: selectedAudio,
+    picked: selectedAudio,
     selected: selectedAudio,
     setSelectedAudioId: mock(),
     comments: mockComments,

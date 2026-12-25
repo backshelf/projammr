@@ -2,7 +2,7 @@
 
 import { CurrentTrackRow } from "@/components/music-player/CurrentTrackRow";
 import {
-  useCurrentTrack,
+  useHeardTrack,
   usePlayerActions,
   useUpcoming,
 } from "@/components/music-player/player-hooks";
@@ -35,7 +35,7 @@ const QueueList = dynamic(() => import("./QueueList"), {
  * and leaves the player's keys live behind it, so Space still pauses.
  */
 export function QueuePopover({ children }: { children: React.ReactNode }) {
-  const current = useCurrentTrack();
+  const current = useHeardTrack();
   const upcoming = useUpcoming();
   const { clearUpcoming } = usePlayerActions();
   const contentRef = useRef<HTMLDivElement>(null);
