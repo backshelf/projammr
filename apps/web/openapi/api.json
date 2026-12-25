@@ -2290,6 +2290,442 @@
         ]
       }
     },
+    "/api/projects/{id}/archive": {
+      "post": {
+        "operationId": "postApiProjectsByIdArchive",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Archive a project",
+        "description": "Archive a project: it leaves its members' project lists and is otherwise unchanged. Requires owner.",
+        "responses": {
+          "200": {
+            "description": "Project archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "links": {
+                      "anyOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "array",
+                          "items": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "createdAt",
+                    "updatedAt",
+                    "name",
+                    "description",
+                    "links",
+                    "image",
+                    "archivedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/unarchive": {
+      "post": {
+        "operationId": "postApiProjectsByIdUnarchive",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Bring an archived project back to its members' project lists",
+        "description": "Bring an archived project back to its members' project lists. Requires owner.",
+        "responses": {
+          "200": {
+            "description": "Project unarchived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "links": {
+                      "anyOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "array",
+                          "items": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "createdAt",
+                    "updatedAt",
+                    "name",
+                    "description",
+                    "links",
+                    "image",
+                    "archivedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/projects/{id}/counts": {
       "get": {
         "operationId": "getApiProjectsByIdCounts",
@@ -2297,7 +2733,7 @@
           "Projects"
         ],
         "summary": "Summary totals for a project",
-        "description": "Summary totals for a project: active tracks, archived tracks, and active sessions. Feeds the project home page and track list.",
+        "description": "Summary totals for a project: active tracks, archived tracks and collections, and active sessions. Feeds the project home page and the track and collection lists.",
         "responses": {
           "200": {
             "description": "Counts fetched successfully",
@@ -2316,6 +2752,11 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "archivedCollections": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "activeSessions": {
                       "type": "integer",
                       "minimum": 0,
@@ -2325,6 +2766,7 @@
                   "required": [
                     "activeTracks",
                     "archivedTracks",
+                    "archivedCollections",
                     "activeSessions"
                   ],
                   "additionalProperties": false
@@ -11648,6 +12090,17 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -11657,7 +12110,8 @@
                     "name",
                     "description",
                     "links",
-                    "image"
+                    "image",
+                    "archivedAt"
                   ],
                   "additionalProperties": false
                 }
@@ -11899,6 +12353,17 @@
                         "null"
                       ]
                     },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "attachments": {
                       "type": "array",
                       "items": {
@@ -12084,6 +12549,7 @@
                     "description",
                     "links",
                     "image",
+                    "archivedAt",
                     "attachments",
                     "role",
                     "artwork"
@@ -12280,6 +12746,17 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -12289,7 +12766,8 @@
                     "name",
                     "description",
                     "links",
-                    "image"
+                    "image",
+                    "archivedAt"
                   ],
                   "additionalProperties": false
                 }
@@ -13559,6 +14037,358 @@
                   "projectId",
                   "selection",
                   "targetProjectId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/bulk/archive": {
+      "post": {
+        "operationId": "postApiCollectionsBulkArchive",
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Archive many collections",
+        "description": "Archive many collections. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Rows already archived are left alone and left out of the answer.",
+        "responses": {
+          "200": {
+            "description": "Collections archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "description": "The rows the call changed; rows already in the state are left out"
+                    },
+                    "sessionCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many sessions belong to the rows that changed"
+                    }
+                  },
+                  "required": [
+                    "ids",
+                    "sessionCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "selection": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "ids"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "all": {
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "all"
+                        ],
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "selection"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/bulk/unarchive": {
+      "post": {
+        "operationId": "postApiCollectionsBulkUnarchive",
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Unarchive many collections",
+        "description": "Unarchive many collections. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Rows already live are left alone and left out of the answer.",
+        "responses": {
+          "200": {
+            "description": "Collections unarchived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "description": "The rows the call changed; rows already in the state are left out"
+                    },
+                    "sessionCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many sessions belong to the rows that changed"
+                    }
+                  },
+                  "required": [
+                    "ids",
+                    "sessionCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "selection": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "ids"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "all": {
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "all"
+                        ],
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "selection"
                 ]
               }
             }
@@ -16055,6 +16885,17 @@
                         }
                       ]
                     },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "notes": {
                       "anyOf": [
                         {
@@ -16100,6 +16941,7 @@
                     "statusId",
                     "releaseDate",
                     "upc",
+                    "archivedAt",
                     "notes"
                   ],
                   "additionalProperties": false
@@ -16379,6 +17221,17 @@
                         {
                           "type": "string",
                           "maxLength": 26
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
                         },
                         {
                           "type": "null"
@@ -16932,6 +17785,7 @@
                     "statusId",
                     "releaseDate",
                     "upc",
+                    "archivedAt",
                     "notes",
                     "attachments",
                     "status",
@@ -17137,6 +17991,17 @@
                         }
                       ]
                     },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "notes": {
                       "anyOf": [
                         {
@@ -17182,6 +18047,7 @@
                     "statusId",
                     "releaseDate",
                     "upc",
+                    "archivedAt",
                     "notes"
                   ],
                   "additionalProperties": false
@@ -17687,6 +18553,17 @@
                         }
                       ]
                     },
+                    "archivedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "notes": {
                       "anyOf": [
                         {
@@ -17805,6 +18682,7 @@
                     "statusId",
                     "releaseDate",
                     "upc",
+                    "archivedAt",
                     "notes",
                     "droppedFields",
                     "priorityFallbacks"
@@ -23634,6 +24512,17 @@
                               }
                             ]
                           },
+                          "archivedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "notes": {
                             "anyOf": [
                               {
@@ -23664,6 +24553,7 @@
                           "statusId",
                           "releaseDate",
                           "upc",
+                          "archivedAt",
                           "notes"
                         ],
                         "additionalProperties": false
@@ -30600,6 +31490,17 @@
                                       }
                                     ]
                                   },
+                                  "archivedAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "notes": {
                                     "anyOf": [
                                       {
@@ -30630,6 +31531,7 @@
                                   "statusId",
                                   "releaseDate",
                                   "upc",
+                                  "archivedAt",
                                   "notes"
                                 ],
                                 "additionalProperties": false
@@ -33412,6 +34314,17 @@
                               }
                             ]
                           },
+                          "archivedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "status": {
                             "anyOf": [
                               {
@@ -33590,6 +34503,7 @@
                           "statusId",
                           "releaseDate",
                           "upc",
+                          "archivedAt",
                           "status",
                           "priority",
                           "tracks",
@@ -33759,6 +34673,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "only",
+                "include"
+              ]
+            }
           }
         ]
       }
@@ -33822,6 +34747,17 @@
                         "type": "string",
                         "format": "date-time"
                       },
+                      "archivedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "trackCount": {
                         "type": "number"
                       },
@@ -33867,6 +34803,7 @@
                       "statusId",
                       "releaseDate",
                       "updatedAt",
+                      "archivedAt",
                       "trackCount",
                       "artwork"
                     ],
@@ -43133,6 +44070,17 @@
                           "null"
                         ]
                       },
+                      "archivedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "role": {
                         "type": "string",
                         "enum": [
@@ -43172,6 +44120,7 @@
                       "description",
                       "links",
                       "image",
+                      "archivedAt",
                       "role",
                       "trackCount",
                       "archivedTrackCount",

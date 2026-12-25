@@ -1006,16 +1006,21 @@ function archiveTool(module: EntityModule, archived: boolean) {
   const archive = module.archive;
   if (!archive) throw new Error(`${module.kind} cannot be archived`);
   const verb = archived ? "archive" : "unarchive";
+  const effect = archive.withSessions
+    ? archived
+      ? "; its sessions are archived with it. An archived " +
+        `${module.label} and its sessions leave the list tools unless ` +
+        "`archived` is passed"
+      : "; its sessions come back with it"
+    : archived
+      ? "; its tracks stay as they are. An archived " +
+        `${module.label} leaves the list tools unless \`archived\` is passed`
+      : "";
   return defineTool({
     name: `${verb}_${module.kind}`,
     title: `${archived ? "Archive" : "Unarchive"} ${module.label}`,
     description:
-      `${archived ? "Archives" : "Unarchives"} a ${module.label}` +
-      (archived
-        ? "; its sessions are archived with it. An archived " +
-          `${module.label} and its sessions leave the list tools unless ` +
-          "`archived` is passed"
-        : "; its sessions come back with it") +
+      `${archived ? "Archives" : "Unarchives"} a ${module.label}${effect}` +
       `. ${archived ? "Archiving" : "Unarchiving"} one that is already ` +
       `${archived ? "archived" : "live"} succeeds and changes nothing.`,
     scope: "write",

@@ -6,6 +6,8 @@ import {
   eq,
   getColumns,
   inArray,
+  isNotNull,
+  isNull,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -45,6 +47,8 @@ import {
 import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import { isUniqueViolation } from "../../db/unique-violation.js";
 import {
+  type ArchivedScope,
+  archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
   deleteSelected,
@@ -1099,6 +1103,7 @@ export const collectionGroupColumns: readonly string[] =
   Object.keys(collectionGroupKeys);
 
 type CollectionFilters = {
+  archived?: ArchivedScope;
   q?: string;
   status?: number;
   priority?: number[];
@@ -1109,10 +1114,26 @@ type CollectionFilters = {
  * the `cf_<id>` filters a project's own fields add reach the page.
  */
 export const collectionQuerySchema = paginationQuerySchema
-  .extend(collectionFilterSchema.shape)
+  .extend({
+    ...collectionFilterSchema.shape,
+    archived: archivedScopeSchema.optional(),
+  })
   .loose();
 
 export type CollectionQuery = z.infer<typeof collectionQuerySchema>;
+
+/**
+ * The archived scope of a collection listing: live collections unless `only`
+ * asks for the archived ones or `include` for both.
+ */
+export function collectionArchivedScope(
+  scope: ArchivedScope | undefined
+): SQL | undefined {
+  if (scope === "include") return undefined;
+  return scope === "only"
+    ? isNotNull(collections.archivedAt)
+    : isNull(collections.archivedAt);
+}
 
 function collectionQueryFilterSql(q: string | undefined): SQL | undefined {
   return columnsFilterQuery(
@@ -1127,6 +1148,7 @@ function collectionsWhere(
 ): SQL | undefined {
   return and(
     eq(collections.projectId, projectId),
+    collectionArchivedScope(f.archived),
     collectionQueryFilterSql(f.q),
     statusFilterSql(collections.statusId, f.status),
     membershipFilterSql(collections.priorityId, f.priority)
@@ -1144,7 +1166,10 @@ export async function getCollectionsPage(
     ...fields.sortKeys,
   ]);
 
-  const base = eq(collections.projectId, projectId);
+  const base = and(
+    eq(collections.projectId, projectId),
+    collectionArchivedScope(query.archived)
+  );
   const qFilter = collectionQueryFilterSql(query.q);
   const statusFilter = statusFilterSql(collections.statusId, query.status);
   const priorityFilter = membershipFilterSql(
@@ -1266,11 +1291,17 @@ export async function getCollectionsPage(
   return { rows, rowCount, page, pageSize, facets, groups };
 }
 
+/**
+ * An `all: true` selection carries the page's archived scope among its
+ * filters; an id list reaches its rows whether they are archived or not.
+ */
 function collectionSelectionFilters(
   selection: BulkSelection
 ): CollectionFilters {
+  if (!("all" in selection)) return { archived: "include" };
   const f = selectionFilters(selection);
   return {
+    archived: archivedScopeSchema.safeParse(f.archived).data,
     q: selectionString(f.q),
     status: selectionNumber(f.status),
     priority: selectionIds(f.priority),
@@ -1342,6 +1373,34 @@ export async function selectCollectionIds(
   return rows.map((row) => row.id);
 }
 
+/**
+ * Archive (or unarchive) the given collections, answering only those that
+ * changed. Their tracks are left as they are, and so no session follows.
+ */
+export async function setCollectionsArchived(
+  ids: number[],
+  archived: boolean
+): Promise<{ ids: number[]; sessionCount: number }> {
+  if (ids.length === 0) return { ids: [], sessionCount: 0 };
+
+  const changed = await db
+    .update(collections)
+    .set({ archivedAt: archived ? new Date() : null })
+    .where(
+      and(
+        inArray(collections.id, ids),
+        archived
+          ? isNull(collections.archivedAt)
+          : isNotNull(collections.archivedAt)
+      )
+    )
+    .returning({ id: collections.id });
+  return {
+    ids: changed.map((row) => row.id).sort((a, b) => a - b),
+    sessionCount: 0,
+  };
+}
+
 export async function bulkDeleteCollections(
   projectId: number,
   selection: BulkSelection
@@ -1361,12 +1420,16 @@ export const collectionSummarySchema = collectionSchema
     statusId: true,
     releaseDate: true,
     updatedAt: true,
+    archivedAt: true,
   })
   .extend({ trackCount: z.number(), artwork: artworkSchema.nullable() });
 
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
-/** Every collection in a project as the sidebar and pickers read it. */
+/**
+ * Every collection in a project as the sidebar and pickers read it, archived
+ * ones included: `archivedAt` is theirs to leave out or flag.
+ */
 export async function getCollectionSummaries(
   projectId: number
 ): Promise<CollectionSummary[]> {
@@ -1379,6 +1442,7 @@ export async function getCollectionSummaries(
       statusId: collections.statusId,
       releaseDate: collections.releaseDate,
       updatedAt: collections.updatedAt,
+      archivedAt: collections.archivedAt,
       trackCount: sql<number>`count(${collectionTracks.trackId})::int`,
     })
     .from(collections)

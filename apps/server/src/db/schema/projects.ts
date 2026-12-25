@@ -36,6 +36,12 @@ export const projects = pgTable("projects", {
     }[]
   >(),
   image: text("image"),
+  /**
+   * When the project was archived; null while it is live. An archived project
+   * leaves its members' project lists and is otherwise unchanged: it opens,
+   * and can be edited, as before.
+   */
+  archivedAt: timestamp("archived_at"),
 });
 
 export type Project = typeof projects.$inferSelect;
@@ -53,6 +59,7 @@ export const newProjectSchema = createInsertSchema(projects)
   .omit({
     ...baseSchemaIgnores,
     ...imageIgnores,
+    archivedAt: true,
     description: true,
     links: true,
   })
@@ -65,6 +72,7 @@ export const editProjectSchema = createUpdateSchema(projects)
   .omit({
     ...baseSchemaIgnores,
     ...imageIgnores,
+    archivedAt: true,
     description: true,
     links: true,
   })

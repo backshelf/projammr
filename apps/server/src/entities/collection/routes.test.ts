@@ -395,6 +395,79 @@ describe("collections", () => {
     expect(status).toMatchObject({ trackCount: 2, completeTrackCount: 1 });
   });
 
+  it("archives and unarchives collections, leaving their tracks live", async () => {
+    requireProject();
+    const shelved = await mkCollection("Shelved EP");
+    const live = await mkCollection("Live EP");
+    const trackId = await mkTrack("Shelved song");
+    await request("owner", `/collections/${shelved}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ trackId }),
+    });
+
+    const change = async (verb: string, selection: object) => {
+      const res = await request("editor", `/collections/bulk/${verb}`, {
+        method: "POST",
+        body: JSON.stringify({ projectId: suite.projectId, selection }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const listed = async (query = "") => {
+      const res = await request(
+        "viewer",
+        `/projects/${suite.projectId}/collections/paginated?pageSize=100${query}`
+      );
+      return ((await res.json()).rows as { id: number }[]).map((r) => r.id);
+    };
+
+    expect(await change("archive", { ids: [shelved] })).toEqual({
+      ids: [shelved],
+      sessionCount: 0,
+    });
+    // Archiving again changes nothing, and says so.
+    expect((await change("archive", { ids: [shelved] })).ids).toEqual([]);
+
+    expect(await listed()).toContain(live);
+    expect(await listed()).not.toContain(shelved);
+    expect(await listed("&archived=only")).toEqual([shelved]);
+    expect(await listed("&archived=include")).toContain(shelved);
+    expect(
+      (await (await request("viewer", `/tracks/${trackId}`)).json()).archivedAt
+    ).toBeNull();
+
+    const found = await (
+      await request(
+        "viewer",
+        `/projects/${suite.projectId}/search?q=Shelved%20EP&types=collection`
+      )
+    ).json();
+    expect(
+      found.find((hit: { id: number }) => hit.id === shelved)
+    ).toMatchObject({ archived: true });
+
+    // Neither create nor edit can set the column.
+    await request("owner", `/collections/${live}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archivedAt: new Date().toISOString() }),
+    });
+    expect(await listed()).toContain(live);
+
+    expect(
+      (await change("unarchive", { all: true, archived: "only" })).ids
+    ).toEqual([shelved]);
+    expect(await listed()).toContain(shelved);
+
+    const refused = await request("viewer", "/collections/bulk/archive", {
+      method: "POST",
+      body: JSON.stringify({
+        projectId: suite.projectId,
+        selection: { ids: [live] },
+      }),
+    });
+    expect(refused.status).toBe(403);
+  });
+
   it("gates collection endpoints by role", async () => {
     requireProject();
     const collectionId = await mkCollection("Gated Collection");

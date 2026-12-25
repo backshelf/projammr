@@ -34,6 +34,7 @@ import {
   repoBytes,
   reportFor,
 } from "../../db/queries/storage-usage.js";
+import { projectSchema } from "../../db/schema/projects.js";
 import { dawIdSchema } from "../../db/schema/sessions.js";
 import { projectStorageReportSchema } from "../../db/schema/storage-usage.js";
 import {
@@ -45,6 +46,8 @@ import {
   validator,
 } from "../../lib/http.js";
 import { isSupportedTimeZone } from "../../lib/timezone.js";
+import { requireRole } from "../../middleware/authorize-project.js";
+import { logArchives } from "../../routes/activity-log.js";
 import {
   ditCandidateSchema,
   getDitCandidates,
@@ -68,6 +71,7 @@ import {
   getProjectToday,
   projectCountsSchema,
   projectTodaySchema,
+  setProjectArchived,
 } from "./queries.js";
 
 const { describe, route } = describer(entityTag(project));
@@ -290,11 +294,43 @@ app.get(
     )
 );
 
+for (const [verb, archived] of [
+  ["archive", true],
+  ["unarchive", false],
+] as const) {
+  app.post(
+    `/:id/${verb}`,
+    describe(
+      archived
+        ? "Archive a project: it leaves its members' project lists and is " +
+            "otherwise unchanged. Requires owner."
+        : "Bring an archived project back to its members' project lists. " +
+            "Requires owner.",
+      {
+        schema: projectSchema,
+        description: `Project ${verb}d`,
+      },
+      400,
+      403,
+      404
+    ),
+    idParam(),
+    requireRole("owner"),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const { project: row, changed } = await setProjectArchived(id, archived);
+      if (changed) await logArchives(c, "project", id, [id], `${verb}d`);
+      return respond(c, projectSchema, row);
+    }
+  );
+}
+
 app.get(
   "/:id/counts",
   describe(
-    "Summary totals for a project: active tracks, archived tracks, and " +
-      "active sessions. Feeds the project home page and track list.",
+    "Summary totals for a project: active tracks, archived tracks and " +
+      "collections, and active sessions. Feeds the project home page and the " +
+      "track and collection lists.",
     {
       schema: projectCountsSchema,
       description: "Counts fetched successfully",

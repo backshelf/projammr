@@ -178,7 +178,7 @@ export const searchResultSchema = z.object({
   /** True when any session reports this sample missing from disk. */
   missing: z.boolean().optional(),
   image: artworkSchema.nullable(),
-  /** True for an archived track and for a session, commit, or comment of one. */
+  /** True for an archived track or collection, and for a session, commit, or comment of one. */
   archived: z.boolean(),
   score: z.number(),
 });
@@ -708,6 +708,7 @@ async function searchCollections(
           releaseDate: collections.releaseDate,
           notesText: collections.notesText,
           updatedAt: collections.updatedAt,
+          archivedAt: collections.archivedAt,
           projectId: collections.projectId,
           statusName: statuses.name,
           statusColour: statuses.colourHex,
@@ -742,7 +743,11 @@ async function searchCollections(
             )`
           )
         )
-        .orderBy(desc(collectionMatchScore(q)), desc(collections.updatedAt))
+        .orderBy(
+          sql`${collections.archivedAt} is not null`,
+          desc(collectionMatchScore(q)),
+          desc(collections.updatedAt)
+        )
         .limit(limit * SQL_LIMIT_HEADROOM),
     existingTx
   );
@@ -803,7 +808,7 @@ async function searchCollections(
             : null,
         trackCount: row.trackCount,
         image: row.image,
-        archived: false,
+        archived: row.archivedAt != null,
         score,
       };
     })
@@ -1414,6 +1419,7 @@ type CommentSearchRow = {
   projectImage: SearchResult["image"];
   simContent: number;
   trackArchivedAt: Date | null;
+  collectionArchivedAt: Date | null;
   sessionArchived: boolean;
 } & Record<string, unknown>;
 
@@ -1443,6 +1449,7 @@ export async function searchComments(
     projectImage: artworkJsonFromPath(projectImagePathSql(projects.image)),
     simContent: columnSimilaritySql(comments.content, q),
     trackArchivedAt: tracks.archivedAt,
+    collectionArchivedAt: collections.archivedAt,
     sessionArchived,
   };
   for (const m of parents) {
@@ -1556,7 +1563,9 @@ export async function searchComments(
           archived =
             row.targetType === "track"
               ? row.trackArchivedAt != null
-              : row.targetType === "session" && row.sessionArchived;
+              : row.targetType === "collection"
+                ? row.collectionArchivedAt != null
+                : row.targetType === "session" && row.sessionArchived;
         }
 
         const score =

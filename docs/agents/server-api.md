@@ -519,6 +519,12 @@ selection)` (`entities/types.ts`) is the resolver every bulk write's `selection`
   column (`primaryAudioLufs`, `lastSaveAt`) needs no join. `/summary` and
   `GET /projects/:id/sessions` bypass the page pipeline entirely (dit clients diff against them). A
   `z.stringbool()` query filter refuses a JSON boolean, so it cannot be passed from an MCP tool input.
+- **The collections list** takes the same `archived` scope through `collectionArchivedScope`. Archiving a
+  collection (`setCollectionsArchived`) leaves its tracks live, so its `sessionCount` is always 0;
+  `archive.withSessions` is what the MCP tool's description reads to say which.
+- **Archiving a project** is `POST /projects/:id/archive` and `/unarchive` (owner; `setProjectArchived`, one
+  `archived`/`unarchived` activity row when it changed). It only sets `projects.archivedAt`: every read and write still
+  works, `/me/projects` still lists it, and the client leaves it out of its lists.
 - **The tracks list** (`entities/track/queries.ts`). `trackQuerySchema.archived` is
   `archivedScopeSchema` (`db/queries/pagination.ts`): absent lists live tracks only, `only` archived ones,
   `include` both. `trackArchivedScope(scope)` is the one predicate, read by `getTracksPage`'s `base` (so
@@ -567,7 +573,7 @@ module.policy)`, then `genericBulkRoutes(module)`, then the entity's own router
   `tables.rowsPerLoad` setting as `pageSize`, and a value over the max is clamped down to it rather than
   rejected (`min(1)` still rejects). The `/summary` reads return every row, archived
   ones included, and carry the archive state for the client to hide: `/tracks/summary` has `archivedAt`
-  and lists live tracks first (each group newest first); `/sessions/summary` and `GET /sessions/:id`
+  and lists live tracks first (each group newest first), `/collections/summary` has `archivedAt`; `/sessions/summary` and `GET /sessions/:id`
   have a derived `archived` (true when the session's track is archived, false with no track).
 
 | Kind         | `mountPath`    | `table` file               | has `list`? | has `labels`?  | notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -795,7 +801,7 @@ true`, gated at `module.deleteRole ?? "editor"` — `project` sets `"owner"`, th
   modules with `labels`. `set_status` resolves a name through `getStatusesInProject` (the
   project's own) and calls the module's `status.set` hook — the only two modules that declare one are
   `track` and `collection` — before `logUpdate`; an unmatched name is a 404 naming it. `archive_<kind>`/
-  `unarchive_<kind>` (`archiveTool`, over the modules that declare `archive` — today `track`) take `{ id }`,
+  `unarchive_<kind>` (`archiveTool`, over the modules that declare `archive` — `track` and `collection`) take `{ id }`,
   gate at editor on the row, call `archive.set([id], archived)` and `logArchives` under `activityContext`,
   and answer the row; a repeat call succeeds and logs nothing because `set` answers only the ids it changed.
   `create_status`/

@@ -2479,6 +2479,45 @@ describe("activity trail", () => {
   });
 });
 
+describe("archiving a project", () => {
+  it("is the owner's to do and undo, logged once, and leaves the project open", async () => {
+    requireProject();
+    const path = `/projects/${suite.projectId}`;
+    const act = (who: "owner" | "editor", verb: string) =>
+      request(who, `${path}/${verb}`, { method: "POST" });
+    const mine = async () =>
+      (
+        (await (await request("viewer", "/me/projects")).json()) as {
+          id: number;
+          archivedAt: string | null;
+        }[]
+      ).find((p) => p.id === suite.projectId);
+
+    expect((await act("editor", "archive")).status).toBe(403);
+
+    const archived = await act("owner", "archive");
+    expect(archived.status).toBe(200);
+    expect((await archived.json()).archivedAt).toBeTruthy();
+    expect((await act("owner", "archive")).status).toBe(200);
+    expect((await mine())?.archivedAt).toBeTruthy();
+    expect((await request("viewer", path)).status).toBe(200);
+
+    expect((await (await act("owner", "unarchive")).json()).archivedAt).toBe(
+      null
+    );
+    expect((await mine())?.archivedAt).toBeNull();
+
+    const activity = (await (
+      await request("owner", `${path}/activity?entityType=project`)
+    ).json()) as { action: string }[];
+    expect(
+      activity
+        .map((a) => a.action)
+        .filter((a) => a === "archived" || a === "unarchived")
+    ).toEqual(["unarchived", "archived"]);
+  });
+});
+
 describe("labels", () => {
   it("creates, assigns across entities, updates, enforces uniqueness, and deletes project labels", async () => {
     requireProject();
