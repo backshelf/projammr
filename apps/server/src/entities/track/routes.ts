@@ -18,7 +18,6 @@ import {
 } from "../../db/queries/track-relations.js";
 import { assertRelationTypesInProject } from "../../db/queries/track-relation-types.js";
 import { assets } from "../../db/schema/assets.js";
-import { sessionSchema } from "../../db/schema/sessions.js";
 import {
   trackRelationSchema,
   tracks as tracksTable,
@@ -36,6 +35,7 @@ import { track } from "./index.js";
 import {
   getTrackAttachments,
   getTrackSessions,
+  trackSessionSchema,
   trackAttachmentsSchema,
 } from "./queries.js";
 
@@ -43,7 +43,7 @@ const { describe, describeRaw } = describer(entityTag(track));
 
 const app = new Hono<AuthedEnv>();
 
-const sessionsSchema = z.array(sessionSchema);
+const sessionsSchema = z.array(trackSessionSchema);
 const candidateAudiosSchema = z.array(candidateAudioSchema);
 
 app.get(
@@ -85,7 +85,7 @@ app.get(
 app.get(
   "/:id/sessions",
   describe(
-    "List a track's sessions, main first then most recent",
+    "List a track's sessions with their save stats, main first then last saved",
     {
       schema: sessionsSchema,
       description: "Track sessions fetched successfully",

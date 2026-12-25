@@ -148,9 +148,10 @@ export async function getMainSessionForTrack(
 
 /**
  * Whether a session whose body leaves `main` out becomes its track's main: it
- * is linked to a track, its project makes a new session the main, and it is
- * new — no session of the project is at its file already, which an upsert
- * would update rather than create.
+ * is linked to a track that has no other session or whose project makes a new
+ * session the main, and it is new — no session of the project is at its file
+ * already, which an upsert would update rather than create. The caller holds
+ * the track's lock.
  */
 async function takesMainByDefault(
   tx: Tx,
@@ -158,7 +159,14 @@ async function takesMainByDefault(
 ): Promise<boolean> {
   if (session.main !== undefined || session.trackId == null) return false;
   const { defaults } = await projectPolicy(session.projectId);
-  if (!defaults.newSessionMain) return false;
+  if (!defaults.newSessionMain) {
+    const [other] = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.trackId, session.trackId))
+      .limit(1);
+    if (other) return false;
+  }
   if (session.localFilepath == null) return true;
 
   const [held] = await tx
@@ -1314,11 +1322,14 @@ export const sessionSummarySchema = sessionSchema
     id: true,
     name: true,
     daw: true,
+    dawName: true,
     trackId: true,
     main: true,
     updatedAt: true,
   })
   .extend({
+    /** The title of the session's track; null for a session with no track. */
+    trackTitle: z.string().nullable(),
     /** True when the session's track is archived; false for a session with no track. */
     archived: z.boolean(),
   });
@@ -1334,12 +1345,15 @@ export async function getSessionSummaries(
       id: sessions.id,
       name: sessions.name,
       daw: sessions.daw,
+      dawName: sessions.dawName,
       trackId: sessions.trackId,
+      trackTitle: tracks.title,
       main: sessions.main,
       updatedAt: sessions.updatedAt,
       archived: sessionArchived,
     })
     .from(sessions)
+    .leftJoin(tracks, eq(tracks.id, sessions.trackId))
     .where(eq(sessions.projectId, projectId))
     .orderBy(desc(sessions.updatedAt));
 }

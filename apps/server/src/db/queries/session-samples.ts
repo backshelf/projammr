@@ -159,6 +159,7 @@ export const sampleSessionSchema = z.object({
   id: z.number(),
   name: z.string(),
   daw: z.string(),
+  dawName: z.string().nullable(),
   updatedAt: z.date(),
   trackId: z.number().nullable(),
   trackTitle: z.string().nullable(),
@@ -181,12 +182,13 @@ export async function getSessionsBySample(
     id: number;
     name: string;
     daw: string;
+    daw_name: string | null;
     updated_at_utc: string;
     track_id: number | null;
     track_title: string | null;
     status: SampleStatus;
   }>(sql`
-    select s.id, s.name, s.daw,
+    select s.id, s.name, s.daw, s.daw_name,
            to_char(s.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as updated_at_utc,
            s.track_id, tr.title as track_title, ss.status
     from ${sessionSamples} ss
@@ -201,6 +203,7 @@ export async function getSessionsBySample(
     id: row.id,
     name: row.name,
     daw: row.daw,
+    dawName: row.daw_name,
     // Raw SQL bypasses drizzle's timestamp mapping: the column comes back as
     // an ISO string spelt in UTC, which parses to the stored instant whatever
     // zone the process runs in.

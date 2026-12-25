@@ -584,6 +584,20 @@ describe("session create under the project's defaults", () => {
     expect(await isMain(before.id)).toBe(true);
   });
 
+  it("makes a track's first session its main whatever the policy says", async () => {
+    requireProject();
+    const trackId = await mkTrack("First Set Is Main");
+
+    const first = await mkSession({ trackId, name: "By Hand", daw: "manual" });
+    const second = await mkSession({ trackId, name: "Second" });
+    const named = await mkSession({
+      trackId: await mkTrack("Named Not Main Alone"),
+      main: false,
+    });
+
+    expect([first.main, second.main, named.main]).toEqual([true, false, false]);
+  });
+
   it("leaves a new linked session off main under the default policy", async () => {
     requireProject();
     const trackId = await mkTrack("Main Off By Default");
