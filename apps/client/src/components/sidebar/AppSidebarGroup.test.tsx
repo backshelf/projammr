@@ -162,11 +162,12 @@ function shellProject(id: number | null) {
 function sidebarGroup(
   currentProjectId: number | null,
   renderId = "first",
-  Pins: ComponentType<{ children: ReactNode }> = Fragment
+  Pins: ComponentType<{ children: ReactNode }> = Fragment,
+  policies = EXPANDED_POLICIES
 ) {
   return (
     <TooltipProvider>
-      <PoliciesProvider policies={EXPANDED_POLICIES}>
+      <PoliciesProvider policies={policies}>
         <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
           <SidebarProvider>
             <CurrentProjectProvider shell={shellProject(currentProjectId)}>
@@ -219,6 +220,7 @@ const SAMPLE_NOTE = {
 const SAMPLE_TODAY = {
   unassignedSets: { total: 4 },
   missingSamples: 2,
+  hasSets: true,
 };
 
 function defaultDesktopHandler(
@@ -396,6 +398,33 @@ describe("AppSidebarGroup", () => {
         screen.getByText("2 missing").closest("a")?.getAttribute("href")
       ).toBe("/project/7/samples?show=missing&library=1");
     });
+  });
+
+  it("starts Studio open once the project has a set, and folded before", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(defaultDesktopHandler());
+    const { unmount } = render(
+      sidebarGroup(7, "first", Fragment, DEFAULT_POLICIES)
+    );
+    expect(
+      await screen.findByRole("button", { name: "Collapse Studio" })
+    ).toBeTruthy();
+    unmount();
+
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/today": () =>
+          okResponse({ ...SAMPLE_TODAY, hasSets: false }),
+      })
+    );
+    render(sidebarGroup(7, "first", Fragment, DEFAULT_POLICIES));
+    expect(
+      await screen.findByRole("button", { name: "Expand Studio" })
+    ).toBeTruthy();
+    // The list is folded away, so its heading says what waits inside.
+    expect(screen.queryByRole("link", { name: "Repositories" })).toBeNull();
+    expect(screen.getByText("4 unassigned")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 samples missing" })).toBeTruthy();
   });
 
   it("reloads only the notes when a note is written, without a route refresh", async () => {

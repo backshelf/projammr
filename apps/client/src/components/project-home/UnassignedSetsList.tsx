@@ -400,7 +400,7 @@ export function UnassignedSetsList({
           action={
             visibleCount > visibleSessions.length ? (
               <AppLink
-                href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
+                href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?unassigned=true`}
                 className="text-micro text-ink-soft hover:text-ink"
               >
                 View all

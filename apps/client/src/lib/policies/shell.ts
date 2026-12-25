@@ -54,8 +54,9 @@ const allShown = <Id extends string>(ids: readonly Id[]): PageSection<Id>[] =>
 export type SidebarSectionId = (typeof SIDEBAR_SECTIONS)[number];
 
 export type SidebarSection = PageSection<SidebarSectionId> & {
-  /** Whether the section's list is folded away under its heading. */
-  collapsed: boolean;
+  /** Whether the section's list is folded away under its heading; null while
+   *  the viewer has not said, when the section itself decides. */
+  collapsed: boolean | null;
 };
 
 /** How the sidebar orders a project's collections. */
@@ -159,7 +160,7 @@ export const DEFAULT_SHELL: ShellPolicy = {
   sidebarSections: SIDEBAR_SECTIONS.map((id) => ({
     id,
     shown: true,
-    collapsed: id === "studio",
+    collapsed: id === "studio" ? null : false,
   })),
   sidebarCollectionOrder: "release",
   dockTabs: DOCK_TABS.filter((id) => id !== "studio"),

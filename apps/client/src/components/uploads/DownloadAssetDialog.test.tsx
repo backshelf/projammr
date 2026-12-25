@@ -30,6 +30,7 @@ const getJob = mock(async (): Promise<Job> => {
     queuePosition: null,
     label: "Converting audio",
     subjectLabel: "mix.wav",
+    trackId: null,
     error: null,
     startedAt: finishedAt,
     finishedAt,

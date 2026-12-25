@@ -35,6 +35,7 @@ export function CollapsibleGroup({
   hrefAll,
   separator = false,
   hint,
+  whenCollapsed,
   collapsed,
   onCollapsedChange,
   children,
@@ -49,6 +50,8 @@ export function CollapsibleGroup({
   hrefAll?: string;
   separator?: boolean;
   hint?: string;
+  /** Shown at the heading's end while the list is folded away. */
+  whenCollapsed?: ReactNode;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   children: ReactNode;
@@ -82,6 +85,7 @@ export function CollapsibleGroup({
           >
             <CollapsibleChevron />
           </CollapsibleTrigger>
+          {collapsed && whenCollapsed}
           {hint && (
             <span
               className={cn(

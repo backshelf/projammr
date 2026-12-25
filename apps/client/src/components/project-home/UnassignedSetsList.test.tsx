@@ -245,6 +245,15 @@ afterEach(() => {
 });
 
 describe("UnassignedSetsList", () => {
+  it("leads View all to the unassigned sets alone", () => {
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={9} />, {
+      wrapper: Wrapper,
+    });
+    expect(
+      screen.getByRole("link", { name: "View all" }).getAttribute("href")
+    ).toBe("/project/5/session/all?unassigned=true");
+  });
+
   it("links to an existing track via one atomic assign without fetching track sessions or computing main, and unassigns with {} on Undo", async () => {
     const trackSessionsInvalidated = mock();
     const unsubscribe = onInvalidated(
