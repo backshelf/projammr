@@ -12499,10 +12499,40 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "patch": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "patch"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -13396,10 +13426,50 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "add": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "remove": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "add",
+                          "remove"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -13544,6 +13614,14 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    }
+                  },
+                  "names": {
+                    "description": "Labels to add by name, created in the project where missing.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },
@@ -17789,10 +17867,40 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "patch": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "patch"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -19051,10 +19159,50 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "add": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "remove": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "add",
+                          "remove"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -19199,6 +19347,14 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    }
+                  },
+                  "names": {
+                    "description": "Labels to add by name, created in the project where missing.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },
@@ -25512,10 +25668,40 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "patch": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "patch"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -26618,10 +26804,50 @@
                   "properties": {
                     "updated": {
                       "type": "number"
+                    },
+                    "undo": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "add": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "remove": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "ids",
+                          "add",
+                          "remove"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The writes to this same route that put the rows back as they were."
                     }
                   },
                   "required": [
-                    "updated"
+                    "updated",
+                    "undo"
                   ],
                   "additionalProperties": false
                 }
@@ -26766,6 +26992,14 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    }
+                  },
+                  "names": {
+                    "description": "Labels to add by name, created in the project where missing.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },

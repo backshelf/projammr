@@ -84,10 +84,11 @@ export function useRememberedLayout(
     if (!layoutTouchedRef.current) return;
     layoutTouchedRef.current = false;
     if (waitingRef.current) clearTimeout(waitingRef.current.timer);
-    waitingRef.current = {
-      layout: layoutQueryOf(viewQuery()),
-      timer: setTimeout(store, REMEMBER_DELAY_MS),
-    };
+    // `store` clears it, on the next change or on the way out; a cleanup here
+    // would drop a change still waiting whenever the table renders again.
+    // eslint-disable-next-line @eslint-react/web-api-no-leaked-timeout
+    const timer = setTimeout(store, REMEMBER_DELAY_MS);
+    waitingRef.current = { layout: layoutQueryOf(viewQuery()), timer };
   }, [state, viewQuery, layoutTouchedRef, store]);
 
   // Sorting a list and walking straight off it still counts.

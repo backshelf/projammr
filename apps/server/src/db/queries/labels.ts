@@ -42,6 +42,10 @@ export const setEntityLabelsSchema = z.object({
 export const bulkSetEntityLabelsSchema = z.object({
   add: z.array(z.number().int().positive()),
   remove: z.array(z.number().int().positive()),
+  names: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe("Labels to add by name, created in the project where missing."),
 });
 
 export const newLabelSchema = z.object({
@@ -335,6 +339,27 @@ export async function getEntityLabelsBatch(
   return out;
 }
 
+/** The project's labels of these names, each created where it is missing. */
+export async function labelIdsForNames(
+  projectId: number,
+  names: readonly string[] | undefined,
+  executor: typeof db | Tx = db
+): Promise<number[]> {
+  const ids: number[] = [];
+  for (const name of names ?? []) {
+    const [row] = await executor
+      .insert(labels)
+      .values({ projectId, name })
+      .onConflictDoUpdate({
+        target: [labels.projectId, labels.name],
+        set: { updatedAt: new Date() },
+      })
+      .returning({ id: labels.id });
+    if (row) ids.push(row.id);
+  }
+  return ids;
+}
+
 /**
  * Replaces an entity's full label set. `labelIds` must belong to `projectId` —
  * one from another project 404s, the way every other cross-project id does;
@@ -363,16 +388,8 @@ export async function setEntityLabels(
       for (const id of found) ids.add(id);
     }
 
-    for (const name of input.names ?? []) {
-      const [row] = await tx
-        .insert(labels)
-        .values({ projectId, name })
-        .onConflictDoUpdate({
-          target: [labels.projectId, labels.name],
-          set: { updatedAt: new Date() },
-        })
-        .returning({ id: labels.id });
-      if (row) ids.add(row.id);
+    for (const id of await labelIdsForNames(projectId, input.names, tx)) {
+      ids.add(id);
     }
 
     await tx

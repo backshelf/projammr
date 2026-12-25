@@ -1,5 +1,6 @@
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { rowActionTargetIds } from "@/components/tables/row-action-target";
+import { toastActionResult } from "@/lib/action-toast";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import type { RowData } from "@tanstack/react-table";
 import { useRouter } from "next/navigation";
@@ -7,6 +8,7 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 
 import type { DataTableContextValue } from "./data-table-context";
+import type { BulkWriteResult } from "./generic-table-types";
 import { rowIdOf } from "./row-id";
 import type { RowActionsConfig, RowActionsTarget } from "./RowActions";
 import { offeredActions, runTableAction } from "./table-actions";
@@ -25,7 +27,6 @@ export type RowActionsState<TData extends RowData, TChild = never> = Pick<
   | "setPeekId"
   | "setRenaming"
   | "selectedIds"
-  | "clearSelection"
   | "orderedStatuses"
   | "bulkCollections"
   | "bulkLabels"
@@ -66,7 +67,6 @@ export function useRowActions<TData extends RowData, TChild = never>({
   setPeekId,
   setRenaming,
   selectedIds,
-  clearSelection,
   orderedStatuses,
   bulkCollections,
   bulkLabels,
@@ -103,18 +103,21 @@ export function useRowActions<TData extends RowData, TChild = never>({
       const many = ids.length > 1;
       const plural = many ? `${entityLabel}s` : entityLabel;
 
+      const report = (r: BulkWriteResult, message: string) =>
+        toastActionResult(
+          r.ok
+            ? { ok: true, message, undo: r.undo }
+            : { ok: false, message: `Could not update ${plural}` },
+          undoWindowMs
+        );
+
       const runBulk = async (
         patch: Record<string, unknown>,
         describe: (count: number) => string
       ) => {
         if (!onBulkPatch) return;
         const r = await onBulkPatch({ ids }, patch);
-        if (r.ok) {
-          toast.success(describe(r.count ?? ids.length));
-          if (many) clearSelection();
-        } else {
-          toast.error(`Could not update ${plural}`);
-        }
+        report(r, describe(r.count ?? ids.length));
       };
 
       const targetIds = new Set<number | undefined>(ids);
@@ -178,14 +181,9 @@ export function useRowActions<TData extends RowData, TChild = never>({
         onSetLabels:
           bulkLabels && bulkLabels.length > 0 && onBulkSetLabels
             ? (add: number[], remove: number[]) => {
-                void onBulkSetLabels({ ids }, { add, remove }).then((r) => {
-                  if (r.ok) {
-                    toast.success(`Updated ${plural}`);
-                    if (many) clearSelection();
-                  } else {
-                    toast.error(`Could not update ${plural}`);
-                  }
-                });
+                void onBulkSetLabels({ ids }, { add, remove }).then((r) =>
+                  report(r, `Updated ${plural}`)
+                );
               }
             : undefined,
         artists:
@@ -219,7 +217,6 @@ export function useRowActions<TData extends RowData, TChild = never>({
               const r = await onBulkAddToCollection(collectionId, ids);
               if (r.ok) {
                 toast.success(`Added ${r.count ?? ids.length} to collection`);
-                if (many) clearSelection();
               } else {
                 toast.error("Could not add to collection");
               }
@@ -248,13 +245,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
         onOpenPage:
           peek && !many ? () => router.push(peek.href(row)) : undefined,
         actions: offeredActions(actions, targetRows, async (action) => {
-          const ok = await runTableAction(
-            action,
-            { ids },
-            plural,
-            undoWindowMs
-          );
-          if (ok && many) clearSelection();
+          await runTableAction(action, { ids }, plural, undoWindowMs);
         }),
         onMove: moveToProject
           ? many
@@ -301,7 +292,6 @@ export function useRowActions<TData extends RowData, TChild = never>({
       handleCellSave,
       editableCells,
       reorder,
-      clearSelection,
       rowActions,
       actions,
       data,

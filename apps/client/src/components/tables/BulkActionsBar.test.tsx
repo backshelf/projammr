@@ -13,6 +13,7 @@ import { LEVEL_COLOURS, scaleLevel } from "@/fields/priority-fixture";
 import { customField } from "@/fields/custom-field-fixture";
 
 import { BulkActionsBar } from "./BulkActionsBar";
+import { bulkFieldOf } from "./use-bulk-set-field-form";
 
 const LABELS: Label[] = [
   {
@@ -204,7 +205,7 @@ describe("BulkActionsBar Set field…", () => {
   ];
 
   async function openSetField(onSetField = mock()) {
-    renderBar({ fields: FIELDS, onSetField });
+    renderBar({ fields: FIELDS.map(bulkFieldOf), onSetField });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
     });
@@ -309,7 +310,7 @@ describe("BulkActionsBar phone sheet", () => {
       ]),
     ];
     const onSetField = mock();
-    renderBar({ fields, onSetField });
+    renderBar({ fields: fields.map(bulkFieldOf), onSetField });
     await act(async () => {});
 
     await act(async () => {
@@ -361,7 +362,7 @@ describe("BulkActionsBar phone sheet", () => {
     }));
     const fields = [customField(2, "Energy", "number")];
     const onSetField = mock();
-    renderBar({ fields, onSetField });
+    renderBar({ fields: fields.map(bulkFieldOf), onSetField });
     await act(async () => {});
 
     await act(async () => {
@@ -392,7 +393,10 @@ describe("BulkActionsBar Set field… fallback", () => {
       { id: "b2", label: "Mellow" },
     ]);
     const onSetField = mock();
-    const { rerender } = renderBar({ fields: [energy, mood], onSetField });
+    const { rerender } = renderBar({
+      fields: [energy, mood].map(bulkFieldOf),
+      onSetField,
+    });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
@@ -410,7 +414,7 @@ describe("BulkActionsBar Set field… fallback", () => {
     rerender(
       <BulkActionsBar
         {...BASE_PROPS}
-        fields={[energy]}
+        fields={[bulkFieldOf(energy)]}
         onSetField={onSetField}
       />
     );

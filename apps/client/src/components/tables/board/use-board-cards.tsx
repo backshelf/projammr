@@ -111,7 +111,6 @@ export function useBoardCards<K extends TableEntityKind>({
     setPeekId: (id) => board.current?.openPeek(id),
     setRenaming: (renaming) => board.current?.setRenaming(renaming),
     selectedIds: NONE_SELECTED,
-    clearSelection: NO_SELECTION,
     orderedStatuses: statuses,
     bulkCollections: table.bulkCollections,
     bulkLabels: table.bulkLabels,

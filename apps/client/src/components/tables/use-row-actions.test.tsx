@@ -118,8 +118,17 @@ describe("useRowActions targets & single-row actions", () => {
     expect(onBulkPatch).not.toHaveBeenCalled();
   });
 
-  it("routes status changes inside a multi-row selection to onBulkPatch and clears selection only on success", async () => {
-    const { onBulkPatch, onCellSave, unmount } = renderActions();
+  it("routes status changes inside a multi-row selection to onBulkPatch, offers Undo and keeps the selection", async () => {
+    const undo = async (): Promise<TableActionResult> => ({
+      ok: true,
+      message: "Put 2 rows back",
+    });
+    const onBulkPatch = mock<BulkPatch>(async () => ({
+      ok: true,
+      count: 2,
+      undo,
+    }));
+    const { onCellSave, unmount } = renderActions({ onBulkPatch });
     selectRows(0, 1);
 
     await chooseStatus(1);
@@ -128,7 +137,8 @@ describe("useRowActions targets & single-row actions", () => {
       { statusId: 2 }
     );
     expect(onCellSave).not.toHaveBeenCalled();
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
+    expect(toastSuccess.mock.calls.at(-1)?.[1]?.action?.label).toBe("Undo");
     unmount();
 
     const failing = mock<BulkPatch>(async () => ({ ok: false }));
@@ -237,14 +247,14 @@ describe("useRowActions declared actions", () => {
     expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
   });
 
-  it("runs a declared action across a mixed selection from row menu or bulk bar and clears selection", async () => {
+  it("runs a declared action across a mixed selection from row menu or bulk bar", async () => {
     const action = archive(archivedOk);
     const first = renderActions({ actions: [action] });
     selectRows(0, 1);
 
     await chooseMenuItem(1, "Archive");
     expect(action.run).toHaveBeenCalledWith({ ids: [10, 11] });
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
     first.unmount();
 
     const bulk = archive(archivedOk);
@@ -254,7 +264,7 @@ describe("useRowActions declared actions", () => {
       fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     });
     expect(bulk.run).toHaveBeenCalledWith({ ids: [10, 11] });
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
   });
 
   it("toasts Undo on success and preserves selection with error toast on failure or throw", async () => {

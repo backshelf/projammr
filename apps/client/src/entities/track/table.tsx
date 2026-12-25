@@ -637,6 +637,35 @@ export const trackTable = {
       [mutate]
     );
 
+    const onBulkNewCollection = useCallback(
+      async (title: string, trackIds: number[]) => {
+        // The link that follows does the refresh.
+        const created = await mutate(
+          createEntity("collection", { title, projectId }, [])
+        );
+        if (isActionError(created)) {
+          toast.error(`Failed to create collection: ${created.error}`);
+          return { ok: false };
+        }
+        const open = () =>
+          router.push(`/project/${projectId}/collection/${created.id}`);
+        const linked = await mutate(
+          linkTracksToCollection(created.id, trackIds)
+        );
+        if (isActionError(linked)) {
+          toast.error(
+            `Made "${title}", but could not add the tracks: ${linked.error}`,
+            { action: { label: "Open", onClick: open } }
+          );
+          router.refresh();
+          // Trying again would make a second one.
+          return { ok: true };
+        }
+        return { ok: true, open };
+      },
+      [mutate, projectId, router]
+    );
+
     // Full session rows per track, once the track has been expanded. Until the
     // fetch lands, the summaries the listing carries stand in. Keyed off the
     // `tracks` identity: a refetched page starts the caches over, so an
@@ -805,6 +834,7 @@ export const trackTable = {
       defaultSort,
       bulkCollections: collections,
       onBulkAddToCollection,
+      onBulkNewCollection,
       mutationOptions,
       actions,
     };

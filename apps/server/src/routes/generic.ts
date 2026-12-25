@@ -6,6 +6,7 @@ import {
   assertLabelsInProject,
   bulkSetEntityLabels,
   bulkSetEntityLabelsSchema,
+  labelIdsForNames,
   setEntityLabels,
   setEntityLabelsSchema,
 } from "../db/queries/labels.js";
@@ -31,6 +32,12 @@ import { assertInProject } from "../db/queries/authorization.js";
 import { isForeignKeyViolation } from "../db/unique-violation.js";
 import { labelSchema } from "../db/schema/labels.js";
 import { entityModules } from "../entities/index.js";
+import {
+  labelsUndo,
+  labelsUndoSchema,
+  patchUndo,
+  patchUndoSchema,
+} from "../entities/bulk-undo.js";
 import { entityTag } from "../entities/shared.js";
 import type { EntityModule } from "../entities/types.js";
 import {
@@ -60,7 +67,16 @@ import {
 const logger = log("entities");
 
 const labelsSchema = z.array(labelSchema);
-const updatedCountSchema = z.object({ updated: z.number() });
+const UNDO_DESCRIPTION =
+  "The writes to this same route that put the rows back as they were.";
+const bulkPatchedSchema = z.object({
+  updated: z.number(),
+  undo: patchUndoSchema.describe(UNDO_DESCRIPTION),
+});
+const bulkLabelledSchema = z.object({
+  updated: z.number(),
+  undo: labelsUndoSchema.describe(UNDO_DESCRIPTION),
+});
 const movedCountSchema = moveReportSchema.extend({ moved: z.number() });
 const bulkArchiveSchema = bulkDeleteSchema;
 const bulkArchivedSchema = z.object({
@@ -98,7 +114,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       `Apply one patch to many ${one}s. Select rows by \`ids\`, or by ` +
         "`all: true` plus the same filters the paginated list takes. " +
         "`projectId` scopes the write.",
-      { schema: updatedCountSchema, description: `${m.label}s updated` },
+      { schema: bulkPatchedSchema, description: `${m.label}s updated` },
       400,
       404
     ),
@@ -114,11 +130,18 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       const { selection, patch } = c.req.valid("json");
       const projectId = gatedProject(c);
       await m.assertWritable(patch, projectId);
-      return respond(
-        c,
-        updatedCountSchema,
-        await list.bulkUpdate(projectId, selection, patch, c.get("user").id)
+      const undo = await patchUndo(
+        m,
+        await list.selectIds(projectId, selection),
+        patch
       );
+      const { updated } = await list.bulkUpdate(
+        projectId,
+        selection,
+        patch,
+        c.get("user").id
+      );
+      return respond(c, bulkPatchedSchema, { updated, undo });
     }
   );
 
@@ -277,7 +300,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
         `Add or remove labels across many ${one}s. Select rows by \`ids\`, ` +
           "or by `all: true` plus the same filters the paginated list " +
           "takes. Every other label a row carries is left alone.",
-        { schema: updatedCountSchema, description: `${m.label}s updated` },
+        { schema: bulkLabelledSchema, description: `${m.label}s updated` },
         400,
         404
       ),
@@ -291,21 +314,28 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
           .extend(bulkSetEntityLabelsSchema.shape)
       ),
       async (c) => {
-        const { selection, add, remove } = c.req.valid("json");
+        const { selection, remove, names, ...body } = c.req.valid("json");
         const projectId = gatedProject(c);
 
-        const overlap = add.filter((id) => remove.includes(id));
+        const overlap = body.add.filter((id) => remove.includes(id));
         if (overlap.length > 0) {
           throw new HTTPException(400, {
             message: "A label cannot be both added and removed",
           });
         }
-        await assertLabelsInProject(projectId, [...add, ...remove]);
+        await assertLabelsInProject(projectId, [...body.add, ...remove]);
 
         const ids = await list.selectIds(projectId, selection);
         if (ids.length === 0) {
-          return respond(c, updatedCountSchema, { updated: 0 });
+          return respond(c, bulkLabelledSchema, { updated: 0, undo: [] });
         }
+        const add = [
+          ...new Set([
+            ...body.add,
+            ...(await labelIdsForNames(projectId, names)),
+          ]),
+        ];
+        const undo = await labelsUndo(target, ids, { add, remove });
 
         const updated = await bulkSetEntityLabels(
           projectId,
@@ -314,7 +344,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
           { add, remove },
           c.get("user").id
         );
-        return respond(c, updatedCountSchema, { updated });
+        return respond(c, bulkLabelledSchema, { updated, undo });
       }
     );
   }

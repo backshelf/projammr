@@ -4,6 +4,9 @@ import { ENTITIES } from "@/entities";
 import {
   ENTITY_API,
   type BulkPatchOf,
+  type BulkLabelChange,
+  type BulkLabelled,
+  type BulkPatched,
   type BulkSelection,
   type NewOf,
   type PatchOf,
@@ -25,6 +28,7 @@ import { addRelation, removeRelation } from "@/entities/track/api";
 import { fieldWriteBody } from "@/fields/custom-field";
 import { browserApi } from "@/lib/browser-api";
 import { defineMutation, type InvalidationKey } from "@/lib/mutation";
+import { isActionError } from "@workspace/api/lib/action-result";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import type {
   ActionError,
@@ -32,6 +36,8 @@ import type {
   SavedViewKind,
   TableEntityKind,
 } from "@workspace/api/api";
+
+const UNDO_CONCURRENCY = 6;
 
 /** A value a table cell or a page control can write to a field. */
 export type PatchFieldValue = string | number | boolean | null | string[];
@@ -126,10 +132,47 @@ export const bulkPatchEntities = <K extends TableEntityKind>(
           projectId: number,
           selection: BulkSelection,
           patch: BulkPatchOf[K]
-        ) => Promise<{ updated: number } | ActionError>
+        ) => Promise<BulkPatched | ActionError>
       )(browserApi, projectId, selection, patch),
     ["route"]
   );
+
+/**
+ * Runs the writes a bulk change answered with, which put its rows back, and
+ * refreshes once for them all. Rows can go back to many different values, so
+ * a few run at a time.
+ */
+export const undoBulkChange = (
+  kind: TableEntityKind,
+  projectId: number,
+  undo: BulkPatched["undo"] | BulkLabelled["undo"]
+) =>
+  defineMutation(async () => {
+    const api = ENTITY_API[kind] as {
+      bulkPatch: (
+        api: ApiClient,
+        projectId: number,
+        selection: BulkSelection,
+        patch: Record<string, unknown>
+      ) => Promise<BulkPatched | ActionError>;
+      bulkSetLabels: (typeof ENTITY_API)[typeof kind]["bulkSetLabels"];
+    };
+    const waiting = [...undo];
+    let restored = 0;
+    let failed = false;
+    const work = async () => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const { ids, ...change } = next;
+        const result = await ("patch" in change
+          ? api.bulkPatch(browserApi, projectId, { ids }, change.patch)
+          : api.bulkSetLabels(browserApi, projectId, { ids }, change));
+        if (isActionError(result)) failed = true;
+        else restored += ids.length;
+      }
+    };
+    await Promise.all(Array.from({ length: UNDO_CONCURRENCY }, work));
+    return { restored, failed };
+  }, ["route"]);
 
 /** Deletes every row in a bulk selection. */
 export const bulkRemoveEntities = (
@@ -147,7 +190,7 @@ export const bulkSetEntityLabels = (
   kind: TableEntityKind,
   projectId: number,
   selection: BulkSelection,
-  labels: { add: number[]; remove: number[] }
+  labels: BulkLabelChange
 ) =>
   defineMutation(
     () =>

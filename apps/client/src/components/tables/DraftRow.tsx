@@ -271,6 +271,9 @@ function useDraftForm({
 
   const staysOpen = onCreated === undefined;
 
+  const createNextRef = useRef<
+    ((value: CoercedDraft, typed: DraftValues) => void) | null
+  >(null);
   const createNext = useCallback(
     (value: CoercedDraft, typed: DraftValues) => {
       setSavesInFlight((count) => count + 1);
@@ -288,14 +291,13 @@ function useDraftForm({
         toast.error(name ? `"${name}" wasn't created` : "Row wasn't created", {
           action: {
             label: "Try again",
-            onClick: () => createNextRef.current(value, typed),
+            onClick: () => createNextRef.current?.(value, typed),
           },
         });
       });
     },
     [config]
   );
-  const createNextRef = useRef(createNext);
   useEffect(() => {
     createNextRef.current = createNext;
   }, [createNext]);

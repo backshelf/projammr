@@ -51,7 +51,7 @@ describe("bulk actions", () => {
       }),
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ updated: 2 });
+    expect(await res.json()).toMatchObject({ updated: 2 });
 
     const [aRow, bRow, cRow] = await Promise.all(
       [a, b, c].map(async (id) =>
@@ -119,6 +119,119 @@ describe("bulk actions", () => {
 
     const otherRow = await (await request("owner", `/tracks/${other}`)).json();
     expect(otherRow.statusId).not.toBe(move.id);
+  });
+
+  it("answers a bulk patch and a bulk label change with the writes that undo them", async () => {
+    requireProject();
+    const before = await mkStatus("Undo Before");
+    const after = await mkStatus("Undo After");
+    const had = await mkTrack("Undo had");
+    const alsoHad = await mkTrack("Undo also had");
+    const already = await mkTrack("Undo already there");
+    const patch = async (body: Record<string, unknown>, path = "") => {
+      const res = await request("owner", `/tracks/bulk${path}`, {
+        method: "PATCH",
+        body: JSON.stringify({ projectId: suite.projectId, ...body }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    await patch({
+      selection: { ids: [had, alsoHad] },
+      patch: { statusId: before.id, artists: ["Amy"] },
+    });
+    await patch({
+      selection: { ids: [already] },
+      patch: { statusId: after.id },
+    });
+
+    const all = [had, alsoHad, already];
+    const { undo } = await patch({
+      selection: { ids: all },
+      patch: { statusId: after.id },
+    });
+    expect(undo).toEqual([
+      { ids: [had, alsoHad], patch: { statusId: before.id } },
+    ]);
+    for (const { ids, patch: back } of undo) {
+      await patch({ selection: { ids }, patch: back });
+    }
+    const rows = await db
+      .select({ id: tracks.id, statusId: tracks.statusId })
+      .from(tracks)
+      .where(inArray(tracks.id, all))
+      .orderBy(tracks.id);
+    expect(rows.map((row) => row.statusId)).toEqual([
+      before.id,
+      before.id,
+      after.id,
+    ]);
+
+    const label = await (
+      await request("owner", `/projects/${suite.projectId}/labels`, {
+        method: "POST",
+        body: JSON.stringify({ name: "Undo label" }),
+      })
+    ).json();
+    const add = { add: [label.id], remove: [] };
+    await patch({ selection: { ids: [had] }, ...add }, "/labels");
+    const labelled = await patch(
+      { selection: { ids: all }, ...add },
+      "/labels"
+    );
+    expect(labelled.undo).toEqual([
+      { ids: [alsoHad, already], add: [], remove: [label.id] },
+    ]);
+
+    const named = await patch(
+      {
+        selection: { ids: [had, already] },
+        add: [],
+        remove: [],
+        names: ["Undo made here"],
+      },
+      "/labels"
+    );
+    expect(named.updated).toBe(2);
+    const row = await (await request("owner", `/tracks/${had}`)).json();
+    expect(row.labels.map((l: { name: string }) => l.name).sort()).toEqual([
+      "Undo label",
+      "Undo made here",
+    ]);
+  });
+
+  it("puts custom field values back, empty ones included", async () => {
+    requireProject();
+    const field = await (
+      await request("owner", `/projects/${suite.projectId}/fields`, {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "track",
+          name: "Undo mood",
+          type: "text",
+        }),
+      })
+    ).json();
+    const key = `cf_${field.id}`;
+    const set = await mkTrack("Undo field set");
+    const empty = await mkTrack("Undo field empty");
+    const write = async (ids: number[], patch: unknown) =>
+      (
+        await request("owner", "/tracks/bulk", {
+          method: "PATCH",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids },
+            patch,
+          }),
+        })
+      ).json();
+    await write([set], { fields: { [key]: "Dark" } });
+    const { undo } = await write([set, empty], { fields: { [key]: "Bright" } });
+    expect(undo).toEqual([
+      { ids: [set], patch: { fields: { [key]: "Dark" } } },
+      { ids: [empty], patch: { fields: { [key]: null } } },
+    ]);
   });
 
   it("rejects a bulk patch from a viewer and an outsider", async () => {
@@ -205,7 +318,7 @@ describe("bulk labels", () => {
       remove: [],
     });
     expect(addRes.status).toBe(200);
-    expect(await addRes.json()).toEqual({ updated: 2 });
+    expect(await addRes.json()).toMatchObject({ updated: 2 });
     expect(await labelNames(t1)).toEqual(["Bulk Label A", "Bulk Label B"]);
     expect(await labelNames(t2)).toEqual(["Bulk Label A", "Bulk Label B"]);
 
@@ -215,7 +328,7 @@ describe("bulk labels", () => {
       add: [a.id],
       remove: [],
     });
-    expect(await noopRes.json()).toEqual({ updated: 0 });
+    expect(await noopRes.json()).toMatchObject({ updated: 0 });
 
     // Remove by filter leaves non-matching tracks alone.
     await request("owner", `/tracks/${t1}`, {
@@ -227,7 +340,7 @@ describe("bulk labels", () => {
       add: [],
       remove: [b.id],
     });
-    expect(await removeRes.json()).toEqual({ updated: 1 });
+    expect(await removeRes.json()).toMatchObject({ updated: 1 });
     expect(await labelNames(t1)).toEqual(["Bulk Label A"]);
     expect(await labelNames(t2)).toEqual(["Bulk Label A", "Bulk Label B"]);
 
@@ -890,7 +1003,7 @@ describe("archive scope in bulk selections", () => {
         patch: { daw: "logic-pro" },
       }),
     });
-    expect(await byIds.json()).toEqual({ updated: 2 });
+    expect(await byIds.json()).toMatchObject({ updated: 2 });
 
     const selectAll = (filters: Record<string, string> = {}) =>
       ENTITIES.session.list!.selectIds(
@@ -938,7 +1051,7 @@ describe("archive scope in bulk selections", () => {
 
     expect(
       await (await patchPriority({ all: true, q: "BulkArcAll" }, "High")).json()
-    ).toEqual({ updated: 1 });
+    ).toMatchObject({ updated: 1 });
     expect(await priorityOf(live)).toBe(await level("High"));
     expect(await priorityOf(archived)).toBe(await level("None"));
 
@@ -949,12 +1062,12 @@ describe("archive scope in bulk selections", () => {
           "Low"
         )
       ).json()
-    ).toEqual({ updated: 1 });
+    ).toMatchObject({ updated: 1 });
     expect(await priorityOf(archived)).toBe(await level("Low"));
 
     expect(
       await (await patchPriority({ ids: [archived] }, "High")).json()
-    ).toEqual({ updated: 1 });
+    ).toMatchObject({ updated: 1 });
     expect(await priorityOf(archived)).toBe(await level("High"));
   });
 });

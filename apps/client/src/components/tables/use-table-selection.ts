@@ -28,6 +28,7 @@ type BulkBarProps<TData extends RowData, TChild = never> = Pick<
   | "bulkFields"
   | "onBulkPatch"
   | "onBulkAddToCollection"
+  | "onBulkNewCollection"
   | "onBulkSetLabels"
   | "onBulkMove"
   | "onBulkDelete"
@@ -210,6 +211,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   const onBulkAddToCollection = canEdit
     ? bulk?.onBulkAddToCollection
     : undefined;
+  const onBulkNewCollection = canEdit ? bulk?.onBulkNewCollection : undefined;
   const onBulkSetLabels = canEdit ? bulk?.onBulkSetLabels : undefined;
   const onBulkMove = canEdit ? bulk?.onBulkMove : undefined;
   const onBulkDelete = canEdit ? bulk?.onBulkDelete : undefined;
@@ -229,6 +231,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
       bulkFields,
       onBulkPatch,
       onBulkAddToCollection,
+      onBulkNewCollection,
       onBulkSetLabels,
       onBulkMove,
       onBulkDelete,
@@ -245,6 +248,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
       bulkFields,
       onBulkPatch,
       onBulkAddToCollection,
+      onBulkNewCollection,
       onBulkSetLabels,
       onBulkMove,
       onBulkDelete,

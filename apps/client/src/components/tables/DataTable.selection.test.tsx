@@ -114,7 +114,7 @@ describe("DataTable selection", () => {
     expectSelectionEmpty();
   });
 
-  it("calls onBulkPatch with ticked ids and clears selection on success", async () => {
+  it("calls onBulkPatch with ticked ids and keeps them ticked for the next change", async () => {
     const onBulkPatch = okPatch();
     renderGrid(undefined, undefined, {
       enableSelection: true,
@@ -130,7 +130,7 @@ describe("DataTable selection", () => {
       { ids: [DATA[1]!.id] },
       { statusId: 2 }
     );
-    expectSelectionEmpty();
+    expect(barCount("1 row selected")).toBeDefined();
   });
 
   it("keeps the selection when a bulk status change fails", async () => {
@@ -173,7 +173,7 @@ async function confirmAllMatching(count: number) {
 }
 
 describe("DataTable select all matching", () => {
-  it("escalates to all-matching with filters and scopeParams, confirms, and clears on success", async () => {
+  it("escalates to all-matching with filters and scopeParams, confirms, and keeps the selection", async () => {
     setUrl("http://localhost/?q=demo");
     const onBulkPatch = okPatch();
     renderGrid(
@@ -206,7 +206,7 @@ describe("DataTable select all matching", () => {
       { all: true, q: "demo", collection: "3" },
       { statusId: 2 }
     );
-    expectSelectionEmpty();
+    expect(barCount('All 5 rows (Search: "demo")')).toBeDefined();
   });
 
   it("keeps all matching chosen when a bulk status change fails", async () => {

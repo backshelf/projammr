@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { afterEach, describe, expect, it, mock } from "bun:test";
@@ -807,6 +808,7 @@ describe("BoardView", () => {
       </MotionProvider>
     );
     await screen.findByText("Page 1");
+    await waitFor(() => expect(reach).toBeDefined());
     await act(async () => reach?.());
     expect(await screen.findByText("Page 2")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();

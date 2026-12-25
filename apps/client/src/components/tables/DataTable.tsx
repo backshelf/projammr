@@ -238,7 +238,6 @@ export function DataTable<TData extends RowData, TChild = never>(
     setPeekId: view.setPeekId,
     setRenaming: view.setRenaming,
     selectedIds: selection.selectedIds,
-    clearSelection: selection.clearSelection,
     orderedStatuses: selection.orderedStatuses,
     bulkCollections: props.bulkCollections,
     bulkLabels: selection.config.bulkLabels,

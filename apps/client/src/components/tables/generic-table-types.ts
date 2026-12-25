@@ -1,6 +1,6 @@
 import type { PlaybackSubject } from "@/components/music-player/use-playback";
 import type { GroupSummary } from "@/components/tables/group-sections";
-import type { BulkSelection } from "@/entities/api";
+import type { BulkLabelChange, BulkSelection } from "@/entities/api";
 import type { FieldConfig, FieldKindName, FieldValue } from "@/fields/types";
 import type { Icon } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
@@ -39,6 +39,13 @@ export type CellValue = FieldValue;
 export type TableActionResult =
   | { ok: true; message: string; undo?: () => Promise<TableActionResult> }
   | { ok: false; message: string };
+
+/** What a bulk write reports back: how many rows it changed, and the way back. */
+export type BulkWriteResult = {
+  ok: boolean;
+  count?: number;
+  undo?: () => Promise<TableActionResult>;
+};
 
 /** A row and bulk operation a table kind declares for itself. */
 export type TableAction<TData> = {
@@ -285,17 +292,25 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   onBulkPatch?: (
     selection: BulkSelection,
     patch: Record<string, unknown>
-  ) => Promise<{ ok: boolean; count?: number }>;
+  ) => Promise<BulkWriteResult>;
   /** Adds the selected rows (tracks) to a collection. */
   onBulkAddToCollection?: (
     collectionId: number,
     trackIds: number[]
   ) => Promise<{ ok: boolean; count?: number }>;
+  /**
+   * Makes a collection of the selected rows (tracks). `open` goes to it; a
+   * failure says why itself.
+   */
+  onBulkNewCollection?: (
+    title: string,
+    trackIds: number[]
+  ) => Promise<{ ok: boolean; open?: () => void }>;
   /** Adds and removes labels across the selected rows. */
   onBulkSetLabels?: (
     selection: BulkSelection,
-    labels: { add: number[]; remove: number[] }
-  ) => Promise<{ ok: boolean; count?: number }>;
+    labels: BulkLabelChange
+  ) => Promise<BulkWriteResult>;
   /**
    * Moves the selected rows to another project, reporting how many moved and
    * the priority levels that fell back to the destination's default.

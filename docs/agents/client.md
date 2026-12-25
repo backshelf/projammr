@@ -415,8 +415,10 @@ and in the bulk bar as outline buttons just before "Move to project…", disable
 when at least one of the target's loaded rows passes `offered` (for an all-matching bulk selection, any loaded
 row), and `runTableAction(action, selection, noun, undoWindowMs)` runs it on the whole target (`{ ids }` from a
 row menu, `bulkSelection` from the bar), toasts the result, and toasts "Could not {label, lower-cased} {noun}"
-when `run` throws. A multi-row success
-clears the selection. A list page's config (`ENTITY_LISTS`, `modules/entity-list/lists.ts`) is keyed by
+when `run` throws. A bulk change
+leaves the selection as it is, rows that leave the list dropping out by the prune below; only a delete and a move
+clear it. `onBulkPatch`/`onBulkSetLabels` answer a `BulkWriteResult` whose `undo` runs the writes the server sent
+back (`undoBulkChange`, one refresh for them all), shown through `toastActionResult`. A list page's config (`ENTITY_LISTS`, `modules/entity-list/lists.ts`) is keyed by
 kind alone, one page per kind.
 
 The archive commands are `archiveTracks` and `unarchiveTracks` (`entities/track/archive.ts`), each
@@ -1520,8 +1522,10 @@ writes the flip; an optimistic patch spreads the kind's `optimisticPatch` for th
 mode when `serverPage` and a URL source are both given; `filterColumns` + `facets`; grouping (`group-sections.ts`
 `sectionize`/`sectionDrillIn` — feed top-level rows only); typed `subRows: { getRows, cells: Record<parentColumnId,
 (child) => ReactNode>, onExpand? }` (`getRowId` namespaces children as `"5.12"`, so `Number(row.id)` is the entity
-id for top-level rows only); `enableSelection` + `BulkActionsBar` (status, add-to-collection, labels — Add
-label…/Remove label…, each a sub-menu of every project label — priority, move, delete; on a phone the Labels
+id for top-level rows only); `enableSelection` + `BulkActionsBar` (status, add-to-collection — led by
+"New collection from selection…" (`onBulkNewCollection`) — labels — Add label…/Remove label…, each a sub-menu of
+every project label, and "New label…" (`names` on `onBulkSetLabels`), both named in `NameDialog` — priority, set
+field, move, delete; on a phone the Labels
 sub-menus reuse `RowActionSheet.tsx`'s exported `sheetPrimitives` to become an inline disclosure instead of a
 flyout); cell grid keyboard nav + TSV copy/paste
 (`use-cell-clipboard.ts`, `tsv.ts`; paste is strict: `planPaste` runs each pasted cell through its column kind's
@@ -1679,7 +1683,8 @@ of its name. A draft row sends only the fields it shows (visible columns, plus a
 the custom ones as the create body's `fields` bag (`customFieldWrites`). A saved view naming a deleted field
 keeps its `cf_` param; the table has no column or filter for it and the listing ignores it.
 
-Beyond the table, a custom field reaches: the bulk bar's **Set field…** (`SetFieldPopover`: pick a field, type a
+Beyond the table, a custom field reaches: the bulk bar's **Set field…** (`SetFieldPopover`, which also offers the editable
+`BULK_COLUMNS`, artists and release date: pick a field, type a
 value with its kind's `DraftInput`, one `onBulkPatch` of `{fields: {cf_<id>: value}}` for the whole selection);
 the move dialog, which asks `clientPreviewMove` (`POST …/move/preview` or `…/bulk/move/preview`, through
 `ENTITY_API[kind].movePreview` / `.bulkMovePreview`) as soon as a destination is picked and lists the fields
@@ -1698,8 +1703,8 @@ reads values through the field kinds, naming a `cf_<id>` change by its field fro
 How the table's capabilities meet, for anyone cutting into it:
 
 - **Shared slices.** A render-phase check prunes `rowSelection` to the ids the window still holds.
-  `rowSelection` / `selectAllMatching` are written by the checkbox column, `clearSelection` (the bulk bar and row
-  actions) and that prune. Every delete goes through one `useDeleteGate(deleteKind, runDelete)` (the root's
+  `rowSelection` / `selectAllMatching` are written by the checkbox column, `clearSelection` (the bulk bar's ×, a
+  delete, a move) and that prune. Every delete goes through one `useDeleteGate(deleteKind, runDelete)` (the root's
   `deleteKind`: the entity kind for `EntityTable`, `"file"` for `AssetsTable` — a gate with no kind asks if a delete ever reached it), which opens the one
   `ConfirmDeleteDialog` or deletes at once when the feedback policy says that kind does not ask. The context's
   `requestDelete({ selection, label })` has three sources: a row action's delete (which targets the whole

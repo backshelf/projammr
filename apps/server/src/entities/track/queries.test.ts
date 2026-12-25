@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { collections, collectionTracks } from "../../db/schema/collections.js";
+import { collectionTracks } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
 import { sessions, type Session } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";

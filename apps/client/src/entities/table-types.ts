@@ -114,6 +114,7 @@ export type EntityTableParts<Row extends RowData, Child = never> = Pick<
   | "rowAccent"
   | "bulkCollections"
   | "onBulkAddToCollection"
+  | "onBulkNewCollection"
   | "reorder"
   | "actions"
 > & { mutationOptions?: Parameters<typeof useEntityMutations>[2] };

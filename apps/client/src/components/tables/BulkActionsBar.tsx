@@ -7,12 +7,7 @@ import {
 } from "@/components/dock/BottomSheet";
 import type { FieldValue } from "@/fields/types";
 import { Check, X } from "@backshelf/icons";
-import type {
-  CustomField,
-  Label,
-  PriorityLevel,
-  Status,
-} from "@workspace/api/api";
+import type { Label, PriorityLevel, Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -41,6 +36,7 @@ import { SetFieldPopover } from "./SetFieldPopover";
 import type { ActionPrimitives, DeclaredActionItem } from "./RowActions";
 import { StatusOption } from "./RowActions";
 import {
+  type BulkField,
   BulkSetFieldDraftInput,
   BulkSetFieldNote,
   useBulkSetFieldForm,
@@ -56,7 +52,7 @@ function MobileSetFieldSection({
   disabled,
   onApply,
 }: {
-  fields: readonly CustomField[];
+  fields: readonly BulkField[];
   disabled?: boolean;
   onApply: (key: string, value: FieldValue) => void | Promise<void>;
 }) {
@@ -102,10 +98,10 @@ function MobileSetFieldSection({
                 className="flex flex-wrap gap-1.5"
               >
                 {fields.map((candidate) => {
-                  const selected = String(candidate.id) === String(field?.id);
+                  const selected = candidate.key === field?.key;
                   return (
                     <button
-                      key={candidate.id}
+                      key={candidate.key}
                       type="button"
                       role="radio"
                       aria-checked={selected}
@@ -116,7 +112,7 @@ function MobileSetFieldSection({
                           ? "border-ink bg-ink text-paper"
                           : "border-rule bg-paper text-ink-soft hover:text-ink"
                       )}
-                      onClick={() => selectField(String(candidate.id))}
+                      onClick={() => selectField(candidate.key)}
                     >
                       {candidate.name}
                     </button>
@@ -206,6 +202,13 @@ function MobileSetFieldSection({
   );
 }
 
+const DROPDOWN_PRIMITIVES = {
+  Item: DropdownMenuItem,
+  Sub: DropdownMenuSub,
+  SubTrigger: DropdownMenuSubTrigger,
+  SubContent: DropdownMenuSubContent,
+};
+
 /** A label as a menu option: a colour dot beside its name, the same pairing
  *  the labels cell's own picker uses. */
 function LabelOption({ label }: { label: Label }) {
@@ -223,7 +226,7 @@ function LabelOption({ label }: { label: Label }) {
 
 /**
  * The Labels menu's body: "Add label…" and "Remove label…", each a sub-menu
- * listing every project label. The same list either way — a bulk target
+ * listing every project label, then "New label…". The same list either way — a bulk target
  * carries no per-row label state to tick against — so adding and removing
  * are two mirrored lists rather than one with a mixed state.
  *
@@ -233,16 +236,20 @@ function LabelOption({ label }: { label: Label }) {
 function LabelSubmenus({
   labels,
   onPick,
+  onNew,
   primitives,
 }: {
   labels: Label[];
   onPick: (add: number[], remove: number[]) => void;
+  onNew?: () => void;
   primitives: Pick<
     ActionPrimitives,
     "Item" | "Sub" | "SubTrigger" | "SubContent"
   >;
 }) {
   const { Item, Sub, SubTrigger, SubContent } = primitives;
+  const newLabel = onNew && <Item onSelect={onNew}>New label…</Item>;
+  if (labels.length === 0) return newLabel;
   return (
     <>
       <Sub>
@@ -265,6 +272,7 @@ function LabelSubmenus({
           ))}
         </SubContent>
       </Sub>
+      {newLabel}
     </>
   );
 }
@@ -289,7 +297,9 @@ function LabelSubmenus({
  * disclosure inline in the bar rather than a floating flyout, reusing the
  * same primitives the row action sheet turns its own sub-menus into.
  *
- * `statuses` arrives already in pipeline order.
+ * An action leaves the selection as it is, so the next one can follow it; the
+ * caller drops only rows that are gone. `statuses` arrives already in pipeline
+ * order.
  */
 export function BulkActionsBar({
   selectedCount,
@@ -307,7 +317,9 @@ export function BulkActionsBar({
   fields,
   onSetStatus,
   onAddToCollection,
+  onNewCollection,
   onSetLabels,
+  onNewLabel,
   onSetPriority,
   onSetField,
   actions,
@@ -331,10 +343,14 @@ export function BulkActionsBar({
   priorityLevels?: PriorityLevel[];
   onSetStatus?: (statusId: number) => void | Promise<void>;
   onAddToCollection?: (collectionId: number) => void | Promise<void>;
+  /** Asks for the name of a collection to make of the selection. */
+  onNewCollection?: () => void;
   onSetLabels?: (add: number[], remove: number[]) => void | Promise<void>;
+  /** Asks for the name of a label to make and add. */
+  onNewLabel?: () => void;
   onSetPriority?: (priorityId: number) => void | Promise<void>;
-  /** The project's custom fields, offered by "Set field…". */
-  fields?: readonly CustomField[];
+  /** What "Set field…" offers. */
+  fields?: readonly BulkField[];
   onSetField?: (key: string, value: FieldValue) => void | Promise<void>;
   actions?: DeclaredActionItem[];
   onMove?: () => void;
@@ -384,6 +400,12 @@ export function BulkActionsBar({
       setBusy(false);
     }
   };
+
+  const canAddToCollection =
+    (onAddToCollection != null && (collections?.length ?? 0) > 0) ||
+    onNewCollection != null;
+  const canSetLabels =
+    onSetLabels != null && ((labels?.length ?? 0) > 0 || onNewLabel != null);
 
   const plural = `${entityLabel}${selectedCount === 1 ? "" : "s"}`;
   const countLabel = allMatching
@@ -473,7 +495,7 @@ export function BulkActionsBar({
               </Collapsible>
             )}
 
-            {onAddToCollection && collections && collections.length > 0 && (
+            {canAddToCollection && (
               <Collapsible>
                 <CollapsibleTrigger
                   disabled={busy}
@@ -483,43 +505,60 @@ export function BulkActionsBar({
                   <CollapsibleChevron />
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                  {collections.map((c) => (
+                  {onNewCollection && (
                     <button
-                      key={c.id}
                       type="button"
                       className={cn(SHEET_ROW, "pl-8")}
                       disabled={busy}
-                      onClick={() => void run(() => onAddToCollection(c.id))}
+                      onClick={() => {
+                        setSheetOpen(false);
+                        onNewCollection();
+                      }}
                     >
-                      {c.title}
+                      New collection from selection…
                     </button>
-                  ))}
+                  )}
+                  {onAddToCollection &&
+                    collections?.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={cn(SHEET_ROW, "pl-8")}
+                        disabled={busy}
+                        onClick={() => void run(() => onAddToCollection(c.id))}
+                      >
+                        {c.title}
+                      </button>
+                    ))}
                 </CollapsibleContent>
               </Collapsible>
             )}
 
-            {onSetLabels && (
+            {canSetLabels && (
               <Collapsible>
                 <CollapsibleTrigger
-                  disabled={busy || !labels || labels.length === 0}
+                  disabled={busy}
                   className={cn(SHEET_ROW, "justify-between")}
                 >
-                  <span>
-                    {labels && labels.length > 0 ? "Labels" : "No labels yet"}
-                  </span>
-                  {labels && labels.length > 0 && <CollapsibleChevron />}
+                  <span>Labels</span>
+                  <CollapsibleChevron />
                 </CollapsibleTrigger>
-                {labels && labels.length > 0 && (
-                  <CollapsibleContent>
-                    <LabelSubmenus
-                      labels={labels}
-                      onPick={(add, remove) =>
-                        void run(() => onSetLabels(add, remove))
-                      }
-                      primitives={sheetPrimitives}
-                    />
-                  </CollapsibleContent>
-                )}
+                <CollapsibleContent>
+                  <LabelSubmenus
+                    labels={labels ?? []}
+                    onPick={(add, remove) =>
+                      void run(() => onSetLabels(add, remove))
+                    }
+                    onNew={
+                      onNewLabel &&
+                      (() => {
+                        setSheetOpen(false);
+                        onNewLabel();
+                      })
+                    }
+                    primitives={sheetPrimitives}
+                  />
+                </CollapsibleContent>
               </Collapsible>
             )}
 
@@ -646,7 +685,7 @@ export function BulkActionsBar({
             </DropdownMenu>
           )}
 
-          {onAddToCollection && collections && collections.length > 0 && (
+          {canAddToCollection && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" disabled={busy}>
@@ -655,47 +694,43 @@ export function BulkActionsBar({
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="center"
-                className="max-h-72 overflow-y-auto"
+                className="max-h-72 max-w-72 min-w-56 overflow-y-auto"
               >
-                {collections.map((c) => (
-                  <DropdownMenuItem
-                    key={c.id}
-                    onClick={() => void run(() => onAddToCollection(c.id))}
-                  >
-                    {c.title}
+                {onNewCollection && (
+                  <DropdownMenuItem onClick={onNewCollection}>
+                    New collection from selection…
                   </DropdownMenuItem>
-                ))}
+                )}
+                {onAddToCollection &&
+                  collections?.map((c) => (
+                    <DropdownMenuItem
+                      key={c.id}
+                      onClick={() => void run(() => onAddToCollection(c.id))}
+                    >
+                      <span className="truncate">{c.title}</span>
+                    </DropdownMenuItem>
+                  ))}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
 
-          {onSetLabels && (
+          {canSetLabels && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || !labels || labels.length === 0}
-                >
-                  {labels && labels.length > 0 ? "Labels" : "No labels yet"}
+                <Button variant="outline" size="sm" disabled={busy}>
+                  Labels
                 </Button>
               </DropdownMenuTrigger>
-              {labels && labels.length > 0 && (
-                <DropdownMenuContent align="center">
-                  <LabelSubmenus
-                    labels={labels}
-                    onPick={(add, remove) =>
-                      void run(() => onSetLabels(add, remove))
-                    }
-                    primitives={{
-                      Item: DropdownMenuItem,
-                      Sub: DropdownMenuSub,
-                      SubTrigger: DropdownMenuSubTrigger,
-                      SubContent: DropdownMenuSubContent,
-                    }}
-                  />
-                </DropdownMenuContent>
-              )}
+              <DropdownMenuContent align="center">
+                <LabelSubmenus
+                  labels={labels ?? []}
+                  onPick={(add, remove) =>
+                    void run(() => onSetLabels(add, remove))
+                  }
+                  onNew={onNewLabel}
+                  primitives={DROPDOWN_PRIMITIVES}
+                />
+              </DropdownMenuContent>
             </DropdownMenu>
           )}
 
