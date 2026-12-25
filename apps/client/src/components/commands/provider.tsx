@@ -140,6 +140,7 @@ function createRegistryCore(
       countable: command.countable,
       yieldsToCount: command.yieldsToCount,
       allowInInput: command.allowInInput,
+      allowRepeat: command.allowRepeat,
     })),
     overrides,
     onRun: (id, { count }) => {

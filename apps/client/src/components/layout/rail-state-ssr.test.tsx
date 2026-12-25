@@ -1,4 +1,5 @@
 import { ArtProvider } from "@/components/art/ArtProvider";
+import { EntityPageSkeleton } from "@/components/layout/EntityPageSkeleton";
 import { RailStateProvider } from "@/components/layout/RailStateProvider";
 import RightSideBlur from "@/components/layout/RightSideBlur";
 import {
@@ -236,5 +237,71 @@ describe("rail-state SSR and hydration", () => {
     expect(rail.className).toContain("backdrop-blur-[20px]");
     expect(rail.className).toContain("backdrop-saturate-[1.2]");
     expect(rail.className).toContain("bg-glass");
+  });
+
+  it("renders EntityPageSkeleton collapsed on SSR and hydrates with zero React hydration errors", async () => {
+    document.cookie = `${RAIL_COOKIE}=1; path=/; samesite=lax`;
+    resetRailState();
+
+    const tree = (
+      <RailStateProvider initialCollapsed={true}>
+        <EntityPageSkeleton label="Loading project" showCover />
+      </RailStateProvider>
+    );
+
+    const ssrHtml = renderToString(tree);
+    expect(ssrHtml).toContain('data-rail-collapsed="true"');
+    expect(ssrHtml).toContain('data-collapsed="true"');
+    expect(ssrHtml).toContain("hidden stack:block");
+
+    const container = document.createElement("div");
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    const recoverableErrors: unknown[] = [];
+    const originalConsoleError = console.error;
+    const consoleErrors: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args);
+    };
+
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, tree, {
+          onRecoverableError(error) {
+            recoverableErrors.push(error);
+          },
+        });
+      });
+
+      expect(recoverableErrors).toHaveLength(0);
+      expect(consoleErrors).toHaveLength(0);
+
+      const canvas = container.querySelector('[aria-label="Loading project"]');
+      expect(canvas?.getAttribute("data-rail-collapsed")).toBe("true");
+      const aside = container.querySelector("aside");
+      expect(aside?.getAttribute("data-collapsed")).toBe("true");
+      expect(aside?.className).toContain("hidden");
+      expect(aside?.className).toContain("stack:block");
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      console.error = originalConsoleError;
+      container.remove();
+    }
+  });
+
+  it("renders EntityPageSkeleton expanded on SSR when rail_collapsed is false", () => {
+    const html = renderToString(
+      <RailStateProvider initialCollapsed={false}>
+        <EntityPageSkeleton label="Loading page" />
+      </RailStateProvider>
+    );
+
+    expect(html).not.toContain('data-rail-collapsed="true"');
+    expect(html).not.toContain('data-collapsed="true"');
+    expect(html).not.toContain("hidden stack:block");
   });
 });

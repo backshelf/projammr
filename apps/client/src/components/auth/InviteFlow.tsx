@@ -1,8 +1,9 @@
 "use client";
 
 import { acceptInvite } from "@/actions/members";
+import { AppLink } from "@/components/navigation/AppLink";
 import { signOut } from "@/lib/sign-out";
-import { hrefFromParsedRoute } from "@/lib/utils";
+import { hrefFromParsedRoute, PROJECTS_HREF } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent } from "@workspace/ui/components/card";
@@ -141,6 +142,9 @@ export default function InviteFlow({
             >
               {switching ? "Signing out..." : "Sign out and switch account"}
             </Button>
+            <Button asChild variant="ghost" className="w-full phone:min-h-11">
+              <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+            </Button>
             <p className="text-center text-small text-ink-soft">
               You will stay on this invite link and join automatically after
               signing in.
@@ -159,13 +163,18 @@ export default function InviteFlow({
             {acceptError}
           </p>
         )}
-        <Button
-          onClick={handleAccept}
-          disabled={accepting}
-          className="w-full phone:min-h-11"
-        >
-          {accepting ? "Joining..." : "Accept invite"}
-        </Button>
+        <div className="flex flex-col gap-2">
+          <Button
+            onClick={handleAccept}
+            disabled={accepting}
+            className="w-full phone:min-h-11"
+          >
+            {accepting ? "Joining..." : "Accept invite"}
+          </Button>
+          <Button asChild variant="ghost" className="w-full phone:min-h-11">
+            <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

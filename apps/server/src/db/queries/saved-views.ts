@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, or } from "drizzle-orm";
+import { and, asc, eq, getColumns, or } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../index.js";
@@ -65,7 +65,7 @@ export async function getSavedViews(
 ): Promise<SavedViewWithOwner[]> {
   const rows = await db
     .select({
-      ...getTableColumns(savedViews),
+      ...getColumns(savedViews),
       owner: { id: users.id, name: users.name },
     })
     .from(savedViews)

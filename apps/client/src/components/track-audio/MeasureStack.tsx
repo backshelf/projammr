@@ -9,6 +9,7 @@ import { LoudnessStrip } from "@/components/track-audio/LoudnessStrip";
 import { SpectrogramStrip } from "@/components/track-audio/SpectrogramStrip";
 import {
   PlayheadRegistryContext,
+  StripStatusRow,
   stripTimeValueText,
   type PlayheadTarget,
 } from "@/components/track-audio/StripRow";
@@ -19,8 +20,8 @@ import {
   type StripId,
 } from "@/components/track-audio/strip-legend";
 import {
-  useTrackAudioDiff,
-  useTrackAudioMeasure,
+  useTrackAudioDiffStatus,
+  useTrackAudioMeasureStatus,
 } from "@/components/track-audio/measures";
 import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -222,23 +223,25 @@ export function MeasureStack({
     }
   }, live);
 
-  const loudnessCurve = useTrackAudioMeasure<(number | null)[]>(
+  const loudness = useTrackAudioMeasureStatus<(number | null)[]>(
     show("loudness") ? trackAudioId : null,
     "loudnessCurve"
   );
-  const diff = useTrackAudioDiff(
+  const diff = useTrackAudioDiffStatus(
     show("change") ? previousAudioId : null,
     show("change") ? trackAudioId : null
   );
 
-  const showLoudness = show("loudness") && Boolean(loudnessCurve);
+  const showLoudness = show("loudness");
   const showSpectrogram = show("spectrogram") && Boolean(spectrogramKey);
-  const showChange = show("change") && Boolean(diff);
+  const showChange = show("change") && previousAudioId !== null;
   const visibleCount =
     Number(showLoudness) + Number(showSpectrogram) + Number(showChange);
   const singleStrip = visibleCount === 1;
   const headerOwnsSpecExpand = singleStrip && showSpectrogram;
-  const anyStripRequested = availableStrips.some((id) => show(id));
+  const anyStripRequested = visibleCount > 0;
+  const changeLabel =
+    previousVersion != null ? `Change · vs v${previousVersion}` : "Change";
 
   return (
     <PlayheadRegistryContext value={registerPlayhead}>
@@ -315,17 +318,28 @@ export function MeasureStack({
           </p>
         ) : (
           <div className="flex flex-col">
-            {show("loudness") && loudnessCurve && (
-              <LoudnessStrip
-                trackAudioId={trackAudioId}
-                curve={loudnessCurve}
-                durationSeconds={durationSeconds}
-                getSeconds={getSeconds}
-                onSeek={onSeek}
-                hideHeader={singleStrip}
-              />
-            )}
-            {show("spectrogram") && spectrogramKey && (
+            {showLoudness &&
+              (loudness.status === "ready" ? (
+                <LoudnessStrip
+                  trackAudioId={trackAudioId}
+                  curve={loudness.data}
+                  durationSeconds={durationSeconds}
+                  getSeconds={getSeconds}
+                  onSeek={onSeek}
+                  hideHeader={singleStrip}
+                />
+              ) : (
+                <StripStatusRow
+                  label="Loudness"
+                  status={loudness.status === "error" ? "error" : "loading"}
+                  heightClassName="h-16 phone:h-14 coarse:h-14"
+                  loadingMessage="Loading loudness…"
+                  errorMessage={loudness.error}
+                  onRetry={loudness.retry}
+                  hideHeader={singleStrip}
+                />
+              ))}
+            {showSpectrogram && spectrogramKey && (
               <SpectrogramStrip
                 spectrogramKey={spectrogramKey}
                 durationSeconds={durationSeconds}
@@ -336,19 +350,36 @@ export function MeasureStack({
                 hideHeader={headerOwnsSpecExpand}
               />
             )}
-            {show("change") && diff && (
-              <ChangeStrip
-                vsVersion={previousVersion}
-                aligned={diff.aligned}
-                offsetMs={diff.offsetMs}
-                change={diff.change}
-                loudnessDelta={diff.loudnessDelta}
-                summary={diff.summary}
-                durationSeconds={durationSeconds}
-                getSeconds={getSeconds}
-                onSeek={onSeek}
-              />
-            )}
+            {showChange &&
+              (diff.status === "ready" ? (
+                <ChangeStrip
+                  vsVersion={previousVersion}
+                  aligned={diff.data.aligned}
+                  offsetMs={diff.data.offsetMs}
+                  change={diff.data.change}
+                  loudnessDelta={diff.data.loudnessDelta}
+                  summary={diff.data.summary}
+                  durationSeconds={durationSeconds}
+                  getSeconds={getSeconds}
+                  onSeek={onSeek}
+                />
+              ) : (
+                <StripStatusRow
+                  label={changeLabel}
+                  status={
+                    diff.status === "error"
+                      ? "error"
+                      : diff.status === "unavailable"
+                        ? "unavailable"
+                        : "loading"
+                  }
+                  heightClassName="h-9"
+                  loadingMessage="Loading changes…"
+                  unavailableMessage="Comparison unavailable for these versions"
+                  errorMessage={diff.error}
+                  onRetry={diff.status === "error" ? diff.retry : undefined}
+                />
+              ))}
           </div>
         )}
       </div>

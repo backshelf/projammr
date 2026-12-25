@@ -1,4 +1,4 @@
-import { getTableColumns } from "drizzle-orm";
+import { getColumns } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -66,7 +66,7 @@ export const {
   instanceRole: _instanceRole,
   disabledAt: _disabledAt,
   ...publicUserColumns
-} = getTableColumns(users);
+} = getColumns(users);
 
 /** The same set as a relational-query `columns` mask. */
 export const publicUserMask = {

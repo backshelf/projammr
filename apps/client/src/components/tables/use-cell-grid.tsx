@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 
+import { cellEntry } from "./cell-entry";
 import {
   cellInteraction,
   type CellEffect,
@@ -34,15 +35,6 @@ const IDLE_CELL_STATE: CellState = { editing: null };
 /** Attribute selector for one grid cell, as `selectionCellProps` tags it. */
 const cellSelector = (rowKey: string, columnId: string) =>
   `[data-cell="${CSS.escape(rowKey)}::${CSS.escape(columnId)}"]`;
-
-/** How a column's cells are entered, read off its editable-cell config. */
-export function cellEntry(
-  editableCells: Record<string, EditableCellConfig> | undefined,
-  columnId: string
-): EntryMode {
-  const config = editableCells?.[columnId];
-  return config ? fieldKind(config.type).entry : "none";
-}
 
 type CellTarget = {
   field: string;

@@ -5,8 +5,6 @@ import {
   SHEET_ROW,
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
-import { fieldKind } from "@/fields";
-import { customFieldKey, kindForField } from "@/fields/custom-field";
 import type { FieldValue } from "@/fields/types";
 import { Check, X } from "@backshelf/icons";
 import type {
@@ -35,13 +33,18 @@ import { Label as FieldLabel } from "@workspace/ui/components/label";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { FADE, LEAVE, m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { type FormEvent, useId, useState } from "react";
+import { useState } from "react";
 
 import { sheetPrimitives } from "./cards/RowActionSheet";
 import { PriorityBadge } from "./Priority";
 import { SetFieldPopover } from "./SetFieldPopover";
 import type { ActionPrimitives, DeclaredActionItem } from "./RowActions";
 import { StatusOption } from "./RowActions";
+import {
+  BulkSetFieldDraftInput,
+  BulkSetFieldNote,
+  useBulkSetFieldForm,
+} from "./use-bulk-set-field-form";
 
 /**
  * Inline sheet sub-view for "Set field…" on phones. Replaces the desktop
@@ -57,30 +60,22 @@ function MobileSetFieldSection({
   disabled?: boolean;
   onApply: (key: string, value: FieldValue) => void | Promise<void>;
 }) {
-  const [fieldId, setFieldId] = useState<string>(() =>
-    String(fields[0]?.id ?? "")
-  );
-  const [raw, setRaw] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-
-  const field = fields.find((f) => String(f.id) === fieldId) ?? fields[0];
-  const config = field && kindForField(field);
-  const kind = config && fieldKind(config.type);
-  const DraftInput = kind?.DraftInput;
-
-  const apply = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!field || !config || !kind) return;
-    const parsed = kind.parse(raw, config);
-    if (!parsed.ok) {
-      setError(parsed.error);
-      return;
-    }
-    await onApply(customFieldKey(field), parsed.value);
-    setRaw("");
-    setError(null);
-  };
+  const {
+    id,
+    field,
+    config,
+    kind,
+    DraftInput,
+    raw,
+    error,
+    selectField,
+    setValue,
+    apply,
+  } = useBulkSetFieldForm({
+    fields,
+    onApply,
+    onAfterApply: (reset) => reset(),
+  });
 
   return (
     <Collapsible>
@@ -121,11 +116,7 @@ function MobileSetFieldSection({
                           ? "border-ink bg-ink text-paper"
                           : "border-rule bg-paper text-ink-soft hover:text-ink"
                       )}
-                      onClick={() => {
-                        setFieldId(String(candidate.id));
-                        setRaw("");
-                        setError(null);
-                      }}
+                      onClick={() => selectField(String(candidate.id))}
                     >
                       {candidate.name}
                     </button>
@@ -159,10 +150,7 @@ function MobileSetFieldSection({
                       "flex min-h-11 w-full items-center justify-between px-3 text-left text-small text-ink-soft",
                       raw === "" && "text-ink"
                     )}
-                    onClick={() => {
-                      setRaw("");
-                      setError(null);
-                    }}
+                    onClick={() => setValue("")}
                   >
                     <span>Clear value</span>
                     {raw === "" && (
@@ -179,10 +167,7 @@ function MobileSetFieldSection({
                         aria-checked={selected}
                         disabled={disabled}
                         className="flex min-h-11 w-full items-center justify-between px-3 text-left text-small text-ink"
-                        onClick={() => {
-                          setRaw(option.label);
-                          setError(null);
-                        }}
+                        onClick={() => setValue(option.label)}
                       >
                         <span className="truncate">{option.label}</span>
                         {selected && (
@@ -193,37 +178,17 @@ function MobileSetFieldSection({
                   })}
                 </div>
               ) : (
-                <div
-                  className={kind.entry === "toggle" ? undefined : "*:w-full"}
-                >
-                  <DraftInput
-                    key={field.id}
-                    id={`${id}-value`}
-                    raw={raw}
-                    config={config}
-                    onChange={(next) => {
-                      setRaw(next);
-                      setError(null);
-                    }}
-                    invalid={error !== null}
-                    aria-describedby={`${id}-note`}
-                    aria-labelledby={`${id}-value-label`}
-                  />
-                </div>
+                <BulkSetFieldDraftInput
+                  id={id}
+                  field={field}
+                  config={config}
+                  kind={kind}
+                  raw={raw}
+                  error={error}
+                  onChange={setValue}
+                />
               )}
-              <p
-                id={`${id}-note`}
-                role={error ? "alert" : undefined}
-                className={cn(
-                  "text-micro text-pretty",
-                  error ? "text-danger" : "text-ink-soft"
-                )}
-              >
-                {error ??
-                  (kind.entry === "toggle"
-                    ? "Ticked or not, every row takes this state."
-                    : "Leave it empty to clear the field.")}
-              </p>
+              <BulkSetFieldNote id={id} kind={kind} error={error} />
             </div>
           )}
 

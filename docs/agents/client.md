@@ -21,8 +21,10 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   the session, `viewerFormat()`, `cachedEffectiveSettings()` and `cachedBrand()`
                                   together and spreads the settings' `documentAttributes` onto `<html>` and its
                                   `documentProperties` onto `<html>`'s inline `style` (see Settings).
-(app)/layout.tsx                  Signed-in shell. getCachedSession(); signed-out/guest → bare <main>{children}.
-                                  Otherwise CopyTextProvider >
+(app)/layout.tsx                  Signed-in shell. getCachedSession() + cookies() + headers(); wraps both branches in
+                                  ViewportProvider (`resolveViewportTier(headers)` from `Sec-CH-UA-Mobile` with
+                                  `User-Agent` fallback so `useIsMobile` hydrates single-tier without mismatches).
+                                  Signed-out/guest → bare <main>{children}. Otherwise CopyTextProvider >
                                   PoliciesProvider (`cachedPolicies()`) > MusicPlayerProvider
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
@@ -3073,12 +3075,10 @@ client caller passes `link={AppLink}`, since the default is a plain `<a>`). Cont
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
-with no samples) around `components/session/SessionSamples` (`{ session, usage, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
-`defaults` the shell policy's samples-page defaults its links are written against). The page
-starts `getProjectSamples(projectId)` beside the other promises; a failed load leaves `usage` undefined and the rows
-without reach. Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
+with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
+`defaults` the shell policy's samples-page defaults its links are written against). Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
 `@workspace/ui/lib/sample-path`), a `status: "missing"` sample carries the `−` glyph, the struck name and the word
-"missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (`SampleUsage.sessions` less this session;
+"missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (from each sample's embedded `otherSessions`;
 none at 0) links through `samplesPageHref(projectId, { sample, library }, defaults)`, `library` on for a `library`
 sample and off for any other.
 Above the rows, "Live can't find {n} samples" shows when any sample is `missing` and "Collect All and Save in Live

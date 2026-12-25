@@ -52,10 +52,14 @@ import {
   tracks,
 } from "../schema/tracks.js";
 import { ENTITIES } from "../../entities/index.js";
-import { recordActivity } from "./activity.js";
+import { recordActivityDiffs } from "./activity.js";
 import { isMemberAtLeast, notInProject } from "./authorization.js";
 import { fieldType } from "./custom-field-types.js";
 import { getCustomFields } from "./custom-fields.js";
+import {
+  mapConcurrent,
+  OBJECT_READ_CONCURRENCY,
+} from "../../lib/concurrency.js";
 import {
   newStorageKey,
   readStoredBytes,
@@ -76,6 +80,8 @@ import {
   rethrowRelationTypeGone,
 } from "./track-relation-types.js";
 import type { LabelTarget } from "./labels.js";
+
+type DbClient = typeof db | Tx;
 
 /** The rows a move will carry into the target project, by kind. */
 type MoveSet = {
@@ -136,6 +142,52 @@ function notAmong(column: PgColumn, ids: number[]): SQL | undefined {
   return ids.length === 0 ? undefined : notInArray(column, ids);
 }
 
+/** Tracks in `sourceProjectId` held exclusively by `collectionIds`. */
+async function exclusiveCollectionTracks(
+  client: DbClient,
+  sourceProjectId: number,
+  collectionIds: Set<number>
+): Promise<number[]> {
+  if (collectionIds.size === 0) return [];
+  const moving = idArray(collectionIds);
+  const { rows } = await client.execute<{ track_id: number }>(sql`
+    select distinct ct.track_id as track_id
+    from ${collectionTracks} ct
+    where ct.collection_id = any(${moving})
+      and not exists (
+        select 1
+        from ${collectionTracks} other
+        join ${collections} c on c.id = other.collection_id
+        where other.track_id = ct.track_id
+          and c.project_id = ${sourceProjectId}
+          and other.collection_id <> all(${moving})
+      )`);
+  return rows.map((row) => Number(row.track_id));
+}
+
+/**
+ * Resolves the candidate move set without acquiring row locks, used before the
+ * transaction opens to discover shared cover images to pre-stage.
+ */
+async function resolveCandidateMoveSet(
+  sourceProjectId: number,
+  seed: MoveSet
+): Promise<MoveSet> {
+  const set: MoveSet = {
+    tracks: new Set(seed.tracks),
+    sessions: new Set(seed.sessions),
+    collections: new Set(seed.collections),
+  };
+  for (const trackId of await exclusiveCollectionTracks(
+    db,
+    sourceProjectId,
+    set.collections
+  )) {
+    set.tracks.add(trackId);
+  }
+  return set;
+}
+
 /**
  * Closes `seed` under "exclusively owned by": a track's sessions always follow
  * it, and a collection brings the tracks no other collection in the source
@@ -185,20 +237,13 @@ async function closeMoveSet(
       throw notInProject("Collection");
     }
 
-    const moving = idArray(set.collections);
-    const { rows } = await tx.execute<{ track_id: number }>(sql`
-      select distinct ct.track_id as track_id
-      from ${collectionTracks} ct
-      where ct.collection_id = any(${moving})
-        and not exists (
-          select 1
-          from ${collectionTracks} other
-          join ${collections} c on c.id = other.collection_id
-          where other.track_id = ct.track_id
-            and c.project_id = ${sourceProjectId}
-            and other.collection_id <> all(${moving})
-        )`);
-    for (const row of rows) set.tracks.add(Number(row.track_id));
+    for (const trackId of await exclusiveCollectionTracks(
+      tx,
+      sourceProjectId,
+      set.collections
+    )) {
+      set.tracks.add(trackId);
+    }
   }
 
   if (set.tracks.size > 0) {
@@ -904,6 +949,28 @@ type ImageMovePlan = {
   shared: MovedImageRow[];
 };
 
+type StagedImageClone = {
+  key: string;
+  stored: boolean;
+};
+
+/**
+ * Thrown inside `applyMove` when the locked `imagePlan.shared` includes cover
+ * images that were not pre-staged before the transaction opened, so the
+ * transaction rolls back immediately to release locks before staging them.
+ */
+class MissingStagedImagesError extends Error {
+  readonly missing: MovedImageRow[];
+
+  constructor(missing: MovedImageRow[]) {
+    super("Shared cover images missing from pre-staged clones");
+    this.missing = missing;
+  }
+}
+
+/** Maximum out-of-transaction re-staging retries after concurrent cover edits. */
+const MAX_IMAGE_STAGE_RETRIES = 2;
+
 /**
  * Classifies project-scoped cover images referenced by moved tracks or
  * collections into exclusive images (safe to re-scope in place to the target)
@@ -911,20 +978,20 @@ type ImageMovePlan = {
  * moved rows).
  */
 async function planMovedImages(
-  tx: Tx,
+  client: DbClient,
   sourceProjectId: number,
   set: MoveSet
 ): Promise<ImageMovePlan> {
   const movedPaths = new Set<string>();
   if (set.tracks.size > 0) {
-    const rows = await tx
+    const rows = await client
       .select({ image: tracks.image })
       .from(tracks)
       .where(inArray(tracks.id, [...set.tracks]));
     for (const row of rows) if (row.image) movedPaths.add(row.image);
   }
   if (set.collections.size > 0) {
-    const rows = await tx
+    const rows = await client
       .select({ image: collections.image })
       .from(collections)
       .where(inArray(collections.id, [...set.collections]));
@@ -932,7 +999,7 @@ async function planMovedImages(
   }
   if (movedPaths.size === 0) return { exclusive: [], shared: [] };
 
-  const sourceImages = await tx
+  const sourceImages = await client
     .select()
     .from(images)
     .where(
@@ -947,7 +1014,7 @@ async function planMovedImages(
   const candidatePaths = sourceImages.map((img) => img.assetPath);
   const stayingPaths = new Set<string>();
 
-  const [sourceProj] = await tx
+  const [sourceProj] = await client
     .select({ image: projects.image })
     .from(projects)
     .where(eq(projects.id, sourceProjectId));
@@ -955,7 +1022,7 @@ async function planMovedImages(
     stayingPaths.add(sourceProj.image);
   }
 
-  const stayingTracks = await tx
+  const stayingTracks = await client
     .select({ image: tracks.image })
     .from(tracks)
     .where(
@@ -967,7 +1034,7 @@ async function planMovedImages(
     );
   for (const row of stayingTracks) if (row.image) stayingPaths.add(row.image);
 
-  const stayingCollections = await tx
+  const stayingCollections = await client
     .select({ image: collections.image })
     .from(collections)
     .where(
@@ -988,6 +1055,56 @@ async function planMovedImages(
     else exclusive.push(img);
   }
   return { exclusive, shared };
+}
+
+/**
+ * Clones each unstaged shared cover image outside the database transaction
+ * with bounded concurrency. Records every written destination key in
+ * `stagedKeys` for cleanup on rollback or when an image becomes exclusive
+ * before locking; absent source files still receive a generated destination
+ * key without writing bytes or registering cleanup.
+ */
+async function stageSharedImages(
+  shared: readonly MovedImageRow[],
+  staged: Map<string, StagedImageClone>,
+  stagedKeys: string[]
+): Promise<void> {
+  const seen = new Set<string>();
+  const pending: MovedImageRow[] = [];
+  for (const img of shared) {
+    if (staged.has(img.assetPath) || seen.has(img.assetPath)) continue;
+    seen.add(img.assetPath);
+    pending.push(img);
+  }
+  if (pending.length === 0) return;
+
+  let firstError: unknown;
+  let hasError = false;
+
+  await mapConcurrent(pending, OBJECT_READ_CONCURRENCY, async (img) => {
+    if (hasError) return;
+    try {
+      const newKey = newStorageKey(
+        "images",
+        storageExtension(img.name, img.type)
+      );
+      let stored = false;
+      if (await storedFileExists(img.assetPath)) {
+        const bytes = await readStoredBytes(img.assetPath);
+        await storeBytes(newKey, bytes, img.type);
+        stagedKeys.push(newKey);
+        stored = true;
+      }
+      staged.set(img.assetPath, { key: newKey, stored });
+    } catch (error) {
+      if (!hasError) {
+        hasError = true;
+        firstError = error;
+      }
+    }
+  });
+
+  if (hasError) throw firstError;
 }
 
 /** Total bytes that will be added to the target project by this move. */
@@ -1030,17 +1147,20 @@ async function computeMovedBytes(
 }
 
 /**
- * Re-scopes exclusive cover images to `targetProjectId` and clones shared cover
- * images (both stored bytes when present and DB row) so moved entities never
- * reference images owned by another project.
+ * Re-scopes exclusive cover images to `targetProjectId` and binds shared cover
+ * images to their pre-staged clones (DB rows and entity references only — no
+ * storage I/O runs inside the transaction). Returns the set of staged storage
+ * keys committed by this transaction.
  */
 async function rehomeImages(
   tx: Tx,
   targetProjectId: number,
   set: MoveSet,
   imagePlan: ImageMovePlan,
-  clonedKeys: string[]
-): Promise<void> {
+  staged: ReadonlyMap<string, StagedImageClone>
+): Promise<Set<string>> {
+  const committedClonedKeys = new Set<string>();
+
   if (imagePlan.exclusive.length > 0) {
     await tx
       .update(images)
@@ -1053,55 +1173,63 @@ async function rehomeImages(
       );
   }
 
-  for (const img of imagePlan.shared) {
-    const newKey = newStorageKey(
-      "images",
-      storageExtension(img.name, img.type)
-    );
-    if (await storedFileExists(img.assetPath)) {
-      const bytes = await readStoredBytes(img.assetPath);
-      await storeBytes(newKey, bytes, img.type);
-      clonedKeys.push(newKey);
-    }
+  if (imagePlan.shared.length === 0) return committedClonedKeys;
 
-    await tx.insert(images).values({
+  const missing: MovedImageRow[] = [];
+  const clones: { img: MovedImageRow; entry: StagedImageClone }[] = [];
+  for (const img of imagePlan.shared) {
+    const entry = staged.get(img.assetPath);
+    if (!entry) missing.push(img);
+    else clones.push({ img, entry });
+  }
+  if (missing.length > 0) {
+    throw new MissingStagedImagesError(missing);
+  }
+
+  await tx.insert(images).values(
+    clones.map(({ img, entry }) => ({
       name: img.name,
       type: img.type,
       size: img.size,
-      assetPath: newKey,
+      assetPath: entry.key,
       createdByUser: img.createdByUser,
       projectId: targetProjectId,
-      scope: "project",
+      scope: "project" as const,
       variantsReady: false,
       variantBytes: 0,
       accentHue: img.accentHue,
       accentChroma: img.accentChroma,
       accentHex: img.accentHex,
-    });
+    }))
+  );
 
-    if (set.tracks.size > 0) {
-      await tx
-        .update(tracks)
-        .set({ image: newKey })
-        .where(
-          and(
-            inArray(tracks.id, [...set.tracks]),
-            eq(tracks.image, img.assetPath)
-          )
-        );
-    }
-    if (set.collections.size > 0) {
-      await tx
-        .update(collections)
-        .set({ image: newKey })
-        .where(
-          and(
-            inArray(collections.id, [...set.collections]),
-            eq(collections.image, img.assetPath)
-          )
-        );
-    }
+  for (const { entry } of clones) {
+    if (entry.stored) committedClonedKeys.add(entry.key);
   }
+
+  const pairs = sql.join(
+    clones.map(({ img, entry }) => sql`(${img.assetPath}, ${entry.key})`),
+    sql`, `
+  );
+
+  if (set.tracks.size > 0) {
+    await tx.execute(sql`
+      update ${tracks} as t
+      set image = m.new_key
+      from (values ${pairs}) as m(old_key, new_key)
+      where t.id = any(${idArray(set.tracks)})
+        and t.image = m.old_key`);
+  }
+  if (set.collections.size > 0) {
+    await tx.execute(sql`
+      update ${collections} as c
+      set image = m.new_key
+      from (values ${pairs}) as m(old_key, new_key)
+      where c.id = any(${idArray(set.collections)})
+        and c.image = m.old_key`);
+  }
+
+  return committedClonedKeys;
 }
 
 /**
@@ -1173,8 +1301,14 @@ async function applyMove(
   sourceProjectId: number,
   targetProjectId: number,
   seed: MoveSet,
-  clonedKeys: string[]
-): Promise<MoveReport & { set: MoveSet; droppedSpectrogramKeys: string[] }> {
+  staged: ReadonlyMap<string, StagedImageClone>
+): Promise<
+  MoveReport & {
+    set: MoveSet;
+    droppedSpectrogramKeys: string[];
+    committedClonedKeys: Set<string>;
+  }
+> {
   const set = await closeMoveSet(tx, sourceProjectId, seed);
   await assertNoRepoSessions(tx, set);
   const followingAssets = await exclusiveAssets(tx, sourceProjectId, set);
@@ -1193,6 +1327,13 @@ async function applyMove(
   );
   if (movedBytes > 0) {
     await assertStorageAllows([projectScope(targetProjectId)], movedBytes);
+  }
+
+  const missingStaged = imagePlan.shared.filter(
+    (img) => !staged.has(img.assetPath)
+  );
+  if (missingStaged.length > 0) {
+    throw new MissingStagedImagesError(missingStaged);
   }
 
   await dropSplitRelations(tx, [...set.tracks]);
@@ -1226,12 +1367,24 @@ async function applyMove(
     targetProjectId,
     set
   );
-  await rehomeImages(tx, targetProjectId, set, imagePlan, clonedKeys);
+  const committedClonedKeys = await rehomeImages(
+    tx,
+    targetProjectId,
+    set,
+    imagePlan,
+    staged
+  );
   await rehomeComments(tx, targetProjectId, set);
   await unlinkStrandedSessions(tx, set);
   await rehome(tx, targetProjectId, followingAssets, set);
 
-  return { set, droppedSpectrogramKeys, droppedFields, priorityFallbacks };
+  return {
+    set,
+    droppedSpectrogramKeys,
+    committedClonedKeys,
+    droppedFields,
+    priorityFallbacks,
+  };
 }
 
 /** The answer to a move preview. */
@@ -1303,28 +1456,59 @@ export async function moveEntities(
 ): Promise<MoveReport & { ids: number[] }> {
   await assertMovable(kind, ids, sourceProjectId, targetProjectId, actorId);
 
-  const clonedKeys: string[] = [];
+  const seed = seedOf(kind, ids);
+  const staged = new Map<string, StagedImageClone>();
+  const stagedKeys: string[] = [];
   let droppedSpectrogramKeys: string[];
+  let committedClonedKeys: Set<string>;
   let droppedFields: DroppedField[];
   let priorityFallbacks: PriorityFallback[];
+
   try {
-    ({ droppedSpectrogramKeys, droppedFields, priorityFallbacks } =
-      await db.transaction((tx) =>
-        applyMove(
-          tx,
-          sourceProjectId,
-          targetProjectId,
-          seedOf(kind, ids),
-          clonedKeys
-        )
-      ));
+    const candidateSet = await resolveCandidateMoveSet(sourceProjectId, seed);
+    const candidateImages = await planMovedImages(
+      db,
+      sourceProjectId,
+      candidateSet
+    );
+    await stageSharedImages(candidateImages.shared, staged, stagedKeys);
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        ({
+          droppedSpectrogramKeys,
+          committedClonedKeys,
+          droppedFields,
+          priorityFallbacks,
+        } = await db.transaction((tx) =>
+          applyMove(tx, sourceProjectId, targetProjectId, seed, staged)
+        ));
+        break;
+      } catch (error) {
+        if (error instanceof MissingStagedImagesError) {
+          if (attempt >= MAX_IMAGE_STAGE_RETRIES) {
+            throw new HTTPException(409, {
+              message:
+                "Cover images changed concurrently during move; please retry",
+            });
+          }
+          await stageSharedImages(error.missing, staged, stagedKeys);
+          continue;
+        }
+        throw error;
+      }
+    }
   } catch (error) {
-    await removeStoredFiles(clonedKeys);
+    await removeStoredFiles(stagedKeys);
     throw error;
   }
-  // The files go once the rows naming them are committed gone, as every other
-  // stored-file cleanup does.
-  await removeStoredFiles(droppedSpectrogramKeys);
+
+  // Remove dropped spectrograms and any pre-staged clones that were not
+  // committed (for example, images that became exclusive before locking).
+  const unusedStagedKeys = stagedKeys.filter(
+    (key) => !committedClonedKeys.has(key)
+  );
+  await removeStoredFiles([...droppedSpectrogramKeys, ...unusedStagedKeys]);
 
   // Assets and spectrograms changed hands wholesale, so both projects' counters
   // are re-derived rather than each row's bytes being tracked across the move.
@@ -1333,18 +1517,21 @@ export async function moveEntities(
     projectScope(targetProjectId),
   ]);
 
-  for (const id of ids) {
-    const change = {
-      entityType: kind,
-      entityId: id,
-      userId: actorId,
-      action: "updated" as const,
-      before: { projectId: sourceProjectId },
-      after: { projectId: targetProjectId },
-    };
-    await recordActivity({ ...change, projectId: sourceProjectId });
-    await recordActivity({ ...change, projectId: targetProjectId });
-  }
+  await recordActivityDiffs(
+    ids.flatMap((id) => {
+      const change = {
+        entityType: kind,
+        entityId: id,
+        userId: actorId,
+        before: { projectId: sourceProjectId },
+        after: { projectId: targetProjectId },
+      };
+      return [
+        { ...change, projectId: sourceProjectId },
+        { ...change, projectId: targetProjectId },
+      ];
+    })
+  );
 
   return { ids, droppedFields, priorityFallbacks };
 }

@@ -146,7 +146,7 @@ function Rail({
           // `rail` is the hook globals.css keys the status pie fill on, which
           // runs only inside it. The blocks space themselves with the hairline
           // rule that divides them, so the column itself adds no gap.
-          "rail sticky top-0 flex h-[calc(100dvh-var(--menubar,0px))] w-(--rail) flex-col gap-0 overflow-y-auto",
+          "rail sticky top-0 flex h-[calc(100dvh-var(--menubar,0px))] w-(--rail) flex-col gap-0 overflow-y-auto [scrollbar-gutter:stable]",
           "border-l border-glass-edge px-4 py-3 pb-10",
           // Suspend backdrop recompositing while the panel slides so the GPU
           // composites a single opaque surface instead of blurring per frame.
