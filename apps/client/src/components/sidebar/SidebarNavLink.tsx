@@ -47,6 +47,7 @@ export function SidebarNavLink({
     >
       <AppLink
         href={href}
+        prefetch="intent"
         title={title}
         aria-current={active ? "page" : undefined}
       >
@@ -73,6 +74,7 @@ export function SidebarSubNavLink({
     <SidebarMenuSubButton asChild isActive={active} className={className}>
       <AppLink
         href={href}
+        prefetch="intent"
         title={title}
         aria-current={active ? "page" : undefined}
       >

@@ -46,6 +46,7 @@ import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js"
 import { isUniqueViolation } from "../../db/unique-violation.js";
 import {
   type BulkSelection,
+  createConcurrencyLimiter,
   deleteSelected,
   facetCounts,
   type Facets,
@@ -64,6 +65,7 @@ import {
   selectionNumber,
   selectionScope,
   selectionString,
+  settleAll,
   sortTerm,
   statusFilterSql,
   type TableJoin,
@@ -1081,56 +1083,72 @@ export async function getCollectionsPage(
     return idRows.map((r) => r.id);
   };
 
-  // The total and the id page read the same `where` but neither needs the
-  // other's result, so they go out together.
-  const [ids, countRows] = await Promise.all([
-    pageIds(),
-    db.select({ value: count() }).from(collections).where(where),
+  // Facet counts and group summaries depend only on the filter predicates and
+  // group spec, so start them alongside page selection under a bounded
+  // concurrency cap while the row pipeline runs in parallel.
+  const limit = createConcurrencyLimiter();
+  const sideQueries = settleAll([
+    limit(() =>
+      facetCounts(
+        collections.statusId,
+        collections,
+        and(base, qFilter, priorityFilter, fieldFilter)
+      )
+    ),
+    limit(() =>
+      facetCounts(
+        collections.priorityId,
+        collections,
+        and(base, qFilter, statusFilter, fieldFilter)
+      )
+    ),
+    fields.facets(and(base, qFilter, statusFilter, priorityFilter), limit),
+    group
+      ? limit(() => groupSummaries(collections, group, where))
+      : Promise.resolve([]),
   ]);
-  const rowCount = countRows[0]?.value ?? 0;
-  // See `listCollectionSchema`: the sub-rows draw a link, a cover and a
-  // priority badge per track, and nothing on the collection page's own tabs.
-  const hydrated = await hydratePage(ids, (ids) =>
-    db.query.collections.findMany({
-      where: { id: { in: ids } },
-      columns: { notes: false, notesText: false },
-      with: {
-        status: true,
-        priority: { columns: priorityLevelColumns },
-        tracks: {
-          columns: { id: true, title: true, image: true },
-          with: { priority: { columns: priorityLevelColumns } },
+
+  const rowPipeline = (async () => {
+    // The total and the id page read the same `where` but neither needs the
+    // other's result, so they go out together.
+    const [ids, countRows] = await settleAll([
+      pageIds(),
+      db.select({ value: count() }).from(collections).where(where),
+    ]);
+    const rowCount = countRows[0]?.value ?? 0;
+    // See `listCollectionSchema`: the sub-rows draw a link, a cover and a
+    // priority badge per track, and nothing on the collection page's own tabs.
+    const hydrated = await hydratePage(ids, (ids) =>
+      db.query.collections.findMany({
+        where: { id: { in: ids } },
+        columns: { notes: false, notesText: false },
+        with: {
+          status: true,
+          priority: { columns: priorityLevelColumns },
+          tracks: {
+            columns: { id: true, title: true, image: true },
+            with: { priority: { columns: priorityLevelColumns } },
+          },
         },
-      },
-    })
-  );
-  const hydratedIds = hydrated.map((r) => r.id);
-  const [labelsByCollection, fieldValues] = await Promise.all([
-    getEntityLabelsBatch("collection", hydratedIds),
-    valuesFor("collection", hydratedIds),
-  ]);
-  const rows = hydrated.map((row) => ({
-    ...row,
-    labels: labelsByCollection.get(row.id) ?? [],
-    fields: fieldValues.get(row.id) ?? {},
-  }));
+      })
+    );
+    const hydratedIds = hydrated.map((r) => r.id);
+    const [labelsByCollection, fieldValues] = await settleAll([
+      getEntityLabelsBatch("collection", hydratedIds),
+      valuesFor("collection", hydratedIds),
+    ]);
+    const rows = hydrated.map((row) => ({
+      ...row,
+      labels: labelsByCollection.get(row.id) ?? [],
+      fields: fieldValues.get(row.id) ?? {},
+    }));
+    return { rows, rowCount };
+  })();
 
-  const [status, priority, fieldFacets] = await Promise.all([
-    facetCounts(
-      collections.statusId,
-      collections,
-      and(base, qFilter, priorityFilter, fieldFilter)
-    ),
-    facetCounts(
-      collections.priorityId,
-      collections,
-      and(base, qFilter, statusFilter, fieldFilter)
-    ),
-    fields.facets(and(base, qFilter, statusFilter, priorityFilter)),
-  ]);
+  const [{ rows, rowCount }, [status, priority, fieldFacets, groups]] =
+    await settleAll([rowPipeline, sideQueries]);
+
   const facets: Facets = { status, priority, ...fieldFacets };
-
-  const groups = group ? await groupSummaries(collections, group, where) : [];
 
   return { rows, rowCount, page, pageSize, facets, groups };
 }

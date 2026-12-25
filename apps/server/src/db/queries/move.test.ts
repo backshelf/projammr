@@ -20,13 +20,17 @@ import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
 import { statuses } from "../schema/statuses.js";
 import { trackAudios, trackRelations, tracks } from "../schema/tracks.js";
+import { OBJECT_READ_CONCURRENCY } from "../../lib/concurrency.js";
 import {
   newStorageKey,
   readStoredBytes,
   removeStoredFile,
+  setStorageBackend,
+  storageBackend,
   storeBytes,
   storedFileExists,
   storedFilePath,
+  type StorageBackend,
 } from "../../lib/storage.js";
 import { getCollection } from "../../entities/collection/queries.js";
 import { deleteProjectRow } from "../../entities/project/queries.js";
@@ -2365,5 +2369,475 @@ describe("cross-project move invariants (server-db-and-queries-07)", () => {
     expect(linked.map((r) => r.entityId).sort((a, b) => a - b)).toEqual(
       [t1, t2].sort((a, b) => a - b)
     );
+  });
+});
+
+describe("pre-staging shared cover image clones outside the move transaction", () => {
+  function wrapStorageBackend(
+    overrides: Partial<StorageBackend>
+  ): StorageBackend {
+    const base = storageBackend();
+    return {
+      kind: base.kind,
+      exists: (key) => base.exists(key),
+      stat: (key) => base.stat(key),
+      readBytes: (key) => base.readBytes(key),
+      readStream: (key, range) => base.readStream(key, range),
+      putBytes: (key, bytes, ct) => base.putBytes(key, bytes, ct),
+      putFromFile: (key, path, ct) => base.putFromFile(key, path, ct),
+      putObjects: (files) => base.putObjects(files),
+      remove: (key) => base.remove(key),
+      listEntries: () => base.listEntries(),
+      withLocalFile: (key, fn) => base.withLocalFile(key, fn),
+      ...overrides,
+    };
+  }
+
+  function spyTransactions() {
+    const orig = db.transaction.bind(db);
+    let depth = 0;
+    let count = 0;
+    (db as { transaction: typeof db.transaction }).transaction = (async (
+      ...args: Parameters<typeof db.transaction>
+    ) => {
+      count++;
+      depth++;
+      try {
+        return await orig(...args);
+      } finally {
+        depth--;
+      }
+    }) as typeof db.transaction;
+    return {
+      get active() {
+        return depth > 0;
+      },
+      get count() {
+        return count;
+      },
+      restore() {
+        (db as { transaction: typeof db.transaction }).transaction = orig;
+      },
+    };
+  }
+
+  it("executes zero storage calls inside db.transaction and bounds pre-staging concurrency", async () => {
+    const { source, target } = await seedPair();
+    const imageCount = OBJECT_READ_CONCURRENCY + 2;
+    const movingTrackIds: number[] = [];
+    const sourceKeys: string[] = [];
+    const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7, 6]);
+
+    for (let i = 0; i < imageCount; i++) {
+      const key = newStorageKey("images", "jpeg");
+      sourceKeys.push(key);
+      await storeBytes(key, payload, "image/jpeg");
+      await db.insert(images).values({
+        name: `shared-${i}.jpeg`,
+        type: "image/jpeg",
+        size: payload.byteLength,
+        assetPath: key,
+        createdByUser: actorId,
+        projectId: source,
+        scope: "project",
+      });
+      const moving = await seedTrack(source, `Moving ${i}`);
+      const staying = await seedTrack(source, `Staying ${i}`);
+      await db
+        .update(tracks)
+        .set({ image: key })
+        .where(inArray(tracks.id, [moving, staying]));
+      movingTrackIds.push(moving);
+    }
+
+    const txSpy = spyTransactions();
+    const base = storageBackend();
+    let storageCallsInTx = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+    const writtenKeys: string[] = [];
+
+    setStorageBackend(
+      wrapStorageBackend({
+        exists: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (inFlight >= 2) releaseBarrier();
+          await barrier;
+          try {
+            return await base.exists(key);
+          } finally {
+            inFlight--;
+          }
+        },
+        readBytes: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.readBytes(key);
+        },
+        putBytes: async (key, bytes, ct) => {
+          if (txSpy.active) storageCallsInTx++;
+          writtenKeys.push(key);
+          return base.putBytes(key, bytes, ct);
+        },
+      })
+    );
+
+    try {
+      await moveEntities("track", movingTrackIds, source, target, actorId);
+
+      expect(storageCallsInTx).toBe(0);
+      expect(txSpy.count).toBe(1);
+      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBeLessThanOrEqual(OBJECT_READ_CONCURRENCY);
+      expect(writtenKeys).toHaveLength(imageCount);
+
+      const movedRows = await db
+        .select({
+          id: tracks.id,
+          projectId: tracks.projectId,
+          image: tracks.image,
+        })
+        .from(tracks)
+        .where(inArray(tracks.id, movingTrackIds));
+      for (const row of movedRows) {
+        expect(row.projectId).toBe(target);
+        expect(row.image).not.toBeNull();
+        expect(sourceKeys).not.toContain(row.image!);
+        expect(await readStoredBytes(row.image!)).toEqual(payload);
+      }
+    } finally {
+      setStorageBackend(null);
+      txSpy.restore();
+      for (const k of [...sourceKeys, ...writtenKeys]) {
+        await removeStoredFile(k);
+      }
+    }
+  });
+
+  it("removes every pre-staged clone when db.transaction rolls back", async () => {
+    const { source, target } = await seedPair();
+    const moving = await seedTrack(source, "Quota Failing Moving");
+    const staying = await seedTrack(source, "Quota Failing Staying");
+
+    const sharedKey = newStorageKey("images", "jpeg");
+    const sharedBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 3, 2, 1]);
+    await storeBytes(sharedKey, sharedBytes, "image/jpeg");
+
+    await db.insert(images).values({
+      name: "rollback-shared.jpeg",
+      type: "image/jpeg",
+      size: sharedBytes.byteLength,
+      assetPath: sharedKey,
+      createdByUser: actorId,
+      projectId: source,
+      scope: "project",
+    });
+    await db
+      .update(tracks)
+      .set({ image: sharedKey })
+      .where(inArray(tracks.id, [moving, staying]));
+
+    const bigBytes = 2 * 1024 * 1024;
+    const [asset] = await db
+      .insert(assets)
+      .values({
+        name: "too-big.wav",
+        type: "audio/wav",
+        size: bigBytes,
+        assetPath: newStorageKey("assets", "wav"),
+        projectId: source,
+      })
+      .returning({ id: assets.id });
+    await db.insert(trackAudios).values({
+      trackId: moving,
+      assetId: asset!.id,
+      version: 1,
+      isPrimary: true,
+    });
+
+    const base = storageBackend();
+    const stagedKeys: string[] = [];
+    setStorageBackend(
+      wrapStorageBackend({
+        putBytes: async (key, bytes, ct) => {
+          stagedKeys.push(key);
+          return base.putBytes(key, bytes, ct);
+        },
+      })
+    );
+
+    try {
+      await withProjectPolicyForTest(
+        target,
+        { audio: { storageCapGb: 1 / 1024 } },
+        async () => {
+          await expect(
+            moveEntities("track", [moving], source, target, actorId)
+          ).rejects.toMatchObject({ status: 413, code: "storage_limit" });
+        }
+      );
+
+      expect(stagedKeys).toHaveLength(1);
+      expect(await storedFileExists(stagedKeys[0]!)).toBe(false);
+      expect(await storedFileExists(sharedKey)).toBe(true);
+    } finally {
+      setStorageBackend(null);
+      await removeStoredFile(sharedKey);
+      for (const k of stagedKeys) await removeStoredFile(k);
+    }
+  });
+
+  it("removes unused pre-staged clones after commit when an image becomes exclusive before locking", async () => {
+    const { source, target } = await seedPair();
+    const moving = await seedTrack(source, "Becomes Exclusive Moving");
+    const staying = await seedTrack(source, "Becomes Exclusive Staying");
+
+    const sharedKey = newStorageKey("images", "jpeg");
+    const sharedBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7, 7, 7, 7]);
+    await storeBytes(sharedKey, sharedBytes, "image/jpeg");
+
+    const [imgRow] = await db
+      .insert(images)
+      .values({
+        name: "becomes-exclusive.jpeg",
+        type: "image/jpeg",
+        size: sharedBytes.byteLength,
+        assetPath: sharedKey,
+        createdByUser: actorId,
+        projectId: source,
+        scope: "project",
+      })
+      .returning({ id: images.id });
+    await db
+      .update(tracks)
+      .set({ image: sharedKey })
+      .where(inArray(tracks.id, [moving, staying]));
+
+    const txSpy = spyTransactions();
+    const base = storageBackend();
+    let storageCallsInTx = 0;
+    const stagedKeys: string[] = [];
+
+    setStorageBackend(
+      wrapStorageBackend({
+        exists: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.exists(key);
+        },
+        readBytes: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.readBytes(key);
+        },
+        putBytes: async (key, bytes, ct) => {
+          if (txSpy.active) storageCallsInTx++;
+          stagedKeys.push(key);
+          await base.putBytes(key, bytes, ct);
+          // Clear the staying track's reference before the move transaction locks rows.
+          await db
+            .update(tracks)
+            .set({ image: null })
+            .where(eq(tracks.id, staying));
+        },
+      })
+    );
+
+    try {
+      await moveEntities("track", [moving], source, target, actorId);
+
+      expect(storageCallsInTx).toBe(0);
+      expect(stagedKeys).toHaveLength(1);
+      // Unused pre-staged clone was cleaned up after commit.
+      expect(await storedFileExists(stagedKeys[0]!)).toBe(false);
+
+      // Original image was re-scoped in place to target.
+      const [rescoped] = await db
+        .select({ projectId: images.projectId, assetPath: images.assetPath })
+        .from(images)
+        .where(eq(images.id, imgRow!.id));
+      expect(rescoped).toEqual({ projectId: target, assetPath: sharedKey });
+
+      const [movedTrack] = await db
+        .select({ image: tracks.image, projectId: tracks.projectId })
+        .from(tracks)
+        .where(eq(tracks.id, moving));
+      expect(movedTrack).toEqual({ projectId: target, image: sharedKey });
+    } finally {
+      setStorageBackend(null);
+      txSpy.restore();
+      await removeStoredFile(sharedKey);
+      for (const k of stagedKeys) await removeStoredFile(k);
+    }
+  });
+
+  it("stages newly shared cover images outside the transaction and retries cleanly", async () => {
+    const { source, target } = await seedPair();
+    const moving = await seedTrack(source, "Newly Shared Moving");
+    const staying = await seedTrack(source, "Newly Shared Staying");
+
+    const sharedKey = newStorageKey("images", "jpeg");
+    const sharedBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8]);
+    await storeBytes(sharedKey, sharedBytes, "image/jpeg");
+
+    await db.insert(images).values({
+      name: "newly-shared.jpeg",
+      type: "image/jpeg",
+      size: sharedBytes.byteLength,
+      assetPath: sharedKey,
+      createdByUser: actorId,
+      projectId: source,
+      scope: "project",
+    });
+    await db
+      .update(tracks)
+      .set({ image: sharedKey })
+      .where(eq(tracks.id, staying));
+
+    const held = await holdTransaction(async (tx) => {
+      await tx
+        .select({ id: tracks.id })
+        .from(tracks)
+        .where(eq(tracks.id, moving))
+        .for("no key update");
+    });
+
+    const txSpy = spyTransactions();
+    const base = storageBackend();
+    let storageCallsInTx = 0;
+    const stagedKeys: string[] = [];
+
+    setStorageBackend(
+      wrapStorageBackend({
+        exists: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.exists(key);
+        },
+        readBytes: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.readBytes(key);
+        },
+        putBytes: async (key, bytes, ct) => {
+          if (txSpy.active) storageCallsInTx++;
+          stagedKeys.push(key);
+          return base.putBytes(key, bytes, ct);
+        },
+      })
+    );
+
+    try {
+      const movePromise = moveEntities(
+        "track",
+        [moving],
+        source,
+        target,
+        actorId
+      );
+      await held.blocking();
+      // Assign the shared cover image while the move waits on the track lock,
+      // after the move's read-only pre-plan already ran.
+      await held.commit(async (tx) => {
+        await tx
+          .update(tracks)
+          .set({ image: sharedKey })
+          .where(eq(tracks.id, moving));
+      });
+
+      await movePromise;
+
+      expect(storageCallsInTx).toBe(0);
+      expect(txSpy.count).toBe(2);
+      expect(stagedKeys).toHaveLength(1);
+
+      const [movedTrack] = await db
+        .select({ projectId: tracks.projectId, image: tracks.image })
+        .from(tracks)
+        .where(eq(tracks.id, moving));
+      expect(movedTrack).toEqual({
+        projectId: target,
+        image: stagedKeys[0]!,
+      });
+      expect(await readStoredBytes(stagedKeys[0]!)).toEqual(sharedBytes);
+    } finally {
+      await held.commit();
+      setStorageBackend(null);
+      txSpy.restore();
+      await removeStoredFile(sharedKey);
+      for (const k of stagedKeys) await removeStoredFile(k);
+    }
+  });
+
+  it("preserves missing-file behavior when a shared cover image file is absent in storage", async () => {
+    const { source, target } = await seedPair();
+    const moving = await seedTrack(source, "Missing File Moving");
+    const staying = await seedTrack(source, "Missing File Staying");
+
+    const missingKey = newStorageKey("images", "png");
+    await db.insert(images).values({
+      name: "ghost.png",
+      type: "image/png",
+      size: 123,
+      assetPath: missingKey,
+      createdByUser: actorId,
+      projectId: source,
+      scope: "project",
+    });
+    await db
+      .update(tracks)
+      .set({ image: missingKey })
+      .where(inArray(tracks.id, [moving, staying]));
+
+    const txSpy = spyTransactions();
+    const base = storageBackend();
+    let storageCallsInTx = 0;
+    const removedKeys: string[] = [];
+
+    setStorageBackend(
+      wrapStorageBackend({
+        exists: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.exists(key);
+        },
+        readBytes: async (key) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.readBytes(key);
+        },
+        putBytes: async (key, bytes, ct) => {
+          if (txSpy.active) storageCallsInTx++;
+          return base.putBytes(key, bytes, ct);
+        },
+        remove: async (key) => {
+          removedKeys.push(key);
+          return base.remove(key);
+        },
+      })
+    );
+
+    try {
+      await moveEntities("track", [moving], source, target, actorId);
+
+      expect(storageCallsInTx).toBe(0);
+      const [movedTrack] = await db
+        .select({ projectId: tracks.projectId, image: tracks.image })
+        .from(tracks)
+        .where(eq(tracks.id, moving));
+      expect(movedTrack?.projectId).toBe(target);
+      expect(movedTrack?.image).not.toBeNull();
+      expect(movedTrack?.image).not.toBe(missingKey);
+
+      const [clonedImg] = await db
+        .select({ projectId: images.projectId, size: images.size })
+        .from(images)
+        .where(eq(images.assetPath, movedTrack!.image!));
+      expect(clonedImg).toEqual({ projectId: target, size: 123 });
+      expect(await storedFileExists(movedTrack!.image!)).toBe(false);
+      expect(removedKeys).not.toContain(movedTrack!.image!);
+    } finally {
+      setStorageBackend(null);
+      txSpy.restore();
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
+import { ShareBackBar } from "@/components/share/ShareBackBar";
 import { ShareComments } from "@/components/share/ShareComments";
 import { ShareFooter } from "@/components/share/ShareFooter";
 import { ShareMasthead } from "@/components/share/ShareMasthead";
@@ -37,6 +38,7 @@ export default async function SharePage({ params }: Props) {
     getCachedSession(),
     loadSharelink(token),
   ]);
+  const isMember = session.kind === "member";
 
   if (isActionError(sharelink)) {
     // An instance that keeps its share links to accounts answers a signed-out
@@ -44,22 +46,36 @@ export default async function SharePage({ params }: Props) {
     if (sharelink.status === 401) return <SignInPrompt />;
     const kind = shareErrorKind(sharelink);
     if (kind === null) throw new Error(sharelink.error);
-    return <CenteredPageShell {...SHARE_UNAVAILABLE[kind]} />;
+    return (
+      <CenteredPageShell
+        {...SHARE_UNAVAILABLE[kind]}
+        topStrip={isMember ? <ShareBackBar /> : undefined}
+      />
+    );
   }
 
-  return (
+  const room = (
     <ShareRoomProvider
       token={token}
       sharelink={sharelink}
       viewerId={sessionUser(session)?.id ?? null}
     >
-      <ShareStickyTransport />
-      <ShareMasthead />
+      <ShareStickyTransport hasTopBar={isMember} />
+      <ShareMasthead hasTopBar={isMember} />
       <div className={cn(COLUMN, "flex flex-col gap-10 px-(--gutter) py-10")}>
         <ShareTrackList />
         <ShareComments />
         <ShareFooter />
       </div>
     </ShareRoomProvider>
+  );
+
+  if (!isMember) return room;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ShareBackBar />
+      <div className="min-h-0 flex-1">{room}</div>
+    </div>
   );
 }

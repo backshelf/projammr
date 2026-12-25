@@ -30,6 +30,7 @@ export const BOARD_COMMANDS = defineCommands(BOARD_SCOPE, [
     group: "Board",
     keys: ["ArrowDown", "j"],
     countable: true,
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveFocus("down", ctx.count),
   },
   {
@@ -38,6 +39,7 @@ export const BOARD_COMMANDS = defineCommands(BOARD_SCOPE, [
     group: "Board",
     keys: ["ArrowUp", "k"],
     countable: true,
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveFocus("up", ctx.count),
   },
   {
@@ -45,6 +47,7 @@ export const BOARD_COMMANDS = defineCommands(BOARD_SCOPE, [
     label: "Previous column",
     group: "Board",
     keys: ["ArrowLeft", "h"],
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveFocus("left"),
   },
   {
@@ -52,6 +55,7 @@ export const BOARD_COMMANDS = defineCommands(BOARD_SCOPE, [
     label: "Next column",
     group: "Board",
     keys: ["ArrowRight", "l"],
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveFocus("right"),
   },
   {

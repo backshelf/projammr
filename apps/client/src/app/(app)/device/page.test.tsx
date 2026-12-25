@@ -17,15 +17,24 @@ mock.module("@/components/auth/DeviceApproval", () => ({
     <p>approval for {initialCode ?? "no code"}</p>
   ),
 }));
+mock.module("@/components/dock/TopStrip", () => ({
+  TopStrip: ({ back }: { back?: boolean }) => (
+    <div data-testid="top-strip" data-back={String(Boolean(back))} />
+  ),
+  TopStripFallback: () => <div data-testid="top-strip-fallback" />,
+}));
 mock.module("@/components/auth/CenteredPageShell", () => ({
   CenteredPageShell: ({
     title,
+    topStrip,
     children,
   }: {
     title: string;
+    topStrip?: React.ReactNode;
     children: React.ReactNode;
   }) => (
     <section>
+      {topStrip}
       <h1>{title}</h1>
       {children}
     </section>
@@ -54,12 +63,22 @@ describe("/device", () => {
     );
   });
 
-  it("hands a signed-in member's code to the approval", async () => {
+  it("hands a signed-in member's code to the approval with a back TopStrip", async () => {
     session = { kind: "member" };
 
-    const page = await visit({ user_code: "ABCD1234" });
+    const page = (await visit({
+      user_code: "ABCD1234",
+    })) as React.ReactElement<{
+      title: string;
+      topStrip: React.ReactElement<{
+        fallback: React.ReactElement;
+        children: React.ReactElement<{ back?: boolean }>;
+      }>;
+    }>;
 
     expect(JSON.stringify(page)).toContain("ABCD1234");
     expect(JSON.stringify(page)).toContain("Connect dit");
+    expect(page.props.topStrip.props.children.props.back).toBe(true);
+    expect(page.props.topStrip.props.fallback).toBeDefined();
   });
 });

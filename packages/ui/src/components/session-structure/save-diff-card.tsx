@@ -85,6 +85,7 @@ export function SaveDiffCard({
   when,
   actions,
   collapseUnchanged = false,
+  skylineReadout = true,
   // A server render runs once per request, so the wall clock read here is
   // stable for that render; a page rendered ahead of time passes its own.
   // eslint-disable-next-line @eslint-react/purity
@@ -114,6 +115,8 @@ export function SaveDiffCard({
   actions?: ReactNode;
   /** Fold runs of unchanged tracks behind a disclosure, for a card no client filters. */
   collapseUnchanged?: boolean;
+  /** Whether the skyline renders interactive track buttons and the inline readout bar. */
+  skylineReadout?: boolean;
   asOf?: Date;
   format?: Formatters;
   timeZone?: string;
@@ -151,7 +154,9 @@ export function SaveDiffCard({
           </div>
         )}
       </header>
-      {diff.structure && <SetSkyline structure={diff.structure} />}
+      {diff.structure && (
+        <SetSkyline structure={diff.structure} readout={skylineReadout} />
+      )}
       <DiffReadouts readouts={diff.readouts} format={formats} />
       {!diff.first && !diff.changed && !hasDeepChanges && (
         <p className="text-small text-ink-soft">
