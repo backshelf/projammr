@@ -61,7 +61,7 @@ describe("session samples", () => {
       sql.raw(
         await Bun.file(
           new URL(
-            "../migrations/20261225122602_builtin-samples-are-library/migration.sql",
+            "../migrations/20261225124246_builtin-samples-are-library/migration.sql",
             import.meta.url
           )
         ).text()
