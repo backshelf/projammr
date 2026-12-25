@@ -47,6 +47,11 @@ pub fn sign_out(core: Shared) -> Answer {
 }
 
 #[tauri::command(async)]
+pub fn retry_auth(core: Shared) -> Answer {
+    core.inner().retry_auth()
+}
+
+#[tauri::command(async)]
 pub fn adopt(core: Shared, folder: String, project_id: Option<i64>) -> Answer {
     core.inner().adopt(PathBuf::from(folder), project_id)
 }

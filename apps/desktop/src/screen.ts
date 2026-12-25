@@ -20,11 +20,12 @@ export function isRestoring(restore: RestoreState): restore is RunningRestore {
 }
 
 /** Where the person has navigated to; `home` is whatever the app's state says the panel is for. */
-export type Nav = "home" | "repos" | "settings";
+export type Nav = "home" | "repos" | "settings" | "sign-out";
 
 /** The one screen the panel shows, with the part of the snapshot it is about. */
 export type Screen =
   | { kind: "sign-in" }
+  | { kind: "sign-out" }
   | { kind: "machine-name"; refused: string }
   | { kind: "adopt"; offer: AdoptOffer }
   | { kind: "adopting"; adopting: Adopting }
@@ -43,6 +44,7 @@ export type Screen =
  */
 export function screenOf(snapshot: Snapshot, nav: Nav): Screen {
   if (snapshot.auth.state !== "signed-in") return { kind: "sign-in" };
+  if (nav === "sign-out") return { kind: "sign-out" };
   if (snapshot.machine.refused !== null) {
     return { kind: "machine-name", refused: snapshot.machine.refused };
   }

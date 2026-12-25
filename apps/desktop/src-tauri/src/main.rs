@@ -173,6 +173,7 @@ fn main() {
             commands::sign_in,
             commands::cancel_sign_in,
             commands::sign_out,
+            commands::retry_auth,
             commands::adopt,
             commands::decline_folder,
             commands::track_folder,

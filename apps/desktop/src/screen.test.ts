@@ -47,10 +47,22 @@ describe("screen routing", () => {
         merge,
         adoptOffer: offer,
       });
-      for (const nav of ["home", "repos", "settings"] as const) {
+      for (const nav of ["home", "repos", "settings", "sign-out"] as const) {
         expect(screenOf(snap, nav).kind, `${state}/${nav}`).toBe("sign-in");
       }
     }
+
+    expect(
+      screenOf(
+        signedIn({
+          machine: { name: null, refused: "Studio Mac" },
+          pendingRestore,
+          merge,
+          adoptOffer: offer,
+        }),
+        "sign-out"
+      )
+    ).toEqual({ kind: "sign-out" });
 
     expect(
       screenOf(

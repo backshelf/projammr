@@ -7,7 +7,7 @@ use dit_core::remote::{
 };
 use dit_projammr::remote::remove_machine;
 
-use crate::snapshot::{Auth, AuthState};
+use crate::snapshot::{Auth, AuthState, Platform};
 
 /// The line the panel shows for a sign-in that failed. A certificate the computer does not trust is worded for the
 /// person who has to fix it; every other error is dit-core's own line, which is the cli's too.
@@ -65,6 +65,20 @@ pub fn forget_sign_in(
     forget_machine_id(config_path)?;
     tokens.delete(remote.client().instance())?;
     Ok(removal)
+}
+
+/// The answer to `retry_auth` once `Core::reconcile` has re-read the stored sign-in: `Ok(())` when the credential
+/// store opened (whether signed in, revoked, or signed out), or a plain-language line when it is still locked.
+pub fn retry_auth_result(state: AuthState, platform: Platform) -> Result<(), String> {
+    if state != AuthState::KeychainLocked {
+        return Ok(());
+    }
+    let store = match platform {
+        Platform::Macos => "The Keychain",
+        Platform::Windows => "Windows Credential Manager",
+        Platform::Linux => "The system keyring",
+    };
+    Err(format!("{store} is still locked. Unlock it and try again."))
 }
 
 #[cfg(test)]
@@ -264,5 +278,29 @@ mod tests {
 
         assert!(removal.is_none());
         assert!(server.requests().is_empty());
+    }
+
+    #[test]
+    fn retry_auth_returns_plain_language_error_only_when_keychain_stays_locked() {
+        assert_eq!(
+            retry_auth_result(AuthState::KeychainLocked, Platform::Macos),
+            Err("The Keychain is still locked. Unlock it and try again.".to_string())
+        );
+        assert_eq!(
+            retry_auth_result(AuthState::KeychainLocked, Platform::Windows),
+            Err("Windows Credential Manager is still locked. Unlock it and try again.".to_string())
+        );
+        assert_eq!(
+            retry_auth_result(AuthState::KeychainLocked, Platform::Linux),
+            Err("The system keyring is still locked. Unlock it and try again.".to_string())
+        );
+        for state in [
+            AuthState::SignedIn,
+            AuthState::SignedOut,
+            AuthState::Revoked,
+            AuthState::SigningIn,
+        ] {
+            assert_eq!(retry_auth_result(state, Platform::Macos), Ok(()));
+        }
     }
 }

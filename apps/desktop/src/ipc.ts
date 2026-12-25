@@ -638,6 +638,7 @@ export type Commands = {
   sign_in: { args: { host: string | null }; result: void };
   cancel_sign_in: { args: undefined; result: void };
   sign_out: { args: undefined; result: void };
+  retry_auth: { args: undefined; result: void };
   adopt: { args: { folder: string; projectId: number | null }; result: void };
   decline_folder: { args: { folder: string }; result: void };
   /** The menu's "Track a folder…": the adopt offer for a folder chosen with the folder picker, a declined one included. */

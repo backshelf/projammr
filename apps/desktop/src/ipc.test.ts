@@ -192,6 +192,9 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(fixture.adoptOffer.projectsError).toBeNull();
     const _refreshOfferProjects: Commands["refresh_offer_projects"]["args"] =
       undefined;
+    const _retryAuth: Commands["retry_auth"]["args"] = undefined;
+    void _refreshOfferProjects;
+    void _retryAuth;
     const _untrackRepo: Commands["untrack_repo"]["args"] = {
       path: "/Users/me/Music/science Project",
     };
@@ -204,7 +207,6 @@ describe("IPC snapshot contract & artUrl", () => {
       path: "/Users/me/Music/science Project",
       project: "Summer EP",
     };
-    void _refreshOfferProjects;
     void _untrackRepo;
     void _relocateRepo;
     void _listHubProjects;

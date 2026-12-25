@@ -26,7 +26,7 @@ use dit_projammr::daemon::{Hub, Options, ProjammrEvent, Running, start};
 use dit_projammr::remote::Machine;
 use tauri::{AppHandle, Emitter};
 
-use crate::auth::{auth_after, failure_line, forget_sign_in};
+use crate::auth::{auth_after, failure_line, forget_sign_in, retry_auth_result};
 use crate::deep_link::{self, Link, Waiting};
 use crate::paths::Paths;
 use crate::readout::RepoReadout;
@@ -34,7 +34,9 @@ use crate::reducer::{Reducer, ScriptFacts};
 use crate::remote::AppRemote;
 use crate::renders::Announced;
 use crate::restore::Home;
-use crate::snapshot::{Auth, AuthState, LlmSettings, Pending, PendingRestore, Settings, Snapshot};
+use crate::snapshot::{
+    Auth, AuthState, LlmSettings, Pending, PendingRestore, Platform, Settings, Snapshot,
+};
 use crate::state::AppState;
 use crate::{art, cli_install, commit, login_item, media, panel, permissions, shortcut, tray};
 
@@ -1001,6 +1003,13 @@ impl Core {
         }
         self.reconcile();
         Ok(())
+    }
+
+    /// Re-reads the stored sign-in from the OS credential store and re-attaches the hub when unlocked.
+    /// Returns a plain-language error if the credential store is still locked so the panel can show inline feedback.
+    pub fn retry_auth(self: &Arc<Self>) -> Result<(), String> {
+        self.reconcile();
+        retry_auth_result(self.snapshot().auth.state, Platform::current())
     }
 
     /// Detaches the hub from the running daemon and waits for it to be gone, so that no beat registers this machine

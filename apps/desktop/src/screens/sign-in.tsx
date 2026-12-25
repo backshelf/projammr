@@ -41,7 +41,6 @@ export function SignIn({
 }): JSX.Element {
   const hostPlatform = usePlatform();
   const resolvedPlatform = platform ?? hostPlatform;
-  const waiting = auth.state === "signing-in";
 
   return (
     <div className="flex flex-col gap-4">
@@ -50,7 +49,62 @@ export function SignIn({
         lede={ledeOf(auth, resolvedPlatform)}
         signedIn={false}
       />
-      {waiting ? <Waiting auth={auth} /> : <InstanceForm auth={auth} />}
+      {auth.state === "signing-in" ? (
+        <Waiting auth={auth} />
+      ) : auth.state === "keychain-locked" ? (
+        <KeychainLocked auth={auth} platform={resolvedPlatform} />
+      ) : (
+        <InstanceForm auth={auth} />
+      )}
+    </div>
+  );
+}
+
+function KeychainLocked({
+  auth,
+  platform,
+}: {
+  auth: Auth;
+  platform: Platform;
+}): JSX.Element {
+  const [showForm, setShowForm] = useState(false);
+  const focusTarget = useFocusTarget();
+  const { run, pending, error } = useCommand();
+  const credentialStore = platformMeta(platform).credentialStoreInSentence;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-small text-pretty text-ink-soft">
+        Unlock {credentialStore}, then try again to resume syncing without
+        signing in again.
+      </p>
+      <ErrorLine error={error} />
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          size="lg"
+          ref={focusTarget}
+          disabled={pending}
+          onClick={() => void run(() => call("retry_auth"))}
+        >
+          {pending ? "Trying again\u2026" : "Try again"}
+        </Button>
+        <Button
+          type="button"
+          size="lg"
+          variant="ghost"
+          disabled={pending}
+          aria-expanded={showForm}
+          onClick={() => setShowForm((open) => !open)}
+        >
+          Sign in again
+        </Button>
+      </div>
+      {showForm && (
+        <div className="border-t border-rule pt-4">
+          <InstanceForm auth={auth} />
+        </div>
+      )}
     </div>
   );
 }
