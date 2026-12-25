@@ -2794,7 +2794,7 @@ the version the file plays as, when it is one.
 spectrogram image and detected key and BPM land while a backfill still runs; the collection page, while runtime,
 loudness or spectrum is pending, keeps one refresh per drain). The meter's presentational half lives in
 `@workspace/ui` (`docs/agents/packages.md`, "The signature gear"): `@workspace/ui/lib/loudness` `formatSignedDecimal`,
-`formatLufs`, `formatTruePeak` (full "TP ±X.X dB" string), `formatTruePeakValue` (the same figure without the "TP"
+`formatLufs`, `formatTruePeakValue` (the true-peak figure without the "TP"
 unit, for a caller pairing it with `LoudnessUnit`), `loudnessMeasuredLabel(measured, total)` ("x measured" once
 every track with audio is measured, "x of y measured" while pending — `total` counts only tracks with audio, never
 the collection's full track count). `@workspace/ui/components/loudness/ruler-scale` `RulerScale` is the general meter drawing (`min`/`max`, `stops`, an
@@ -2835,7 +2835,6 @@ cover, identity and both meters with captions open, so phones and most laptop wi
 `track/TrackWaveform` is the wave's container: `ActiveWave` when its asset is current (progress written to the
 wave's `--played` by `useProgressFrames` through `playedBars`, lit against each bar's `--i` in `motion.css`;
 click/touch-drag scrub via `useTimelineScrub` with `touch-pan-y`, `WaveHoverGhost`, `WaveMarks`, keyboard seek; the elapsed/remaining clock), else `IdleWave` (also carries `WaveMarks` + `WaveHoverGhost` and seeks & plays immediately via `playAt`). It draws with `@workspace/ui/components/waveform`'s parts (`waveSurface`, `WaveBars`, `WaveStack`, `WaveMarks`) and `@workspace/ui/lib/waveform-bars` (`barCountFor(width)` — `clamp(24, width/4, 160)`, `MAX_BARS` — plus
-`bucketOf(seconds, durationSeconds, count?)`, the bar a moment lands on and the strips' shared geometry,
 `peakCeiling(...series)` and `toBars(peaks, count, scale?)`); the bar count is resize-observed per instance
 (`useWaveBars`), which is the one thing the static `Waveform` in `@workspace/ui` does not do. The caller always
 passes `peaks`, plus optional `comparePeaks` (drawn static behind at 60 % opacity, same bar count) and a shared
