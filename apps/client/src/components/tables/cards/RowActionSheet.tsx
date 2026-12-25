@@ -207,10 +207,18 @@ export function RowActionSheet({
   const inlineRename = Boolean(onRenameSave && target.count === 1);
   // Playback and inline rename are rendered directly by the sheet, so withhold
   // them from `ActionItems` to avoid duplicating Play or launching PeekPanel.
+  // Moving and deleting take the row away, so they are a list of their own
+  // under everything that edits it.
   const actionItemsConfig: RowActionsConfig = {
     ...config,
     playback: undefined,
     onRename: inlineRename ? undefined : config.onRename,
+    onMove: undefined,
+    onDelete: undefined,
+  };
+  const removal: RowActionsConfig = {
+    onMove: config.onMove,
+    onDelete: config.onDelete,
   };
 
   const runOnClose = useCallback(
@@ -484,6 +492,16 @@ export function RowActionSheet({
                   </form>
                 </CollapsibleContent>
               </Collapsible>
+            )}
+            {(removal.onMove || removal.onDelete) && (
+              <>
+                <SheetSeparator />
+                <ActionItems
+                  config={removal}
+                  target={target}
+                  primitives={sheetPrimitives}
+                />
+              </>
             )}
           </RunOnCloseContext>
         </div>
