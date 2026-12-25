@@ -144,7 +144,7 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
 (app)/project/[projectId]/page.tsx
                                   projectRoutes.project.Page({route:{kind:"project"}, searchParams}) — forwards
                                   searchParams, so `?view=board` works on the project root. The page is the today
-                                  page: `TodayReadout` in the masthead, then `NEW`, `UNASSIGNED DAW SETS`
+                                  page: `TodayReadout` in the masthead, then `NEW`, `OPEN FEEDBACK` (`FeedbackSection`), `UNASSIGNED DAW SETS`
                                   (`UnassignedSetsSection`), `GONE QUIET`, `JOBS`, and `DESCRIPTION` ahead of the remaining sections (`components/project-home/`).
 (app)/project/[projectId]/[...route]/page.tsx
                                   CUSTOM ROUTER: parseRoute(segments) → routeModuleFor(kind) → entry.Page({route,
@@ -1294,17 +1294,43 @@ comment and reply as `viewerCan: { amend, resolve }`: `canAmend(backend, comment
 panel, the share page). A root row with `canResolve` gets a `Resolve`/`Reopen` button (the verb carries the state, so no `aria-pressed`) in
 `COMMENT_ACTIONS`; a failed toggle is a `toast.error` and leaves the row as it was. Delete goes through the
 `comment` delete gate: "Delete this comment?" (or "…reply?"), saying the replies go with a root that has them; on
-the share page, with no policies provider, it always asks. `AudioCommentSection` starts a new comment pinned to the
-playhead when the shell policy's `audioCommentPinned` holds and its audio is the one loaded. A resolved thread's author
+the share page, with no policies provider, it always asks. A resolved thread's author
 names go to `text-ink-soft` (replies take it from a `parentResolved` prop) and the root row gains a `<span>` chip
 on `compose-ui.tsx`'s `STAMP_SHAPE`, `Resolved · <resolver or "Unknown"> · <relative time>`. `ActivityFeed` (RSC) owns the read (`getProjectActivity` with `limit` default 15, folding to `null` on error or no rows) and the
-`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`). The rows are `ActivityList.tsx`: create/update/delete/comment/resolve/reopen rows with before→after diffs, hiding `notes`/`description`/timestamps, through the pure row-text helpers `headline`/`detail`. `ActivityList`'s
+`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`: `All` is the song's threads and every version's, from `getCommentsForTrack`, each tagged `Song` or with its `VersionBadge`; following a time there selects and plays the version it is in, and its composer says whether the comment goes "On vN" or "On the song"). The rows are `ActivityList.tsx`: create/update/delete/comment/resolve/reopen rows with before→after diffs, hiding `notes`/`description`/timestamps, through the pure row-text helpers `headline`/`detail`. A comment's time and excerpt link to it through `commentHref`, and a guest reads "Guest <name>". `ActivityList`'s
 `ACTION_VERB` is an exhaustive `Record` over the generated action enum, so a new server action fails the client
 typecheck until it has a verb. A `statusId` or `priorityId` change prints the status or level name from the
 `vocabularies` prop (`ActivityVocabularies`), which both callers read through `activity-vocabularies.ts`
 `loadActivityVocabularies(projectId)` in parallel with the activity; an id the vocabulary no longer has prints as
 the id. Its rows are `Chronology.tsx`'s `Chronology`/`ChronologyEntry` (the hairline list, one event a line, a
 relative `<time>` at the right with the full date in its title), which the settings hub's "Recent changes" shares.
+
+What is typed is a draft (`comment-drafts.ts`, `useCommentDraft(of)`): kept in memory per backend scope and target,
+reply or edit, until it is posted or emptied, so closing a panel, changing version or leaving the page keeps it. A
+composer for a target with a timeline is given `time` (`useComposeTime(assetId, durationMs)`): the moment is caught
+as the composer opens (when the shell policy's `audioCommentPinned` holds and that audio is loaded) and after that
+only the `TimeChip` changes it, by a tap while the audio is loaded and typed as `m:ss` (`lib/timecode.ts`) while it
+is not. `MentionInput` completes `@name` from the backend's `mentionable` (the project's members; share pages have
+none), and `CommentText` marks the mentions the server recorded. `CommentAuthor` tags a comment `fromGuest` and names
+the link it came through; `authorName` is the same in running text. A guest's name is their own choice, so never
+print one without either. `CommentList` rows take `hrefOf` (Copy link), `tagOf` (where the comment is) and
+`linkedId` (the one the address names, brought into view and marked). Pages of other things use
+`TargetCommentList`, which reads `?comment=` or, on a track, `?songComment=`.
+
+**Feedback** (`feedback/`, `modules/project/feedback.tsx`): `FeedbackProvider` (in the `(app)` layout, with a
+`renderId` new on every route refresh) holds the current project's `GET …/feedback/summary` for `useFeedback()`,
+read again on each page, each minute in view, and whenever `notifyInvalidated("feedback")` fires. `UnreadCount` and
+`UnreadMark` draw it in the sidebar, the dock, the project switcher and the title cells of the tables. A comment is
+marked read by being on screen (`use-comment-seen.ts` → `reads.ts` `markCommentsRead`, one request per batch, straight
+to the API so the page being read does not re-render) and keeps its New mark while it is up. The page
+`/project/{id}/feedback` (`feedback` route kind) lists open threads, or with `?show=unread` the reader's unread ones,
+as `FeedbackThreads`: grouped by what they are about, each linked through `lib/comment-href.ts` `commentHref` to its
+version, its moment and its first unread comment, and resolved in place.
+
+**Links to a moment**: `versionHref` and `commentHref` (`lib/comment-href.ts`) are the only builders of
+`?version=N&t=S&comment=ID`. On the track page `useLinkedMoment` cues the player at `t` without playing, once per
+address. `WaveformMenu` (right click, long press, or the menu key at the playhead) offers "Comment at 1:16" and "Copy
+link to 1:16" over any surface carrying `WAVE_SURFACE`.
 
 **Tables** — TanStack Table **v9** (`useTable({features…}, s => s)`, `createColumnHelper`, `<table.FlexRender/>`,
 `cellSelectionFeature`); config in `packages/ui/src/lib/table-config.ts`, bound once in
@@ -2161,7 +2187,7 @@ change), with two reads of their own through `hooks/use-debounced-read.ts` `useD
 (`GET /api/notes/search`, the whole text of the caller's notes, whose matching line replaces the preview) and
 `searchOtherProjects` (`GET /api/me/search`, titles in the caller's other projects). Rows mark the searched words with
 `search/Highlight.tsx` (`<Searched query>` over `<Highlight>` text, plain where nothing is searched). A result with `archived` (the server ranks those last) shows `ArchivedFlag` after its title.
-`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label, `` `${group} ${label}` `` and `palette.keywords`) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
+`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label, `` `${group} ${label}` `` and `palette.keywords`) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and `comment` through `commentHref`), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
 `theme`, `volume`, `speed`, `pitch`, `seek`, `set` (a field on the page entity or one of its project's custom
 fields), `new track `, `new session `, `filter` (in a project), `status`/`priority`/`label`/`unlabel` on track
 pages; `priority` lists the current project's levels (`getPriorityLevels`) whose name holds the remainder, in
@@ -2188,7 +2214,7 @@ stamps a list of `CommandSpec`s with that scope's name (and `alsoIn`'s scope nam
 Go to, New, Help, Table, Notebook, Lab, Track) is the heading a command sits under in the palette, the shortcuts
 overlay and the web guide's keyboard shortcuts. One file per area declares its commands with these:
 
-- `navigation.ts` (`NAVIGATION_COMMANDS`) — the `g`/`n` chords, including `g a` archived tracks, `g l` samples and
+- `navigation.ts` (`NAVIGATION_COMMANDS`) — the `g`/`n` chords, including `g f` feedback, `g a` archived tracks, `g l` samples and
   `g u` plugins, and the palette's "Go to"/"New" destinations. The ones without a key (all projects, new project,
   project settings, members, statuses, labels, Connect dit, profile) are palette only.
 - `palette.ts` (`PALETTE_COMMANDS`) — `command-palette` `mod+k`, `search` `/`, and `keyboard-shortcuts` `?`, off on
@@ -2222,8 +2248,8 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   registered under an `EntityKeyName` (`rename`, `comment`, `upload`, `delete`, on `r c a mod+Backspace`); each
   command is present only while its control has a handler registered, and `run` calls it. `InlineTitleEditor`
   registers `rename` (the viewer can edit and is not already editing), `AudioCommentPanel` registers `comment`
-  while an audio version is selected (opens its comments popover with the audio's composer focused through the
-  popup's `initialFocus`, or focuses the composer when the popover is already open), `TrackAudioSection` registers
+  while an audio version is selected (`compose()`, which opens its comments popover on the composer, or focuses the
+  composer when the popover is already open), `TrackAudioSection` registers
   `upload` (opens the manage dialog) and `LifecycleRailActions` registers `delete` (`deletion.request()`, so the delete
   gate's confirm applies). `commands/entity-surface.tsx`'s `EntitySurfaceProvider` is the one push, rendered by
   `modules/track/page.tsx` around the page with the hrefs the server page computed from `runningOrder` (null at the
@@ -2392,7 +2418,7 @@ take its project from a server prop. The layout passes `shell={{ id }}`, a new o
 the cookie's answer (cleared by leaving or deleting a project) replaces the one held.
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
+`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`, and `Feedback` with the unread count; the switcher counts `unreadComments` beside each project) and renders
 `AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
@@ -2583,7 +2609,9 @@ hundredths, `reason`, `source: "original"|"copy"`, `pinned`; `useLab()` for the 
 settings alone, steady while the Lab prepares). `PlayerActions`: `playNow(items, start?)`,
 `playAt(item, position)`, `enqueue`, `playNext`, `next`, `prev`, `seek`, `jump`, `remove`, `move`, `clear`,
 `play`, `pause`, `togglePlay`, `retry()` (a no-op without a `loadError`; otherwise drops `loadedSrc` so
-`loadCurrent` reloads the same source, and plays it from the start), `toggleShuffle`, `cycleRepeat`, `setVolume`, `toggleMute`, the Lab's `setLabMode`,
+`loadCurrent` reloads the same source, and plays it from the start), `cue(item, position)` (paused at a moment: it
+waits for the kept queue to be restored, puts the item in it rather than replacing it, and does nothing while
+something else is playing), `toggleShuffle`, `cycleRepeat`, `setVolume`, `toggleMute`, the Lab's `setLabMode`,
 `setSpeed`, `setPitch`, `setEqBand(i, patch)`, `setEqOn`, `setEqCurve(gains|null)` (engine only, not persisted),
 `setComp`, `setReverb`, `setAudition`, `pinLab`, `resetLab`, `bounce()` (renders, encodes and downloads the
 current source locally as a 24-bit FLAC, reporting through the snapshot's `bounce: BounceState | null` — kept as
@@ -2864,14 +2892,14 @@ re-exports the registry's own lookup) and the `open-lab` action; hotkeys `l`, `h
 **Track audio and loudness** (`track-audio/`, `loudness/`): `GET /api/tracks/{id}` returns `audios` +
 `primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `selected`,
 `setSelectedAudioId`, `comments`, `reloadComments`, `commentMarks`, `registerScrollTarget`, `scrollToComment`,
-`commentsOpen`. `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
+`commentsOpen`, `linkedCommentId` (`?comment=`), `compose(positionMs?)` (opens the panel on its composer, at a time when given). `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
 version's `analysisVersion` is null or behind `@workspace/dsp/version`'s `ANALYSIS_VERSION`, not just `lufs ==
 null` — a version already carrying loudness can still be due a newer analysis); switching versions while playing → `playAt(swapVersion(…), store.getProgress())`.
 `TrackAudioDropdown` (also `NowPlaying` and `AudioCompareControls`) is a `DropdownMenu` under a pointer and a
 `BottomSheet` titled "Versions" below the phone breakpoint (`useIsMobile`), where
 the star is an `IconButton size="touch"` beside the row, and choosing a version closes the sheet. Both shells share
 `track-audio/version-rows.ts` (`versionRowLine` "−16.3 LUFS · 14 Sept 2026", `byNewest`, `primaryStarLabel`) and the
-`VersionRowBody` in the component; the selected row carries `aria-current`. Each row gives the badge and filename a line to themselves, then loudness, date (with the time for a version under a week old) and the set it was bounced from (`fromSetLabel`: "from Coast Road.als, 'added strings'"), then the version's label and note. "Upload new version…" comes first and "Manage versions…" last, where the caller passes `onUpload`/`onManage`; the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
+`VersionRowBody` in the component; the selected row carries `aria-current`. Each row gives the badge and filename a line to themselves, then loudness, date (with the time for a version under a week old) and the set it was bounced from (`fromSetLabel`: "from Coast Road.als, 'added strings'"), then the version's label and note; a version with open threads says "N open" (`openComments`). "Upload new version…" comes first and "Manage versions…" last, where the caller passes `onUpload`/`onManage`; the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
 `AudioCompareControls` (meta row): idle, a "Compare" `TrackAudioDropdown` of the other versions →
 `startCompare(toPlayable(other))` + `play()`; while `useCompare()`'s A side is the selected version, a visually
 hidden `role="status"` line per phase, then `ComparePhase` (a `Meter` and "Preparing comparison · v4 62%", or the
@@ -3191,7 +3219,7 @@ The ruler sits under the head (`HistoryRuler`, a client wrapper: click scrolls t
 click + shift-click writes `?from=&to=`; Esc clears them; the rest of the query stays; `asOf` fixed at mount). The session page's HISTORY section renders the first six rows of the same log (checkpoints folded) with "All n
 commits" when the set has commits, and the first six saves as the same save rows (`SessionSaveLog`) when it has none.
 
-**A set's comments** show on its page (`CommentSection`) and in the Studio drawer's Overview (`comments/SetComments.tsx`, which reads the thread itself). `?setComment=<id>` (`lib/set-comment.ts`) names the one to bring into view; the session page passes it on when it redirects a linked set to the drawer.
+**A set's comments** show on its page (`CommentSection`) and in the Studio drawer's Overview (`comments/SetComments.tsx`, which reads the thread itself). `?setComment=<id>` (`lib/set-comment.ts`) names the one to bring into view; the session page passes it on when it redirects a linked set to the drawer. `lib/comment-href.ts` `commentHref` builds it.
 
 **Session page and Studio drawer deep diffs / branch state** (`modules/session/`, `components/session/`, `components/track/TrackStudioDrawer.tsx`): the diff lives in `@workspace/session-diff` and its drawing in `@workspace/ui`, so the marketing site
 renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `diffStructure`,
@@ -3250,11 +3278,11 @@ save through `@workspace/ui/lib/day-label` `lastSaveLabel(since)` (`today`/`yest
 
 **Project home** (`project-home/`, mounted by `modules/project/page.tsx`): `TodayReadout.tsx` (client; the
 `WeekStrip` above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for renders, saves
-and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` +
+and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers, links the reader's unread comments (`unreadClause`) to the feedback page, and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` +
 `week-strip.ts` (`weekStripCaption`; the trailing seven days as a strip, fetched in the viewer's zone), `NewSection.tsx` (async RSC: collapses repeated renders for the same track via `render-groups.ts` `groupTodayRenders` into one `RenderRow` carrying the newest playable and version range label, then hands the saves through `saveEntries` into
 `NewSaves.tsx`, a client leaf that folds raw DAW saves behind a `"N DAW saves across M sets"` collapsible wrapping `SaveTimeline` in `useFormat()`'s zone against the server
 render's own clock (`asOf`), so the server's HTML and hydration group the same days),
-`UnassignedSetsSection.tsx` + `UnassignedSetsList.tsx` + `unassigned-helpers.ts` (editor-only inbox above `Gone quiet`: suggests existing track matches via `suggestTrackMatch` + `"Match"` chip for `Link to track`, offers `+ New track` prefilled with `cleanSetTitle` + `Open`/`Undo`, and `Ignore` writing `inboxDismissedAt` + `Undo`),
+`FeedbackSection.tsx` (async RSC: the latest open threads as `FeedbackThreads`, with a link to the feedback page), `UnassignedSetsSection.tsx` + `UnassignedSetsList.tsx` + `unassigned-helpers.ts` (editor-only inbox above `Gone quiet`: suggests existing track matches via `suggestTrackMatch` + `"Match"` chip for `Link to track`, offers `+ New track` prefilled with `cleanSetTitle` + `Open`/`Undo`, and `Ignore` writing `inboxDismissedAt` + `Undo`),
 `RenderRow.tsx` (one playable render row) + `playable.ts` (`renderToPlayable`, the player's track for exactly
 the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 (async RSC: the quiet tracks, oldest first, with a trailing link to the sorted track list) + `quiet-copy.ts`
