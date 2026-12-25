@@ -7,8 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-12-25
-
 ### Added
 
 - dit for Windows and Linux beside macOS, as a system tray app with its own installers and updates.
@@ -66,7 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   text typed in the meantime.
 - Pressing Sign in, or any other submit button, before a page has finished starting up no longer reloads it with what you
   typed in the address, your password included. What you typed is kept.
-- A file chosen while a page is still starting up is uploaded rather than ignored.
+- A file chosen while a page is still starting up, or just as part of it is animating in, is uploaded rather than
+  ignored.
 - A project you cannot open no longer fills the sidebar with loading errors.
 - Two people editing a note no longer lose text: a conflict keeps both and asks which to use.
 
