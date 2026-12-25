@@ -270,15 +270,17 @@ export function TrackAudioDialog({
                       <VersionBadge
                         version={candidate.trackAudio?.version ?? null}
                       />
-                      <span
-                        className="min-w-0 flex-1 truncate text-body"
-                        title={candidate.name}
-                      >
-                        {candidate.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-small text-ink-soft tabular-nums">
-                        {format.bytes(candidate.size)} ·{" "}
-                        {format.date(audioDate(candidate))}
+                      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                        <span
+                          className="min-w-0 truncate text-body sm:flex-1"
+                          title={candidate.name}
+                        >
+                          {candidate.name}
+                        </span>
+                        <span className="max-w-full truncate font-mono text-small text-ink-soft tabular-nums sm:max-w-none sm:shrink-0">
+                          {format.bytes(candidate.size)} ·{" "}
+                          {format.date(audioDate(candidate))}
+                        </span>
                       </span>
                     </button>
                     <Button

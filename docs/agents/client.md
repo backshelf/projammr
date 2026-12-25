@@ -1439,9 +1439,9 @@ The parts, each in `tables/parts/`:
   `use-row-cursor.ts`'s `open` move (Enter) already takes. Read once in `DataTable.tsx`, not per row; a table with
   no `peek` is unaffected either way.
 
-  **`GridSections` is virtualised** (`@tanstack/react-virtual`): it flattens
+  **`GridSections` is virtualised** (`@tanstack/react-virtual` via `parts/use-virtualized-table-rows.ts`): it flattens
   grouped mode's sections (a header, then its own rows, each one item) or the ungrouped page's rows into one list
-  and indexes it with `useVirtualizer`, scrolling the element `useCanvasRoot()` publishes (never `window`). The
+  and passes them to `useVirtualizedTableRows`, scrolling the element `useCanvasRoot()` publishes (never `window`). The
   grid is a real `table-fixed` table with sticky cells and `colSpan` group headers, so TanStack's usual absolute
   row positioning is out: the window's items render as ordinary `<tr>`s in document flow, with one `aria-hidden`
   spacer `<tr>` above and below holding the skipped items' combined height (rendered only when that height is
@@ -1919,10 +1919,10 @@ id does not compile: tracks `["collections","bpm"]`, collections `["releaseDate"
 `["daw","track"]`. A collection's track count and a session's DAW are also the card subtitle, so the meta line
 repeats them.
 
-**`RowCardList` is virtualised**, an absolute-positioned layout (`useVirtualizer`) rather than
+**`RowCardList` is virtualised** (sharing `parts/use-virtualized-table-rows.ts` with `GridSections`), an absolute-positioned layout rather than
 `GridSections`'s padded-spacer table rows — a list of divs has no row to pad instead. It flattens each
 section's heading (only where it has a label — the ungrouped list's one section has none) and its own cards
-into one list, indexes it with `useVirtualizer` off `useCanvasRoot()`'s element, and mounts only the window's
+into one list, passes them to `useVirtualizedTableRows` off `useCanvasRoot()`'s element, and mounts only the window's
 items, each `translateY`-positioned and carrying the virtualiser's `measureElement` as its `ref` (a card's
 height varies with its meta line and whether it is expanded). `useCanvasRoot()` returning `undefined` (a test,
 or a list with no scroll root) falls back to the original unwindowed markup, per-section `role="list"` and
@@ -2794,7 +2794,7 @@ the version the file plays as, when it is one.
 spectrogram image and detected key and BPM land while a backfill still runs; the collection page, while runtime,
 loudness or spectrum is pending, keeps one refresh per drain). The meter's presentational half lives in
 `@workspace/ui` (`docs/agents/packages.md`, "The signature gear"): `@workspace/ui/lib/loudness` `formatSignedDecimal`,
-`formatLufs`, `formatTruePeak` (full "TP ±X.X dB" string), `formatTruePeakValue` (the same figure without the "TP"
+`formatLufs`, `formatTruePeakValue` (the true-peak figure without the "TP"
 unit, for a caller pairing it with `LoudnessUnit`), `loudnessMeasuredLabel(measured, total)` ("x measured" once
 every track with audio is measured, "x of y measured" while pending — `total` counts only tracks with audio, never
 the collection's full track count). `@workspace/ui/components/loudness/ruler-scale` `RulerScale` is the general meter drawing (`min`/`max`, `stops`, an
@@ -2835,7 +2835,6 @@ cover, identity and both meters with captions open, so phones and most laptop wi
 `track/TrackWaveform` is the wave's container: `ActiveWave` when its asset is current (progress written to the
 wave's `--played` by `useProgressFrames` through `playedBars`, lit against each bar's `--i` in `motion.css`;
 click/touch-drag scrub via `useTimelineScrub` with `touch-pan-y`, `WaveHoverGhost`, `WaveMarks`, keyboard seek; the elapsed/remaining clock), else `IdleWave` (also carries `WaveMarks` + `WaveHoverGhost` and seeks & plays immediately via `playAt`). It draws with `@workspace/ui/components/waveform`'s parts (`waveSurface`, `WaveBars`, `WaveStack`, `WaveMarks`) and `@workspace/ui/lib/waveform-bars` (`barCountFor(width)` — `clamp(24, width/4, 160)`, `MAX_BARS` — plus
-`bucketOf(seconds, durationSeconds, count?)`, the bar a moment lands on and the strips' shared geometry,
 `peakCeiling(...series)` and `toBars(peaks, count, scale?)`); the bar count is resize-observed per instance
 (`useWaveBars`), which is the one thing the static `Waveform` in `@workspace/ui` does not do. The caller always
 passes `peaks`, plus optional `comparePeaks` (drawn static behind at 60 % opacity, same bar count) and a shared

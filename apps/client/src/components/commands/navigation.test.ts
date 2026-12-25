@@ -29,6 +29,7 @@ describe("NAVIGATION_COMMANDS", () => {
       ["go-to-archived-tracks", "/project/7/track/archived"],
       ["go-to-samples", "/project/7/samples"],
       ["go-to-plugins", "/project/7/plugins"],
+      ["go-to-repositories", "/project/7/repos"],
       ["new-track", "/project/7/track/new"],
       ["new-collection", "/project/7/collection/new"],
       ["new-session", "/project/7/session/new"],
@@ -61,6 +62,7 @@ describe("NAVIGATION_COMMANDS", () => {
       expect(command(id).when!(viewer)).toBe(false);
     }
     expect(command("go-to-tracks").when!(viewer)).toBe(true);
+    expect(command("go-to-repositories").when!(viewer)).toBe(true);
   });
 
   it("keeps settings, notebook, and new-note available outside a project", () => {

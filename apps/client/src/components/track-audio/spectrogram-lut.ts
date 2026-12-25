@@ -96,29 +96,6 @@ function packRgba(r: number, g: number, b: number, a: number): number {
   );
 }
 
-/**
- * Unpacks an entry from the 256-entry LUT into `[r, g, b, a]` bytes,
- * endianness-independently.
- */
-export function unpackLutEntry(
-  packed: number
-): [number, number, number, number] {
-  if (IS_LITTLE_ENDIAN) {
-    return [
-      packed & 0xff,
-      (packed >>> 8) & 0xff,
-      (packed >>> 16) & 0xff,
-      (packed >>> 24) & 0xff,
-    ];
-  }
-  return [
-    (packed >>> 24) & 0xff,
-    (packed >>> 16) & 0xff,
-    (packed >>> 8) & 0xff,
-    packed & 0xff,
-  ];
-}
-
 /** Converts a stored PNG grayscale byte `0..255` back to dBFS (`-80..0`). */
 export function spectrogramByteToDb(byte: number): number {
   return (

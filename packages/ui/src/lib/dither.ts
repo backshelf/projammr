@@ -257,32 +257,6 @@ export function sampleLuminanceGrid(
   return out;
 }
 
-/**
- * Procedural organic energy lobes used when no cover image is present or when
- * cover decoding is unavailable.
- */
-export function proceduralField(
-  nx: number,
-  ny: number,
-  col: number,
-  row: number,
-  phase = 0
-): number {
-  const dx1 = (nx - 0.74) * 1.15;
-  const dy1 = (ny - 0.24) * 1.45;
-  const lobe1 = Math.exp(-(dx1 * dx1 + dy1 * dy1) * 3.4);
-
-  const dx2 = (nx - 0.38) * 1.3;
-  const dy2 = (ny - 0.14) * 1.9;
-  const lobe2 = Math.exp(-(dx2 * dx2 + dy2 * dy2) * 5.2) * 0.7;
-
-  const wave =
-    Math.sin(nx * 9.5 + phase) * Math.cos(ny * 7.5 - phase * 0.7) * 0.12;
-  const jitter = (deterministicHash(col, row) - 0.5) * 0.22;
-
-  return Math.max(0, lobe1 + lobe2 + wave + jitter);
-}
-
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / (edge1 - edge0));
   return t * t * (3 - 2 * t);
