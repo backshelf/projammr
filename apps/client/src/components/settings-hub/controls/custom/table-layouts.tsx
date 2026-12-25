@@ -43,7 +43,6 @@ export function TableLayoutsControl({
         variant="ghost"
         size="sm"
         disabled={disabled || count === 0}
-        aria-label="Forget every remembered table layout"
         onClick={() => onChange({})}
       >
         Forget all
