@@ -429,14 +429,16 @@ export default async function TrackPage({
                   detectedBpm={track.primaryAudio?.bpm ?? null}
                   bpmConfidence={track.primaryAudio?.bpmConfidence ?? null}
                 />
-                <RailBlock>
-                  <TrackLabelsSection
-                    projectId={projectId}
-                    trackId={trackId}
-                    labels={track.labels}
-                    projectLabels={projectLabels}
-                  />
-                </RailBlock>
+                {(canEdit || track.labels.length > 0) && (
+                  <RailBlock>
+                    <TrackLabelsSection
+                      projectId={projectId}
+                      trackId={trackId}
+                      labels={track.labels}
+                      projectLabels={projectLabels}
+                    />
+                  </RailBlock>
+                )}
                 {track.audios.length > 0 && (
                   <>
                     <RailBlock>
@@ -533,32 +535,38 @@ export default async function TrackPage({
               />
             </RailBlock>
             <TrackStudioRailBlock studio={track.studio} />
-            <RailBlock>
-              <RailLabel
-                action={
-                  canEdit ? (
-                    <LinkToDialog
-                      targetKind="track"
-                      targetId={trackId}
-                      defaultTab="collection"
-                      linkedCollectionIds={track.collections?.map((c) => c.id)}
-                    />
-                  ) : undefined
-                }
-              >
-                COLLECTIONS
-              </RailLabel>
-              <TrackCollections
-                projectId={projectId}
-                trackId={trackId}
-                title={track.title}
-                collections={(track.collections ?? []).map(({ id, title }) => ({
-                  id,
-                  title,
-                }))}
-                viaCollectionId={collectionId}
-              />
-            </RailBlock>
+            {(canEdit || (track.collections?.length ?? 0) > 0) && (
+              <RailBlock>
+                <RailLabel
+                  action={
+                    canEdit ? (
+                      <LinkToDialog
+                        targetKind="track"
+                        targetId={trackId}
+                        defaultTab="collection"
+                        linkedCollectionIds={track.collections?.map(
+                          (c) => c.id
+                        )}
+                      />
+                    ) : undefined
+                  }
+                >
+                  COLLECTIONS
+                </RailLabel>
+                <TrackCollections
+                  projectId={projectId}
+                  trackId={trackId}
+                  title={track.title}
+                  collections={(track.collections ?? []).map(
+                    ({ id, title }) => ({
+                      id,
+                      title,
+                    })
+                  )}
+                  viaCollectionId={collectionId}
+                />
+              </RailBlock>
+            )}
             {canEdit && (
               <RailBlock>
                 <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
