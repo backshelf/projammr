@@ -53,13 +53,15 @@ mock.module("@/components/sidebar/SidebarNavLink", () => ({
   SidebarNavLink: ({
     children,
     href,
+    title,
     className,
   }: {
     children: React.ReactNode;
     href: string;
+    title?: string;
     className?: string;
   }) => (
-    <a href={href} className={className}>
+    <a href={href} title={title} className={className}>
       {children}
     </a>
   ),
@@ -177,6 +179,7 @@ const SAMPLE_TRACK = {
   title: "Low Tide",
   archivedAt: null,
   artwork: null,
+  lastSaveAt: "2026-01-01T00:00:00Z",
 };
 
 const SAMPLE_NOTE = {
@@ -253,7 +256,7 @@ describe("AppSidebarGroup", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Summer EP")).toBeTruthy();
-      expect(screen.getByText("Low Tide")).toBeTruthy();
+      expect(screen.getByTitle(/^Low Tide · Last save /)).toBeTruthy();
       expect(screen.getByText("Verse 1")).toBeTruthy();
       expect(screen.getByText("4 unassigned")).toBeTruthy();
       expect(
@@ -310,7 +313,7 @@ describe("AppSidebarGroup", () => {
       expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "New collection" })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByText("Studio")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
       expect(screen.getByText("Low Tide")).toBeTruthy();
@@ -352,7 +355,7 @@ describe("AppSidebarGroup", () => {
     renderSidebarGroup(7);
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "New track" })).toBeTruthy();
       expect(screen.getByText("Summer EP")).toBeTruthy();
       expect(screen.getByText("Verse 1")).toBeTruthy();
@@ -364,7 +367,7 @@ describe("AppSidebarGroup", () => {
     expect(alert.getAttribute("data-variant")).toBe("compact");
 
     const tracksGroup = screen
-      .getByRole("link", { name: "Tracks" })
+      .getByRole("link", { name: "Recent tracks" })
       .closest('[data-slot="sidebar-group"]');
     expect(tracksGroup?.contains(alert)).toBe(true);
 
@@ -500,7 +503,7 @@ describe("AppSidebarGroup", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "Collections" })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Tracks" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Recent tracks" })).toBeTruthy();
       expect(screen.getByText("Studio")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Notebook" })).toBeTruthy();
     });

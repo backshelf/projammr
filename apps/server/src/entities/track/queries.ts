@@ -629,6 +629,14 @@ const primaryAudioLufs = sql`(select ${trackAudios.lufs} from ${trackAudios} whe
  */
 const trackSavesFrom = sql`from ${saves} join ${sessions} on ${sessions.id} = ${saves.sessionId} where ${sessions.trackId} = ${tracks.id}`;
 const trackLastSaveAt = sql`(select max(${saves.fileUpdatedAt}) ${trackSavesFrom})`;
+const trackLastRenderLinkedAt = sql`(select max(${trackAudios.createdAt}) from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id})`;
+/** When a track was last worked on: its newest save, edit or audio version.
+ *  `greatest` skips a null arm, so one with no saves and no audio falls back
+ *  to `updated_at`. */
+const trackLastTouchedAt =
+  sql<Date>`greatest(${trackLastSaveAt}, ${tracks.updatedAt}, ${trackLastRenderLinkedAt})`.mapWith(
+    tracks.updatedAt
+  );
 const trackSaveCount = sql`(select count(*) ${trackSavesFrom})`;
 
 const trackSortColumns = {
@@ -1514,39 +1522,61 @@ export const trackSummarySchema = trackSchema
     keyScale: z.string().nullable(),
     collectionTitle: z.string().nullable().optional(),
     artwork: artworkSchema.nullable(),
+    /** The newest of the track's last save, last edit and last audio version. */
+    lastTouchedAt: z.date(),
+    /** The newest save of any of the track's sets, null with none. */
+    lastSaveAt: z.date().nullable(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
 
-/** Every track in a project as the pickers and "recently edited" lists read it. */
+/** Every track in a project as the pickers and recents lists read it: live
+ *  tracks first, each group by when it was last worked on, newest first. */
 export async function getTrackSummaries(
   projectId: number
 ): Promise<TrackSummary[]> {
-  const rows = await db.query.tracks.findMany({
-    where: { projectId },
-    columns: {
-      id: true,
-      title: true,
-      artists: true,
-      image: true,
-      statusId: true,
-      updatedAt: true,
-      archivedAt: true,
-    },
-    // Only the four columns `deriveTrackMusicMeta` reads — the same subset the
-    // paginated tracks listing hydrates.
-    with: {
-      sessions: {
-        columns: { main: true, rootNote: true, scale: true, tempo: true },
+  const [unordered, touches] = await Promise.all([
+    db.query.tracks.findMany({
+      where: { projectId },
+      columns: {
+        id: true,
+        title: true,
+        artists: true,
+        image: true,
+        statusId: true,
+        updatedAt: true,
+        archivedAt: true,
       },
-      // The covers a track without its own falls back to before the project's.
-      collections: { columns: { id: true, title: true, image: true } },
-    },
-    // Live tracks first, each group newest first.
-    orderBy: (t, { sql }) => [
-      sql`${t.archivedAt} is not null`,
-      sql`${t.updatedAt} desc`,
-    ],
+      // Only the four columns `deriveTrackMusicMeta` reads — the same subset the
+      // paginated tracks listing hydrates.
+      with: {
+        sessions: {
+          columns: { main: true, rootNote: true, scale: true, tempo: true },
+        },
+        // The covers a track without its own falls back to before the project's.
+        collections: { columns: { id: true, title: true, image: true } },
+      },
+    }),
+    db
+      .select({
+        id: tracks.id,
+        lastTouchedAt: trackLastTouchedAt,
+        lastSaveAt: sql<Date | null>`${trackLastSaveAt}`.mapWith(
+          saves.fileUpdatedAt
+        ),
+      })
+      .from(tracks)
+      .where(eq(tracks.projectId, projectId))
+      .orderBy(
+        sql`${tracks.archivedAt} is not null`,
+        desc(trackLastTouchedAt),
+        desc(tracks.id)
+      ),
+  ]);
+  const byId = new Map(unordered.map((row) => [row.id, row]));
+  const rows = touches.flatMap((touch) => {
+    const row = byId.get(touch.id);
+    return row ? [{ ...row, ...touch }] : [];
   });
 
   const artwork = await artworkForTracks(
@@ -1560,6 +1590,8 @@ export async function getTrackSummaries(
     statusId: row.statusId,
     updatedAt: row.updatedAt,
     archivedAt: row.archivedAt,
+    lastTouchedAt: row.lastTouchedAt,
+    lastSaveAt: row.lastSaveAt,
     ...deriveTrackMusicMeta(row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
@@ -1585,19 +1617,12 @@ export type QuietTrack = z.infer<typeof quietTrackSchema>;
 /**
  * The live, unfinished tracks of a project nobody has touched since `before`,
  * oldest touch first. `total` counts every such track, not just the `limit`
- * returned. A track with no status is not done; `greatest` skips a null arm,
- * so a track with no saves and no renders falls back to `updated_at`.
+ * returned. A track with no status is not done.
  */
 export async function getQuietTracks(
   projectId: number,
   opts: { before: Date; limit: number }
 ): Promise<{ tracks: QuietTrack[]; total: number }> {
-  const lastRenderLinkedAt = sql`(select max(${trackAudios.createdAt}) from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id})`;
-  const lastTouchedAt =
-    sql<Date>`greatest(${trackLastSaveAt}, ${tracks.updatedAt}, ${lastRenderLinkedAt})`.mapWith(
-      tracks.updatedAt
-    );
-
   const rows = await db
     .select({
       id: tracks.id,
@@ -1609,7 +1634,7 @@ export async function getQuietTracks(
       statusName: statuses.name,
       statusColourHex: statuses.colourHex,
       statusPercentage: statuses.percentage,
-      lastTouchedAt,
+      lastTouchedAt: trackLastTouchedAt,
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(tracks)
@@ -1621,10 +1646,10 @@ export async function getQuietTracks(
         sql`coalesce(${statuses.percentage}, 0) < 100`,
         // A raw expression has no column encoder, so bind `before` through one:
         // a bare Date goes out as local time and moves the cutoff by the zone.
-        lt(lastTouchedAt, sql.param(opts.before, tracks.updatedAt))
+        lt(trackLastTouchedAt, sql.param(opts.before, tracks.updatedAt))
       )
     )
-    .orderBy(sql`${lastTouchedAt} asc`, tracks.id)
+    .orderBy(sql`${trackLastTouchedAt} asc`, tracks.id)
     .limit(opts.limit);
 
   const withCollections = await db.query.tracks.findMany({

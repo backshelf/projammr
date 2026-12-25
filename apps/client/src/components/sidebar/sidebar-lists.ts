@@ -13,7 +13,7 @@ const first = <T>(items: T[], policy: RecentsPolicy): T[] =>
   items.slice(0, Math.max(0, policy.recentItems));
 
 /**
- * The most recently edited tracks, in the server's newest-first order. While
+ * The tracks last worked on, in the server's newest-first order. While
  * the policy skips archived tracks they are left out before the count is
  * taken, so they never use up a place.
  */

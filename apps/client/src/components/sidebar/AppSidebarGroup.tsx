@@ -136,7 +136,7 @@ export function AppSidebarGroup() {
             ),
           },
           tracks: {
-            label: "Tracks",
+            label: "Recent tracks",
             ...(canEdit
               ? {
                   hrefNew: hrefFromParsedRoute(
@@ -167,6 +167,7 @@ export function AppSidebarGroup() {
                   ),
                   swatch: distinctArtwork(track.artwork, projectImage),
                   archivedAt: track.archivedAt,
+                  savedAt: track.lastSaveAt,
                 }))}
                 hrefAll={hrefFromParsedRoute({ kind: "track-all" }, projectId)}
                 allLabel="Show all tracks"

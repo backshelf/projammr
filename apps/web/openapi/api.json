@@ -31262,6 +31262,21 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "lastTouchedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "lastSaveAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -31276,7 +31291,9 @@
                       "key",
                       "keyTonic",
                       "keyScale",
-                      "artwork"
+                      "artwork",
+                      "lastTouchedAt",
+                      "lastSaveAt"
                     ],
                     "additionalProperties": false
                   }

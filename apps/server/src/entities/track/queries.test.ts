@@ -8,6 +8,7 @@ import { setupSuite } from "../../test/fixtures.js";
 import {
   deriveTrackMusicMeta,
   getQuietTracks,
+  getTrackSummaries,
   getTracksPage,
   trackQuerySchema,
 } from "./queries.js";
@@ -122,6 +123,30 @@ describe("getQuietTracks", () => {
       lastTouchedAt: day(5),
       status: { percentage: 40 },
     });
+  });
+
+  it("orders the summaries by the same touch, so a DAW save lifts a track over a rename", async () => {
+    const renamed = await mkQuietTrack("Renamed", { updatedAt: day(10) });
+    const saved = await mkQuietTrack("Saved in the DAW", { saveAt: day(20) });
+    const bounced = await mkQuietTrack("New version", { renderAt: day(15) });
+    const shelved = await mkQuietTrack("Shelved", { saveAt: RECENT });
+    await db
+      .update(tracks)
+      .set({ archivedAt: RECENT, updatedAt: LONG_AGO })
+      .where(eq(tracks.id, shelved));
+
+    const summaries = await getTrackSummaries(suite.projectId);
+    expect(summaries.map(({ id }) => id)).toEqual([
+      saved,
+      bounced,
+      renamed,
+      shelved,
+    ]);
+    expect(summaries[0]).toMatchObject({
+      lastTouchedAt: day(20),
+      lastSaveAt: day(20),
+    });
+    expect(summaries[1]?.lastSaveAt).toBeNull();
   });
 
   it("excludes archived and 100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {
