@@ -52,7 +52,8 @@ test:smoke` on it, and passes without a dump. The directory's `README.md` holds 
   pending and `MIGRATE_BACKUP` is not `"0"`, it shells out to `pg_dump --format=custom` (the api image installs
   `postgresql-client-17` for this) into `apps/server/backups/pre-<first-pending-migration>-<timestamp>.dump`,
   keeping the newest `BACKUPS_KEPT` (5) and aborting the migration if the dump fails; a `pg_dump` missing from
-  `PATH` (e.g. running outside Docker) only warns. The compose `backup` profile
+  `PATH` (e.g. running outside Docker) only warns that no backup was taken. It sets its session to UTC for the run
+  (`set time zone 'UTC'`, reset after), so a migration's `now()` is UTC on any pool. The compose `backup` profile
   (`docker compose --profile backup run --rm backup`) is a separate, on-demand dump into the same volume for a
   manual backup before a risky operation.
 - **Custom (hand-written) migrations:** `bunx drizzle-kit generate --custom --name <name>` from `apps/server` writes
@@ -1179,6 +1180,10 @@ against it.
 
 ## Raw-SQL gotchas
 
+- **`now()` is UTC only because the session is.** Assigned to a zoneless `timestamp`, it lands as the session's local
+  time, so `SESSION_OPTIONS` (`src/db/index.ts`) starts every pool connection with `TimeZone=UTC`, and
+  `withThrowawayDatabase` does the same. A pool or `psql` session of your own has to set it too. Rows written before
+  that on a server in another zone keep the wrong time; nothing in the row tells them apart, so nothing repairs them.
 - **`timestamp` columns hold UTC as `timestamp without time zone`, and only drizzle's own decoding reads them as
   UTC.** A raw `sql` expression in a `db.select({...})` (a `max(...)` subquery) hands back the bare string, and
   `new Date("2026-03-01 01:02:03")` parses it in the process's zone. Give the expression `.mapWith(<column>)`

@@ -6,7 +6,11 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
-import { DeepLinkProvider, useOpenDeepLink } from "./DeepLinkProvider";
+import {
+  DeepLinkProvider,
+  useNeedsDit,
+  useOpenDeepLink,
+} from "./DeepLinkProvider";
 
 function Trigger({ href }: { href: string }) {
   const open = useOpenDeepLink();
@@ -46,7 +50,28 @@ describe("DeepLinkProvider", () => {
 
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
-      screen.getByText("This link needs dit running on this computer.")
+      screen.getByRole("heading", { name: "This needs dit" })
     ).toBeTruthy();
+  });
+
+  it("lets a control with no dit to open say where to get it", () => {
+    function Unavailable() {
+      return (
+        <button type="button" onClick={useNeedsDit()}>
+          Open in DAW
+        </button>
+      );
+    }
+    render(
+      <DeepLinkProvider>
+        <Unavailable />
+      </DeepLinkProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in DAW" }));
+
+    expect(
+      screen.getByRole("link", { name: "Get dit" }).getAttribute("href")
+    ).toBe("/device");
   });
 });

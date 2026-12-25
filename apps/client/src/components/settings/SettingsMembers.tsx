@@ -8,6 +8,7 @@ import {
   updateMemberRole,
 } from "@/actions/members";
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { LinkReachNote } from "@/components/sharing/LinkReachNote";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { RoleSelect } from "@/components/settings/RoleSelect";
 import { LeaveProjectDialog } from "@/components/project/LeaveProjectDialog";
@@ -432,6 +433,7 @@ export default function SettingsMembers({
               "Email is off here, so you'll send the link yourself. "}
             Expires in {pluralizeCount(inviteDays, "day")}
           </p>
+          <LinkReachNote className="mt-1" />
           {recentInvite && (
             <div
               role="status"

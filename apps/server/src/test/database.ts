@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import type { db } from "../db/index.js";
+import { SESSION_OPTIONS, type db } from "../db/index.js";
 import { applyMigrations, MIGRATIONS_FOLDER } from "../db/migrator.js";
 import { relations } from "../db/relations.js";
 import { users } from "../db/schema/auth.js";
@@ -38,7 +38,8 @@ export async function mkUserRow(
 /**
  * A fresh database on the same server `DATABASE_URL` points at, so a test can
  * lock, dump and migrate without ever touching the database the rest of the
- * suite — and every sibling agent's suite — shares.
+ * suite — and every sibling agent's suite — shares. Its sessions start the way
+ * the app's do.
  */
 export async function withThrowawayDatabase(
   fn: (pool: Pool) => Promise<void>,
@@ -56,7 +57,10 @@ export async function withThrowawayDatabase(
 
   const target = new URL(base.href);
   target.pathname = `/${name}`;
-  const pool = new Pool({ connectionString: target.href });
+  const pool = new Pool({
+    connectionString: target.href,
+    options: SESSION_OPTIONS,
+  });
   try {
     await fn(pool);
   } finally {

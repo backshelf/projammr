@@ -51,6 +51,27 @@ describe("dit 3-platform download parity (web-e2e-and-infra-10)", () => {
     }
   });
 
+  it("offers every installer, and the site at its own address, in the README", async () => {
+    const readme = await Bun.file(join(repoRoot, "README.md")).text();
+
+    for (const { href, secondary } of DIT_DOWNLOADS) {
+      expect(readme).toContain(href);
+      if (secondary) expect(readme).toContain(secondary.href);
+    }
+
+    // `.example` never resolves; it belongs in the docs' sample addresses only.
+    expect(readme).not.toMatch(/https?:\/\/[^\s)]*\.example\b/);
+    const docsLinks = [
+      ...readme.matchAll(/\]\((https?:\/\/[^\s)]*\/docs\/[^\s)]*)\)/g),
+    ].map((match) => match[1]!);
+    expect(docsLinks).not.toBeEmpty();
+    for (const link of docsLinks.filter((href) =>
+      href.includes("self-hosting")
+    )) {
+      expect(link).toStartWith(`${SITE.url}/docs/`);
+    }
+  });
+
   it("contains no Mac-only claims in marketing pages, navigation, or https.mdx", async () => {
     const files = [
       "src/site.ts",

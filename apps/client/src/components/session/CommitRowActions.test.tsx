@@ -7,6 +7,7 @@ import type { LogCommit, LogSave } from "@workspace/ui/lib/commit-log";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { toast } from "sonner";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
+import { DeepLinkProvider } from "@/components/deep-link/DeepLinkProvider";
 import { CommitRowActions } from "./CommitRowActions";
 import { SaveRowActions } from "./SaveRowActions";
 
@@ -81,13 +82,25 @@ describe("CommitRowActions", () => {
     ).toBe("/api/commits/14/set");
   });
 
-  it("offers Restore to an editor (aria-disabled without a tracked machine, deep-linking once tracked)", () => {
-    const { unmount } = renderCommit(true);
-    const unavailable = screen.getByRole("button", {
-      name: "Restore on this computer",
-    }) as HTMLButtonElement;
-    expect(unavailable.disabled).toBe(false);
-    expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  it("offers Restore to an editor (saying where to get dit without a tracked machine, deep-linking once tracked)", () => {
+    const { unmount } = render(
+      <DeepLinkProvider>
+        <CopyTextProvider>
+          <CommitRowActions
+            commit={commit}
+            historyHref={HISTORY}
+            canEdit
+            restoreOn={null}
+          />
+        </CopyTextProvider>
+      </DeepLinkProvider>
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore on this computer" })
+    );
+    expect(
+      screen.getByRole("link", { name: "Get dit" }).getAttribute("href")
+    ).toBe("/device");
     unmount();
 
     renderCommit(true, {}, "studio");

@@ -51,6 +51,22 @@ Editors, admins and the owner can create share links.
 - **Allow downloads**: adds a download beside each track on the share page, and one for all of them when there are
   several. Off to begin with.
 
+## Who can open your links
+
+A link starts with the address you have Projammr open at, so it reaches the same people that address does:
+
+| The address                                                                                        | Who can open the link                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localhost` or `127.0.0.1`                                                                         | Only the computer Projammr runs on.                                                                                                                                    |
+| An address on your own network, such as `192.168.1.20`, `studio.local` or a name with no dot in it | Only devices on that network. Each also has to [trust the instance's certificate](/docs/self-hosting/https/), or its browser warns that the connection is not private. |
+| A `ts.net` name from Tailscale                                                                     | Devices on your tailnet, or anyone once [Funnel is on](/docs/self-hosting/tailscale/).                                                                                 |
+| A domain that points at your server from the internet                                              | Anyone you send it to.                                                                                                                                                 |
+
+Projammr tells you when it is open at one of the first two, in the share dialog and where you invite people. To send
+links to someone outside your network, [serve the instance through Tailscale](/docs/self-hosting/tailscale/): it needs
+no domain and no open port on your router, and every browser trusts its certificate. Open Projammr at that address
+before you copy a link, because one you already sent keeps the address it was made with.
+
 ## Manage your links
 
 Each link is listed in the **Sharing** section under the name you gave it, or else its title or note. Below that are
