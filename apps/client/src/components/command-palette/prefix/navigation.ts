@@ -1,3 +1,4 @@
+import { searchNoteLines } from "@/lib/notes-client";
 import { getMyNotes } from "@/actions/notes";
 import { resultHref } from "@/components/command-palette/result-href";
 import { clientSearchProject } from "@/components/command-palette/use-search";
@@ -40,23 +41,27 @@ async function resolveAny(
   return searchRows(data);
 }
 
-/** The signed-in user's notes with a title or preview matching `query`. */
+/** The signed-in user's notes that hold `query`, each with the line that does. */
 async function resolveNotes(
   remainder: string,
-  ctx: ActionContext
+  ctx: ActionContext,
+  signal: AbortSignal
 ): Promise<PrefixRow[]> {
   const query = remainder.trim();
-  const notes = await getMyNotes();
+  const [notes, lines] = await Promise.all([
+    getMyNotes(),
+    query.length > 1 ? searchNoteLines(query, signal) : null,
+  ]);
   if (isActionError(notes)) return [];
 
   return notes
-    .filter((note) => noteMatches(note, query))
+    .filter((note) => noteMatches(note, query) || lines?.has(note.id))
     .slice(0, ctx.resultCap)
     .map((note) =>
       localRow(
         String(note.id),
         noteTitle(note.title),
-        note.preview || undefined
+        lines?.get(note.id) || note.preview || undefined
       )
     );
 }
@@ -122,7 +127,7 @@ export const NAVIGATE_PREFIX_COMMANDS: PrefixCommand[] = [
     hint: (remainder) => `Notes matching “${remainder}”…`,
     description: "Jump to a note in your notebook",
     emptyLabel: (remainder) => `No notes matching “${remainder}”`,
-    resolve: (remainder, ctx) => resolveNotes(remainder, ctx),
+    resolve: resolveNotes,
     run: (row, ctx) => {
       if (row.kind === "local") ctx.router.push(noteHref(Number(row.id)));
     },

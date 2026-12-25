@@ -38717,6 +38717,233 @@
         }
       }
     },
+    "/api/me/search": {
+      "get": {
+        "operationId": "getApiMeSearch",
+        "tags": ["Account"],
+        "summary": "Collections and tracks whose title holds `q`, across the signed-in user's projects, leaving out the one named by `except`",
+        "responses": {
+          "200": {
+            "description": "Matching titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "collection",
+                          "track",
+                          "session",
+                          "repo",
+                          "commit",
+                          "plugin",
+                          "sample",
+                          "comment",
+                          "asset"
+                        ]
+                      },
+                      "id": {
+                        "type": "number"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "subtitle": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "number"
+                      },
+                      "matchedField": {
+                        "type": "string"
+                      },
+                      "snippet": {
+                        "type": "string"
+                      },
+                      "isComment": {
+                        "type": "boolean"
+                      },
+                      "parentType": {
+                        "type": "string",
+                        "enum": ["project", "collection", "track", "session"]
+                      },
+                      "parentId": {
+                        "type": "number"
+                      },
+                      "parentTitle": {
+                        "type": "string"
+                      },
+                      "trackId": {
+                        "type": ["number", "null"]
+                      },
+                      "saveId": {
+                        "type": "number"
+                      },
+                      "branch": {
+                        "type": "string"
+                      },
+                      "commitKind": {
+                        "type": "string",
+                        "enum": ["user", "checkpoint"]
+                      },
+                      "positionMs": {
+                        "type": ["number", "null"]
+                      },
+                      "audioVersion": {
+                        "type": ["number", "null"]
+                      },
+                      "status": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "colourHex": {
+                                "type": "string"
+                              },
+                              "percentage": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["name", "colourHex", "percentage"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artists": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "bpm": {
+                        "type": ["string", "null"]
+                      },
+                      "musicalKey": {
+                        "type": ["string", "null"]
+                      },
+                      "trackCount": {
+                        "type": "number"
+                      },
+                      "missing": {
+                        "type": "boolean"
+                      },
+                      "image": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "assetPath": {
+                                "type": "string"
+                              },
+                              "accentHue": {
+                                "type": ["number", "null"]
+                              },
+                              "accentChroma": {
+                                "type": ["number", "null"]
+                              }
+                            },
+                            "required": [
+                              "assetPath",
+                              "accentHue",
+                              "accentChroma"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "archived": {
+                        "type": "boolean"
+                      },
+                      "score": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id",
+                      "title",
+                      "subtitle",
+                      "projectId",
+                      "matchedField",
+                      "image",
+                      "archived",
+                      "score"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "except",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ]
+      }
+    },
     "/api/me/email": {
       "patch": {
         "operationId": "patchApiMeEmail",
@@ -40074,6 +40301,79 @@
             }
           }
         }
+      }
+    },
+    "/api/notes/search": {
+      "get": {
+        "operationId": "getApiNotesSearch",
+        "tags": ["Notes"],
+        "summary": "The signed-in user's own notes whose full text answers `q`, each with the line that does",
+        "responses": {
+          "200": {
+            "description": "Matching notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "line": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["id", "line"],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
       }
     },
     "/api/notes/{id}": {

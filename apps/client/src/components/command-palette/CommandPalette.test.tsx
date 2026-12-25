@@ -102,18 +102,29 @@ function renderPalette({
   recents,
   settings = [],
   remoteResults = [],
+  otherProjects = [],
+  noteLines = [],
   commands = [],
 }: {
+  otherProjects?: SearchResult[];
+  noteLines?: { id: number; line: string }[];
   commands?: readonly Command[];
   recents: Parameters<typeof CommandPalette>[0]["recents"];
   settings?: SettingResult[];
   remoteResults?: SearchResult[];
 }) {
   happyDOM.setURL("http://localhost/project/1/tracks");
-  const spy = spyOn(browserApi, "GET").mockResolvedValue({
-    data: remoteResults,
+  const answers: Partial<Record<string, unknown>> = {
+    "/api/projects/{id}/search": remoteResults,
+    "/api/me/search": otherProjects,
+    "/api/notes/search": noteLines,
+  };
+  const spy = spyOn(browserApi, "GET").mockImplementation((async (
+    path: string
+  ) => ({
+    data: answers[path],
     response: new Response(null, { status: 200 }),
-  } as never);
+  })) as never);
   restoreGet = () => spy.mockRestore();
 
   return render(
@@ -137,6 +148,12 @@ function renderPalette({
     </CommandRegistry>
   );
 }
+
+/** Whether a row shows `text`, however its searched words are marked. */
+const titled = (text: string) =>
+  screen.queryAllByText(
+    (_, element) => element?.tagName === "SPAN" && element.textContent === text
+  ).length > 0;
 
 describe("CommandPalette", () => {
   it("groups results in strict priority (Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project) and renders cover sleeves instead of ArtSwatch squares", async () => {
@@ -200,14 +217,14 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.change(input, { target: { value: "Theme" } });
     });
 
     await waitFor(() => {
-      expect(screen.getByText("theme_mix.als")).toBeTruthy();
+      expect(titled("theme_mix.als")).toBe(true);
     });
 
     // Verify zero legacy ArtSwatch squares and real RecordSleeve sleeves rendered.
@@ -248,7 +265,7 @@ describe("CommandPalette", () => {
       ],
     });
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     const type = (value: string) =>
       act(() => {
@@ -340,6 +357,46 @@ describe("CommandPalette", () => {
     expect(screen.getByText("ridge_v2.wav")).toBeTruthy();
   });
 
+  it("finds a word anywhere in a note and a title in another project, and marks it", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        tracks: [],
+        sessions: [],
+        notes: [{ id: 40, title: "Verse", preview: "first line" }],
+        projects: [{ id: 1, name: "Low Tide", trackCount: 3 }],
+      },
+      noteLines: [{ id: 40, line: "under the canopy" }],
+      otherProjects: [
+        {
+          type: "track",
+          id: 9,
+          title: "Canopy",
+          subtitle: "Sketchbook",
+          projectId: 2,
+          matchedField: "title",
+          image: null,
+          archived: false,
+          score: 2,
+        },
+      ],
+    });
+    const input = await screen.findByPlaceholderText(/^Search Low Tide/);
+    act(() => {
+      fireEvent.change(input, { target: { value: "canopy" } });
+    });
+
+    await screen.findByText("Sketchbook");
+    expect(headings()).toEqual(["Comments & Notebook", "Other projects"]);
+    expect(
+      Array.from(document.querySelectorAll("mark"), (m) => m.textContent)
+    ).toEqual(["canopy", "Canopy"]);
+
+    fireEvent.click(screen.getByText("Sketchbook"));
+    expect(pushMock).toHaveBeenCalledWith("/project/2/track/9");
+  });
+
   it("opens on recent work, then examples of typed commands, then every command", async () => {
     renderPalette({
       commands: NAVIGATION_COMMANDS,
@@ -401,7 +458,7 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.change(input, { target: { value: "Intro" } });
@@ -427,15 +484,15 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.change(input, { target: { value: "Solstice" } });
     });
 
     // 0ms local hits are visible immediately without waiting for network.
-    expect(screen.getByText("Solstice")).toBeTruthy();
-    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+    expect(titled("Solstice")).toBe(true);
+    expect(titled("Solstice Drift")).toBe(true);
 
     // Footer no longer advertises Tab scope cycling.
     expect(screen.queryByText("Tab")).toBeNull();
@@ -450,7 +507,7 @@ describe("CommandPalette", () => {
       input.dispatchEvent(tabEvent);
     });
     expect(tabEvent.defaultPrevented).toBe(false);
-    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+    expect(titled("Solstice Drift")).toBe(true);
 
     // Clear search and every scope button are focusable in natural DOM order.
     const clearButton = screen.getByRole("button", { name: "Clear search" });
@@ -484,14 +541,14 @@ describe("CommandPalette", () => {
       fireEvent.click(collectionsScope);
     });
     expect(collectionsScope.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("Solstice")).toBeTruthy();
+    expect(titled("Solstice")).toBe(true);
     expect(screen.queryByText("Solstice Drift")).toBeNull();
 
     // Escape resets scope back to All without closing the palette.
     act(() => {
       fireEvent.keyDown(input, { key: "Escape" });
     });
-    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+    expect(titled("Solstice Drift")).toBe(true);
 
     // Clicking the sibling Play button plays the track immediately without nesting inside [role="option"].
     const playBtn = screen.getByRole("button", {
@@ -524,7 +581,7 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.change(input, { target: { value: "Solstice" } });
@@ -555,7 +612,7 @@ describe("CommandPalette", () => {
     });
 
     await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     expect(screen.queryByText("Other Project EP")).toBeNull();
     expect(screen.queryByText("Other Project Track")).toBeNull();
@@ -616,7 +673,7 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.change(input, { target: { value: "add " } });
@@ -638,7 +695,7 @@ describe("CommandPalette", () => {
     });
 
     const input = await screen.findByPlaceholderText(
-      "Search collections, tracks, studio, notes, or commands…"
+      "Search this project, notes, or commands…"
     );
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: /^Tracks/ }));
@@ -774,7 +831,7 @@ describe("CommandPalette", () => {
       expect(openFromInput.defaultPrevented).toBe(true);
 
       const commandInput = await screen.findByPlaceholderText(
-        "Search collections, tracks, studio, notes, or commands…"
+        "Search this project, notes, or commands…"
       );
 
       // Cmd+K inside CommandInput prevents default and closes the palette.
@@ -787,7 +844,7 @@ describe("CommandPalette", () => {
       await waitFor(() => {
         expect(
           screen.queryByPlaceholderText(
-            "Search collections, tracks, studio, notes, or commands…"
+            "Search this project, notes, or commands…"
           )
         ).toBeNull();
       });
@@ -799,7 +856,7 @@ describe("CommandPalette", () => {
       });
       expect(openFromTextarea.defaultPrevented).toBe(true);
       const reopenedInput = await screen.findByPlaceholderText(
-        "Search collections, tracks, studio, notes, or commands…"
+        "Search this project, notes, or commands…"
       );
 
       // Ctrl+K inside CommandInput also prevents default and closes the palette.
@@ -821,7 +878,7 @@ describe("CommandPalette", () => {
       // Open the palette via Ctrl+K.
       dispatchKey(window, { key: "k", ctrlKey: true });
       const commandInput = await screen.findByPlaceholderText(
-        "Search collections, tracks, studio, notes, or commands…"
+        "Search this project, notes, or commands…"
       );
 
       // Type a query so the Clear button renders, then focus it.

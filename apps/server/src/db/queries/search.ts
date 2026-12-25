@@ -4,6 +4,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  ne,
   notInArray,
   type SQL,
   sql,
@@ -12,6 +13,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { entityModules } from "../../entities/index.js";
 import type { CommentTargetKind, EntityModule } from "../../entities/types.js";
+import { blockLines } from "../../lib/block-text.js";
 import { formatTimecode } from "../../lib/duration.js";
 import { notesMasterKeys } from "../../lib/env.js";
 import { openJson, unwrap } from "../../lib/notes-crypto.js";
@@ -23,7 +25,7 @@ import { comments } from "../schema/comments.js";
 import { commitKindEnum } from "../schema/enums.js";
 import { entityLabels, labels } from "../schema/labels.js";
 import { notes } from "../schema/notes.js";
-import { projects } from "../schema/projects.js";
+import { members, projects } from "../schema/projects.js";
 import { branches, commits, repoMachines, repos } from "../schema/repos.js";
 import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
@@ -41,12 +43,13 @@ import {
 } from "./artwork.js";
 import {
   columnMatchesQuery,
+  columnsFilterQuery,
   columnSimilaritySql,
   extractSnippet,
+  matchingLine,
   queryKeyPrefix,
   queryTempo,
   textMatchBoost,
-  textMatchesQuery,
   tracksArtistsTextSql,
 } from "./search-match.js";
 
@@ -374,9 +377,8 @@ async function searchLinkedTrackLyrics(
 ): Promise<SearchResult[]> {
   if (q.trim().length < 2) return [];
 
-  // Project only the envelope + summary (omitting encrypted `notes.body`),
-  // exclude tracks already matched directly in SQL, and cap the scan to the
-  // most recently updated tracks before hydrating matches.
+  // Exclude tracks already matched directly in SQL, and cap the notes opened to
+  // those of the most recently updated tracks before hydrating matches.
   const whereConditions = [
     eq(tracks.projectId, projectId),
     isNotNull(notes.trackId),
@@ -393,7 +395,7 @@ async function searchLinkedTrackLyrics(
       keyScope: notes.keyScope,
       keyVersion: notes.keyVersion,
       wrappedKey: notes.wrappedKey,
-      summary: notes.summary,
+      body: notes.body,
     })
     .from(notes)
     .innerJoin(tracks, eq(tracks.id, notes.trackId))
@@ -408,26 +410,23 @@ async function searchLinkedTrackLyrics(
     score: number;
   }[] = [];
   for (const row of candidates) {
-    let summary: { title: string; preview: string };
+    let lines: string[];
     try {
-      summary = openJson<{ title: string; preview: string }>(
-        unwrap(notesMasterKeys, row),
-        row.summary
-      );
+      lines = blockLines(openJson(unwrap(notesMasterKeys, row), row.body));
     } catch {
       continue;
     }
 
-    const haystack = `${summary.title}\n${summary.preview}`.trim();
-    if (!haystack || !textMatchesQuery(haystack, q)) continue;
+    const line = matchingLine(lines, q);
+    if (line === null) continue;
 
     matched.push({
       trackId: row.trackId,
-      snippet: extractSnippet(summary.preview || summary.title, q),
+      snippet: extractSnippet(line, q),
       archived: row.archivedAt != null,
       score:
         BODY_WEIGHT * 0.9 +
-        textMatchBoost(summary.title, q) * 0.35 +
+        textMatchBoost(lines.find(Boolean) ?? "", q) * 0.35 +
         recencyBonus(row.updatedAt),
     });
   }
@@ -1770,4 +1769,100 @@ export async function searchProject(
   }
 
   return selected.sort(liveThenGroupThenScore).slice(0, limit);
+}
+
+/** The most titles {@link searchTitlesElsewhere} answers, of each kind. */
+const ELSEWHERE_LIMIT = 5;
+
+/**
+ * Collections and tracks whose title holds `q`, in every project the user
+ * belongs to but `exceptProjectId`: what a search of one project should say it
+ * did not look at. `subtitle` is the project's name. Titles only, and never by
+ * trigram, so a hit is always one the caller can see the reason for.
+ */
+export async function searchTitlesElsewhere(
+  userId: string,
+  q: string,
+  exceptProjectId: number | undefined
+): Promise<SearchResult[]> {
+  const within = (projectColumn: PgColumn) =>
+    and(
+      eq(members.userId, userId),
+      exceptProjectId === undefined
+        ? undefined
+        : ne(projectColumn, exceptProjectId)
+    );
+
+  const [collectionRows, trackRows] = await Promise.all([
+    db
+      .select({
+        id: collections.id,
+        title: collections.title,
+        projectId: collections.projectId,
+        projectName: projects.name,
+        updatedAt: collections.updatedAt,
+        image: artworkJsonFromPath(
+          collectionImagePathSql(collections.image, collections.projectId)
+        ),
+      })
+      .from(collections)
+      .innerJoin(projects, eq(projects.id, collections.projectId))
+      .innerJoin(members, eq(members.projectId, collections.projectId))
+      .where(
+        and(
+          within(collections.projectId),
+          columnsFilterQuery([collections.title], q)
+        )
+      )
+      .orderBy(
+        desc(columnSimilaritySql(collections.title, q)),
+        desc(collections.updatedAt)
+      )
+      .limit(ELSEWHERE_LIMIT),
+    db
+      .select({
+        id: tracks.id,
+        title: tracks.title,
+        projectId: tracks.projectId,
+        projectName: projects.name,
+        updatedAt: tracks.updatedAt,
+        archivedAt: tracks.archivedAt,
+        image: artworkJsonFromPath(
+          trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+        ),
+      })
+      .from(tracks)
+      .innerJoin(projects, eq(projects.id, tracks.projectId))
+      .innerJoin(members, eq(members.projectId, tracks.projectId))
+      .where(
+        and(within(tracks.projectId), columnsFilterQuery([tracks.title], q))
+      )
+      .orderBy(
+        sql`${tracks.archivedAt} is not null`,
+        desc(columnSimilaritySql(tracks.title, q)),
+        desc(tracks.updatedAt)
+      )
+      .limit(ELSEWHERE_LIMIT),
+  ]);
+
+  const hit = (
+    type: "collection" | "track",
+    row: (typeof collectionRows)[number],
+    archived: boolean
+  ): SearchResult => ({
+    type,
+    id: row.id,
+    title: row.title,
+    subtitle: row.projectName,
+    projectId: row.projectId,
+    matchedField: "title",
+    image: row.image,
+    archived,
+    score: textMatchBoost(row.title, q) + recencyBonus(row.updatedAt),
+  });
+
+  return [
+    ...collectionRows.map((row) => hit("collection", row, false)),
+    ...trackRows.map((row) => hit("track", row, row.archivedAt != null)),
+  ].sort(liveThenScore);
 }

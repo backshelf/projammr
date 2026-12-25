@@ -1,11 +1,14 @@
 "use client";
 
 import { SearchIconSlot } from "@/components/art/RecordSleeve";
-import type { PrefixCommand } from "@/components/command-palette/action-context";
+import {
+  resultHref,
+  type PrefixCommand,
+} from "@/components/command-palette/action-context";
 import {
   SEARCH_SCOPES,
   searchResultKey,
-  type PaletteNoteItem,
+  type NoteHit,
   type PaletteProjectItem,
   type SearchScopeId,
 } from "@/components/command-palette/local-search";
@@ -57,11 +60,13 @@ type PaletteSearchResultsProps = {
   visibleTracks: readonly SearchResult[];
   visibleStudio: readonly SearchResult[];
   visibleComments: readonly SearchResult[];
-  visibleNotes: readonly { item: PaletteNoteItem }[];
+  visibleNotes: readonly NoteHit[];
   visibleAssets: readonly SearchResult[];
   visibleActions: readonly PaletteCommand[];
   visibleCandidates: readonly PrefixCommand[];
   visibleSettings: readonly SettingResult[];
+  /** Titles in the caller's other projects; each opens in its own. */
+  otherProjectHits: readonly SearchResult[];
   visibleProjects: readonly { item: PaletteProjectItem }[];
   canPlay: boolean;
   commandShortcut: (command: ListedCommand) => ReactNode;
@@ -94,6 +99,7 @@ export function PaletteSearchResults({
   visibleActions,
   visibleCandidates,
   visibleSettings,
+  otherProjectHits,
   visibleProjects,
   canPlay,
   commandShortcut,
@@ -255,11 +261,12 @@ export function PaletteSearchResults({
               />
             );
           })}
-          {visibleNotes.map(({ item: note }) => (
+          {visibleNotes.map(({ item: note, line }) => (
             <NoteSearchRow
               key={`note-${note.id}`}
               value={`note-${note.id}`}
               note={note}
+              line={line}
               onSelect={() => onGo(noteHref(note.id))}
             />
           ))}
@@ -349,7 +356,28 @@ export function PaletteSearchResults({
         </CommandGroup>
       )}
 
-      {/* 7. Switch project */}
+      {/* 7. Other projects */}
+      {otherProjectHits.length > 0 && (
+        <CommandGroup heading="Other projects">
+          {otherProjectHits.map((result) => {
+            const val = `other-${searchResultKey(result)}`;
+            const Row =
+              result.type === "collection"
+                ? CollectionSearchRow
+                : TrackSearchRow;
+            return (
+              <Row
+                key={val}
+                value={val}
+                result={result}
+                onSelect={() => onGo(resultHref(result, result.projectId))}
+              />
+            );
+          })}
+        </CommandGroup>
+      )}
+
+      {/* 8. Switch project */}
       {visibleProjects.length > 0 && (
         <CommandGroup heading="Switch project">
           {visibleProjects.map(({ item: project }) => (

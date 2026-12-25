@@ -181,6 +181,26 @@ export function textMatchesQuery(text: string, q: string): boolean {
 }
 
 /**
+ * The written line that answers `q` in a document whose text matches it: the
+ * first holding every word, else the first holding any. Null when the document
+ * does not match.
+ */
+export function matchingLine(
+  lines: readonly string[],
+  q: string
+): string | null {
+  if (!textMatchesQuery(lines.join("\n"), q)) return null;
+  const tokens = tokenizeQuery(q.toLowerCase());
+  return (
+    lines.find((line) => textMatchesQuery(line, q)) ??
+    lines.find((line) =>
+      tokens.some((token) => line.toLowerCase().includes(token))
+    ) ??
+    null
+  );
+}
+
+/**
  * Produces a compact single-line excerpt centered around the first matching
  * token so mid-document notes, lyrics, and comments show the matched passage.
  */

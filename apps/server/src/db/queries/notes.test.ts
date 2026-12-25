@@ -19,7 +19,6 @@ import {
   saveNote,
   unlinkNote,
 } from "./notes.js";
-import { searchTracks } from "./search.js";
 
 /**
  * HTTP CRUD, permissions, and optimistic locking live in `routes/notes.test.ts`.
@@ -247,18 +246,9 @@ describe("notes TOCTOU and projection invariants (server-db-and-queries-10, -14)
     expect((await storedRow(note.id))?.trackId).toBe(winner.link.trackId);
   });
 
-  it("omits notes.body from listNotes and searchLinkedTrackLyrics projections", async () => {
-    const trackMatch = await seedTrack();
-    const trackOther = await seedTrack();
+  it("omits notes.body from the listNotes projection", async () => {
     const uniqueWord = "xylophonemeteorquartet";
-    await createNote(author, {
-      trackId: trackMatch,
-      body: doc(`Unique lyrics ${uniqueWord}`),
-    });
-    await createNote(author, {
-      trackId: trackOther,
-      body: doc("Unrelated verses"),
-    });
+    await createNote(author, { body: doc(`Unique lyrics ${uniqueWord}`) });
 
     const capturedSql: string[] = [];
     const origClientQuery = Client.prototype.query as (
@@ -279,10 +269,6 @@ describe("notes TOCTOU and projection invariants (server-db-and-queries-10, -14)
     try {
       const listed = await listNotes(author);
       expect(listed.some((n) => n.title.includes(uniqueWord))).toBe(true);
-
-      const hits = await searchTracks(projectId, uniqueWord);
-      expect(hits.map((h) => h.id)).toContain(trackMatch);
-      expect(hits.map((h) => h.id)).not.toContain(trackOther);
     } finally {
       querySpy.mockRestore();
     }
@@ -290,7 +276,7 @@ describe("notes TOCTOU and projection invariants (server-db-and-queries-10, -14)
     const noteSelects = capturedSql.filter(
       (q) => q.includes('"notes"') && q.toLowerCase().includes("select")
     );
-    expect(noteSelects.length).toBeGreaterThanOrEqual(2);
+    expect(noteSelects.length).toBeGreaterThanOrEqual(1);
     for (const q of noteSelects) {
       expect(q).not.toContain('"notes"."body"');
     }

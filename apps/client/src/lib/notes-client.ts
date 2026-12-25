@@ -17,6 +17,18 @@ import type { NewNote, NotePatch } from "@workspace/api/api";
 export const createNoteClient = (input: NewNote) =>
   browserApi.POST("/api/notes", { body: input });
 
+/** The line answering `q` in each of the caller's notes that has one, by note id. */
+export async function searchNoteLines(
+  q: string,
+  signal: AbortSignal
+): Promise<ReadonlyMap<number, string> | null> {
+  const { data } = await browserApi.GET("/api/notes/search", {
+    params: { query: { q } },
+    signal,
+  });
+  return data ? new Map(data.map(({ id, line }) => [id, line])) : null;
+}
+
 export const saveNoteClient = (
   id: number,
   version: number,

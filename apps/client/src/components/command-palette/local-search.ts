@@ -366,6 +366,31 @@ export function searchLocalIndex(
   return { projectResults, notes, projects };
 }
 
+/** A note found by a search, and the line of it that answers when one was read. */
+export type NoteHit = LocalSearchHit<PaletteNoteItem> & { line?: string };
+
+/**
+ * The notes the local index found, each with the line the server matched in
+ * its full text, and then the notes only that full text answers.
+ */
+export function withNoteLines(
+  local: readonly LocalSearchHit<PaletteNoteItem>[],
+  notes: readonly PaletteNoteItem[],
+  lines: ReadonlyMap<number, string> | null
+): NoteHit[] {
+  if (!lines) return [...local];
+  const found = new Set(local.map(({ item }) => item.id));
+  return [
+    ...local.map((hit) => {
+      const line = lines.get(hit.item.id);
+      return line === hit.item.title ? hit : { ...hit, line };
+    }),
+    ...notes
+      .filter((note) => lines.has(note.id) && !found.has(note.id))
+      .map((item) => ({ item, score: 0, line: lines.get(item.id) })),
+  ];
+}
+
 /**
  * Merges 0ms local matches with deep server results by `(type, id, key)`.
  * Server metadata enriches local matches (e.g. lyrics/notes snippets, session

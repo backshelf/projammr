@@ -16,6 +16,11 @@ import {
   getProjectsForUser,
   projectsForUserSchema,
 } from "../db/queries/user.js";
+import {
+  MAX_SEARCH_QUERY_LENGTH,
+  searchResultSchema,
+  searchTitlesElsewhere,
+} from "../db/queries/search.js";
 import { users, userSchema, type InstanceRole } from "../db/schema/auth.js";
 import { emailEnabled } from "../lib/env.js";
 import { describer, respond, validator } from "../lib/http.js";
@@ -129,6 +134,30 @@ app.get(
       projectsForUserSchema,
       await getProjectsForUser(c.get("user").id)
     )
+);
+
+const searchResultsSchema = z.array(searchResultSchema);
+
+const elsewhereQuerySchema = z.object({
+  q: z.string().trim().max(MAX_SEARCH_QUERY_LENGTH).default(""),
+  except: z.coerce.number().int().positive().optional(),
+});
+
+app.get(
+  "/search",
+  describe(
+    "Collections and tracks whose title holds `q`, across the signed-in user's projects, leaving out the one named by `except`",
+    { schema: searchResultsSchema, description: "Matching titles" },
+    400
+  ),
+  validator("query", elsewhereQuerySchema),
+  async (c) => {
+    const { q, except } = c.req.valid("query");
+    const hits = q
+      ? await searchTitlesElsewhere(c.get("user").id, q, except)
+      : [];
+    return respond(c, searchResultsSchema, hits);
+  }
 );
 
 const changeEmailNoMailSchema = z.object({

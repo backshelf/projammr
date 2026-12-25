@@ -8,6 +8,9 @@ import { useCommandScope } from "@/components/commands/provider";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useNotebook } from "@/components/notebook/NotebookShell";
+import { Highlight, Searched } from "@/components/search/Highlight";
+import { useDebouncedRead } from "@/hooks/use-debounced-read";
+import { searchNoteLines } from "@/lib/notes-client";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -47,6 +50,9 @@ import { useMemo, useRef, useState } from "react";
 /** Outside a `NotebookShell` there is no list — one identity, so no re-render. */
 const NO_NOTES: NoteSummary[] = [];
 
+/** The line each note answers the filter with, by note id; null with none read. */
+type NoteLines = ReadonlyMap<number, string> | null;
+
 /** The notebook's left pane: every note the signed-in user has written. */
 export function NoteList() {
   const notebook = useNotebook();
@@ -56,11 +62,17 @@ export function NoteList() {
   const router = useRouter();
   const [query, setQuery] = useState("");
 
-  const matches = useMemo(() => {
-    const q = query.trim();
-    if (!q) return summaries;
-    return summaries.filter((note) => noteMatches(note, q));
-  }, [summaries, query]);
+  // Only the server can read a whole note; the opening lines answer at once.
+  const q = query.trim();
+  const { data: lines, settled } = useDebouncedRead(
+    q.length > 1 ? q : null,
+    searchNoteLines
+  );
+  const matches = useMemo(
+    () =>
+      summaries.filter((note) => noteMatches(note, q) || lines?.has(note.id)),
+    [summaries, q, lines]
+  );
 
   const pinned = matches.filter((note) => note.pinned);
   const rest = matches.filter((note) => !note.pinned);
@@ -145,24 +157,30 @@ export function NoteList() {
                 : "sr-only"
             }
           >
-            {matches.length === 0 ? "Nothing matches your search." : null}
+            {matches.length === 0 && settled
+              ? "Nothing matches your search."
+              : null}
           </p>
-          {matches.length === 0 ? null : pinned.length > 0 ? (
-            <>
-              <NoteSection
-                label={"Pinned"}
-                notes={pinned}
-                selectedId={selectedId}
-              />
-              <NoteSection
-                label={"Notes"}
-                notes={rest}
-                selectedId={selectedId}
-              />
-            </>
-          ) : (
-            <NoteRows notes={rest} selectedId={selectedId} />
-          )}
+          <Searched query={q}>
+            {matches.length === 0 ? null : pinned.length > 0 ? (
+              <>
+                <NoteSection
+                  label={"Pinned"}
+                  notes={pinned}
+                  lines={lines}
+                  selectedId={selectedId}
+                />
+                <NoteSection
+                  label={"Notes"}
+                  notes={rest}
+                  lines={lines}
+                  selectedId={selectedId}
+                />
+              </>
+            ) : (
+              <NoteRows notes={rest} lines={lines} selectedId={selectedId} />
+            )}
+          </Searched>
         </>
       )}
     </div>
@@ -180,10 +198,12 @@ function NewNoteButton() {
 function NoteSection({
   label,
   notes,
+  lines,
   selectedId,
 }: {
   label: string;
   notes: NoteSummary[];
+  lines: NoteLines;
   selectedId: number | null;
 }) {
   if (notes.length === 0) return null;
@@ -203,22 +223,29 @@ function NoteSection({
           {notes.length}
         </span>
       </h2>
-      <NoteRows notes={notes} selectedId={selectedId} />
+      <NoteRows notes={notes} lines={lines} selectedId={selectedId} />
     </div>
   );
 }
 
 function NoteRows({
   notes,
+  lines,
   selectedId,
 }: {
   notes: NoteSummary[];
+  lines: NoteLines;
   selectedId: number | null;
 }) {
   return (
     <Rows>
       {notes.map((note) => (
-        <NoteRow key={note.id} note={note} selected={note.id === selectedId} />
+        <NoteRow
+          key={note.id}
+          note={note}
+          line={lines?.get(note.id)}
+          selected={note.id === selectedId}
+        />
       ))}
     </Rows>
   );
@@ -229,8 +256,18 @@ function NoteRows({
  * the linked track's chip can be a second link — to the track's page — without
  * one anchor sitting inside another.
  */
-function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
+function NoteRow({
+  note,
+  line,
+  selected,
+}: {
+  note: NoteSummary;
+  /** The line the filter matched, shown in place of the preview. */
+  line: string | undefined;
+  selected: boolean;
+}) {
   const format = useFormat();
+  const text = line && line !== note.title ? line : note.preview;
 
   return (
     <Row
@@ -249,7 +286,7 @@ function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
             title={noteTitle(note.title)}
             className={cn(!note.title && "text-ink-soft italic")}
           >
-            {noteTitle(note.title)}
+            <Highlight>{noteTitle(note.title)}</Highlight>
           </RowTitle>
         </AppLink>
         <div className={"mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1"}>
@@ -257,7 +294,12 @@ function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
             <span className="font-mono tabular-nums">
               {format.relative(note.updatedAt)}
             </span>
-            {note.preview && ` · ${note.preview}`}
+            {text && (
+              <>
+                {" · "}
+                <Highlight>{text}</Highlight>
+              </>
+            )}
           </RowMeta>
           {note.track && (
             <StatusChip

@@ -105,9 +105,11 @@ beforeAll(async () => {
   otherProjectId = otherProject!.id;
   const otherPriorityId = await seedScale(otherProjectId);
 
-  const blockNoteNotes = (text: string) => [
-    { type: "paragraph", content: [{ type: "text", text, styles: {} }] },
-  ];
+  const blockNoteNotes = (...lines: string[]) =>
+    lines.map((text) => ({
+      type: "paragraph",
+      content: [{ type: "text", text, styles: {} }],
+    }));
 
   await db.insert(tracks).values([
     { title: "Low Tide", artists: [], projectId, priorityId },
@@ -175,9 +177,17 @@ beforeAll(async () => {
     wrappedKey: envelope.wrappedKey,
     summary: sealJson(dataKey, {
       title: "Lantern Verse",
-      preview: "underneath the neon pier we count the satellites",
+      preview: "hold the light",
     }),
-    body: sealJson(dataKey, []),
+    // Past the title and the preview: a search reads the whole text.
+    body: sealJson(
+      dataKey,
+      blockNoteNotes(
+        "Lantern Verse",
+        "hold the light",
+        "underneath the neon pier we count the satellites"
+      )
+    ),
   });
 
   await db.insert(collections).values([
@@ -1203,7 +1213,9 @@ describe("bounded parallel searchProject and linked lyrics optimization", () => 
           keyVersion: envelope.keyVersion,
           wrappedKey: envelope.wrappedKey,
           summary: sealJson(dataKey, { title: "Verse", preview }),
-          body: sealJson(dataKey, []),
+          body: sealJson(dataKey, [
+            { type: "paragraph", content: [{ type: "text", text: preview }] },
+          ]),
         };
       };
 

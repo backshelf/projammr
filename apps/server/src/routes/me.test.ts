@@ -160,3 +160,55 @@ describe("PATCH /me/email", () => {
     expect((await guess(5)).status).toBe(429);
   });
 });
+
+describe("GET /me/search", () => {
+  it("finds titles in the caller's other projects and says which", async () => {
+    const here = suite.projectId;
+    const post = async (path: string, body: object) => {
+      const res = await request("owner", path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()).id as number;
+    };
+    const there = await post("/projects", {
+      name: "Search There",
+      links: [],
+    });
+    await post("/tracks", { title: "Canopy", artists: [], projectId: here });
+    const track = await post("/tracks", {
+      title: "Canopy (Sketch)",
+      artists: ["A"],
+      projectId: there,
+    });
+    const collection = await post("/collections", {
+      title: "Under Canopy",
+      projectId: there,
+    });
+
+    const search = async (caller: "owner" | "outsider", query: string) => {
+      const res = await request(caller, `/me/search?${query}`);
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        type: string;
+        id: number;
+        subtitle: string;
+      }[];
+    };
+
+    const hits = await search("owner", `q=canopy&except=${here}`);
+    expect(hits.map(({ type, id }) => ({ type, id }))).toEqual([
+      { type: "track", id: track },
+      { type: "collection", id: collection },
+    ]);
+    expect(hits[0]?.subtitle).toBe("Search There");
+    expect(await search("outsider", "q=canopy")).toEqual([]);
+    expect(await search("owner", "q=")).toEqual([]);
+
+    const gone = await request("owner", `/projects/${there}`, {
+      method: "DELETE",
+    });
+    expect(gone.status).toBe(204);
+  });
+});
