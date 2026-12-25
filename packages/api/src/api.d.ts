@@ -466,6 +466,10 @@ export type ProjectSave =
 export type ProjectCounts =
   operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
 
+/** How far a project has got with its first steps: audio, a save from dit, and company. */
+export type ProjectSetup =
+  operations["getApiProjectsByIdSetup"]["responses"][200]["content"]["application/json"];
+
 /**
  * What a project's home page reads: the renders linked and saves made in the
  * last day, and the tracks gone quiet with their total.

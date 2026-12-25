@@ -68,8 +68,10 @@ import membersRoutes from "./members-routes.js";
 import metadataRoutes from "./metadata-routes.js";
 import {
   getProjectCounts,
+  getProjectSetup,
   getProjectToday,
   projectCountsSchema,
+  projectSetupSchema,
   projectTodaySchema,
   setProjectArchived,
 } from "./queries.js";
@@ -343,6 +345,24 @@ app.get(
       c,
       projectCountsSchema,
       await getProjectCounts(c.req.valid("param").id)
+    )
+);
+
+app.get(
+  "/:id/setup",
+  describe(
+    "How far a project has got with its first steps: whether it has audio " +
+      "to listen to, a save from dit, and a second member or a pending " +
+      "invite. Feeds the project home page.",
+    { schema: projectSetupSchema, description: "Setup fetched successfully" },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      projectSetupSchema,
+      await getProjectSetup(c.req.valid("param").id)
     )
 );
 

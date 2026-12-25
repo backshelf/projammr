@@ -2820,6 +2820,88 @@
         ]
       }
     },
+    "/api/projects/{id}/setup": {
+      "get": {
+        "operationId": "getApiProjectsByIdSetup",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "How far a project has got with its first steps",
+        "description": "How far a project has got with its first steps: whether it has audio to listen to, a save from dit, and a second member or a pending invite. Feeds the project home page.",
+        "responses": {
+          "200": {
+            "description": "Setup fetched successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hasAudio": {
+                      "type": "boolean"
+                    },
+                    "hasSaves": {
+                      "type": "boolean"
+                    },
+                    "hasCompany": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "hasAudio",
+                    "hasSaves",
+                    "hasCompany"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/projects/{id}/today": {
       "get": {
         "operationId": "getApiProjectsByIdToday",
@@ -15103,6 +15185,9 @@
                     "completeTrackCount": {
                       "type": "number"
                     },
+                    "playableTrackCount": {
+                      "type": "number"
+                    },
                     "loudness": {
                       "anyOf": [
                         {
@@ -15298,6 +15383,7 @@
                     "runtimeComplete",
                     "trackCount",
                     "completeTrackCount",
+                    "playableTrackCount",
                     "loudness",
                     "spectrum",
                     "tempo",
@@ -51158,6 +51244,9 @@
                             "additionalProperties": false
                           }
                         },
+                        "pages.getStarted": {
+                          "type": "boolean"
+                        },
                         "pages.collectionSections": {
                           "type": "array",
                           "items": {
@@ -52077,6 +52166,7 @@
                         "layout.sidebarCollectionOrder",
                         "layout.dockTabs",
                         "pages.projectHomeSections",
+                        "pages.getStarted",
                         "pages.collectionSections",
                         "pages.trackSections",
                         "pages.sessionSections",
@@ -65525,6 +65615,106 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pages.getStarted": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "boolean"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false
@@ -79457,6 +79647,7 @@
                     "layout.sidebarCollectionOrder",
                     "layout.dockTabs",
                     "pages.projectHomeSections",
+                    "pages.getStarted",
                     "pages.collectionSections",
                     "pages.trackSections",
                     "pages.sessionSections",
@@ -93416,6 +93607,106 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pages.getStarted": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "boolean"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
                             }
                           },
                           "additionalProperties": false
@@ -108316,6 +108607,9 @@
                       ]
                     }
                   },
+                  "pages.getStarted": {
+                    "type": "boolean"
+                  },
                   "pages.collectionSections": {
                     "type": "array",
                     "items": {
@@ -109262,6 +109556,7 @@
                         "layout.sidebarCollectionOrder",
                         "layout.dockTabs",
                         "pages.projectHomeSections",
+                        "pages.getStarted",
                         "pages.collectionSections",
                         "pages.trackSections",
                         "pages.sessionSections",
@@ -110696,6 +110991,18 @@
                         ]
                       },
                       "pages.projectHomeSections": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pages.getStarted": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -125463,6 +125770,106 @@
                       ],
                       "additionalProperties": false
                     },
+                    "pages.getStarted": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "boolean"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "pages.collectionSections": {
                       "type": "object",
                       "properties": {
@@ -139650,6 +140057,9 @@
                     "type": "boolean"
                   },
                   "pages.projectHomeSections": {
+                    "type": "boolean"
+                  },
+                  "pages.getStarted": {
                     "type": "boolean"
                   },
                   "pages.collectionSections": {
