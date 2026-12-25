@@ -1,6 +1,7 @@
 "use client";
 
 import { ArtField } from "@/components/music-player/ArtField";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import {
   useCurrentArt,
   useCurrentTrack,
@@ -199,23 +200,7 @@ function PlayerDeck({
 
       {/* Row 2: Inline studio scrubber with tabular timecodes (or recovery banner on error). */}
       {failed ? (
-        <div
-          role={"alert"}
-          className={
-            "flex items-center justify-between gap-2 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-2 py-1 font-mono text-micro text-danger"
-          }
-        >
-          <span className={"truncate"}>Can&apos;t play audio</span>
-          <button
-            type={"button"}
-            onClick={retry}
-            className={
-              "shrink-0 cursor-pointer text-ink underline underline-offset-2 hover:text-art focus-visible:focus-ring"
-            }
-          >
-            Retry
-          </button>
-        </div>
+        <AudioLoadErrorNotice variant={"compact"} onRetry={retry} />
       ) : (
         <Scrub size={"card"} active={active && !nowPlayingOpen} />
       )}

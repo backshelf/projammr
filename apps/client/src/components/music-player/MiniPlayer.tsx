@@ -1,6 +1,7 @@
 "use client";
 
 import { ArtField } from "@/components/music-player/ArtField";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import { CoverMorph } from "@/components/music-player/CoverMorph";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { flickCommits } from "@/components/music-player/flick";
@@ -136,14 +137,12 @@ export function MiniPlayer() {
             <span
               className={cn(
                 "block truncate text-micro",
-                failed
-                  ? "font-mono text-danger"
-                  : bare
-                    ? "text-ink-soft"
-                    : "[color:color-mix(in_oklab,var(--ink)_74%,var(--art))]"
+                bare
+                  ? "text-ink-soft"
+                  : "[color:color-mix(in_oklab,var(--ink)_74%,var(--art))]"
               )}
             >
-              {failed ? "Can't play · tap to retry" : byline}
+              {byline}
             </span>
           </span>
         </TrackCell>
@@ -170,15 +169,11 @@ export function MiniPlayer() {
       )}
 
       {failed ? (
-        <button
-          type={"button"}
-          onClick={retry}
-          className={
-            "inline-flex min-h-11 shrink-0 items-center rounded-xs px-2 font-mono text-micro text-ink underline underline-offset-2 hover:text-art"
-          }
-        >
-          Retry
-        </button>
+        <AudioLoadErrorNotice
+          variant={"compact"}
+          onRetry={retry}
+          className={"shrink-0"}
+        />
       ) : (
         <IconButton
           size={"touch"}
