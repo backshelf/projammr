@@ -125,7 +125,7 @@ const aboutType = sql<
 const aboutId = sql<number>`coalesce(${trackAudios.trackId}, ${comments.targetId})`;
 const aboutName = sql<string>`coalesce(${tracks.title}, ${collections.title}, ${sessions.name}, ${projects.name})`;
 
-export const feedbackThreadSchema = commentSchema
+const feedbackThreadSchema = commentSchema
   .pick({
     id: true,
     targetType: true,
@@ -164,7 +164,7 @@ export const feedbackPageSchema = z.object({
   total: z.number(),
 });
 
-export const FEEDBACK_PAGE_SIZE = 50;
+const FEEDBACK_PAGE_SIZE = 50;
 
 export const feedbackQuerySchema = z.object({
   show: z

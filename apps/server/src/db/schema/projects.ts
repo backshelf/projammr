@@ -114,8 +114,11 @@ export const memberSchema = createSelectSchema(members).omit({
 });
 
 /** The `members` columns `memberSchema` describes, for a `select`. */
-export const { feedbackSince: _feedbackSince, ...memberColumns } =
-  getColumns(members);
+export const memberColumns = (() => {
+  const { feedbackSince, ...shown } = getColumns(members);
+  void feedbackSince;
+  return shown;
+})();
 
 export const invites = pgTable(
   "invites",
