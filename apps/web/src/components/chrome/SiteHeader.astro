@@ -7,6 +7,7 @@ import { BrandGithub } from "@backshelf/icons";
 import { LABEL } from "@workspace/ui/lib/shell";
 
 import Brand from "@/components/chrome/Brand.astro";
+import AmbientMotionToggle from "@/components/theme/AmbientMotionToggle.astro";
 import ThemeToggle from "@/components/theme/ThemeToggle.astro";
 import { siteHref } from "@/lib/urls";
 import { isNavLinkActive, PRIMARY_NAV } from "@/nav";
@@ -46,6 +47,7 @@ const current = Astro.url.pathname;
       >
         <BrandGithub className="size-4" aria-hidden="true" />
       </a>
+      <AmbientMotionToggle />
       <ThemeToggle />
     </div>
   </div>
