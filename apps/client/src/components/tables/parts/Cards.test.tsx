@@ -209,11 +209,9 @@ describe("Cards", () => {
   });
 
   describe("select mode", () => {
-    // The phone toolbar's Options/Filter sheet is the only way in, so the tests
-    // go through it.
     async function enterSelectMode() {
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Options" }));
+        fireEvent.click(screen.getByRole("button", { name: "Sort" }));
       });
       await act(async () => {
         fireEvent.click(
@@ -254,6 +252,25 @@ describe("Cards", () => {
       // the end, so the checkbox going is what shows the mode is over.
       expect(screen.queryByRole("checkbox")).toBeNull();
       expect(screen.getByRole("link", { name: "One" })).toBeTruthy();
+    });
+
+    it("starts from a card's action sheet, with that card ticked", async () => {
+      await renderCards({
+        enableSelection: true,
+        rowActions: { label: (row) => row.title },
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Actions for row Two" })
+        );
+      });
+      await act(async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Select" }));
+      });
+
+      expect((await screen.findByText("Done")).textContent).toBe("Done");
+      expect(checkbox("Two").checked).toBe(true);
+      expect(checkbox("One").checked).toBe(false);
     });
 
     it("ticks a card from a tap on its title", async () => {

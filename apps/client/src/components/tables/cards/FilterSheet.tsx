@@ -41,7 +41,11 @@ import { SavedViewRowExtras } from "../SavedViewRowExtras";
 import { useActiveView } from "../use-active-view";
 import type { ColumnFilterState } from "../use-table-url-state";
 import type { DefaultSort } from "../shown-sort";
-import { sortRowsFrom, type SortableColumn } from "./filter-sheet";
+import {
+  filterSheetLabel,
+  sortRowsFrom,
+  type SortableColumn,
+} from "./filter-sheet";
 
 const NO_VIEWS: SavedView[] = [];
 
@@ -107,7 +111,7 @@ function ChoiceOptions({
 }: {
   config: ChoiceFilterConfig;
   value: string | null;
-  counts: Record<string, number>;
+  counts?: Record<string, number>;
   onChange: (value: string | null) => void;
 }) {
   const members = memberValues(value, config.multiple);
@@ -131,7 +135,7 @@ function ChoiceOptions({
             )
           }
           trailing={
-            config.counted === false ? undefined : (
+            !counts || config.counted === false ? undefined : (
               <span className="text-micro text-ink-soft tabular-nums">
                 {counts[option.value] ?? 0}
               </span>
@@ -157,7 +161,7 @@ function FilterDisclosure({
 }: {
   config: FilterColumnConfig;
   value: string | null;
-  counts: Record<string, number>;
+  counts?: Record<string, number>;
   onChange: (value: string | null) => void;
 }) {
   const control = filterControl(config);
@@ -199,19 +203,28 @@ export type FilterSheetProps = {
   defaultSort?: DefaultSort;
   groupByOptions?: { id: string; label: string }[];
   activeGroupKey: string | null;
-  onGroupChange: (id: string | null) => void;
+  /** Given wherever `groupByOptions` is. */
+  onGroupChange?: (id: string | null) => void;
   savedViews?: SavedViewsConfig;
   onApplyView: (query: string) => void;
   viewQuery: () => string;
-  enableSelection?: boolean;
-  selectMode: boolean;
-  onToggleSelectMode: () => void;
+  /** A board's empty columns, which it can leave out. */
+  emptyColumns?: EmptyColumns;
+  /** Ticking rows for a bulk action, on a list that has one. */
+  selection?: { active: boolean; onToggle: () => void };
+};
+
+/** The columns of a board with no cards in them, and whether they are hidden. */
+export type EmptyColumns = {
+  count: number;
+  hidden: boolean;
+  onToggle: () => void;
 };
 
 /**
- * The phone replacement for the desktop toolbar's five separate menus: every
- * filter, the sort order, grouping, saved views and select mode in one bottom
- * sheet, opened from the toolbar's "Filter" button. Every control writes
+ * The phone replacement for the desktop toolbar's separate menus: the sort
+ * order, every filter, grouping, saved views, a board's empty columns and
+ * select mode in one bottom sheet, opened by `FilterSheetButton`. Every control writes
  * through the same state the desktop menus use — there is no second copy of
  * filter, grouping or saved-view state for a phone to drift out of sync with.
  */
@@ -230,9 +243,8 @@ export function FilterSheet({
   savedViews,
   onApplyView,
   viewQuery,
-  enableSelection,
-  selectMode,
-  onToggleSelectMode,
+  emptyColumns,
+  selection,
 }: FilterSheetProps) {
   const sortRows = sortRowsFrom(sortColumns, defaultSort);
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
@@ -241,12 +253,6 @@ export function FilterSheet({
   const query = viewQuery();
   const active = useActiveView(savedViews?.views ?? NO_VIEWS, query);
   const [renamingId, setRenamingId] = useState<number | null>(null);
-  const hasFilters = Boolean(filterColumns && filterColumns.length > 0);
-  const sheetTitle = hasFilters
-    ? "Filter & sort"
-    : enableSelection
-      ? "Options"
-      : "Sort";
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -255,7 +261,9 @@ export function FilterSheet({
         className="h-auto max-h-[85dvh] gap-0 rounded-t-lg p-0"
       >
         <SheetHeader className="flex-row items-center justify-between border-b border-rule px-4 py-3 pr-12">
-          <SheetTitle className="text-small">{sheetTitle}</SheetTitle>
+          <SheetTitle className="text-small">
+            {filterSheetLabel(filterColumns)}
+          </SheetTitle>
           <Button
             type="button"
             variant="ghost"
@@ -267,21 +275,6 @@ export function FilterSheet({
           </Button>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto overscroll-contain pb-4">
-          {filterColumns && filterColumns.length > 0 && (
-            <section>
-              <h2 className={SECTION_LABEL}>Filters</h2>
-              {filterColumns.map((fc) => (
-                <FilterDisclosure
-                  key={fc.param}
-                  config={fc}
-                  value={columnFilters[fc.param] ?? null}
-                  counts={facets?.[fc.param] ?? {}}
-                  onChange={(value) => onFilterChange(fc.param, value)}
-                />
-              ))}
-            </section>
-          )}
-
           {sortRows.length > 0 && (
             <section>
               <h2 className={SECTION_LABEL}>Sort</h2>
@@ -316,13 +309,28 @@ export function FilterSheet({
             </section>
           )}
 
+          {filterColumns && filterColumns.length > 0 && (
+            <section>
+              <h2 className={SECTION_LABEL}>Filters</h2>
+              {filterColumns.map((fc) => (
+                <FilterDisclosure
+                  key={fc.param}
+                  config={fc}
+                  value={columnFilters[fc.param] ?? null}
+                  counts={facets && (facets[fc.param] ?? {})}
+                  onChange={(value) => onFilterChange(fc.param, value)}
+                />
+              ))}
+            </section>
+          )}
+
           {groupByOptions && groupByOptions.length > 0 && (
             <section>
               <h2 className={SECTION_LABEL}>Group by</h2>
               <div role="radiogroup" aria-label="Group by">
                 <RadioRow
                   checked={activeGroupKey == null}
-                  onSelect={() => onGroupChange(null)}
+                  onSelect={() => onGroupChange?.(null)}
                 >
                   None
                 </RadioRow>
@@ -330,7 +338,7 @@ export function FilterSheet({
                   <RadioRow
                     key={option.id}
                     checked={activeGroupKey === option.id}
-                    onSelect={() => onGroupChange(option.id)}
+                    onSelect={() => onGroupChange?.(option.id)}
                   >
                     {option.label}
                   </RadioRow>
@@ -403,14 +411,32 @@ export function FilterSheet({
             </section>
           )}
 
-          {enableSelection && (
+          {emptyColumns && (
+            <section>
+              <h2 className={SECTION_LABEL}>Columns</h2>
+              <CheckRow
+                role="switch"
+                checked={!emptyColumns.hidden}
+                onSelect={emptyColumns.onToggle}
+                trailing={
+                  <span className="text-micro text-ink-soft tabular-nums">
+                    {emptyColumns.count}
+                  </span>
+                }
+              >
+                Show empty columns
+              </CheckRow>
+            </section>
+          )}
+
+          {selection && (
             <section>
               <h2 className={SECTION_LABEL}>Select</h2>
               <CheckRow
                 role="switch"
-                checked={selectMode}
+                checked={selection.active}
                 onSelect={() => {
-                  onToggleSelectMode();
+                  selection.onToggle();
                   onOpenChange(false);
                 }}
               >

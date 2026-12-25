@@ -1,15 +1,7 @@
 "use client";
 
-import {
-  ArrowsUpDown,
-  Filter as FilterIcon,
-  Plus,
-  Restore,
-  Search as SearchIcon,
-  X,
-} from "@backshelf/icons";
+import { Plus, Restore, Search as SearchIcon, X } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
-import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -21,23 +13,14 @@ import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { layoutQueryOf } from "@/lib/table-layout";
 import { cn } from "@workspace/ui/lib/utils";
-import dynamic from "next/dynamic";
 import { AppLink } from "@/components/navigation/AppLink";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 
-import { activeFilterCount } from "../cards/filter-sheet";
+import { FilterSheetButton } from "../cards/FilterSheetButton";
 import { columnLabel, type LabelledColumn } from "../column-label";
 import { useDataTable } from "../data-table-context";
 import { FilterMenu } from "../filter-controls";
 import { ColumnSettingsMenu, GroupByMenu } from "../toolbar-menus";
-
-// The sheet's Collapsible sections and save-view form are dead weight on a
-// desktop, which never mounts the button that opens it — split into its own
-// chunk the same way `QueuePopover` defers `QueueList`.
-const FilterSheet = dynamic(
-  () => import("../cards/FilterSheet").then((m) => m.FilterSheet),
-  { ssr: false }
-);
 
 /** The table's free-text filter. The two toolbars sit it in different room —
  *  a fixed column on a desktop, the rest of the row on a phone — so the width
@@ -91,8 +74,8 @@ const WHOLE_LIST_MIN_ROWS = 20;
 
 /**
  * The table's two toolbars: a desktop row of search, filter, group, saved-view
- * and column menus, and a phone row of search and a "Filter" button that opens
- * the sheet those menus collapse into. Which of them are hidden is CSS, so both
+ * and column menus, and a phone row of search and the button that opens the
+ * sheet those menus collapse into. Which of them are hidden is CSS, so both
  * are always rendered. `children` sit in the desktop row between group-by and
  * the column menu, where the caller places extra controls such as `SavedViews`.
  */
@@ -196,30 +179,11 @@ export function Toolbar<TData extends RowData, TChild = never>({
     [orderedColumnControls, table]
   );
 
-  // The phone toolbar's "Filter" button opens this in place of the five
-  // desktop menus. Loaded on first tap rather than with the table — its
-  // Collapsible sections and the save-view form are dead weight on desktop,
-  // which never mounts the button that opens it.
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-  const [filterSheetLoaded, setFilterSheetLoaded] = useState(false);
   const [revealedFilters, setRevealedFilters] = useState<string[]>([]);
   const [openFilterParam, setOpenFilterParam] = useState<string | null>(null);
   const sortableColumns = table
     .getAllLeafColumns()
     .filter((c: { getCanSort: () => boolean }) => c.getCanSort());
-  const effectiveFilterColumns = ownsUrl ? filterColumns : undefined;
-  const hasFilters = Boolean(
-    effectiveFilterColumns && effectiveFilterColumns.length > 0
-  );
-  const mobileSheetLabel = hasFilters
-    ? "Filter"
-    : enableSelection
-      ? "Options"
-      : "Sort";
-  const filterCount = activeFilterCount(
-    urlState.state.columnFilters,
-    effectiveFilterColumns
-  );
   const presetKeys = useMemo(() => {
     if (!filterPresets?.length) return [];
     const keys = new Set<string>();
@@ -418,52 +382,28 @@ export function Toolbar<TData extends RowData, TChild = never>({
           busy={rowsStale}
         />
         {play}
-        <Button
-          variant="outline"
-          size="lg"
-          aria-label={
-            filterCount > 0
-              ? `${mobileSheetLabel} (${filterCount} active)`
-              : mobileSheetLabel
+        <FilterSheetButton
+          filterColumns={ownsUrl ? filterColumns : undefined}
+          columnFilters={urlState.state.columnFilters}
+          facets={facets}
+          onFilterChange={urlState.setColumnFilter}
+          sortColumns={sortableColumns}
+          defaultSort={defaultSort}
+          groupByOptions={ownsUrl ? groupByOptions : undefined}
+          activeGroupKey={activeGroupKey}
+          onGroupChange={(id) => urlState.setGrouping(id ? [id] : [])}
+          savedViews={ownsUrl ? savedViews : undefined}
+          onApplyView={urlState.applyViewQuery}
+          viewQuery={urlState.viewQuery}
+          selection={
+            enableSelection
+              ? {
+                  active: selectMode,
+                  onToggle: () => setSelectMode((v) => !v),
+                }
+              : undefined
           }
-          onClick={() => {
-            setFilterSheetLoaded(true);
-            setFilterSheetOpen(true);
-          }}
-        >
-          {hasFilters ? (
-            <FilterIcon className="h-4 w-4" aria-hidden />
-          ) : (
-            <ArrowsUpDown className="h-4 w-4" aria-hidden />
-          )}
-          <span aria-hidden>{mobileSheetLabel}</span>
-          {filterCount > 0 && (
-            <Badge variant="secondary" aria-hidden>
-              {filterCount}
-            </Badge>
-          )}
-        </Button>
-        {filterSheetLoaded && (
-          <FilterSheet
-            open={filterSheetOpen}
-            onOpenChange={setFilterSheetOpen}
-            filterColumns={ownsUrl ? filterColumns : undefined}
-            columnFilters={urlState.state.columnFilters}
-            facets={facets}
-            onFilterChange={urlState.setColumnFilter}
-            sortColumns={sortableColumns}
-            defaultSort={defaultSort}
-            groupByOptions={ownsUrl ? groupByOptions : undefined}
-            activeGroupKey={activeGroupKey}
-            onGroupChange={(id) => urlState.setGrouping(id ? [id] : [])}
-            savedViews={ownsUrl ? savedViews : undefined}
-            onApplyView={urlState.applyViewQuery}
-            viewQuery={urlState.viewQuery}
-            enableSelection={enableSelection}
-            selectMode={selectMode}
-            onToggleSelectMode={() => setSelectMode((v) => !v)}
-          />
-        )}
+        />
       </div>
       {wholeListLink && <div className="pb-1 md:hidden">{wholeListLink}</div>}
     </>

@@ -197,7 +197,8 @@ const SAVED_VIEWS: SavedView[] = [
     kind: "track",
     config: { query: "priority=1" },
     shared: false,
-    userId: "u1",
+    ownerId: "u1",
+    owner: { id: "u1", name: "Ana" },
     canShare: true,
     canDelete: true,
   } as unknown as SavedView,
@@ -445,5 +446,42 @@ describe("EntityBoard", () => {
     expect(
       screen.getAllByRole("menuitemradio").map((item) => item.textContent)
     ).toEqual(["Title", "Last save", "Last activity"]);
+  });
+
+  it("gathers a phone's controls into one sheet, the empty columns with them", async () => {
+    await renderBoard();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Filter & sort" }));
+    });
+    expect(
+      await screen.findByRole("button", {
+        name: "Sort by Last activity, descending",
+      })
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sort by Title, not sorted" })
+      );
+    });
+    await waitFor(() =>
+      expect(fetchTracksPageMock.mock.calls.at(-1)?.[1].filters).toMatchObject({
+        sort: "title.asc",
+      })
+    );
+
+    const showEmpty = await screen.findByRole("switch", {
+      name: /Show empty columns/,
+    });
+    expect(showEmpty.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      fireEvent.click(showEmpty);
+    });
+    expect(
+      screen
+        .getByRole("switch", { name: /Show empty columns/ })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+    expect(screen.getAllByText("To Do").length).toBeGreaterThan(0);
   });
 });

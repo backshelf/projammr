@@ -67,8 +67,6 @@ const baseProps: Omit<FilterSheetProps, "savedViews"> = {
   onGroupChange: mock(),
   onApplyView: mock(),
   viewQuery: () => "",
-  selectMode: false,
-  onToggleSelectMode: mock(),
 };
 
 function renderSheet(savedViews: SavedViewsConfig, role: MemberRole) {
@@ -105,6 +103,54 @@ describe("FilterSheet", () => {
     await openRowMenu(/more actions for alex's view/i);
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+  });
+
+  it("lists Sort first, led by last activity, title and status", () => {
+    const column = (id: string, header: string) => ({
+      id,
+      columnDef: { header },
+      getIsSorted: () => false as const,
+      toggleSorting: mock(),
+      clearSorting: mock(),
+    });
+    render(
+      <ProjectProvider project={{ id: 1, name: "P", role: "editor" }}>
+        <FilterSheet
+          {...baseProps}
+          filterColumns={[
+            {
+              id: "status",
+              label: "Status",
+              param: "status",
+              options: [{ value: "1", label: "Mixing" }],
+            },
+          ]}
+          sortColumns={[
+            column("id", "ID"),
+            column("status", "Status"),
+            column("isrc", "ISRC"),
+            column("title", "Title"),
+            column("lastActivityAt", "Last activity"),
+          ]}
+          defaultSort={{ id: "lastActivityAt", desc: true }}
+        />
+      </ProjectProvider>,
+      { wrapper: MotionProvider }
+    );
+
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+    ).toEqual(["Filter & sort", "Sort", "Filters"]);
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Sort by/ })
+        .map((row) => row.textContent)
+    ).toEqual(["Last activity", "Title", "Status", "ID", "ISRC"]);
+    // Nobody counted the options, so none claims to have no rows.
+    fireEvent.click(screen.getByRole("button", { name: /^Status/ }));
+    expect(screen.getByRole("radio", { name: "Mixing" }).textContent).toBe(
+      "Mixing"
+    );
   });
 
   it("resets all filters and grouping on Reset all", () => {

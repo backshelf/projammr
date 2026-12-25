@@ -170,7 +170,7 @@ describe("Toolbar", () => {
     await act(async () => {});
 
     expect(
-      screen.getByRole("button", { name: "Filter (1 active)" })
+      screen.getByRole("button", { name: "Filter & sort (1 active)" })
     ).toBeTruthy();
     const [search] = screen.getAllByLabelText("Search the table");
     expect((search as HTMLInputElement).value).toBe("demo");
@@ -180,20 +180,13 @@ describe("Toolbar", () => {
     expect((search as HTMLInputElement).value).toBe("");
   });
 
-  it("labels the mobile sheet trigger Sort on embedded tables and Options when selection is enabled", () => {
-    const sortOnly = renderGrid(undefined, undefined, {
-      persistStateInUrl: false,
-      enableSelection: false,
-    });
-    expect(screen.getByRole("button", { name: "Sort" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
-    sortOnly.unmount();
-
+  it("calls the mobile sheet's trigger Sort where the table offers no filters", () => {
     renderGrid(undefined, undefined, {
       persistStateInUrl: false,
+      filterColumns,
       enableSelection: true,
     });
-    expect(screen.getByRole("button", { name: "Options" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sort" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Filter/ })).toBeNull();
   });
 });

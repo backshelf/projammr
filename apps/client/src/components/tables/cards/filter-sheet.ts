@@ -10,8 +10,7 @@ import type { ColumnFilterState } from "../use-table-url-state";
 
 /**
  * How many of a table's server-side filters currently have a value set. Drives
- * both the phone toolbar's "Filter" badge and the sheet's own filter section,
- * so the two never disagree about what counts as active.
+ * the badge on the phone toolbar's button.
  */
 export function activeFilterCount(
   columnFilters: ColumnFilterState,
@@ -19,6 +18,13 @@ export function activeFilterCount(
 ): number {
   if (!filterColumns) return 0;
   return filterColumns.filter((fc) => Boolean(columnFilters[fc.param])).length;
+}
+
+/** What the phone toolbar's button and the sheet it opens are both called. */
+export function filterSheetLabel(
+  filterColumns: FilterColumnConfig[] | undefined
+): string {
+  return filterColumns?.length ? "Filter & sort" : "Sort";
 }
 
 /** The slice of a TanStack leaf column the sheet's Sort section needs. */
@@ -32,20 +38,31 @@ export type SortRow = {
   toggle: () => void;
 };
 
+/** The orders people reach for, first in the list whatever the table's own
+ *  column order: the latest activity, the name, the status. */
+const LEADING_SORTS = ["lastActivityAt", "title", "name", "status"];
+
+const sortPlace = (id: string) => {
+  const place = LEADING_SORTS.indexOf(id);
+  return place === -1 ? LEADING_SORTS.length : place;
+};
+
 /**
- * Sortable columns as sheet rows: the column's own name, its current
- * direction, and a toggle that delegates to the column itself rather than
- * reimplementing TanStack's own asc/desc/none cycle.
+ * Sortable columns as sheet rows, {@link LEADING_SORTS} on top: the column's
+ * own name, its current direction, and a toggle that delegates to the column
+ * itself rather than reimplementing TanStack's own asc/desc/none cycle.
  */
 export function sortRowsFrom(
   columns: SortableColumn[],
   defaultSort?: DefaultSort
 ): SortRow[] {
   const sorted = columns.some((column) => column.getIsSorted() !== false);
-  return columns.map((column) => ({
-    id: column.id,
-    label: columnLabel(column),
-    direction: shownSort(column, sorted, defaultSort),
-    toggle: () => toggleShownSort(column, defaultSort),
-  }));
+  return columns
+    .toSorted((a, b) => sortPlace(a.id) - sortPlace(b.id))
+    .map((column) => ({
+      id: column.id,
+      label: columnLabel(column),
+      direction: shownSort(column, sorted, defaultSort),
+      toggle: () => toggleShownSort(column, defaultSort),
+    }));
 }

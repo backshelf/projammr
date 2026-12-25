@@ -1,5 +1,6 @@
 "use client";
 
+import { ListCheck } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import { cn } from "@workspace/ui/lib/utils";
 import { type ReactNode, useCallback, useMemo } from "react";
@@ -54,6 +55,7 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
     enableSelection,
     selectedIds,
     selectMode,
+    setSelectMode,
     exitSelectMode,
     rowActions,
     reorder,
@@ -129,16 +131,33 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
   // A tap on a card already goes to the row's page, so its sheet drops "Open"
   // (the panel beside a table that is not there). `playback` stays wired so
   // `RowActionSheet` offers Play/Pause alongside "Play next" and "Add to queue".
+  // "Select" ticks the card and starts select mode, which a desktop row's
+  // checkbox does without one.
   const getCardActions = useCallback(
     (id: number) => {
       const row = cardRowFor(id);
       if (!row) return null;
+      const actions = buildRowActions(row.original as TData, id);
       return {
-        ...buildRowActions(row.original as TData, id),
+        ...actions,
         onOpen: undefined,
+        actions: enableSelection
+          ? [
+              ...(actions.actions ?? []),
+              {
+                id: "select",
+                label: "Select",
+                icon: ListCheck,
+                onSelect: () => {
+                  setSelectMode(true);
+                  row.toggleSelected(true);
+                },
+              },
+            ]
+          : actions.actions,
       };
     },
-    [cardRowFor, buildRowActions]
+    [cardRowFor, buildRowActions, enableSelection, setSelectMode]
   );
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
