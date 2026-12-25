@@ -90,6 +90,7 @@ imports live in `dit-daemon` (enforced by `dit-daemon/tests/boundary.rs`).
 **`dit-projammr`** (explicitly `AGPL-3.0-only`, one-way dependency on `dit-core`, `dit-daws`, `dit-daemon`, `dit-ipc`,
 `dit-cli`) holds all Projammr-specific Rust code as a library plus the `dit-projammr` binary (invoked directly or via
 `dit projammr <cmd>`):
+
 - `remote/`: Projammr hub endpoints (`/me/projects`, `/projects/:id/repos`, `/projects/:id/tracks/summary`, `/tracks`,
   `/sessions/:id`), project resolution/binding (`resolve_project`, `bind_to_project`, `link_set_track`,
   `push_to_project`), set adoption (`adopt.rs`), cover upload (`cover.rs`), and machine registration/heartbeat
@@ -2363,23 +2364,23 @@ follows the ABI rules of `dsp.wasm` (numbers only, host-allocated buffers, resul
 pair, a version constant the loader checks), and every export is in `src/lib.rs`. The host gunzips a set file
 before `dit_parse` and gzips after `dit_materialise`: the module has no zlib.
 
-| Export                                                                                                      | Does                                                                                              |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (4); changes with any export's name, signature or meaning                           |
-| `dit_daw_index(name, len) -> i32`                                                                           | registry index for a UTF-8 DAW id (e.g. `"ableton"`), or -1 and error 4 when unknown              |
-| `dit_last_error() -> u32`                                                                                   | the code the most recent export recorded                                                          |
-| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                       | host-filled memory (`dit_free` preserves `LAST_ERROR`); `dit_alloc(0)` is null and error 4        |
-| `dit_parse(daw, xml, len) -> u32`                                                                           | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
-| `dit_materialise(daw, pack, len, tree, side) -> u32`                                                        | the document bytes of a stored save, as a handle                                                  |
-| `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32` | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |
-| `dit_object_id(kind, body, len) -> u32`                                                                     | 32-byte `ObjectId::of(kind, body)` digest, as a handle                                            |
-| `dit_pack_new() -> u32`, `dit_pack_push(...) -> u32`, `dit_pack_finish(b) -> u32`, `dit_pack_free(b) -> u32`| incremental builder for binary packs (`[id 32][kind u8][len u32 LE][payload]*`)                  |
-| `dit_pack_record_header(id, kind, len) -> u32`, `dit_decode_pack_header(hdr, len) -> u32`                   | encode/decode one 37-byte pack record header (`decode` reports `{hash, kind, validKind, length}`) |
-| `dit_encode_tree(spec, len) -> u32`, `dit_decode_tree_text_leaves(tree, len) -> u32`                        | encode a JSON tree spec or decode a binary `Tree` body's `LeafKind::Text` hex ids                 |
-| `dit_encode_chunked(ids, len) -> u32`, `dit_decode_chunked(body, len) -> u32`                               | encode/decode a binary `Chunked` body as a JSON array of hex ids                                  |
-| `dit_replaced_samples(earlier, len, later, len) -> u32`                                                     | replaced tracked project sample file names from two `SampleRef[]` JSON arrays                     |
-| `dit_result_ptr(h)`, `dit_result_len(h)`                                                                    | a result's bytes, valid until it is freed                                                         |
-| `dit_result_free(h) -> u32`                                                                                 | 1 when it freed a result, 0 for an unknown handle                                                 |
+| Export                                                                                                       | Does                                                                                              |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `dit_abi_version() -> u32`                                                                                   | `ABI_VERSION` (4); changes with any export's name, signature or meaning                           |
+| `dit_daw_index(name, len) -> i32`                                                                            | registry index for a UTF-8 DAW id (e.g. `"ableton"`), or -1 and error 4 when unknown              |
+| `dit_last_error() -> u32`                                                                                    | the code the most recent export recorded                                                          |
+| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                        | host-filled memory (`dit_free` preserves `LAST_ERROR`); `dit_alloc(0)` is null and error 4        |
+| `dit_parse(daw, xml, len) -> u32`                                                                            | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
+| `dit_materialise(daw, pack, len, tree, side) -> u32`                                                         | the document bytes of a stored save, as a handle                                                  |
+| `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32`  | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |
+| `dit_object_id(kind, body, len) -> u32`                                                                      | 32-byte `ObjectId::of(kind, body)` digest, as a handle                                            |
+| `dit_pack_new() -> u32`, `dit_pack_push(...) -> u32`, `dit_pack_finish(b) -> u32`, `dit_pack_free(b) -> u32` | incremental builder for binary packs (`[id 32][kind u8][len u32 LE][payload]*`)                   |
+| `dit_pack_record_header(id, kind, len) -> u32`, `dit_decode_pack_header(hdr, len) -> u32`                    | encode/decode one 37-byte pack record header (`decode` reports `{hash, kind, validKind, length}`) |
+| `dit_encode_tree(spec, len) -> u32`, `dit_decode_tree_text_leaves(tree, len) -> u32`                         | encode a JSON tree spec or decode a binary `Tree` body's `LeafKind::Text` hex ids                 |
+| `dit_encode_chunked(ids, len) -> u32`, `dit_decode_chunked(body, len) -> u32`                                | encode/decode a binary `Chunked` body as a JSON array of hex ids                                  |
+| `dit_replaced_samples(earlier, len, later, len) -> u32`                                                      | replaced tracked project sample file names from two `SampleRef[]` JSON arrays                     |
+| `dit_result_ptr(h)`, `dit_result_len(h)`                                                                     | a result's bytes, valid until it is freed                                                         |
+| `dit_result_free(h) -> u32`                                                                                  | 1 when it freed a result, 0 for an unknown handle                                                 |
 
 `daw` is the position in `dit_daws::registry().all()` (built once), `tree` and `side` point at 32-byte object ids.
 The parse and materialise exports return a handle, 0 on failure. Every fallible export sets the last error, 0 on

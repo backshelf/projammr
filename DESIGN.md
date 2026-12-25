@@ -439,7 +439,7 @@ desktop (collapsible via the rail header trigger or `⌘]`, showing the entity's
 ```
 ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scroll container
 ├─ MastheadArt · MastheadScrim · MastheadDither ← absolute, behind everything (cover-sampled glyph matrix)
-├─ Masthead        (area head)  EdgeBarcode (collections & tracks, top-right flush) · crumbs · eyebrow (+ //) · title · byline · [player row]
+├─ Masthead        (area head)  EdgeBarcode (collections & tracks, top-right flush) · crumbs · eyebrow (//) · title · byline · [player row]
 ├─ BODY            (area body)  sections in this order:
 │    notes/description → primary table → relations/links → attachments
 │    → comments → activity
@@ -486,10 +486,10 @@ Tables keep all their real columns at every width and scroll horizontally inside
 column pinned.
 
 `stack:` and `phone:` are custom variants in `packages/ui` globals, so a component says which layout change it is
-making rather than restating a pixel width. `phone:` sits on Tailwind's `md` floor, which is also where
-`useIsMobile` switches (`MOBILE_BREAKPOINT` in `hooks/use-mobile.ts`), so there is exactly one phone tier. The two
-token overrides that cannot be a utility (the ultrawide `--column`/`--rail` step and the phone `--art-blur` step)
-stay as raw `@media` in the stylesheet. `short:` is a phone on its side (landscape, under 31.25rem tall): the
+making rather than restating a pixel width. `phone:` is a window under 768px, or a touchscreen on its side under
+31.25rem tall and 960px wide, so turning a phone never swaps its chrome for the sidebar. `md:` is everything else, and
+`useIsMobile` asks the same question (`MOBILE_QUERY` in `hooks/use-mobile.ts`), so there is exactly one phone tier.
+The ultrawide `--column`/`--rail` step cannot be a utility and stays a raw `@media` in the stylesheet. `short:` is a phone on its side (landscape, under 31.25rem tall): the
 now-playing sheet sets its pane and its controls next to each other there. Its cover is the largest square its row
 leaves room for at every height, and the loudness block folds away on a phone too short to show both.
 
@@ -506,11 +506,12 @@ under `coarse:`.
 
 ### Phone chrome
 
-Below 768px the sidebar is gone and three pieces replace it. `TopStrip` (project switcher or back affordance on the left, `+` `QuickCreateSheet` trigger and account menu on the right, `min-h-11`) sits in normal flow above the page so it never covers a masthead. `TabBar` (five sections across the bottom of a project: `Home · Collections · Tracks · Notes · Search`, plus opt-in `Studio`) and `MiniPlayer` (the playing track) share one fixed container, `Dock`, so the two never race for the bottom edge, and `Dock` renders nothing when neither has anything to show.
+On a phone the sidebar is gone and three pieces replace it. `TopStrip` (project switcher or back affordance on the left, `+` `QuickCreateSheet` trigger and account menu on the right, `min-h-11`) sits in normal flow above the page so it never covers a masthead. `TabBar` (five sections across the bottom of a project: `Home · Collections · Tracks · Notes · Search`, plus opt-in `Studio`) and `MiniPlayer` (the playing track) share one fixed container, `Dock`, so the two never race for the bottom edge, and `Dock` renders nothing when neither has anything to show.
 
 Three tokens carry the reservation: `--tabbar` and `--miniplayer` are zero until `Dock` flags their row present on
 `body` (`data-tabbar`, `data-miniplayer`); the rows themselves use the constant `--tabbar-height` and
-`--miniplayer-height`, so they never depend on that flag. `--dock` sums both plus the bottom safe-area inset, the
+`--miniplayer-height`, so they never depend on that flag. Both are shorter on a phone's side, where a tab sets its
+icon and label in a row. `--dock` sums both plus the bottom safe-area inset, the
 one number every phone-width scroll container pads by (`PAGE`, `PAGE_WIDE`, `CANVAS`). When the soft keyboard is up (`body[data-keyboard]`), `Dock` hides and `--tabbar`, `--miniplayer`, and `--dock` collapse to `0px`.
 
 ### The panel (dit)

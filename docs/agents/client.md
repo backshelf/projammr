@@ -31,8 +31,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   `sidebar_state` cookie; `--sidebar-width` from the shell policy's
                                   `sidebarWidthRem`) > RailStateProvider (initialCollapsed from the
                                   `rail_collapsed` cookie) > CommandProvider > DockBridgeProvider (bridges project
-                                  role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay)
-                                  [AppSidebar, MusicPlayer, Dock, CommandPaletteMount, <main h-dvh> with
+                                  role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay,
+                                  InstallSheet) [AppSidebar, MusicPlayer, Dock, CommandPaletteMount, <main h-dvh> with
                                   AppPullToRefresh].
 (app)/page.tsx                    "/": shells only. `unavailable` session → "Can't reach Projammr" shell; signed
                                   out → SignInPrompt (CenteredPageShell + AuthWrapper, shared with
@@ -162,8 +162,10 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   CUSTOM ROUTER: parseRoute(segments) → routeModuleFor(kind) → entry.Page({route,
                                   searchParams}); no module → notFound(). generateMetadata: title ?? loadTitle(route).
 offline/page.tsx                  Outside `(app)`, so no session dependency: CenteredPageShell "You're offline" +
-                                  a ghost "Try again" that reloads. `public/sw.js` precaches it on install and
-                                  serves it for any navigation that cannot reach the network.
+                                  a ghost "Try again" that reloads. `public/sw.js` precaches it on install, without
+                                  the framework's scripts, and serves it for any navigation that cannot reach the
+                                  network, so an inline script (`lib/offline-reload.ts`, allowed by its hash) works
+                                  the button and presses it when the connection returns.
 media/[...path]/route.ts          GET/HEAD proxy to `${serverApiBaseUrl()}/static/<path>` forwarding cookie,
                                   Range, If-None-Match and If-Modified-Since (so the API's 304 path fires),
                                   `?download` passthrough. Every uploaded-file URL goes through mediaProxyUrl()/
@@ -207,8 +209,8 @@ manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
 public/sw.js                      The service worker (not a route): cache-first `/_next/static/**`,
                                   stale-while-revalidate icons (including `/icon/small`) and the manifest (they follow the brand; one entry
                                   per route in `pj-shell-v1`) and `/media/images/**` in `pj-images-v1` capped at
-                                  200 entries, network-first navigations falling back to `/offline` (warming `/offline`'s CSS/WOFF2
-                                  assets on install), `POST /share-target` stashed into `pj-share-target-v1` with `303` redirect,
+                                  200 entries, network-first navigations falling back to `/offline` (kept without its framework
+                                  scripts, its CSS/WOFF2 assets warmed on install), `POST /share-target` stashed into `pj-share-target-v1` with `303` redirect,
                                   and `SKIP_WAITING` message handling triggered only when the user clicks Reload on the update toast.
 ```
 
@@ -617,7 +619,8 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   table page's `rowCount` or `totalStatus.trackCount`, `saveCount`. `BODY`'s children sit inside one
   `SectionFold`, laid out by `PageSections` from the shell policy's list for the page (`projectHomeSections`,
   `entityPageSections.collection|track|session`, read through `cachedPolicies()`): the page hands every section by
-  id, the list picks the order and which show. By default `<AddLine label="Add to this track" />`
+  id, the list picks the order and which show. In the shipped order a collection's page puts its tracks first on a phone
+  (`leadingOnPhone`, by the request's viewport tier). By default `<AddLine label="Add to this track" />`
   (…project/collection/session, the `add` entry) goes after `CommentSection` and before `ActivityFeed` (on a project's home, whose activity is near the top, it closes the list); the line
   gathers the empty sections in document order wherever they stand. An empty section with an add renders nothing in place and joins
   the line: `add` is the noun the line offers (`"Session"`, shown as `+ Session`) and reveals the content in
@@ -1251,7 +1254,7 @@ arrival has settled, so the entrance and the scroll never write the same propert
 `music-player`, `navigation` (`DocsLink`, a link to one of the public docs' pages in `DOCS`, `@workspace/ui/lib/site`; `AppLink`, the one link component the client uses — wraps `next/link`,
 forwarding every prop untouched, and marks itself `data-pending` via `useLinkStatus` so `link-pending`
 (`packages/ui/src/styles/globals.css`) can fade and pulse its content while a navigation it started is
-still in flight), `notebook`,
+still in flight; with no connection a click keeps the page and says so, `hold-offline.ts`), `notebook`,
 `product-linking`, `project`, `pwa` (`ServiceWorkerRegistration` registers `/sw.js` in production only with
 `{ scope: "/", updateViaCache: "none" }`; `OfflineBanner` reads `useOffline` — both render in the **root**
 layout so signed-out and share pages get them too), `session`, `settings`, `settings-hub` (the `/settings` hub; see
@@ -1277,7 +1280,8 @@ gesture constraints and stays on `navigator.clipboard` directly.
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
 collection page's `CollectionPlay` sits there: the hero `PlayAffordance`, or Upload audio for an editor while `hasPlayableAudio` is false), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
-on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
+once the rail is stacked, `phoneMore` what also folds on a phone, as the collection page's progress, release date and
+sharing do; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of
 blocks is transparent to it),
 `MetadataItem` (`pending` = quiet italic), `Breadcrumbs` (renders a `Crumb[]` — `{label, href}` a caller already
@@ -1501,10 +1505,11 @@ row, and "select all N" is offered once they are all ticked and the server match
 
 The parts, each in `tables/parts/`:
 
-- `Toolbar.tsx`: a desktop row of `filterPresets` pills (e.g., Session table's `All`, `Unassigned`, `Not in dit`), search, active/revealed filters (with `IconX` clear buttons), an `+ Filter` `DropdownMenu` revealing remaining filter columns, group, saved-view and column menus, plus a phone row of search and a
-  "Filter" button; both are always rendered and CSS shows one. Its `children` sit between group-by and the column
-  menu. `cards/FilterSheet.tsx` is the sheet the button opens, loaded with `next/dynamic` (`ssr: false`) behind the
-  `filterSheetLoaded` latch.
+- `Toolbar.tsx`: a desktop row of `filterPresets` pills (e.g., Session table's `All`, `Unassigned`, `Not in dit`), search, active/revealed filters (with `IconX` clear buttons), an `+ Filter` `DropdownMenu` revealing remaining filter columns, group, saved-view and column menus, plus a phone row of search and
+  `cards/FilterSheetButton.tsx`; both are always rendered and CSS shows one. Its `children` sit between group-by and
+  the column menu. The button reads "Filter & sort", or "Sort" on a table with no filters (`cards/filter-sheet.ts`),
+  and loads `cards/FilterSheet.tsx` with `next/dynamic` (`ssr: false`) on its first press. A board's phone toolbar
+  is the same button.
 - `SavedViews.tsx`: the saved-views picker, placed inside `Toolbar`.
 - `ExportCsvButton.tsx`: "Export CSV", placed inside `Toolbar`, so on the desktop row only. `tables/csv-export.ts` reads
   every page of the current search, filters and sort (`everyMatchingRow`, ungrouped) and writes the visible columns in
@@ -1827,7 +1832,7 @@ How the table's capabilities meet, for anyone cutting into it:
   `cd apps/client && bun run build && bunx next experimental-analyze -o`; the route's
   `.next/diagnostics/analyze/data/project/[projectId]/[...route]/analyze.data` is a length-prefixed JSON of which
   chunk each module lands in, and the chunk file's own size is the number to quote. `next/dynamic` fetches on first render, so only a render gate (the
-  `filterSheetLoaded` latch) defers a chunk to first open.
+  latch in `FilterSheetButton`) defers a chunk to first open.
 - **TanStack v9 sharing.** `createTableHook` is the library's composable-tables pattern; its `AppTable` provider
   value changes identity each render, so `useTableContext()` consumers re-render with the root. `table.Subscribe`
   isolates a consumer only under a stable context value. Table `meta` cannot carry state (nothing subscribes to
@@ -2023,21 +2028,23 @@ writing/removing `?view=board`; the module page picks the surface server-side.
 **Phone cards** (`tables/cards/`): `showCards = isPhone && cards && peek` swaps the grid for `RowCardList`
 (`RowCardSection[]`; an ungrouped list is one label-less section; `selection`/`expansion` are optional capability
 objects whose presence _is_ the mode; collection track lists gain a `Reorder` mode using `@dnd-kit/sortable` + `DragOverlay` over the table's `reorder.onMove`; one shared `RowActionSheet` exposing `Set track #`, artists, status, and delete). `row-card-model.ts` `RowCardModel`
-(`fields` ≤ 2 via `card-fields.ts` `cardFieldsFrom(peekRow, keyFields)`, `children` from `cards.childCard`,
+(`fields` ≤ 3 via `card-fields.ts` `cardFieldsFrom(peekRow, keyFields)`, `children` from `cards.childCard`,
 `play`). `RowCard` (`TrackCell` thumb / checkbox in select mode / `CardPlayButton`, three-tier identity: title + flag,
 full-width single-line `MetaText`, separate `ChipRow` of status + priority, `[content-visibility:auto]` with `76px`
-intrinsic size, expand chevron, `⋯` or long-press via `hooks/use-long-press.ts` — 450 ms / 8 px / touch only, swallows
-the trailing click). `RowActionSheet` renders `ActionItems` through `sheetPrimitives` (collapsibles instead of
+intrinsic size, a downward chevron labelled with what it discloses ("4 tracks", from `cards.childNoun`), `⋯` or long-press via
+`hooks/use-long-press.ts` — 450 ms / 8 px / touch only, swallows the trailing click wherever it lands). A disclosed
+child is a line with its own status and, where `childCard` gives `play`, its own play button; a subtitle that only
+repeats the count is left off the card. `RowActionSheet` lists Move and Delete last, in a block of their own. It renders `ActionItems` through `sheetPrimitives` (collapsibles instead of
 submenus) and runs the chosen action from `SheetContent onClosed` so a follow-up dialog never fights the sheet's modal
-layer. `FilterSheet` (`next/dynamic` ssr:false, opened from the phone toolbar's Filter button with
-`activeFilterCount` badge) folds search filters, sort (`sortRowsFrom`), group-by, saved views and the select-mode
-toggle into one sheet; `selectMode` lives in the `DataTable` root and resets when the viewport leaves the phone tier.
+layer. `FilterSheet` (opened by `FilterSheetButton`, which carries the `activeFilterCount` badge) folds sort
+(`sortRowsFrom`, first, with `LEADING_SORTS` ahead of the other columns), filters, group-by, saved views and the
+select-mode toggle into one sheet; a card's own actions offer "Select" too, which starts the mode with that card
+ticked. `selectMode` lives in the `DataTable` root and resets when the viewport leaves the phone tier.
 Card `keyFields` name `PeekField.id`s (the React key too; the first of two duplicate ids wins and dev builds
 `console.error`). Each table exports a union of its ids beside its `toPeekRow` (`TrackPeekFieldId`,
 `CollectionPeekFieldId`, `SessionPeekFieldId`) and types its field list and its `keyFields` with it, so an unknown
-id does not compile: tracks `["collections","bpm"]`, collections `["releaseDate","tracks"]`, sessions
-`["daw","track"]`. A collection's track count and a session's DAW are also the card subtitle, so the meta line
-repeats them.
+id does not compile: tracks `["collections","bpm"]`, tracks on their collection's own page
+`["duration","version","openComments"]`, collections `["releaseDate"]`, sessions `["daw","track"]`.
 
 **`RowCardList` is virtualised** (sharing `parts/use-virtualized-table-rows.ts` with `GridSections`), an absolute-positioned layout rather than
 `GridSections`'s padded-spacer table rows — a list of divs has no row to pad instead. It flattens each
@@ -2222,7 +2229,7 @@ its order — by default `recent-tracks`, `recent-sessions`, `collections`, `typ
 prefix commands that work here) and `actions` (grouped by `group`, with the phone's quick jumps above them and their
 commands left out) — through
 `empty-groups.ts`'s `emptyQueryGroups(order, sizes)`, which drops a group with nothing in it.
-`CommandDialog` is full-screen below 768px. Every action row shows its bound combo, read live off
+`CommandDialog` is full-screen on the phone tier. Every action row shows its bound combo, read live off
 `useCommands()` (`commands/provider.tsx`) and formatted with `hotkeys/combo-format.ts` `comboLabel` — never
 a literal on the command, so the two can't drift. Prefix commands are kept even once the palette narrows to one:
 picking a surfaced prefix candidate (`matchPrefixCommandCandidates`) fills the input with the full prefix rather
@@ -2333,7 +2340,8 @@ closes the overlay rather than reaching whatever opened under it. `useModalScope
 `DIALOG_SCOPE`. `CommandProvider` renders `CommandRegistry` with `COMMANDS` and the app's `ActionContext` — the
 route, player, theme, policies, the shortcuts overlay's own open state (`useShortcutsOverlay()` → `{ open, setOpen }`,
 so `ShortcutsOverlay`'s `?` and the palette's `keyboard-shortcuts` command share one piece of state instead of a
-second key listener) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
+second key listener), the install steps' open state (`useInstallSheet()`, drawn by `pwa/InstallSheet`, opened by the
+`install-app` command, which a touchscreen offers until the app runs from its home screen: `lib/install.ts`) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
 pages) gives `canEdit`, kept after those pages unmount, and `CommandRouteTrack` (the track page) gives `routeTrack`,
 each `false`/`null` until published for the project or track in hand. `ctx.projectId` is the URL's project, else the
 shell's (`useCurrentProjectId()`), so search and the project commands work from the Notebook and Settings; `route` is
@@ -2343,7 +2351,7 @@ shell's (`useCurrentProjectId()`), so search and the project commands work from 
 for it. Hooks: `useCommand(id)`/`useCommands()` (every command, live keys and
 availability), `useRunCommand()` (runs a command by id with the current context, as its key would),
 `useKeymapState()` (the keymap's scope stack, pending chord, count and candidates), `useActionContext()`,
-`useModalScope`, `useCommandScope`, `useShortcutsOverlay`.
+`useModalScope`, `useCommandScope`, `useShortcutsOverlay`, `useInstallSheet`.
 
 `dialogs.ts`'s `DIALOG_COMMANDS` is one command in `DIALOG_SCOPE`: `confirm-dialog`, `mod+Enter`,
 `allowInInput` (so it fires while a dialog's field has focus), available while `ctx.surface.confirm` is set,
@@ -2477,7 +2485,7 @@ neither row has anything to show. `tabs.ts`: `TabContext = { projectId: number
 however few. A link tab whose `href` is null is skipped; no tab lights in the settings hub.
 `hooks/use-tab-context.ts` widens `hooks/use-current-route.ts` (`{ projectId, route } | null`, `/project/:id` only) to
 `/notes`, `/projects` and `/settings` using the shell's project (`useCurrentProjectId()`). `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
-with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
+with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, Help and docs, "Install on this device" (the `install-app` command, while it is available), theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
 onOpenChange? })` + `SHEET_ROW` (48 px
 rows) back both sheets and `RowActionSheet`.
 
@@ -3512,8 +3520,8 @@ Tailwind v4 CSS-first, no config file; `postcss.config.mjs` re-exports `@workspa
 layout imports `@workspace/ui/styles/globals.css` (the app has no stylesheet of its own; BlockNote `.bn-*`
 overrides live under `.doc` there, setting `--font-doc: var(--font-body)` prose following `data-font="mono | serif"` while studio tables, readouts, timestamps, and code keep `IBM Plex Mono`). Fonts: five `next/font/local` loaders — `--font-heading` (Redaction 35),
 `--font-display-clean` (Redaction 0), `--font-sub` (Departure Mono), `--font-sans` (IBM Plex Sans variable normal + italic, the default `--font-body`), and `--font-mono` (IBM Plex Mono 400/500/600). Tokens, type scale, neutral spine (`paper/ink/rule/glass` — `--color-glass`/`--color-glass-edge` are
-registered), artwork channel (`--art*`), motion: DESIGN.md. Variants: `dark`, `stack` (≤1180px), `phone` (<768px,
-matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation: `--tabbar`/`--miniplayer` are
+registered), artwork channel (`--art*`), motion: DESIGN.md. Variants: `dark`, `stack` (≤1180px), `phone` (<768px, or a
+phone on its side, matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation: `--tabbar`/`--miniplayer` are
 `0px` until `body:has([data-slot="tabbar"]):not([data-keyboard])`/`body[data-miniplayer]` under the phone query;
 `--dock` is declared on `body` (a
 `var()` inside a custom property resolves on the declaring element) and `CANVAS`/`PAGE`/`PAGE_WIDE` carry
