@@ -468,6 +468,53 @@ describe("collections", () => {
     expect(refused.status).toBe(403);
   });
 
+  it("duplicates a collection with its tracks in order, but not its codes or date", async () => {
+    requireProject();
+    const id = await mkCollection("Deluxe source");
+    const first = await mkTrack("Opener");
+    const second = await mkTrack("Closer");
+    const json = (method: string, body: object) => ({
+      method,
+      body: JSON.stringify(body),
+    });
+    await request(
+      "owner",
+      `/collections/${id}/tracks/bulk`,
+      json("POST", { trackIds: [second, first] })
+    );
+    await request(
+      "owner",
+      `/collections/${id}`,
+      json("PATCH", { upc: "036000291452", releaseDate: "2026-01-02" })
+    );
+
+    const res = await request(
+      "editor",
+      `/collections/${id}/duplicate`,
+      json("POST", {})
+    );
+    expect(res.status).toBe(201);
+    const copy = await res.json();
+    expect(copy).toMatchObject({
+      title: "Deluxe source (copy)",
+      upc: null,
+      releaseDate: null,
+      projectId: suite.projectId,
+    });
+
+    const order = async (collectionId: number) =>
+      (
+        (await (
+          await request("viewer", `/collections/${collectionId}/tracks`)
+        ).json()) as { id: number; trackNumber: number | null }[]
+      ).map((t) => [t.id, t.trackNumber]);
+    expect(await order(copy.id)).toEqual([
+      [second, 1],
+      [first, 2],
+    ]);
+    expect(await order(copy.id)).toEqual(await order(id));
+  });
+
   it("gates collection endpoints by role", async () => {
     requireProject();
     const collectionId = await mkCollection("Gated Collection");

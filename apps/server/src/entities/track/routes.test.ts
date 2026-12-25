@@ -1168,3 +1168,99 @@ describe("track facets under the label and artist filters", () => {
     expect(byLabel.facets.relation).toEqual({ any: 1, [remaster.id]: 1 });
   });
 });
+
+describe("duplicating tracks", () => {
+  const post = (path: string, body: object, who: "editor" | "viewer") =>
+    request(who, path, { method: "POST", body: JSON.stringify(body) });
+
+  it("copies the details, labels and fields, and leaves out codes, dates and archiving", async () => {
+    requireProject();
+    const project = `/projects/${suite.projectId}`;
+    const label = await (
+      await post(`${project}/labels`, { name: "dup-label" }, "editor")
+    ).json();
+    const field = await (
+      await post(
+        `${project}/fields`,
+        { kind: "track", name: "Vocalist", type: "text" },
+        "editor"
+      )
+    ).json();
+    const original = await (
+      await post(
+        "/tracks",
+        {
+          projectId: suite.projectId,
+          title: "Night Bus",
+          artists: ["Ana"],
+          explicit: true,
+          isrc: "GBAYE0601498",
+          releaseDate: "2026-03-01",
+          fields: { [`cf_${field.id}`]: "Bea" },
+        },
+        "editor"
+      )
+    ).json();
+    await request("editor", `/tracks/${original.id}/labels`, {
+      method: "PUT",
+      body: JSON.stringify({ labelIds: [label.id] }),
+    });
+    await post(
+      "/tracks/bulk/archive",
+      { projectId: suite.projectId, selection: { ids: [original.id] } },
+      "editor"
+    );
+
+    const res = await post(`/tracks/${original.id}/duplicate`, {}, "editor");
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    const copy = await (await request("viewer", `/tracks/${id}`)).json();
+    expect(copy).toMatchObject({
+      title: "Night Bus (copy)",
+      artists: ["Ana"],
+      explicit: true,
+      isrc: null,
+      releaseDate: null,
+      archivedAt: null,
+      statusId: original.statusId,
+      labels: [{ id: label.id }],
+      fields: { [`cf_${field.id}`]: "Bea" },
+    });
+
+    // A second copy, and a copy of the copy, both count on.
+    const again = await post(`/tracks/${id}/duplicate`, {}, "editor");
+    expect((await again.json()).title).toBe("Night Bus (copy 2)");
+    const named = await post(
+      `/tracks/${id}/duplicate`,
+      { title: "Night Bus (live)" },
+      "editor"
+    );
+    expect((await named.json()).title).toBe("Night Bus (live)");
+
+    expect((await post(`/tracks/${id}/duplicate`, {}, "viewer")).status).toBe(
+      403
+    );
+  });
+
+  it("copies a selection of up to fifty, and refuses more whole", async () => {
+    requireProject();
+    const ids: number[] = [];
+    for (let i = 0; i < 51; i++) ids.push(await suite.mkTrack(`Bulk dup ${i}`));
+    const duplicate = (selected: number[]) =>
+      post(
+        "/tracks/bulk/duplicate",
+        { projectId: suite.projectId, selection: { ids: selected } },
+        "editor"
+      );
+
+    const refused = await duplicate(ids);
+    expect(refused.status).toBe(400);
+
+    const res = await duplicate(ids.slice(0, 2));
+    expect(res.status).toBe(201);
+    const copies = ((await res.json()) as { ids: number[] }).ids;
+    expect(copies).toHaveLength(2);
+    const first = await request("viewer", `/tracks/${copies[0]}`);
+    expect((await first.json()).title).toBe("Bulk dup 0 (copy)");
+  });
+});

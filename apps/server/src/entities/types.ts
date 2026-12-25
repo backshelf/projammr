@@ -189,6 +189,16 @@ export interface EntityModule extends CommentTarget {
   };
 
   /**
+   * Set on the entities a caller can copy within their project (`track`,
+   * `collection`). Writes a live copy of the row's own details, labels and
+   * custom field values, called `title` or after the original, and answers its
+   * id. What identifies the original's release (its codes and release date)
+   * and what was made for it (audio, sessions, attachments, comments) is not
+   * copied.
+   */
+  duplicate?(id: number, tx: Tx, title?: string): Promise<EntityRow>;
+
+  /**
    * Set when an image can be pinned to this entity as its cover. `set` writes
    * the image's own storage key onto the row (or clears it), answering false
    * when no such row exists.

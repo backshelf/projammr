@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
+import { db } from "../db/index.js";
 import {
   assertLabelsInProject,
   bulkSetEntityLabels,
@@ -63,6 +64,20 @@ const labelsSchema = z.array(labelSchema);
 const updatedCountSchema = z.object({ updated: z.number() });
 const movedCountSchema = moveReportSchema.extend({ moved: z.number() });
 const bulkArchiveSchema = bulkDeleteSchema;
+const bulkDuplicateSchema = bulkDeleteSchema;
+const duplicateSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('The copy\'s title; "<title> (copy)" when absent'),
+});
+/** The most rows one request copies: a slip on select-all stays a small one. */
+const MAX_DUPLICATES = 50;
+const duplicatedSchema = z.object({
+  ids: z.array(z.number().int()).describe("The new rows, in id order"),
+});
 const bulkArchivedSchema = z.object({
   ids: z
     .array(z.number().int())
@@ -221,6 +236,46 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
                 actorId
               );
         return respond(c, movePreviewSchema, { droppedFields });
+      }
+    );
+  }
+
+  if (m.duplicate) {
+    const { duplicate } = m;
+    app.post(
+      "/bulk/duplicate",
+      describe(
+        `Copy many ${one}s, up to ${MAX_DUPLICATES} at a time, as ` +
+          `\`POST ${m.mountPath}/{id}/duplicate\` does one. Select rows by ` +
+          "`ids`, or by `all: true` plus the same filters the paginated " +
+          "list takes.",
+        {
+          status: 201,
+          schema: duplicatedSchema,
+          description: `${m.label}s copied`,
+        },
+        400,
+        404
+      ),
+      validator("json", bulkDuplicateSchema),
+      async (c) => {
+        const projectId = gatedProject(c);
+        const selected = await list.selectIds(
+          projectId,
+          c.req.valid("json").selection
+        );
+        if (selected.length > MAX_DUPLICATES) {
+          throw new HTTPException(400, {
+            message: `Duplicate up to ${MAX_DUPLICATES} ${one}s at a time`,
+          });
+        }
+        const ids = await db.transaction(async (tx) => {
+          const copies: number[] = [];
+          for (const id of selected) copies.push((await duplicate(id, tx)).id);
+          return copies;
+        });
+        for (const id of ids) await logCreate(c, m.kind, projectId, id);
+        return respond(c, duplicatedSchema, { ids }, 201);
       }
     );
   }
@@ -428,6 +483,35 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
       return c.body(null, 204);
     }
   );
+
+  const { duplicate } = m;
+  if (duplicate) {
+    app.post(
+      "/:id/duplicate",
+      describe(
+        `Copy a ${one} within its project: its own details, labels and ` +
+          "custom fields, but no codes, release date, audio, sessions, " +
+          "attachments or comments. The copy is live even when the original " +
+          "is archived.",
+        {
+          status: 201,
+          schema: m.schemas.row,
+          description: `${m.label} copied`,
+        },
+        400,
+        404
+      ),
+      idParam(),
+      validator("json", duplicateSchema),
+      async (c) => {
+        const { id } = c.req.valid("param");
+        const { title } = c.req.valid("json");
+        const copy = await db.transaction((tx) => duplicate(id, tx, title));
+        await logCreate(c, m.kind, gatedProject(c), copy.id);
+        return respond(c, m.schemas.row, (await m.row(copy.id)) ?? copy, 201);
+      }
+    );
+  }
 
   if (m.labels) {
     const target = m.labels;

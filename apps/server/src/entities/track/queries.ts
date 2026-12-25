@@ -33,6 +33,7 @@ import {
   valuesFor,
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
+import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
@@ -605,6 +606,35 @@ export async function createTrack(
   };
 
   return existingTx ? run(existingTx) : db.transaction(run);
+}
+
+/** Copies a track: see `EntityModule.duplicate`. */
+export async function duplicateTrack(
+  id: number,
+  tx: Tx,
+  title?: string
+): Promise<Track> {
+  const [original] = await tx.select().from(tracks).where(eq(tracks.id, id));
+  if (!original) throw new HTTPException(404, { message: "Track not found" });
+
+  const { projectId } = original;
+  const [copy] = await tx
+    .insert(tracks)
+    .values({
+      projectId,
+      title: title ?? (await copyTitle(tx, tracks, projectId, original.title)),
+      artists: original.artists,
+      priorityId: original.priorityId,
+      statusId: original.statusId,
+      notes: original.notes,
+      image: original.image,
+      explicit: original.explicit,
+    })
+    .returning();
+  if (!copy) throw new Error("Failed to copy track");
+
+  await copyLabelsAndFields(tx, "track", projectId, id, copy.id);
+  return copy;
 }
 
 /*

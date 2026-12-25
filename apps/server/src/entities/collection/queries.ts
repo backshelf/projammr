@@ -39,6 +39,7 @@ import {
   valuesFor,
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
+import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
@@ -702,6 +703,50 @@ export async function createCollection(
   };
 
   return existingTx ? run(existingTx) : db.transaction(run);
+}
+
+/**
+ * Copies a collection: see `EntityModule.duplicate`. The copy holds the same
+ * tracks under the same numbers.
+ */
+export async function duplicateCollection(
+  id: number,
+  tx: Tx,
+  title?: string
+): Promise<Collection> {
+  const [original] = await tx
+    .select()
+    .from(collections)
+    .where(eq(collections.id, id));
+  if (!original)
+    throw new HTTPException(404, { message: "Collection not found" });
+
+  const { projectId } = original;
+  const [copy] = await tx
+    .insert(collections)
+    .values({
+      projectId,
+      title:
+        title ?? (await copyTitle(tx, collections, projectId, original.title)),
+      priorityId: original.priorityId,
+      statusId: original.statusId,
+      notes: original.notes,
+      image: original.image,
+    })
+    .returning();
+  if (!copy) throw new Error("Failed to copy collection");
+
+  const members = await tx
+    .select()
+    .from(collectionTracks)
+    .where(eq(collectionTracks.collectionId, id));
+  if (members.length > 0) {
+    await tx
+      .insert(collectionTracks)
+      .values(members.map((row) => ({ ...row, collectionId: copy.id })));
+  }
+  await copyLabelsAndFields(tx, "collection", projectId, id, copy.id);
+  return copy;
 }
 
 export async function deleteCollection(

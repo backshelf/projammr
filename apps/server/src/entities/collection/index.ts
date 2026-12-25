@@ -32,6 +32,7 @@ import {
   collectionSummarySchema,
   createCollection,
   deleteCollection,
+  duplicateCollection,
   getCollection,
   getCollectionRow,
   getCollectionsPage,
@@ -82,6 +83,7 @@ export const collection = defineEntity({
   priorityLevel: true,
   move: moveCollectionToProject,
   archive: { set: setCollectionsArchived },
+  duplicate: duplicateCollection,
   attachments,
   commentSearchImagePath: collectionImagePathSql(
     collections.image,
