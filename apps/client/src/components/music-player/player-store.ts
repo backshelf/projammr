@@ -51,7 +51,7 @@ import type {
   uploadBounce as runBounceUpload,
 } from "@/lib/dsp/bounce";
 import { createBrowserEngine } from "@/lib/dsp/browser-engine";
-import { LabUnavailable } from "@/lib/dsp/lab-engine";
+import { LabUnavailable } from "@/lib/dsp/lab-error";
 import {
   type Auditions,
   type CompSettings,
