@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changelogSection, verifyTag } from "./verify-tag";
+import { changelogSection } from "./release";
+import { verifyTag } from "./verify-tag";
 
 const changelog = `# Changelog
 
