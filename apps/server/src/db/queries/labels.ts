@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, eq, getColumns, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
@@ -12,7 +12,12 @@ import {
   labelSchema,
   type NewLabel,
 } from "../schema/labels.js";
-import { recordActivity } from "./activity.js";
+import {
+  type ActivityCollector,
+  type ActivityDiffInput,
+  recordActivity,
+  recordActivityDiffs,
+} from "./activity.js";
 import { isUniqueViolation } from "../unique-violation.js";
 
 export type LabelTarget = (typeof rawLabelTargetEnum)[number];
@@ -79,7 +84,7 @@ export async function createLabel(
   data: z.infer<typeof newLabelSchema>,
   actorId: string,
   exec: Executor = db,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<Label> {
   const values: NewLabel = { projectId, name: data.name };
   if (data.colourHex) values.colourHex = data.colourHex;
@@ -96,20 +101,18 @@ export async function createLabel(
     });
   }
 
-  const record = () =>
-    recordActivity({
-      projectId,
-      entityType: "project",
-      entityId: projectId,
-      userId: actorId,
-      action: "updated",
-      before: { label: null },
-      after: { label: row.name },
-    });
+  const diff: ActivityDiffInput = {
+    projectId,
+    entityType: "project",
+    entityId: projectId,
+    userId: actorId,
+    before: { label: null },
+    after: { label: row.name },
+  };
   if (afterCommit) {
-    afterCommit.push(record);
+    afterCommit.addDiff(diff);
   } else {
-    await record();
+    await recordActivity({ ...diff, action: "updated" });
   }
 
   return row;
@@ -194,7 +197,7 @@ function entityLabelRows(
   entityId: number
 ): Promise<Label[]> {
   return exec
-    .select(getTableColumns(labels))
+    .select(getColumns(labels))
     .from(entityLabels)
     .innerJoin(labels, eq(entityLabels.labelId, labels.id))
     .where(
@@ -312,7 +315,7 @@ export async function getEntityLabelsBatch(
 
   for (const batch of chunk(entityIds, idChunkSize(1))) {
     const rows = await exec
-      .select({ entityId: entityLabels.entityId, ...getTableColumns(labels) })
+      .select({ entityId: entityLabels.entityId, ...getColumns(labels) })
       .from(entityLabels)
       .innerJoin(labels, eq(entityLabels.labelId, labels.id))
       .where(
@@ -344,7 +347,7 @@ export async function setEntityLabels(
   input: z.infer<typeof setEntityLabelsSchema>,
   actorId: string,
   existingTx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<Label[]> {
   const run = async (tx: Tx) => {
     const before = await entityLabelRows(tx, entityType, entityId);
@@ -394,20 +397,18 @@ export async function setEntityLabels(
     ? await run(existingTx)
     : await db.transaction(run);
 
-  const record = () =>
-    recordActivity({
-      projectId,
-      entityType,
-      entityId,
-      userId: actorId,
-      action: "updated",
-      before: { labels: before.map((l) => l.name) },
-      after: { labels: after.map((l) => l.name) },
-    });
+  const diff: ActivityDiffInput = {
+    projectId,
+    entityType,
+    entityId,
+    userId: actorId,
+    before: { labels: before.map((l) => l.name) },
+    after: { labels: after.map((l) => l.name) },
+  };
   if (afterCommit) {
-    afterCommit.push(record);
+    afterCommit.addDiff(diff);
   } else {
-    await record();
+    await recordActivity({ ...diff, action: "updated" });
   }
 
   return after;
@@ -430,29 +431,24 @@ export async function bulkSetEntityLabels(
   { add, remove }: { add: number[]; remove: number[] },
   actorId: string,
   existingTx?: Tx,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector,
+  prefetchedBefore?: Map<number, Label[]>
 ): Promise<number> {
   if (entityIds.length === 0) return 0;
 
   const run = async (tx: Tx) => {
-    const before = await getEntityLabelsBatch(entityType, entityIds, tx);
+    const before =
+      prefetchedBefore ??
+      (await getEntityLabelsBatch(entityType, entityIds, tx));
 
     if (add.length > 0) {
-      // Each id contributes `add.length` rows at 3 bind params apiece, so
-      // the chunk is sized by rows, not by id count.
-      const idsPerChunk = Math.max(
-        1,
-        Math.floor(bindParamLimit() / (add.length * 3))
+      // Each row binds 3 parameters (`labelId`, `entityType`, `entityId`).
+      const rows = entityIds.flatMap((entityId) =>
+        add.map((labelId) => ({ labelId, entityType, entityId }))
       );
-      for (const batch of chunk(entityIds, idsPerChunk)) {
-        await tx
-          .insert(entityLabels)
-          .values(
-            batch.flatMap((entityId) =>
-              add.map((labelId) => ({ labelId, entityType, entityId }))
-            )
-          )
-          .onConflictDoNothing();
+      const rowsPerChunk = Math.max(1, Math.floor(bindParamLimit() / 3));
+      for (const batch of chunk(rows, rowsPerChunk)) {
+        await tx.insert(entityLabels).values(batch).onConflictDoNothing();
       }
     }
 
@@ -480,31 +476,158 @@ export async function bulkSetEntityLabels(
     ? await run(existingTx)
     : await db.transaction(run);
 
-  let updated = 0;
+  const diffs: ActivityDiffInput[] = [];
   for (const entityId of entityIds) {
     const beforeNames = (before.get(entityId) ?? []).map((l) => l.name);
     const afterNames = (after.get(entityId) ?? []).map((l) => l.name);
     if (JSON.stringify(beforeNames) === JSON.stringify(afterNames)) continue;
 
-    updated++;
-    const record = () =>
-      recordActivity({
-        projectId,
-        entityType,
-        entityId,
-        userId: actorId,
-        action: "updated",
-        before: { labels: beforeNames },
-        after: { labels: afterNames },
-      });
+    diffs.push({
+      projectId,
+      entityType,
+      entityId,
+      userId: actorId,
+      before: { labels: beforeNames },
+      after: { labels: afterNames },
+    });
+  }
+
+  if (diffs.length > 0) {
     if (afterCommit) {
-      afterCommit.push(record);
+      afterCommit.addDiffs(diffs);
     } else {
-      await record();
+      await recordActivityDiffs(diffs);
     }
   }
 
-  return updated;
+  return diffs.length;
+}
+
+/**
+ * Replaces each entity's full label set according to `targetsByEntity` in one
+ * transaction, deleting existing links for changed entities in
+ * `bindParamLimit()`-sized chunks, inserting replacement rows in chunks, and
+ * emitting one batched `recordActivityDiffs` call. Callers are expected to
+ * have already validated that every target label id belongs to `projectId`.
+ * Returns the number of entities whose label set actually changed.
+ */
+export async function bulkReplaceEntityLabelsByEntity(
+  projectId: number,
+  entityType: LabelTarget,
+  targetsByEntity: Map<number, number[]>,
+  actorId: string,
+  existingTx?: Tx,
+  afterCommit?: ActivityCollector,
+  prefetchedBefore?: Map<number, Label[]>
+): Promise<number> {
+  const entityIds = [...targetsByEntity.keys()];
+  if (entityIds.length === 0) return 0;
+
+  const run = async (tx: Tx) => {
+    const before =
+      prefetchedBefore ??
+      (await getEntityLabelsBatch(entityType, entityIds, tx));
+
+    const changedIds: number[] = [];
+    const insertRows: {
+      labelId: number;
+      entityType: LabelTarget;
+      entityId: number;
+    }[] = [];
+
+    for (const [entityId, rawTargetIds] of targetsByEntity) {
+      const targetIds = [...new Set(rawTargetIds)];
+      const targetIdSet = new Set(targetIds);
+      const current = before.get(entityId) ?? [];
+      if (
+        current.length === targetIdSet.size &&
+        current.every((l) => targetIdSet.has(l.id))
+      ) {
+        continue;
+      }
+      changedIds.push(entityId);
+      for (const labelId of targetIds) {
+        insertRows.push({ labelId, entityType, entityId });
+      }
+    }
+
+    if (changedIds.length === 0) {
+      return { before, after: before, changedIds };
+    }
+
+    await clearEntityLabels(tx, entityType, changedIds);
+
+    if (insertRows.length > 0) {
+      const rowsPerChunk = Math.max(1, Math.floor(bindParamLimit() / 3));
+      for (const batch of chunk(insertRows, rowsPerChunk)) {
+        await tx.insert(entityLabels).values(batch).onConflictDoNothing();
+      }
+    }
+
+    return {
+      before,
+      after: await getEntityLabelsBatch(entityType, changedIds, tx),
+      changedIds,
+    };
+  };
+
+  const { before, after, changedIds } = existingTx
+    ? await run(existingTx)
+    : await db.transaction(run);
+
+  const diffs: ActivityDiffInput[] = [];
+  for (const entityId of changedIds) {
+    const beforeNames = (before.get(entityId) ?? []).map((l) => l.name);
+    const afterNames = (after.get(entityId) ?? []).map((l) => l.name);
+    if (JSON.stringify(beforeNames) === JSON.stringify(afterNames)) continue;
+
+    diffs.push({
+      projectId,
+      entityType,
+      entityId,
+      userId: actorId,
+      before: { labels: beforeNames },
+      after: { labels: afterNames },
+    });
+  }
+
+  if (diffs.length > 0) {
+    if (afterCommit) {
+      afterCommit.addDiffs(diffs);
+    } else {
+      await recordActivityDiffs(diffs);
+    }
+  }
+
+  return diffs.length;
+}
+
+/**
+ * Replaces the full label set of every entity in `entityIds` with `labelIds`
+ * in one transaction. Unchanged entities are left untouched and do not emit
+ * activity rows. Returns the number of entities whose label set changed.
+ */
+export async function bulkReplaceEntityLabels(
+  projectId: number,
+  entityType: LabelTarget,
+  entityIds: number[],
+  labelIds: number[],
+  actorId: string,
+  existingTx?: Tx,
+  afterCommit?: ActivityCollector,
+  prefetchedBefore?: Map<number, Label[]>
+): Promise<number> {
+  if (entityIds.length === 0) return 0;
+  const targetIds = [...new Set(labelIds)];
+  return bulkReplaceEntityLabelsByEntity(
+    projectId,
+    entityType,
+    new Map(entityIds.map((id) => [id, targetIds])),
+    actorId,
+    existingTx,
+    afterCommit,
+    prefetchedBefore
+  );
 }
 
 export { labelSchema };

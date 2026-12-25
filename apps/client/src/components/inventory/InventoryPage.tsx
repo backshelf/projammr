@@ -37,7 +37,7 @@ export function InventoryPage({
   lede: ReactNode;
   filters: InventoryFiltersProps;
   web?: InventoryWebProps;
-  /** Reads the search from `useInventorySearch`. */
+  /** Reads the deferred search query from `useInventoryQuery`. */
   rows: ReactNode;
 }) {
   return (

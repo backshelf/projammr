@@ -6,7 +6,6 @@ import {
   FADE,
   inView,
   SPRING,
-  useMotionValue,
   useReducedMotion,
 } from "@workspace/ui/lib/motion";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -14,7 +13,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 /** How far a section that is waiting sits below where it comes to rest. */
 const RISE = 12;
 
-/** Stable initial style so React never rewrites DOM styles modified during arrival. */
+/** Referentially stable resting styles so React re-renders never overwrite
+ *  imperative waiting or arrival styles on the section element. */
 const REST_STYLE = { opacity: 1, transform: "none" } as const;
 
 /** How much of the section has to be in the canvas before it arrives, and how
@@ -41,8 +41,6 @@ export function SectionArrival({
 }) {
   const ref = useRef<HTMLElement>(null);
   const root = useCanvasRoot();
-  const opacity = useMotionValue(1);
-  const y = useMotionValue(0);
   /** Reduced motion arrives on light alone: the section holds its place. */
   const rise = useReducedMotion() ? 0 : RISE;
 
@@ -57,24 +55,12 @@ export function SectionArrival({
       return;
     }
 
-    const applyOpacity = (value: number) => {
-      section.style.opacity = String(value);
-    };
-    const applyY = (value: number) => {
-      section.style.transform = value === 0 ? "none" : `translateY(${value}px)`;
-    };
-
-    const stopOpacity = opacity.on("change", applyOpacity);
-    const stopY = y.on("change", applyY);
-
-    opacity.set(0);
-    y.set(rise);
-    applyOpacity(0);
-    applyY(rise);
+    section.style.opacity = "0";
+    section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
-    let opacityAnim: ReturnType<typeof animate> | undefined;
-    let yAnim: ReturnType<typeof animate> | undefined;
+    let stopOpacity: { stop: () => void } | undefined;
+    let stopY: { stop: () => void } | undefined;
 
     // The observer stops watching a section it has reported, so the arrival
     // runs once: a section the reader scrolls back past stays as it is.
@@ -82,20 +68,37 @@ export function SectionArrival({
       section,
       () => {
         delete section.dataset.arrival;
-        opacityAnim = animate(opacity, 1, FADE.move);
-        yAnim = animate(y, 0, SPRING.surface);
+        stopOpacity = animate(0, 1, {
+          ...FADE.move,
+          onUpdate: (value) => {
+            section.style.opacity = String(value);
+          },
+          onComplete: () => {
+            section.style.opacity = "1";
+          },
+        });
+        if (rise) {
+          stopY = animate(rise, 0, {
+            ...SPRING.surface,
+            onUpdate: (value) => {
+              section.style.transform =
+                value === 0 ? "none" : `translateY(${value}px)`;
+            },
+            onComplete: () => {
+              section.style.transform = "none";
+            },
+          });
+        }
       },
       { root: canvas, ...REACHED }
     );
 
     return () => {
       stopInView();
-      stopOpacity();
-      stopY();
-      opacityAnim?.stop();
-      yAnim?.stop();
+      stopOpacity?.stop();
+      stopY?.stop();
     };
-  }, [root, opacity, y, rise]);
+  }, [root, rise]);
 
   return (
     <section ref={ref} className={className} style={REST_STYLE}>

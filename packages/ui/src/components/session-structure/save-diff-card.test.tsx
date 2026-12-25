@@ -116,11 +116,32 @@ describe("SaveDiffCard", () => {
       ),
       { daw: "Ableton Live 12.3" }
     );
-    expect(changed).toContain('role="img"');
+    expect(changed).toContain('role="group"');
+    expect(changed).toContain('<button type="button"');
+    expect(changed).toContain('aria-label="Kick, changed"');
+    expect(changed).toContain('aria-live="polite"');
     expect(changed).toContain("ruler-caret");
     expect(changed).toContain("2 tracks · 1 changed");
     expect(changed).toContain("+Saturator");
     expect(changed).toContain("Ableton Live 12.3 · Studio iMac");
+
+    const staticCard = render(
+      diffSave(
+        meta(),
+        meta({
+          tempo: "128",
+          structure: {
+            tracks: [track("Kick", ["EQ Eight", "Saturator"]), track("Pad")],
+            clips: { audio: 6, midi: 2 },
+          },
+        }),
+        ABLETON
+      ),
+      { skylineReadout: false }
+    );
+    expect(staticCard).toContain('role="img"');
+    expect(staticCard).not.toContain('<button type="button"');
+    expect(staticCard).not.toContain("tabindex=");
 
     expect(render(diffSave(meta(), meta(), ABLETON))).toContain(
       "Nothing recorded changed between these saves."

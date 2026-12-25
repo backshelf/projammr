@@ -88,7 +88,6 @@ let collectionDeferred = deferred<typeof fakeCollection>();
 let branchesDeferred = deferred<unknown[]>();
 let savesDeferred = deferred<unknown[]>();
 let presenceDeferred = deferred<unknown[]>();
-let samplesDeferred = deferred<unknown[]>();
 let formatDeferred = deferred<typeof fakeFormat>();
 let policiesDeferred = deferred<typeof fakePolicies>();
 
@@ -99,7 +98,7 @@ const getSessionBranches = mock(() => branchesDeferred.promise);
 const getSessionSaves = mock(() => savesDeferred.promise);
 const getSessionCommits = mock(async () => []);
 const getSessionPresence = mock(() => presenceDeferred.promise);
-const getProjectSamples = mock(() => samplesDeferred.promise);
+const getProjectSamples = mock(async () => []);
 const cachedFormatters = mock(() => formatDeferred.promise);
 const cachedPolicies = mock(() => policiesDeferred.promise);
 
@@ -155,7 +154,6 @@ function resetMocks() {
   branchesDeferred = deferred();
   savesDeferred = deferred();
   presenceDeferred = deferred();
-  samplesDeferred = deferred();
   formatDeferred = deferred();
   policiesDeferred = deferred();
 
@@ -177,7 +175,6 @@ function resolveSecondary() {
   branchesDeferred.resolve([]);
   savesDeferred.resolve([]);
   presenceDeferred.resolve([]);
-  samplesDeferred.resolve([]);
   formatDeferred.resolve(fakeFormat);
   policiesDeferred.resolve(fakePolicies);
 }
@@ -185,7 +182,7 @@ function resolveSecondary() {
 beforeEach(resetMocks);
 
 describe("SessionPage", () => {
-  it("initiates all 8 parameter-driven fetches concurrently with cachedSession", async () => {
+  it("initiates all 7 parameter-driven fetches concurrently with cachedSession without calling getProjectSamples", async () => {
     const pagePromise = SessionPage({
       projectId: 7,
       collectionId: 3,
@@ -193,7 +190,7 @@ describe("SessionPage", () => {
       searchParams: {},
     });
 
-    // All 8 parameter-driven fetches start before cachedSession resolves.
+    // All 7 parameter-driven fetches start before cachedSession resolves.
     expect(cachedSession).toHaveBeenCalledWith(10);
     expect(cachedProject).toHaveBeenCalledWith(7);
     expect(cachedCollection).toHaveBeenCalledWith(3);
@@ -202,7 +199,7 @@ describe("SessionPage", () => {
       includeMeta: true,
     });
     expect(getSessionPresence).toHaveBeenCalledWith(10);
-    expect(getProjectSamples).toHaveBeenCalledWith(7);
+    expect(getProjectSamples).not.toHaveBeenCalled();
     expect(cachedFormatters).toHaveBeenCalledWith(7);
     expect(cachedPolicies).toHaveBeenCalledWith(7);
     // Without ?branch=, commits waits for session.currentBranchName.
@@ -217,6 +214,7 @@ describe("SessionPage", () => {
     resolveSecondary();
 
     await pagePromise;
+    expect(getProjectSamples).not.toHaveBeenCalled();
     expect(getSessionCommits).toHaveBeenCalledTimes(1);
     expect(getSessionCommits).toHaveBeenCalledWith(10, {
       branch: "mix-v2",
@@ -270,13 +268,13 @@ describe("SessionPage", () => {
       await expect(pagePromise).rejects.toMatchObject({
         url: "/project/7/collection/3/track/99?studio=overview&session=10&branch=chorus",
       });
+      expect(getProjectSamples).not.toHaveBeenCalled();
 
       projectDeferred.reject(new Error("aborted"));
       collectionDeferred.reject(new Error("aborted"));
       branchesDeferred.reject(new Error("aborted"));
       savesDeferred.reject(new Error("aborted"));
       presenceDeferred.reject(new Error("aborted"));
-      samplesDeferred.reject(new Error("aborted"));
       formatDeferred.reject(new Error("aborted"));
       policiesDeferred.reject(new Error("aborted"));
 
