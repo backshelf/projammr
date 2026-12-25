@@ -47551,6 +47551,36 @@
         }
       }
     },
+    "/api/me/membership-history": {
+      "get": {
+        "operationId": "getApiMeMembershipHistory",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Whether the signed-in user has joined a project before, for an account that is in none now",
+        "responses": {
+          "200": {
+            "description": "History fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "joinedBefore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "joinedBefore"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/me/invites/{id}/accept": {
       "post": {
         "operationId": "postApiMeInvitesByIdAccept",

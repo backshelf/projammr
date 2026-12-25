@@ -4,6 +4,7 @@ import {
   eq,
   getColumns,
   gt,
+  gte,
   isNull,
   lte,
   notExists,
@@ -399,6 +400,26 @@ async function receivedInvites(userId: string) {
 /** The invites waiting for a user. The link's token stays on the server. */
 export async function listReceivedInvites(userId: string) {
   return z.array(receivedInviteSchema).parse(await receivedInvites(userId));
+}
+
+export const membershipHistorySchema = z.object({
+  /** Whether the account has joined a project through an invite. */
+  joinedBefore: z.boolean(),
+});
+
+/**
+ * Whether an account has ever accepted an invite. A membership leaves no trace
+ * once it is removed, but the invite it came from stays. One accepted before
+ * the account existed was somebody else's, at the same address.
+ */
+export async function membershipHistory(userId: string) {
+  const [accepted] = await db
+    .select({ id: invites.id })
+    .from(invites)
+    .innerJoin(users, sql`lower(${users.email}) = lower(${invites.email})`)
+    .where(and(eq(users.id, userId), gte(invites.acceptedAt, users.createdAt)))
+    .limit(1);
+  return { joinedBefore: accepted !== undefined };
 }
 
 async function receivedInvite(id: number, userId: string) {

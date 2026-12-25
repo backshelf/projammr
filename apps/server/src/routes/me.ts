@@ -15,6 +15,8 @@ import {
   acceptReceivedInvite,
   declineReceivedInvite,
   listReceivedInvites,
+  membershipHistory,
+  membershipHistorySchema,
   receivedInviteSchema,
 } from "../db/queries/invites.js";
 import { addPin, removePin } from "../db/queries/pins.js";
@@ -158,6 +160,20 @@ app.get(
       c,
       receivedInvitesSchema,
       await listReceivedInvites(c.get("user").id)
+    )
+);
+
+app.get(
+  "/membership-history",
+  describe(
+    "Whether the signed-in user has joined a project before, for an account that is in none now",
+    { schema: membershipHistorySchema, description: "History fetched" }
+  ),
+  async (c) =>
+    respond(
+      c,
+      membershipHistorySchema,
+      await membershipHistory(c.get("user").id)
     )
 );
 

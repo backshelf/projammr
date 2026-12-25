@@ -308,6 +308,26 @@ describe("invites received in the app", () => {
     expect(await received(invitee)).toEqual([]);
   });
 
+  it("remembers that a removed member had joined, and tells nobody else so", async () => {
+    requireProject();
+    const invitee = await signUpAndSignIn("Invites Removed");
+    const joinedBefore = async (actor: Actor) => {
+      const res = await requestAs(actor, "/me/membership-history");
+      return ((await res.json()) as { joinedBefore: boolean }).joinedBefore;
+    };
+    expect(await joinedBefore(invitee)).toBe(false);
+
+    await accept(invitee, await mkInvite(invitee.email));
+    const removed = await requestAs(
+      owner,
+      `/projects/${suite.projectId}/members/${invitee.userId}`,
+      { method: "DELETE" }
+    );
+    expect(removed.ok).toBe(true);
+    expect(await joinedBefore(invitee)).toBe(true);
+    expect(await joinedBefore(outsider)).toBe(false);
+  });
+
   it("declines one, tells its sender, and offers it again once it is renewed", async () => {
     requireProject();
     const invitee = await signUpAndSignIn("Invites Declined");
