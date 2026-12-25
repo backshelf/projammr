@@ -263,6 +263,7 @@ export function MergeActions({
 
   return (
     <div
+      role="group"
       aria-label="Branch merge and rebase"
       className="flex items-center gap-1"
     >
