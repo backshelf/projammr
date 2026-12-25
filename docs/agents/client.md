@@ -64,16 +64,24 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (`read` fixed, everything else optional — `lib/consent-scopes.ts`'s
                                   `consentChoices`/`grantedScope`) and posts `authClient.oauth2.consent` on Allow/Deny,
                                   following the redirect URL it returns.
-(app)/device/page.tsx             Where `dit login` sends the person (`?user_code=…`; the server's verification URI).
+(app)/device/page.tsx             The dit setup page, and where signing in from dit sends the person (`?user_code=…`;
+                                  the server's verification URI).
                                   Signed out or a share-page guest → `/sign-in?next=/device?user_code=…`
                                   (`signInUrlFor`), which returns here with the code intact; otherwise
-                                  CenteredPageShell "Connect dit" wrapping `DeviceApproval` (`components/auth/`).
+                                  CenteredPageShell "Connect dit". Without a code it wraps `DitSetup`
+                                  (`components/dit/`), four steps: `DitDownloads` (the installer for this computer
+                                  first, from `DIT_DOWNLOADS` and `useDitPlatform`; no platform leads on a phone or a
+                                  tablet), `InstanceAddress` (`useOrigin()` with a copy button, the address to put in
+                                  dit's Instance field), the code box, and tracking a folder. Every "Connect dit" and
+                                  "Get dit" link goes here through `DIT_SETUP_HREF` (`lib/dit.ts`). With a code it wraps
+                                  `DeviceApproval` (`components/auth/`; `inline` left-aligns it inside the steps).
                                   `DeviceApproval` looks the code up on arrival through the shared client's
                                   `authClient.device(...)` (the server claims it for the caller there), or asks for
                                   it when the link carries none; then Approve / Deny through `device.approve` /
-                                  `device.deny`. States: checking, review (the code and a "check it matches your
-                                  terminal" line; no machine name, the code row carries none), approved ("dit is
-                                  signed in. You can close this tab."), denied, and the invalid / expired /
+                                  `device.deny`. States: checking, review (the code and a "check it matches the
+                                  code dit shows" line; no machine name, the code row carries none), approved ("dit is
+                                  signed in.", what to do next in dit, and a link to `/`, which reopens the
+                                  remembered project), denied, and the invalid / expired /
                                   other-account / rate-limited errors back on the code field. A code already approved
                                   or denied lands straight in that state. An approve or deny refused as expired,
                                   invalid or other-account looks the code up again and shows what that answers (a
@@ -1171,8 +1179,8 @@ id="machine-<id>">`, `lib/settings/href.ts`'s `machineAnchor`): the name, a fact
   stay."); removing a rejection asks nothing. Both go through `lib/machine-mutations.ts`
   (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and `/api/machines/rejections/:id`, each
   invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the outcome. A user with no
-  machine sees "No machines yet. Install dit on the Mac you make music on." and the download link
-  (`DIT_PAGE_URL`, the site's `/dit/` page; `DeepLinkFallbackDialog` links to `DESKTOP_APP_DOWNLOAD_URL`).
+  machine sees "No machines yet.", what dit is and a Connect dit button; a list of machines ends in "Connect another
+  computer". Both go to the setup page (`DIT_SETUP_HREF`).
 - **Instance → Machines** (`panes/MachinesPane.tsx`, order 25, `/settings/instance/machines`) — every account's
   machines for the instance admin, read-only: `getAdminMachines(page, 20)` (`GET /api/admin/machines`) into
   `components/admin/AdminMachinesTable` (Owner, Machine, Platform, Version, Last seen; `PageLinks` over `total`).
