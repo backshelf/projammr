@@ -21,8 +21,15 @@ mock.module("@/components/navigation/AppLink", () => ({
     <a href={href} {...props} />
   ),
 }));
+const clientApi = await import("@/lib/client-api");
 const { createPlayerStore } =
   await import("@/components/music-player/player-store");
+const readActivity = mock(async (..._args: unknown[]): Promise<unknown> => []);
+mock.module("@/lib/client-api", () => ({
+  ...clientApi,
+  clientGetEntityActivity: readActivity,
+}));
+const { ProjectProvider } = await import("@/hooks/use-project-role");
 const { PeekPanel } = await import("./PeekPanel");
 
 afterEach(cleanup);
@@ -298,5 +305,78 @@ describe("PeekPanel play and statusEdit", () => {
       .closest("div.min-w-0")!;
     expect(fullSpanCell.className).toContain("col-span-3");
     expect(fullSpanCell.className).toContain("phone:col-span-2");
+  });
+});
+
+describe("PeekPanel details and activity", () => {
+  const track: PeekRow = {
+    id: 1,
+    title: "Blue Hour",
+    fields: [
+      { id: "bpm", label: "BPM", value: "124" },
+      { id: "key", label: "Key", value: null },
+      {
+        id: "isrc",
+        label: "ISRC",
+        value: null,
+        edit: { field: "isrc", type: "text", value: null },
+      },
+    ],
+  };
+
+  function renderAs(role: "viewer" | "editor", props: Partial<PeekPanelProps>) {
+    return render(
+      <ProjectProvider project={{ id: 7, name: "P", role }}>
+        <PeekPanel row={track} onClose={() => {}} href="/track/1" {...props} />
+      </ProjectProvider>,
+      { wrapper: MotionProvider }
+    );
+  }
+
+  it("leaves empty fields out until Add details, which offers the ones it can fill and saves them", async () => {
+    const onSave = mock(async () => true);
+    renderAs("editor", { fieldEdit: { kind: "track", onSave } });
+    expect(screen.getByText("124")).toBeTruthy();
+    expect(screen.queryByText("Key")).toBeNull();
+    expect(screen.queryByText("ISRC")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add details: ISRC" }));
+    // Nothing here can set a key, so an empty one stays out.
+    expect(screen.queryByText("Key")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Edit ISRC/ }));
+    const input = screen.getByRole("textbox", { name: "ISRC" });
+    fireEvent.change(input, { target: { value: "GBABC2600001" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(onSave).toHaveBeenCalledWith("isrc", "GBABC2600001");
+  });
+
+  it("offers no details to someone who cannot save them", () => {
+    renderAs("viewer", {});
+    expect(screen.queryByRole("button", { name: /Add details/ })).toBeNull();
+    expect(screen.queryByText("ISRC")).toBeNull();
+  });
+
+  it("closes with what lately happened to the row", async () => {
+    readActivity.mockResolvedValueOnce([
+      {
+        id: 1,
+        createdAt: "2026-01-02T00:00:00Z",
+        projectId: 7,
+        entityType: "track",
+        entityId: 1,
+        userId: "u",
+        action: "commented",
+        changes: null,
+        commentId: 4,
+        user: { id: "u", name: "Ada" },
+        entityName: "Blue Hour",
+        comment: { excerpt: "Hats are too loud", positionMs: null },
+      },
+    ]);
+    renderAs("viewer", { activity: { projectId: 7, kind: "track" } });
+    expect(await screen.findByText("Hats are too loud")).toBeTruthy();
+    expect(readActivity).toHaveBeenLastCalledWith(7, "track", 1, 4);
   });
 });

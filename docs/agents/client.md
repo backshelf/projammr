@@ -1562,7 +1562,11 @@ phone action sheet all carry it. `buildRowActions` sets it only when the user ca
 `onCellSave` exists; it opens the row in the panel and sets the root's `renaming` state (never the URL), which
 the `<PeekPanel rename>` prop reads as `active`. The panel's `PeekTitleEditor` saves through `handleCellSave(row.id,
 peek.titleField, title)` — the grid cell and the panel header read the same row — and `onEnd` clears `renaming`, which
-`PeekPanel` also calls when the peeked row changes or the panel closes. `RowDeleteContext`/`useRequestRowDelete()`
+`PeekPanel` also calls when the peeked row changes or the panel closes. The panel leaves empty fields out; a
+`PeekField` with an `edit` (release date, ISRC, ISWC, UPC) is an `InlinePropertyEditor` saved through
+`fieldEdit.onSave` (`handleCellSave` in the grid), and the empty ones wait behind one "Add details". `PeekActivity`
+is the panel's only request: the row's four latest activity entries, comments among them, asked for 250ms after it
+opens. `RowDeleteContext`/`useRequestRowDelete()`
 (`row-delete.ts`) so any cell can open the shared confirm dialog; `moveToProject` (`MoveToProjectDialog` over
 `move-targets.ts` `movableTargets` + the `moveEntity` mutation through `useMutate()`, then
 `router.push(hrefInProject)`). `MoveTarget` (`data-table-context.tsx`) is a union — `{ row, id, name }` for a

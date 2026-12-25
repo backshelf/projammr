@@ -7,6 +7,7 @@ import type {
   FilterPreset,
 } from "@/components/tables/generic-table-types";
 import { draftFieldsFrom } from "@/components/tables/new-row";
+import { lastSaveField } from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { sessionFromDraft } from "@/components/tables/session-draft";
@@ -27,6 +28,7 @@ import { dawSuggestions } from "./daw-suggestions";
  *  may name. */
 type SessionPeekFieldId =
   | "daw"
+  | "lastSave"
   | "track"
   | "tempo"
   | "key"
@@ -50,6 +52,7 @@ export const sessionTable = {
   pageQuery: pageQueryOf,
   toPeekRow: (row) => {
     const fields: (PeekField & { id: SessionPeekFieldId })[] = [
+      lastSaveField(row.lastSaveAt),
       { id: "daw", label: "DAW", value: row.dawName ?? row.daw },
       { id: "track", label: "Track", value: row.track?.title ?? null },
       {

@@ -25,6 +25,10 @@ import {
   type Row,
 } from "./test-support";
 
+// The panel is its own chunk; loaded up front so opening a row draws it at once.
+mock.module("server-only", () => ({}));
+await import("./PeekPanel");
+
 describe("DataTable editing outlives its row", () => {
   const gridFor = (data: Row[], onCellSave: () => Promise<boolean>) => (
     <TestDataTable

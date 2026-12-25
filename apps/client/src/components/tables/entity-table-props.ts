@@ -223,6 +223,8 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       toPeekRow: definition.toPeekRow,
       href,
       titleField: identityField,
+      kind: definition.kind,
+      projectId,
       inUrl: !embedded,
     },
     // A moved row leaves the parents it was listed under behind, so its URL in

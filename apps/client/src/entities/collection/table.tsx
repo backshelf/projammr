@@ -18,6 +18,10 @@ import type {
 } from "@/components/tables/generic-table-types";
 import type { SubRowsConfig } from "@/components/tables/generic-table-types";
 import { draftFieldsFrom } from "@/components/tables/new-row";
+import {
+  lastSaveField,
+  releaseDateField,
+} from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import {
   PriorityBadge,
@@ -41,7 +45,6 @@ import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import type { ListCollection } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { Formatted } from "@workspace/ui/components/format-provider";
 import { rowPlay, rowPlayAlways } from "@workspace/ui/components/table";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
@@ -56,7 +59,7 @@ function collectionTrackHref(
 
 /** The ids `collectionToPeekRow` gives its fields — what a card's `keyFields`
  *  may name. */
-type CollectionPeekFieldId = "releaseDate" | "tracks" | "upc" | "id";
+type CollectionPeekFieldId = "lastSave" | "releaseDate" | "upc" | "id";
 
 /** The card's meta line: the release date (the subtitle already shows the track count). */
 export const COLLECTION_CARD_FIELDS: CollectionPeekFieldId[] = ["releaseDate"];
@@ -66,15 +69,16 @@ export const COLLECTION_CARD_FIELDS: CollectionPeekFieldId[] = ["releaseDate"];
 function collectionToPeekRow(row: ListCollection): PeekRow {
   const trackCount = row.tracks?.length ?? 0;
   const fields: (PeekField & { id: CollectionPeekFieldId })[] = [
+    lastSaveField(row.lastSaveAt),
+    releaseDateField(row.releaseDate),
     {
-      id: "releaseDate",
-      label: "Release",
-      value: row.releaseDate ? (
-        <Formatted>{(format) => format.date(row.releaseDate!)}</Formatted>
-      ) : null,
+      id: "upc",
+      label: "UPC",
+      value: row.upc,
+      mono: true,
+      span: 2,
+      edit: { field: "upc", type: "text", value: row.upc },
     },
-    { id: "tracks", label: "Tracks", value: trackCount },
-    { id: "upc", label: "UPC", value: row.upc, mono: true, span: 2 },
     { id: "id", label: "ID", value: row.id, mono: true },
   ];
   return {

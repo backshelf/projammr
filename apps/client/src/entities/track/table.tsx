@@ -22,6 +22,10 @@ import {
 import { customFieldWrites, isCustomFieldKey } from "@/fields/custom-field";
 import { LabelsCell } from "@/components/tables/LabelsCell";
 import { draftFieldsFrom } from "@/components/tables/new-row";
+import {
+  lastSaveField,
+  releaseDateField,
+} from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
@@ -61,25 +65,21 @@ import {
 
 /** The ids `trackToPeekRow` gives its fields — what a card's `keyFields` may name. */
 type TrackPeekFieldId =
-  "collections" | "releaseDate" | "bpm" | "key" | "id" | "isrc" | "iswc";
+  | "lastSave"
+  | "bpm"
+  | "key"
+  | "collections"
+  | "releaseDate"
+  | "isrc"
+  | "iswc"
+  | "id";
 
 /** A track's row data projected onto the peek panel's shape — shared by the
  *  table and the board view, which both open the same panel from a row. */
 function trackToPeekRow(row: ListTrack): PeekRow {
   const artists = Array.isArray(row.artists) ? row.artists : [];
   const fields: (PeekField & { id: TrackPeekFieldId })[] = [
-    {
-      id: "collections",
-      label: "Collections",
-      value: (row.collections ?? []).map((c) => c.title).join(", "),
-    },
-    {
-      id: "releaseDate",
-      label: "Release",
-      value: row.releaseDate ? (
-        <Formatted>{(format) => format.date(row.releaseDate!)}</Formatted>
-      ) : null,
-    },
+    lastSaveField(row.lastSaveAt),
     {
       id: "bpm",
       label: "BPM",
@@ -96,9 +96,40 @@ function trackToPeekRow(row: ListTrack): PeekRow {
         </Formatted>
       ),
     },
+    {
+      id: "collections",
+      label: "Collections",
+      value: (row.collections ?? []).map((c) => c.title).join(", "),
+      span: 3,
+    },
+    releaseDateField(row.releaseDate),
+    {
+      id: "isrc",
+      label: "ISRC",
+      value: row.isrc,
+      mono: true,
+      span: 2,
+      edit: {
+        field: "isrc",
+        type: "text",
+        value: row.isrc,
+        placeholder: "e.g. US-ABC-12-34567",
+      },
+    },
+    {
+      id: "iswc",
+      label: "ISWC",
+      value: row.iswc,
+      mono: true,
+      span: 2,
+      edit: {
+        field: "iswc",
+        type: "text",
+        value: row.iswc,
+        placeholder: "e.g. T-12345678900",
+      },
+    },
     { id: "id", label: "ID", value: row.id, mono: true },
-    { id: "isrc", label: "ISRC", value: row.isrc, mono: true, span: 2 },
-    { id: "iswc", label: "ISWC", value: row.iswc, mono: true },
   ];
   return {
     id: row.id,
@@ -112,14 +143,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
     fields,
     related: [
       {
-        label: "Collections",
-        items: (row.collections ?? []).map((c) => ({
-          id: c.id,
-          label: c.title,
-        })),
-      },
-      {
-        label: "Sessions",
+        label: "Sets",
         items: (row.sessions ?? []).map((session) => ({
           id: session.id,
           label: session.name,

@@ -355,6 +355,10 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
     toPeekRow: (row: TData) => PeekRow;
     href: (row: TData) => string;
     titleField: string;
+    /** What the rows are and whose, which lets the panel save their fields and
+     *  read their recent activity. */
+    kind?: TableEntityKind;
+    projectId?: number;
     /** Mirrors the open row into the `peek` query param. */
     inUrl?: boolean;
   };

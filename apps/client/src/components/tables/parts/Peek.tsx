@@ -30,12 +30,23 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
     handleCellSave,
     canSave,
     orderedStatuses,
+    bulkPriorityLevels,
+    bulkFields,
     cards,
     entityLabel,
     loaded,
     ensureLoaded,
     scrollToIndex,
   } = useDataTable<TData, TChild>();
+
+  const vocabularies = useMemo(
+    () => ({
+      statuses: orderedStatuses,
+      priorityLevels: bulkPriorityLevels,
+      customFields: bulkFields,
+    }),
+    [orderedStatuses, bulkPriorityLevels, bulkFields]
+  );
 
   // One-way: set the first render that has a row open, never cleared.
   const [opened, setOpened] = useState(false);
@@ -187,6 +198,20 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
       nextLoading={nextLoading}
       play={playTarget}
       statusEdit={statusEdit}
+      fieldEdit={
+        canSave && activeRow && peek.kind
+          ? {
+              kind: peek.kind,
+              onSave: (field, value) =>
+                handleCellSave(activeRow.id, field, value),
+            }
+          : undefined
+      }
+      activity={
+        peek.kind && peek.projectId != null
+          ? { projectId: peek.projectId, kind: peek.kind, vocabularies }
+          : undefined
+      }
       rename={{
         active: renaming,
         onSave: async (title) =>

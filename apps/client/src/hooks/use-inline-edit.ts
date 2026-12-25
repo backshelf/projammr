@@ -26,6 +26,9 @@ export type InlineEditOptions = {
   fieldName: string;
   /** The value the server last reported; the draft starts and resets here. */
   value: string;
+  /** Writes the value in place of the field patch, for a host that holds the
+   *  row itself (a table's). Resolves whether it was saved. */
+  save?: (value: string | number | boolean | null) => Promise<boolean>;
   /**
    * Turns the trimmed draft into what gets sent. Returning `null` refuses the
    * save and leaves the editor open, which is how a field says "not blank".
@@ -51,6 +54,7 @@ export function useInlineEdit({
   entityId,
   fieldName,
   value,
+  save,
   prepare = nonEmpty,
 }: InlineEditOptions) {
   const [isEditing, setIsEditing] = useState(false);
@@ -125,11 +129,16 @@ export function useInlineEdit({
       startTransition(async () => {
         setOptimisticValue(prepared === CLEAR ? "" : trimmed);
         try {
+          const next = prepared === CLEAR ? null : prepared;
+          if (save) {
+            if (!(await save(next))) fail("Failed to save");
+            return;
+          }
           const result = await patchField(
             entityType,
             entityId,
             fieldName,
-            prepared === CLEAR ? null : prepared
+            next
           );
           if (isActionError(result)) {
             fail(result.error);
@@ -145,6 +154,7 @@ export function useInlineEdit({
   }, [
     draft,
     value,
+    save,
     prepare,
     entityType,
     entityId,
