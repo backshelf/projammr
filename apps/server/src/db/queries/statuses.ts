@@ -2,6 +2,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
+import { everyRowOf } from "../live-views.js";
 import { collections } from "../schema/collections.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import {
@@ -310,8 +311,9 @@ export async function reorderStatuses(
 }
 
 /**
- * Deletes a project's status. Its tracks and collections move to the first of
- * the statuses left, in the same transaction and without touching their
+ * Deletes a project's status. Its tracks and collections, those in the trash
+ * too, move to the first of the statuses left, in the same transaction and
+ * without touching their
  * `updated_at`: the list changed, not the rows. A project always keeps one, so
  * the last cannot go.
  *
@@ -339,7 +341,7 @@ export async function deleteStatus(id: number, actorId: string) {
     }
     for (const table of [tracks, collections]) {
       await tx.execute(sql`
-        update ${table}
+        update ${everyRowOf(table)}
         set ${sql.identifier(table.statusId.name)} = ${next.id}
         where ${and(eq(table.projectId, projectId), eq(table.statusId, id))}
       `);

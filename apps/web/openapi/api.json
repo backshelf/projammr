@@ -4965,6 +4965,7 @@
                           "commented",
                           "archived",
                           "unarchived",
+                          "restored",
                           "resolved",
                           "reopened"
                         ]
@@ -12170,6 +12171,561 @@
         }
       }
     },
+    "/api/projects/{id}/trash": {
+      "get": {
+        "operationId": "getApiProjectsByIdTrash",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "The tracks and collections deleted from a project that can still be restored, last deleted first",
+        "description": "The tracks and collections deleted from a project that can still be restored, last deleted first. Requires editor.",
+        "responses": {
+          "200": {
+            "description": "What is in the project's trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "track",
+                          "collection"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "archived": {
+                        "type": "boolean"
+                      },
+                      "trashedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "trashedBy": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "emailVerified": {
+                                "type": "boolean"
+                              },
+                              "image": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "isAnonymous": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "emailVerified",
+                              "image",
+                              "isAnonymous",
+                              "createdAt",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "title",
+                      "archived",
+                      "trashedAt",
+                      "expiresAt",
+                      "trashedBy"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteApiProjectsByIdTrash",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Delete tracks and collections in a project's trash for good",
+        "description": "Delete tracks and collections in a project's trash for good. Their files stay in the project. Items not in this trash are skipped. Requires editor.",
+        "responses": {
+          "200": {
+            "description": "What was deleted for good",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "purged": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "track",
+                              "collection"
+                            ]
+                          },
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "purged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "track",
+                            "collection"
+                          ]
+                        },
+                        "id": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/trash/restore": {
+      "post": {
+        "operationId": "postApiProjectsByIdTrashRestore",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Take tracks and collections back out of a project's trash with everything they had",
+        "description": "Take tracks and collections back out of a project's trash with everything they had. What could not come back, because it is gone or in use elsewhere, is counted in `lost`. Items not in this trash are skipped. Requires editor.",
+        "responses": {
+          "200": {
+            "description": "What was restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "restored": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "track",
+                              "collection"
+                            ]
+                          },
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "lost": {
+                      "type": "object",
+                      "properties": {
+                        "collections": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Running orders whose collection is gone or in another project"
+                        },
+                        "sessions": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Sessions deleted, or linked to another track, meanwhile"
+                        },
+                        "lyrics": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Lyrics their author has edited, linked elsewhere or deleted meanwhile"
+                        }
+                      },
+                      "required": [
+                        "collections",
+                        "sessions",
+                        "lyrics"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "restored",
+                    "lost"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "track",
+                            "collection"
+                          ]
+                        },
+                        "id": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects": {
       "post": {
         "operationId": "postApiProjects",
@@ -13674,8 +14230,8 @@
         "tags": [
           "Collections"
         ],
-        "summary": "Delete many collections",
-        "description": "Delete many collections. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Assets stay: they belong to the project, not the row.",
+        "summary": "Move many collections to their project's trash",
+        "description": "Move many collections to their project's trash. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Assets stay: they belong to the project, not the row.",
         "responses": {
           "200": {
             "description": "Collections deleted",
@@ -13686,10 +14242,19 @@
                   "properties": {
                     "deleted": {
                       "type": "number"
+                    },
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
                     }
                   },
                   "required": [
-                    "deleted"
+                    "deleted",
+                    "ids"
                   ],
                   "additionalProperties": false
                 }
@@ -18750,7 +19315,7 @@
         "tags": [
           "Collections"
         ],
-        "summary": "Delete a collection",
+        "summary": "Move a collection to its project's trash",
         "responses": {
           "204": {
             "description": "Collection deleted"
@@ -20400,8 +20965,8 @@
         "tags": [
           "Tracks"
         ],
-        "summary": "Delete many tracks",
-        "description": "Delete many tracks. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Assets stay: they belong to the project, not the row.",
+        "summary": "Move many tracks to their project's trash",
+        "description": "Move many tracks to their project's trash. Select rows by `ids`, or by `all: true` plus the same filters the paginated list takes. Assets stay: they belong to the project, not the row.",
         "responses": {
           "200": {
             "description": "Tracks deleted",
@@ -20412,10 +20977,19 @@
                   "properties": {
                     "deleted": {
                       "type": "number"
+                    },
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
                     }
                   },
                   "required": [
-                    "deleted"
+                    "deleted",
+                    "ids"
                   ],
                   "additionalProperties": false
                 }
@@ -27606,7 +28180,7 @@
         "tags": [
           "Tracks"
         ],
-        "summary": "Delete a track",
+        "summary": "Move a track to its project's trash",
         "responses": {
           "204": {
             "description": "Track deleted"
@@ -29555,10 +30129,19 @@
                   "properties": {
                     "deleted": {
                       "type": "number"
+                    },
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
                     }
                   },
                   "required": [
-                    "deleted"
+                    "deleted",
+                    "ids"
                   ],
                   "additionalProperties": false
                 }
@@ -48893,6 +49476,386 @@
         ]
       }
     },
+    "/api/notes/trash": {
+      "get": {
+        "operationId": "getApiNotesTrash",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "The notes the signed-in user can still restore, last deleted first",
+        "responses": {
+          "200": {
+            "description": "The caller's deleted notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "preview": {
+                        "type": "string"
+                      },
+                      "wasLyrics": {
+                        "type": "boolean"
+                      },
+                      "trashedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "preview",
+                      "wasLyrics",
+                      "trashedAt",
+                      "expiresAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notes/trash/{id}": {
+      "delete": {
+        "operationId": "deleteApiNotesTrashById",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "Delete a note in the signed-in user's trash for good",
+        "responses": {
+          "204": {
+            "description": "Note deleted for good"
+          },
+          "400": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "error": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "data": {}
+                  },
+                  "required": [
+                    "success",
+                    "error",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/notes/{id}/restore": {
+      "post": {
+        "operationId": "postApiNotesByIdRestore",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "Take a note back out of the signed-in user's trash, as the lyrics it was where that is still possible",
+        "responses": {
+          "200": {
+            "description": "Note restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "note": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "preview": {
+                          "type": "string"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "lyricsMode": {
+                          "type": "boolean"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "track": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "projectId": {
+                                  "type": "number"
+                                },
+                                "projectName": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title",
+                                "projectId",
+                                "projectName"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "body": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "version": {
+                          "type": "number"
+                        },
+                        "author": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "image"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "can": {
+                          "type": "object",
+                          "properties": {
+                            "write": {
+                              "type": "boolean"
+                            },
+                            "unlink": {
+                              "type": "boolean"
+                            },
+                            "delete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "write",
+                            "unlink",
+                            "delete"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "preview",
+                        "pinned",
+                        "lyricsMode",
+                        "updatedAt",
+                        "createdAt",
+                        "track",
+                        "body",
+                        "version",
+                        "author",
+                        "can"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "linkLost": {
+                      "type": "boolean",
+                      "description": "It was a track's lyrics and could not be again: the track is gone, has other lyrics, or is no longer the caller's to edit"
+                    }
+                  },
+                  "required": [
+                    "note",
+                    "linkLost"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "error": {
+                      "type": "array",
+                      "items": {}
+                    },
+                    "data": {}
+                  },
+                  "required": [
+                    "success",
+                    "error",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/notes/{id}": {
       "get": {
         "operationId": "getApiNotesById",
@@ -49452,8 +50415,8 @@
         "tags": [
           "Notes"
         ],
-        "summary": "Delete a note",
-        "description": "Delete a note. Only its author may.",
+        "summary": "Move a note to its author's trash",
+        "description": "Move a note to its author's trash. Only its author may.",
         "responses": {
           "204": {
             "description": "Note deleted"

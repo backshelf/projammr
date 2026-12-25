@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import type { db } from "../db/index.js";
+import { LIVE_SEARCH_PATH } from "../db/live-views.js";
 import { applyMigrations, MIGRATIONS_FOLDER } from "../db/migrator.js";
 import { relations } from "../db/relations.js";
 import { users } from "../db/schema/auth.js";
@@ -56,7 +57,10 @@ export async function withThrowawayDatabase(
 
   const target = new URL(base.href);
   target.pathname = `/${name}`;
-  const pool = new Pool({ connectionString: target.href });
+  const pool = new Pool({
+    connectionString: target.href,
+    options: LIVE_SEARCH_PATH,
+  });
   try {
     await fn(pool);
   } finally {

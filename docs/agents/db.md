@@ -21,6 +21,7 @@ Better Auth Drizzle adapter._
   insert's trigger time and is noise for a single row. `src/db/index.test.ts` pins it; the app's own queries are
   unnamed statements, planned fresh either way. It also exports `Tx`, the client a `db.transaction` callback receives; every helper that
   runs inside a caller's transaction takes that type rather than spelling it out.
+- `src/db/live-views.ts` — what the trash hides, for every query at once; see **The trash** below.
 - `src/db/queries/*.ts` — cross-cutting and supporting-table query functions (auth, comments, images, assets,
   labels, search, pagination, jobs, notes, sharelinks, session saves, moves, track audios, track relations,
   statuses, saved views, invites, activity, artwork). Per-entity CRUD (`createTrack`, `getTracksPage`, …) instead
@@ -106,7 +107,7 @@ test:smoke` on it, and passes without a dump. The directory's `README.md` holds 
 | `comment_target_type`   | project, collection, track, session, track_audio                                           |
 | `label_target_type`     | track, collection, session                                                                 |
 | `saved_view_kind`       | track, collection, session                                                                 |
-| `activity_action`       | created, updated, deleted, commented, archived, unarchived, resolved, reopened             |
+| `activity_action`       | created, updated, deleted, commented, archived, unarchived, restored, resolved, reopened   |
 | `job_kind`              | audio_analysis, convert, audio_backfill, image_variants, storage_audit, save_content_sweep |
 | `storage_scope`         | project, user                                                                              |
 | `job_status`            | queued, running, done, failed, cancelled                                                   |
@@ -693,6 +694,41 @@ entity's before/after for the written keys); `fieldListing(kind, projectId, para
 and `fieldFilterWhere` (a selection's field filters, reading no fields when no `cf_` key is present). The
 `cf_` query grammar, the `fields` bag and the move remap are in `server-api.md`, "Custom fields".
 
+### The trash (`schema/trash.ts`, `db/live-views.ts`, `db/queries/trash.ts`)
+
+A deleted track, collection or note stays in its own table. One `trash` row says it is deleted: `trashedAt`,
+`trashedBy` → users set-null, exactly one of `trackId`/`collectionId`/`noteId` (unique, cascade), and `links`, what
+the trashing took apart and a restore puts back. Sessions, projects and everything else are deleted for good.
+
+- **Queries hide trashed rows without saying so.** The `live` schema holds a view of each table that can hold a
+  trashed item or something of one (`HIDDEN_WHEN`), under the table's own name, and every connection's
+  `search_path` is `live,public` (`LIVE_SEARCH_PATH`, the pool's `options`). `tracks` in the builder, a relation or
+  raw SQL is therefore the view, for reads and writes alike. Do not add "not in the trash" filters.
+- **Work that must see trashed rows says so.** `withTrash(run, database?)` (`db/index.ts`) is a transaction on the
+  tables themselves, `includeTrash(tx)` switches one that is open, and `everyRowOf(table)` names one table in a raw
+  statement. In use: storage usage totals, the storage audit, the notes key rotation, moves deciding whether an asset
+  is exclusive, status and priority deletes repointing rows, relation-type deletes, project and account deletion.
+  Anything that deletes files or vocabulary because "nothing uses it" belongs on that list.
+- **The views are derived, never migrated.** `applyMigrations` drops `live` before pending migrations and rebuilds it
+  after, and rebuilds it when the definitions changed (a fingerprint kept as the schema's comment). The server
+  refuses to start without them, or behind a pooler that drops the `options` parameter (`assertLiveViews`).
+- **A table with a foreign key to a track, collection, note or version needs a view or an exemption** with its
+  reason; `live-views.test.ts` fails otherwise. `trash.test.ts` (`routes/`) asks every GET route in the API document
+  about a trashed track, collection and note, and fails on a route it does not know how to ask.
+- **A view has no primary key**, so `GROUP BY id` does not cover the other columns: group by each one selected.
+- **Files:** an asset is hidden once everything that holds it is in the trash. Its bytes still count towards the
+  project's and the instance's storage, since they are still on the disk. Deleting a track for good leaves its files
+  in the project, unattached.
+- **What a trashed track lets go of:** its running-order places, its sessions and its lyrics, so numbers, main-session
+  slots and the note stay usable meanwhile. `restoreEntities` puts each back where it can and counts what it cannot
+  in `lost`. Lyrics written in since are linked again only by their own author, because linking shows them to the
+  project. A trashed collection keeps its rows.
+- **For good:** `purgeEntities` (the route) and `sweepTrash`, which `sweepRetention` runs at boot and daily for
+  entries older than `TRASH_DAYS` (30). Both go through `purgeTrack`/`purgeCollection`, which lock the entry first and
+  answer 404 for a row that is not in the trash.
+- **A note's trash is its author's**, or for authorless lyrics that of whoever deleted them (`inTrashOf`,
+  `db/queries/notes.ts`).
+
 ## Relations (`src/db/relations.ts`)
 
 `defineRelations(tables, ...)` (drizzle-orm 1.0's relational API, not the legacy `relations()` helper). Notable
@@ -892,7 +928,7 @@ main === undefined)`, `patchSession` when `trackId === undefined && main === tru
   only the `summary` blob per row, never `body`) deliberately does **not** repair a drifted `keyScope` — unwrapping
   always uses the row's stored scope, so drift never breaks decryption and repairing N rows on every list would be
   a write storm; `getNote`/`createNote`/`saveNote` (optimistic concurrency via `version`)/`linkNote` (author-only,
-  409 if already linked)/`unlinkNote` (needs `can.unlink`)/`deleteNote` (author-only). An unlinked note
+  409 if already linked)/`unlinkNote` (needs `can.unlink`)/`deleteNote` (author-only, into the trash)/`listTrashedNotes`/`restoreNote`/`purgeNote`. An unlinked note
   belongs to its author alone, so `unlinkNote` answers `note: null` to a project member who unlinked someone
   else's note, and the note itself only to its author. `trackRefSchema`/
   `noteAuthorSchema`/`noteSummarySchema`/`noteDetailSchema`/`linkBodySchema` live here so `routes/notes.ts` and
@@ -956,9 +992,11 @@ hashes, userId)` answers `{missing, claimed}`: hashes with no `repo_objects` row
   the `withProjectPolicyForTest` seam; see `server-api.md`, **Project policy**, for every consumer. Uses a
   process-local 15 s TTL cache with per-project/global generation counters (`forgetProjectPolicy`) so in-flight
   reads started before a write never repopulate stale values (single-replica; multi-replica shares the 15 s window).
-- **retention.ts** — the activity sweeper. `sweepRetention(batchSize = 1000)` deletes `activity` rows (by
-  `createdAt`) older than the instance policy's
-  `activityRetentionDays`, or returns null while none is set; each batch is one `DELETE … WHERE id IN (SELECT id …
+- **trash.ts** — a project's trash: `trashEntities`/`trashEntity`, `listProjectTrash`, `restoreEntities`,
+  `purgeEntities` and `sweepTrash`; see **The trash** above. `TRASHABLE` holds what differs between the kinds.
+- **retention.ts** — the activity sweeper. `sweepRetention(batchSize = 1000)` empties the trash of what is past its
+  time (`sweepTrash`) and deletes `activity` rows (by `createdAt`) older than the instance policy's
+  `activityRetentionDays`, none while it is unset; each batch is one `DELETE … WHERE id IN (SELECT id …
 WHERE id > last AND age < cutoff ORDER BY id LIMIT n)`, so a first sweep over years of history is many short
   statements over one pass of the primary key. `startRetentionSweeper` runs it at boot, daily, and at once when the
   retention changes (`server.ts`).
@@ -1093,7 +1131,7 @@ options)` — newest-first, each carrying its session and the previous save's `m
   chain across the gap the deleted version leaves between its old neighbours)/`setPrimaryTrackAudio`/
   `getCandidateAudios`; `audioOwnersForTracks`; `spectrogramKeysForAsset`/`spectrogramKeysForTracksMatching` (the
   spectrogram keys named by an asset's, or a `tracks`-scoped `where`'s, track-audio rows — read by the asset route
-  and by `deleteTrack`/`bulkDeleteTracks`/`deleteProject` before their own cascading delete removes the rows that
+  and by `purgeTrack`/`deleteProject` before their own cascading delete removes the rows that
   name them, so the caller can remove the files once its delete has committed); `withTrackAnalysisLock` (runs a
   callback inside a transaction holding `pg_advisory_xact_lock`'s two-key overload, keyed `(TRACK_ANALYSIS_LOCK_CLASS,
 trackId)` — every read-then-write across a track's other versions goes through this, released automatically at
@@ -1141,9 +1179,11 @@ against it.
 - `lockDoomedVersions` (`track-audios.ts`) takes all three for a cascading asset delete: `deleteAsset`,
   `deleteAssetsInProject`, and `removeDuplicateAudio`, which takes them for every requested id before its audit and
   again, already held, in `deleteAssetsWithin`. `handOverPrimaries` and `closeVersionGaps` write versions after it.
-- `deleteTrack` and `bulkDeleteTracks` take the tracks' analysis locks and then their versions (`lockTrackVersions`,
-  `track-audios.ts`) before the delete cascades to them; the bulk delete reads its selection in the same transaction
-  and deletes exactly the ids it locked. A track delete removes no asset, so the first set does not apply.
+- `purgeTrack` takes the track's analysis lock and then its versions (`lockTrackVersions`, `track-audios.ts`), then its
+  `trash` row, before the delete cascades to them. A track delete removes no asset, so the first set does not apply.
+- `trashEntities` deletes nothing and takes none of the three: it locks the collections a track is in, the tracks,
+  their sessions and their lyrics, each in ascending id, the order a move takes them in. `restoreEntities` locks the
+  `trash` rows and then the same collections.
 - `deleteProjectRow` (`entities/project/queries.ts`, reached from `deleteProject`) takes `lockDoomedVersions` for the
   project's assets before its first delete. A track's versions name assets of its own project (linking checks it, a
   move takes the assets along or drops the versions), so that reaches every version the cascade removes. Holding

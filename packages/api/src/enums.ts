@@ -46,6 +46,7 @@ export const ACTIVITY_ACTIONS = [
   "commented",
   "archived",
   "unarchived",
+  "restored",
   "resolved",
   "reopened",
 ] as const;

@@ -274,7 +274,7 @@ describe("deleteAccount", () => {
     const originalRemove = ENTITIES.project.remove;
     let inviteCountAtRemoveStart = -1;
     const removeSpy = spyOn(ENTITIES.project, "remove").mockImplementation(
-      async (id) => {
+      async (id, actorId) => {
         if (id === solo) {
           const openInvites = await db
             .select({ id: invites.id })
@@ -282,7 +282,7 @@ describe("deleteAccount", () => {
             .where(eq(invites.projectId, solo));
           inviteCountAtRemoveStart = openInvites.length;
         }
-        return originalRemove(id);
+        return originalRemove(id, actorId);
       }
     );
 

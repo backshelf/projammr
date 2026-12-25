@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { Client } from "pg";
-import { deleteTrack } from "../../entities/track/queries.js";
+import { trashEntities } from "./trash.js";
 import { db } from "../index.js";
 import { users } from "../schema/auth.js";
 import { notes } from "../schema/notes.js";
@@ -153,7 +153,7 @@ describe("envelope repair", () => {
     const note = await createNote(author, { body: doc("Orphaned"), trackId });
     expect((await storedRow(note.id))?.keyScope).toBe(`project:${projectId}`);
 
-    await deleteTrack(trackId);
+    await trashEntities("track", projectId, [trackId], author);
 
     const read = await getNote(note.id, author);
     expect(read.track).toBeNull();

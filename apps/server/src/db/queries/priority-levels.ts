@@ -2,6 +2,7 @@ import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
+import { everyRowOf } from "../live-views.js";
 import { colourHexSchema } from "../schema/base.js";
 import { collections } from "../schema/collections.js";
 import {
@@ -414,9 +415,9 @@ export async function reorderPriorityLevels(
 }
 
 /**
- * Deletes a level, moving every track, collection and session that holds it
- * to `replaceWith` in the same transaction, so no row is ever without a
- * level. The default cannot go (another level is made the default first), a
+ * Deletes a level, moving every track, collection and session that holds it,
+ * in the trash or out, to `replaceWith` in the same transaction, so no row is
+ * ever without a level. The default cannot go (another level is made the default first), a
  * level cannot replace itself, and the replacement must be of the same
  * project. The rows are repointed in plain SQL, leaving their `updated_at`
  * alone: the scale changed, not the rows, as when a status is deleted.
@@ -449,7 +450,7 @@ export async function deletePriorityLevel(
 
     for (const table of Object.values(LEVELLED_TABLES)) {
       await tx.execute(sql`
-        update ${table}
+        update ${everyRowOf(table)}
         set ${sql.identifier(table.priorityId.name)} = ${replaceWith}
         where ${table.projectId} = ${projectId}
           and ${table.priorityId} = ${levelId}

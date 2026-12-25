@@ -89,6 +89,24 @@ export function logDeletes(
   );
 }
 
+/** Log that the caller took every entity in `entityIds` back out of the trash, in one write. */
+export function logRestores(
+  c: Ctx,
+  entityType: EntityKind,
+  projectId: number,
+  entityIds: number[]
+): Promise<void> {
+  return recordActivityBatch(
+    entityIds.map((entityId) => ({
+      projectId,
+      entityType,
+      entityId,
+      userId: actor(c),
+      action: "restored" as const,
+    }))
+  );
+}
+
 /**
  * Log that the caller archived (or unarchived) every entity in `entityIds`, in
  * one write: a row apiece, with no diff since the action is the whole change.

@@ -61,6 +61,9 @@ bun run typegen          # rebuild packages/api types from the in-process OpenAP
 
 ## Gotchas
 
+- What is in the trash is hidden by Postgres views the pool's `search_path` puts in front of the tables, so no query
+  filters for it. Work that must see trashed rows uses `withTrash`/`everyRowOf`; a table that references a track,
+  collection, note or version needs a view (`db/live-views.ts`; see `db.md`, The trash).
 - A raw `sql` timestamp is a bare UTC string that `new Date()` reads in the process zone: `.mapWith(<column>)` in a
   `db.select`; in `db.execute` select `to_char(col, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')` (see `db.md`, Raw-SQL gotchas).
 - A `sql` fragment with an interpolated value cannot be repeated across SELECT/GROUP BY/ORDER BY; alias it.

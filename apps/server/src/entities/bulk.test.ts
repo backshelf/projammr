@@ -685,7 +685,7 @@ describe("bulk delete", () => {
 
     const trackRes = await bulkDelete("tracks", { ids: doomed });
     expect(trackRes.status).toBe(200);
-    expect(await trackRes.json()).toEqual({ deleted: 2 });
+    expect(await trackRes.json()).toEqual({ deleted: 2, ids: doomed });
     for (const id of doomed) {
       expect((await request("owner", `/tracks/${id}`)).status).toBe(404);
       const feed = await (
@@ -701,7 +701,7 @@ describe("bulk delete", () => {
 
     expect(
       await (await bulkDelete("collections", { ids: [collectionId] })).json()
-    ).toEqual({ deleted: 1 });
+    ).toMatchObject({ deleted: 1 });
     expect(
       (await request("owner", `/collections/${collectionId}`)).status
     ).toBe(404);
@@ -709,7 +709,7 @@ describe("bulk delete", () => {
 
     expect(
       await (await bulkDelete("sessions", { ids: [session.id] })).json()
-    ).toEqual({ deleted: 1 });
+    ).toMatchObject({ deleted: 1 });
     expect((await request("owner", `/sessions/${session.id}`)).status).toBe(
       404
     );
@@ -728,7 +728,7 @@ describe("bulk delete", () => {
 
     const res = await bulkDelete("tracks", { all: true, status: status.id });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: 1 });
+    expect(await res.json()).toMatchObject({ deleted: 1 });
 
     expect((await request("owner", `/tracks/${matching}`)).status).toBe(404);
     expect((await request("owner", `/tracks/${other}`)).status).toBe(200);
@@ -741,7 +741,7 @@ describe("bulk delete", () => {
 
     const res = await bulkDelete("tracks", { ids: [mine, otherTrackId] });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: 1 });
+    expect(await res.json()).toEqual({ deleted: 1, ids: [mine] });
     expect((await request("owner", `/tracks/${mine}`)).status).toBe(404);
     expect((await request("owner", `/tracks/${otherTrackId}`)).status).toBe(
       200

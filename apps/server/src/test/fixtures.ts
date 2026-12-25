@@ -684,6 +684,13 @@ export function setupSuite(label: string) {
       },
     });
 
+  /** Deletes tracks or collections in the project's trash for good. */
+  const purge = (kind: "track" | "collection", ids: number[]) =>
+    request("owner", `/projects/${projectId}/trash`, {
+      method: "DELETE",
+      body: JSON.stringify({ items: ids.map((id) => ({ kind, id })) }),
+    });
+
   /**
    * Asserts the access rules for one endpoint: an anonymous caller is always
    * rejected with 401, a signed-in non-member with 404 (no existence leak), and
@@ -750,6 +757,7 @@ export function setupSuite(label: string) {
     requireProject,
     request,
     requestAs,
+    purge,
     expectAccess,
     seedMember,
     throwawayProject,

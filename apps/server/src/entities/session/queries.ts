@@ -197,12 +197,18 @@ async function lockTracks(
 ): Promise<Map<number, number>> {
   const distinct = [...new Set(trackIds.filter((id) => id != null))];
   if (distinct.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: tracks.id, projectId: tracks.projectId })
+  await tx
+    .select({ id: tracks.id })
     .from(tracks)
     .where(inArray(tracks.id, distinct))
     .orderBy(tracks.id)
     .for(strength);
+  // Read once held: one trashed while this waited shows as gone only to a
+  // statement that starts after it.
+  const rows = await tx
+    .select({ id: tracks.id, projectId: tracks.projectId })
+    .from(tracks)
+    .where(inArray(tracks.id, distinct));
   return new Map(rows.map((row) => [row.id, row.projectId]));
 }
 

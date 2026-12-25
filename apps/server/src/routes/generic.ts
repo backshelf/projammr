@@ -23,11 +23,12 @@ import {
   previewMove,
 } from "../db/queries/move.js";
 import {
-  bulkDeletedSchema,
+  bulkDeletedRowsSchema,
   bulkDeleteSchema,
   bulkSelectionSchema,
   paginatedResponseSchema,
 } from "../db/queries/pagination.js";
+import { hasTrash } from "../db/queries/trash.js";
 import { assets } from "../db/schema/assets.js";
 import { assertInProject } from "../db/queries/authorization.js";
 import { isForeignKeyViolation } from "../db/unique-violation.js";
@@ -176,10 +177,11 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
   app.delete(
     "/bulk",
     describe(
-      `Delete many ${one}s. Select rows by \`ids\`, or by \`all: true\` ` +
+      `${hasTrash(m.kind) ? `Move many ${one}s to their project's trash` : `Delete many ${one}s`}. ` +
+        "Select rows by `ids`, or by `all: true` " +
         "plus the same filters the paginated list takes. Assets stay: they " +
         "belong to the project, not the row.",
-      { schema: bulkDeletedSchema, description: `${m.label}s deleted` },
+      { schema: bulkDeletedRowsSchema, description: `${m.label}s deleted` },
       400,
       404
     ),
@@ -188,10 +190,11 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       const projectId = gatedProject(c);
       const ids = await list.bulkDelete(
         projectId,
-        c.req.valid("json").selection
+        c.req.valid("json").selection,
+        c.get("user").id
       );
       await logDeletes(c, m.kind, projectId, ids);
-      return respond(c, bulkDeletedSchema, { deleted: ids.length });
+      return respond(c, bulkDeletedRowsSchema, { deleted: ids.length, ids });
     }
   );
 
@@ -507,7 +510,9 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
     }
   );
 
-  const deleteDescription = `Delete a ${one}`;
+  const deleteDescription = hasTrash(m.kind)
+    ? `Move a ${one} to its project's trash`
+    : `Delete a ${one}`;
   app.delete(
     "/:id",
     describeRaw(
@@ -519,7 +524,7 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
     idParam(),
     requireRole(m.deleteRole ?? "editor"),
     async (c) => {
-      const deleted = await m.remove(c.req.valid("param").id);
+      const deleted = await m.remove(c.req.valid("param").id, c.get("user").id);
       if (m.recordsDelete) {
         await logDelete(c, m.kind, m.projectIdOfRow(deleted), deleted.id);
       }

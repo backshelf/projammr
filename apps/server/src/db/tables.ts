@@ -30,6 +30,7 @@ import * as storageUsage from "./schema/storage-usage.js";
 import * as trackAudioAnalysis from "./schema/track-audio-analysis.js";
 import * as trackRelationTypes from "./schema/track-relation-types.js";
 import * as tracks from "./schema/tracks.js";
+import * as trash from "./schema/trash.js";
 
 /**
  * Every model in one object, which is the shape `defineRelations` and the
@@ -70,4 +71,5 @@ export const tables = {
   ...trackAudioAnalysis,
   ...trackRelationTypes,
   ...tracks,
+  ...trash,
 };

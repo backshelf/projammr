@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -19,7 +20,7 @@ import {
   VERSIONS_TO_PLAY,
   type VersionToPlay,
 } from "@workspace/settings/groups/playback";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
 import {
   recordActivity,
   recordActivityDiffs,
@@ -53,7 +54,6 @@ import {
   archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
-  deleteSelected,
   facetCounts,
   type Facets,
   type GroupKey,
@@ -115,6 +115,7 @@ import {
 } from "../../db/schema/priority-levels.js";
 import { statuses, statusSchema } from "../../db/schema/statuses.js";
 import { trackAudios, tracks, trackSchema } from "../../db/schema/tracks.js";
+import { trash } from "../../db/schema/trash.js";
 import { collectionFilterSchema } from "./filters.js";
 
 /** A track as a collection's tracklist carries it, without its documents. */
@@ -765,10 +766,30 @@ export async function duplicateCollection(
   return copy;
 }
 
-export async function deleteCollection(
-  collectionId: number
+/**
+ * Deletes a collection in the trash for good; one that is not there, or has
+ * not been since before `trashedBefore`, is a 404 and is left alone. Its
+ * entry is locked first, so a restore either comes before and keeps the
+ * collection or finds it gone.
+ */
+export async function purgeCollection(
+  collectionId: number,
+  trashedBefore?: Date
 ): Promise<Collection> {
-  return db.transaction(async (tx) => {
+  return withTrash(async (tx) => {
+    const [entry] = await tx
+      .select({ id: trash.id })
+      .from(trash)
+      .where(
+        and(
+          eq(trash.collectionId, collectionId),
+          trashedBefore && lt(trash.trashedAt, trashedBefore)
+        )
+      )
+      .for("update");
+    if (!entry)
+      throw new HTTPException(404, { message: "Collection not found" });
+
     await cleanupDeletedEntities(tx, "collection", collectionId);
     const [result] = await tx
       .delete(collections)
@@ -870,6 +891,50 @@ async function applyTrackNumbers(
     .select()
     .from(collectionTracks)
     .where(eq(collectionTracks.collectionId, collectionId));
+}
+
+/**
+ * Puts a restored track back in a running order at the number it held, moving
+ * what has taken that number since, and everything after it, up by one. False
+ * when the collection is gone or in another project.
+ */
+export async function placeTrackInCollection(
+  tx: Tx,
+  projectId: number,
+  collectionId: number,
+  trackId: number,
+  trackNumber: number | null
+): Promise<boolean> {
+  const [collection] = await tx
+    .select({ projectId: collections.projectId })
+    .from(collections)
+    .where(eq(collections.id, collectionId))
+    .for("no key update");
+  if (collection?.projectId !== projectId) return false;
+
+  const members = await lockTrackNumbers(tx, collectionId);
+  if (
+    trackNumber != null &&
+    members.some((member) => member.trackNumber === trackNumber)
+  ) {
+    await applyTrackNumbers(
+      tx,
+      collectionId,
+      new Map(
+        members.map((member) => [
+          member.trackId,
+          member.trackNumber != null && member.trackNumber >= trackNumber
+            ? member.trackNumber + 1
+            : member.trackNumber,
+        ])
+      )
+    );
+  }
+  await tx
+    .insert(collectionTracks)
+    .values({ collectionId, trackId, trackNumber })
+    .onConflictDoNothing();
+  return true;
 }
 
 /** Body of `PATCH /collections/:id/tracks/:trackId/number`. */
@@ -1512,16 +1577,6 @@ export async function setCollectionsArchived(
   };
 }
 
-export async function bulkDeleteCollections(
-  projectId: number,
-  selection: BulkSelection
-): Promise<number[]> {
-  const where = await collectionSelectionWhere(projectId, selection);
-  return deleteSelected("collection", (tx) =>
-    tx.delete(collections).where(where).returning({ id: collections.id })
-  );
-}
-
 export const collectionSummarySchema = collectionSchema
   .pick({
     id: true,
@@ -1544,16 +1599,19 @@ export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 export async function getCollectionSummaries(
   projectId: number
 ): Promise<CollectionSummary[]> {
+  const columns = {
+    id: collections.id,
+    title: collections.title,
+    image: collections.image,
+    projectId: collections.projectId,
+    statusId: collections.statusId,
+    releaseDate: collections.releaseDate,
+    updatedAt: collections.updatedAt,
+    archivedAt: collections.archivedAt,
+  };
   const rows = await db
     .select({
-      id: collections.id,
-      title: collections.title,
-      image: collections.image,
-      projectId: collections.projectId,
-      statusId: collections.statusId,
-      releaseDate: collections.releaseDate,
-      updatedAt: collections.updatedAt,
-      archivedAt: collections.archivedAt,
+      ...columns,
       trackCount: sql<number>`count(${collectionTracks.trackId})::int`,
     })
     .from(collections)
@@ -1562,7 +1620,8 @@ export async function getCollectionSummaries(
       eq(collectionTracks.collectionId, collections.id)
     )
     .where(eq(collections.projectId, projectId))
-    .groupBy(collections.id)
+    // Every column by name: a view has no primary key to stand for the rest.
+    .groupBy(...Object.values(columns))
     .orderBy(collections.title);
 
   const artwork = await artworkForProjectRows(projectId, rows);

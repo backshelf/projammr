@@ -2,11 +2,14 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { ApiError } from "../../lib/http.js";
 import { instancePolicy } from "../../lib/instance-policy.js";
 import { db } from "../index.js";
+import { everyRowOf } from "../live-views.js";
+import { assets } from "../schema/assets.js";
 import {
   storageUsage,
   type StorageReport,
   type StorageScopeKind,
 } from "../schema/storage-usage.js";
+import { trackAudios, tracks } from "../schema/tracks.js";
 import { projectPolicy, projectStorageCaps } from "./project-policy.js";
 
 /** Anything that can run a statement: the pool, or a transaction on it. */
@@ -321,6 +324,8 @@ const userRepoBytes = (userId: SQL): SQL => sql`
  * hold; a user counts everything they uploaded, in any project, plus their
  * avatar and the repo objects they pushed. A file counted by both a project
  * and a user is one file seen twice, which is what the two scopes are for.
+ * What is in the trash counts: its files are still stored, and a limit that
+ * forgot them could be passed by deleting and uploading in turn.
  */
 function projectUsageSql(projectIds?: readonly number[]): SQL {
   const filter =
@@ -333,11 +338,11 @@ function projectUsageSql(projectIds?: readonly number[]): SQL {
   return sql`
     select 'project'::storage_scope as scope_kind,
            p.id::text as scope_id,
-           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.project_id = p.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from ${everyRowOf(assets)} a where a.project_id = p.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.project_id = p.id), 0)
          + coalesce((select sum(ta.spectrogram_bytes)
-                       from track_audios ta
-                       join tracks t on t.id = ta.track_id
+                       from ${everyRowOf(trackAudios)} ta
+                       join ${everyRowOf(tracks)} t on t.id = ta.track_id
                       where t.project_id = p.id), 0)
          + ${projectRepoBytes(sql`p.id`)} as bytes
       from projects p
@@ -356,7 +361,7 @@ function userUsageSql(userIds?: readonly string[]): SQL {
   return sql`
     select 'user'::storage_scope as scope_kind,
            u.id as scope_id,
-           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.created_by_user = u.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from ${everyRowOf(assets)} a where a.created_by_user = u.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.created_by_user = u.id), 0)
          + ${userRepoBytes(sql`u.id`)} as bytes
       from users u
@@ -527,7 +532,7 @@ export async function releasingProjectUsage<T>(
     user_id: string | null;
     project_id: number | null;
   }>(sql`
-    select distinct created_by_user as user_id, null::int as project_id from assets
+    select distinct created_by_user as user_id, null::int as project_id from ${everyRowOf(assets)}
       where project_id = ${projectId} and created_by_user is not null
     union
     select distinct created_by_user, null::int from images

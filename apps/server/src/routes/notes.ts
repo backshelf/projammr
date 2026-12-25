@@ -7,12 +7,17 @@ import {
   linkBodySchema,
   linkNote,
   listNotes,
+  listTrashedNotes,
   getNote,
   noteDetailSchema,
   noteMatchSchema,
   noteSummarySchema,
+  purgeNote,
+  restoredNoteSchema,
+  restoreNote,
   saveNote,
   searchNotes,
+  trashedNoteSchema,
   unlinkNote,
 } from "../db/queries/notes.js";
 import { MAX_SEARCH_QUERY_LENGTH } from "../db/queries/search.js";
@@ -28,6 +33,8 @@ const app = new Hono<AuthedEnv>();
 const notesSchema = z.array(noteSummarySchema);
 
 const noteMatchesSchema = z.array(noteMatchSchema);
+
+const trashedNotesSchema = z.array(trashedNoteSchema);
 
 const noteSearchSchema = z.object({
   q: z.string().trim().max(MAX_SEARCH_QUERY_LENGTH).default(""),
@@ -70,6 +77,48 @@ app.get(
     const { q } = c.req.valid("query");
     const matches = q ? await searchNotes(c.get("user").id, q) : [];
     return respond(c, noteMatchesSchema, matches);
+  }
+);
+
+// Registered before `/:id`, for the same reason.
+app.get(
+  "/trash",
+  describe(
+    "The notes the signed-in user can still restore, last deleted first",
+    { schema: trashedNotesSchema, description: "The caller's deleted notes" }
+  ),
+  async (c) =>
+    respond(c, trashedNotesSchema, await listTrashedNotes(c.get("user").id))
+);
+
+app.delete(
+  "/trash/:id",
+  describeRaw(
+    "Delete a note in the signed-in user's trash for good",
+    { status: 204, description: "Note deleted for good" },
+    404
+  ),
+  idParam(),
+  async (c) => {
+    await purgeNote(c.req.valid("param").id, c.get("user").id);
+    return c.body(null, 204);
+  }
+);
+
+app.post(
+  "/:id/restore",
+  describe(
+    "Take a note back out of the signed-in user's trash, as the lyrics it was " +
+      "where that is still possible",
+    { schema: restoredNoteSchema, description: "Note restored" },
+    404
+  ),
+  idParam(),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const { note, link, linkLost } = await restoreNote(id, c.get("user").id);
+    if (link) await logLinkChange(c, link, "linked");
+    return respond(c, restoredNoteSchema, { note, linkLost });
   }
 );
 
@@ -198,7 +247,7 @@ app.post(
 app.delete(
   "/:id",
   describeRaw(
-    "Delete a note. Only its author may.",
+    "Move a note to its author's trash. Only its author may.",
     { status: 204, description: "Note deleted" },
     403,
     404

@@ -6,6 +6,7 @@ import { startPolicyTimer } from "../../lib/policy-timer.js";
 import { db } from "../index.js";
 import { activity } from "../schema/activity.js";
 import { oauthClientAssertions } from "../schema/oauth.js";
+import { sweepTrash } from "./trash.js";
 
 const logger = log("retention");
 
@@ -17,7 +18,7 @@ const SWEEP_INTERVAL_MS = DAY_MS;
 /** The most rows one statement deletes, so a first sweep over years of history never holds one long lock. */
 const SWEEP_BATCH = 1000;
 
-export type RetentionSweep = { activity: number };
+export type RetentionSweep = { activity: number; trash: number };
 
 /**
  * Deletes the rows of `table` whose `age` is before `cutoff`, `batchSize` at a
@@ -82,18 +83,19 @@ export async function pruneExpiredOAuthAssertions(
 
 /**
  * Deletes activity rows older than the instance's
- * `jobs.activityRetentionDays`, in bounded batches; null when no retention is
- * set, which keeps them forever. Expired `oauth_client_assertions` are always
- * pruned regardless of `activityRetentionDays`. Saves are not touched: their
+ * `jobs.activityRetentionDays`, in bounded batches; none when no retention is
+ * set, which keeps them forever. Expired `oauth_client_assertions` and what
+ * has outstayed its time in a trash (`sweepTrash`) go whatever that is set to. Saves are not touched: their
  * content is dropped by `sweepSaveContent`, and the rows stay.
  */
 export async function sweepRetention(
   batchSize = SWEEP_BATCH
-): Promise<RetentionSweep | null> {
+): Promise<RetentionSweep> {
   await pruneExpiredOAuthAssertions(batchSize);
+  const trash = await sweepTrash();
 
   const days = instancePolicy().jobs.activityRetentionDays;
-  if (days == null) return null;
+  if (days == null) return { activity: 0, trash };
 
   const cutoff = new Date(Date.now() - days * DAY_MS);
   return {
@@ -104,6 +106,7 @@ export async function sweepRetention(
       cutoff,
       batchSize
     ),
+    trash,
   };
 }
 
@@ -113,13 +116,13 @@ export async function sweepRetention(
  * sweeping step, which a test replaces. Returns the stop.
  */
 export function startRetentionSweeper(
-  sweep: () => Promise<RetentionSweep | null> = sweepRetention
+  sweep: () => Promise<RetentionSweep> = sweepRetention
 ): () => void {
   const run = () =>
     void sweep()
       .then((swept) => {
-        if (swept && swept.activity > 0) {
-          logger.info("pruned activity past its retention", swept);
+        if (swept.activity > 0 || swept.trash > 0) {
+          logger.info("pruned what is past its retention", swept);
         }
       })
       .catch((error: unknown) =>

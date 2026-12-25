@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -24,6 +25,7 @@ import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { groupBounces, preferredFirst } from "@workspace/media";
 import type { AudioExtension } from "@workspace/settings/groups/instance-limits";
 import { db, type Tx } from "../index.js";
+import { everyRowOf, includeTrash } from "../live-views.js";
 import {
   type Asset,
   assetWithContextSchema,
@@ -451,8 +453,12 @@ const sumSpectrogramBytes = (versions: { spectrogramBytes: number }[]) =>
 
 export async function deleteAsset(id: number) {
   return db.transaction(async (tx) => {
+    if ((await visibleAssetIds(tx, eq(assets.id, id))).length === 0) {
+      throw new HTTPException(404);
+    }
+    // A trashed track can hold the file too, and loses its version with it.
+    await includeTrash(tx);
     const versions = await lockDoomedVersions(tx, eq(assets.id, id));
-
     const [result] = await tx
       .delete(assets)
       .where(eq(assets.id, id))
@@ -532,7 +538,20 @@ export async function deleteAssetsInProject(
   return db.transaction((tx) => deleteAssetsWithin(tx, projectId, ids));
 }
 
-/** `deleteAssetsInProject` inside a transaction the caller already holds. */
+/** The ids of the assets `where` matches that are not out of sight in the trash. */
+async function visibleAssetIds(
+  tx: Tx,
+  where: SQL | undefined
+): Promise<number[]> {
+  const rows = await tx.select({ id: assets.id }).from(assets).where(where);
+  return rows.map((row) => row.id);
+}
+
+/**
+ * `deleteAssetsInProject` inside a transaction the caller already holds, which
+ * sees the trash from here on: a trashed track can hold one of the files too,
+ * and loses its version with it.
+ */
 async function deleteAssetsWithin(
   tx: Tx,
   projectId: number,
@@ -541,7 +560,15 @@ async function deleteAssetsWithin(
   if (ids.length === 0)
     return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
 
-  const doomed = and(eq(assets.projectId, projectId), inArray(assets.id, ids));
+  const visible = await visibleAssetIds(
+    tx,
+    and(eq(assets.projectId, projectId), inArray(assets.id, ids))
+  );
+  if (visible.length === 0)
+    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
+  await includeTrash(tx);
+
+  const doomed = inArray(assets.id, visible);
 
   // Read before the delete cascades the assets' track-audio rows away —
   // once they are gone, nothing else names the spectrogram PNGs they wrote,
@@ -710,7 +737,7 @@ async function reasonsToKeep(
         select ${source}::int as source,
           ${join.entityColumn} as entity_id,
           ${join.assetColumn} as asset_id
-        from ${join.table}
+        from ${everyRowOf(join.table)}
         where ${join.assetColumn} in (
           select copy_id from pair union all select kept_id from pair
         )`
@@ -748,17 +775,17 @@ async function reasonsToKeep(
               )
           ) then 'in-use'
           when exists (
-            select 1 from ${trackAudios}
-            join ${comments}
+            select 1 from ${everyRowOf(trackAudios)}
+            join ${everyRowOf(comments)}
               on ${comments.targetId} = ${trackAudios.id}
               and ${eq(comments.targetType, "track_audio")}
             where ${trackAudios.assetId} = pair.copy_id
           ) then 'commented'
           when exists (
-            select 1 from ${trackAudios}
-            join ${sharelinkSnapshotTrackAudios}
+            select 1 from ${everyRowOf(trackAudios)}
+            join ${everyRowOf(sharelinkSnapshotTrackAudios)}
               on ${sharelinkSnapshotTrackAudios.trackAudioId} = ${trackAudios.id}
-            join ${sharelinks}
+            join ${everyRowOf(sharelinks)}
               on ${sharelinks.id} = ${sharelinkSnapshotTrackAudios.sharelinkId}
               and ${sharelinks.revokedAt} is null
             where ${trackAudios.assetId} = pair.copy_id

@@ -65,6 +65,7 @@ import { getProjectArtists } from "../track/queries.js";
 import { project } from "./index.js";
 import jobsRoutes from "./jobs-routes.js";
 import membersRoutes from "./members-routes.js";
+import trashRoutes from "./trash-routes.js";
 import metadataRoutes from "./metadata-routes.js";
 import {
   getProjectCounts,
@@ -529,5 +530,6 @@ app.get(
 app.route("/", metadataRoutes);
 app.route("/", jobsRoutes);
 app.route("/", membersRoutes);
+app.route("/", trashRoutes);
 
 export default app;

@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
 import {
   artworkForTrack,
   artworkForTracks,
@@ -41,16 +41,12 @@ import {
   getEntityLabelsBatch,
   linkLabelsInProject,
 } from "../../db/queries/labels.js";
-import {
-  cleanupDeletedEntities,
-  deleteTrackAudioCommentsForTracks,
-} from "../../db/queries/polymorphic-cleanup.js";
+import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
-  deleteSelected,
   type ExpandedGroupKey,
   expandedGroupedIdRows,
   expandedGroupSummaries,
@@ -150,6 +146,7 @@ import {
   tracks,
   trackSchema,
 } from "../../db/schema/tracks.js";
+import { trash } from "../../db/schema/trash.js";
 import type { Range } from "../../lib/ranges.js";
 import { removeStoredFiles } from "../../lib/storage.js";
 import {
@@ -532,11 +529,13 @@ export async function updateTrackStatus(
 }
 
 /**
- * Deletes a track. Cascading FKs handle its attachments (track_attachments
- * onDelete: cascade) and collections; sessions point at the track via a
- * set-null FK, so unlinked sessions survive — callers that re-home sessions
- * should move them before deleting. Label links have no FK to the track and
- * are cleared explicitly.
+ * Deletes a track in the trash for good; one that is not there, or has not
+ * been since before `trashedBefore`, is a 404 and is left alone. Its entry is
+ * locked first, so a restore either comes before and keeps the track or finds
+ * it gone. Cascading FKs handle its attachments (track_attachments
+ * onDelete: cascade) and relations; its sessions were let go when it was
+ * trashed. Label links have no FK to the track and are cleared explicitly.
+ * Lyrics whose author is gone have nobody left to go back to, and go too.
  *
  * A track's versions (`track_audios`) cascade with it, taking any spectrogram
  * PNGs they named; those are read before the delete and removed once it has
@@ -545,9 +544,23 @@ export async function updateTrackStatus(
  * holds first ({@link lockTrackVersions}), so it queues behind one of them
  * rather than deadlocking against it.
  */
-export async function deleteTrack(trackId: number): Promise<Track> {
-  const { result, spectrogramKeys } = await db.transaction(async (tx) => {
+export async function purgeTrack(
+  trackId: number,
+  trashedBefore?: Date
+): Promise<Track> {
+  const { result, spectrogramKeys } = await withTrash(async (tx) => {
     await lockTrackVersions(tx, [trackId]);
+    const [entry] = await tx
+      .select({ links: trash.links })
+      .from(trash)
+      .where(
+        and(
+          eq(trash.trackId, trackId),
+          trashedBefore && lt(trash.trashedAt, trashedBefore)
+        )
+      )
+      .for("update");
+    if (!entry) throw new HTTPException(404);
     // Read spectrogram keys under the version lock so a concurrent analysis
     // committing right before delete cannot orphan its newly written PNG.
     const keys = await spectrogramKeysForTracksMatching(
@@ -561,6 +574,18 @@ export async function deleteTrack(trackId: number): Promise<Track> {
       .returning();
 
     if (!deleted) throw new HTTPException(404);
+
+    if (entry.links.lyrics) {
+      await tx
+        .delete(notes)
+        .where(
+          and(
+            eq(notes.id, entry.links.lyrics.noteId),
+            isNull(notes.authorId),
+            isNull(notes.trackId)
+          )
+        );
+    }
 
     return { result: deleted, spectrogramKeys: keys };
   });
@@ -1612,45 +1637,6 @@ export async function selectTrackIds(
     .where(where)
     .orderBy(asc(tracks.id));
   return rows.map((row) => row.id);
-}
-
-export async function bulkDeleteTracks(
-  projectId: number,
-  selection: BulkSelection
-): Promise<number[]> {
-  const where = await trackSelectionWhere(projectId, selection);
-  let spectrogramKeys: string[] = [];
-
-  const ids = await deleteSelected("track", async (tx) => {
-    const selected = await tx
-      .select({ id: tracks.id })
-      .from(tracks)
-      .where(where)
-      .orderBy(asc(tracks.id));
-    const selectedIds = selected.map((row) => row.id);
-    await lockTrackVersions(tx, selectedIds);
-    spectrogramKeys =
-      selectedIds.length === 0
-        ? []
-        : await spectrogramKeysForTracksMatching(
-            inArray(tracks.id, selectedIds),
-            tx
-          );
-    await deleteTrackAudioCommentsForTracks(tx, selectedIds);
-
-    return tx
-      .delete(tracks)
-      .where(inArray(tracks.id, selectedIds))
-      .returning({ id: tracks.id });
-  });
-
-  // As in the single delete: the cascaded versions' spectrogram bytes are only
-  // recoverable by re-deriving the project's counter.
-  await recomputeUsage([projectScope(projectId)]);
-
-  await removeStoredFiles(spectrogramKeys);
-
-  return ids;
 }
 
 export const trackSummarySchema = trackSchema

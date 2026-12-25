@@ -77,7 +77,7 @@ describe("sweepRetention", () => {
     requireProject();
     const old = await mkActivity(ancient(1));
 
-    expect(await sweepRetention()).toBeNull();
+    expect((await sweepRetention()).activity).toBe(0);
     expect(await remainingActivity([old])).toEqual([old]);
   });
 
@@ -138,7 +138,7 @@ describe("sweepRetention", () => {
 describe("startRetentionSweeper", () => {
   it("sweeps at boot, then daily, and at once when the retention changes", () => {
     jest.useFakeTimers();
-    const sweep = mock(async () => null);
+    const sweep = mock(async () => ({ activity: 0, trash: 0 }));
     const stop = startRetentionSweeper(sweep);
     try {
       expect(sweep).toHaveBeenCalledTimes(1);

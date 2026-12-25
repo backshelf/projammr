@@ -6,7 +6,8 @@ import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
 import { variantKeys } from "../../lib/images.js";
 import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { removeStoredFiles } from "../../lib/storage.js";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
+import { includeTrash } from "../../db/live-views.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
@@ -316,9 +317,11 @@ export async function createProject(
  * project (linking checks it and a move takes them along or drops them), so
  * this reaches every version the cascade removes. A comment on one of them
  * share-locks it and then key-share-locks the project row, so the versions
- * must be held before the project row is deleted.
+ * must be held before the project row is deleted. What is in the project's
+ * trash goes with it.
  */
 export async function deleteProjectRow(tx: Tx, projectId: number) {
+  await includeTrash(tx);
   await lockDoomedVersions(tx, eq(assets.projectId, projectId));
   await deleteSharelinksForProject(tx, projectId);
   await tx.delete(sessions).where(eq(sessions.projectId, projectId));
@@ -343,7 +346,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
   const { result, stored, spectrogramKeys } = await releasingProjectUsage(
     projectId,
     () =>
-      db.transaction(async (tx) => {
+      withTrash(async (tx) => {
         // Hold version + analysis locks first (preserving the documented lock
         // order relative to comments), then lock the project row so concurrent
         // uploads cannot insert new assets or images after we list stored keys.

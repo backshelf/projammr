@@ -208,6 +208,11 @@ export const bulkDeleteSchema = z.object({
 /** How many rows a bulk delete removed. */
 export const bulkDeletedSchema = z.object({ deleted: z.number() });
 
+/** The rows an entity's bulk delete removed, which is what undoing it takes. */
+export const bulkDeletedRowsSchema = bulkDeletedSchema.extend({
+  ids: z.array(z.number().int()),
+});
+
 /*
  * The machinery every paginated list is built from.
  *

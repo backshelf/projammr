@@ -1,4 +1,14 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { blockLines, noteSummaryText } from "../../lib/block-text.js";
@@ -12,13 +22,14 @@ import {
   sealJson,
   unwrap,
 } from "../../lib/notes-crypto.js";
-import { db, type Tx } from "../index.js";
+import { db, type Tx, withTrash } from "../index.js";
 import { type ActivityCollector, recordActivity } from "./activity.js";
 import { users } from "../schema/auth.js";
 import { blockDocumentSchema, type BlockDocument } from "../schema/base.js";
 import { type Note, notes } from "../schema/notes.js";
 import { projects } from "../schema/projects.js";
 import { tracks } from "../schema/tracks.js";
+import { trash, trashExpiry } from "../schema/trash.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import { extractSnippet, matchingLine } from "./search-match.js";
 import {
@@ -573,12 +584,8 @@ export async function unlinkNote(
   );
 
   if (access.row.authorId == null) {
-    // No author remains to return the note to; remove the orphaned lyrics row.
-    const [deleted] = await db
-      .delete(notes)
-      .where(expectedRow)
-      .returning({ id: notes.id });
-    if (!deleted) {
+    // No author remains to return the note to, so the caller's trash takes it.
+    if (!(await moveNoteToTrash(expectedRow, userId))) {
       throw new HTTPException(409, { message: "This note changed elsewhere" });
     }
     return { note: null, link };
@@ -606,15 +613,229 @@ export async function unlinkNote(
   };
 }
 
-/** Deletes a note, answering with the link it held so the route can log it. */
+/**
+ * Puts the note `where` matches in the trash and frees the track it was the
+ * lyrics of, which the entry remembers. False when nothing matches.
+ */
+function moveNoteToTrash(
+  where: SQL | undefined,
+  userId: string
+): Promise<boolean> {
+  return withTrash(async (tx) => {
+    const [row] = await tx
+      .select({ id: notes.id, trackId: notes.trackId })
+      .from(notes)
+      .where(where)
+      .for("update");
+    if (!row) return false;
+
+    const [entry] = await tx
+      .insert(trash)
+      .values({
+        noteId: row.id,
+        trashedBy: userId,
+        links: row.trackId == null ? {} : { trackId: row.trackId },
+      })
+      .onConflictDoNothing()
+      .returning({ id: trash.id });
+    if (!entry) return false;
+
+    await tx
+      .update(notes)
+      .set({ trackId: null, updatedAt: sql`${notes.updatedAt}` })
+      .where(eq(notes.id, row.id));
+    return true;
+  });
+}
+
+/**
+ * Moves a note to its owner's trash, answering with the link it held so the
+ * route can log it.
+ */
 export async function deleteNote(
   noteId: number,
   userId: string
 ): Promise<NoteLink | null> {
   const access = await loadNoteAccess(noteId, userId);
   assertRight(access, "delete");
-  await db.delete(notes).where(eq(notes.id, noteId));
+  if (!(await moveNoteToTrash(eq(notes.id, noteId), userId))) {
+    throw new HTTPException(404);
+  }
 
   const { track } = access;
   return track && { projectId: track.projectId, trackId: track.id };
+}
+
+/**
+ * Whose trash a note is in: its author's, or for lyrics whose author is gone,
+ * that of whoever deleted them. Nobody else can tell it is there.
+ */
+const inTrashOf = (userId: string) =>
+  eq(sql`coalesce(${notes.authorId}, ${trash.trashedBy})`, userId);
+
+export const trashedNoteSchema = noteSummarySchema
+  .pick({ id: true, title: true, preview: true })
+  .extend({
+    /** Whether it was a track's lyrics, which a restore makes it again. */
+    wasLyrics: z.boolean(),
+    trashedAt: z.date(),
+    /** When it is deleted for good. */
+    expiresAt: z.date(),
+  });
+export type TrashedNote = z.infer<typeof trashedNoteSchema>;
+
+/** The notes in a user's own trash, last deleted first. */
+export async function listTrashedNotes(userId: string): Promise<TrashedNote[]> {
+  const rows = await withTrash((tx) =>
+    tx
+      .select({
+        row: noteSummaryColumns,
+        trashedAt: trash.trashedAt,
+        links: trash.links,
+      })
+      .from(trash)
+      .innerJoin(notes, eq(notes.id, trash.noteId))
+      .where(inTrashOf(userId))
+      .orderBy(desc(trash.trashedAt), desc(trash.id))
+  );
+  return rows.map(({ row, trashedAt, links }) => {
+    const { id, title, preview } = summaryOf(row, null);
+    return {
+      id,
+      title,
+      preview,
+      wasLyrics: links.trackId !== undefined,
+      trashedAt,
+      expiresAt: trashExpiry(trashedAt),
+    };
+  });
+}
+
+export const restoredNoteSchema = z.object({
+  note: noteDetailSchema,
+  linkLost: z
+    .boolean()
+    .describe(
+      "It was a track's lyrics and could not be again: the track is gone, has other lyrics, or is no longer the caller's to edit"
+    ),
+});
+
+/**
+ * Takes a note back out of the caller's trash and, when it was a track's
+ * lyrics, links it again if the track still wants it and the caller may still
+ * edit there. Otherwise it is a note in a notebook: its author's, or the
+ * caller's own when it has none.
+ */
+export async function restoreNote(
+  noteId: number,
+  userId: string
+): Promise<{ note: NoteDetail; link: NoteLink | null; linkLost: boolean }> {
+  const [entry] = await withTrash((tx) =>
+    tx
+      .select({ links: trash.links })
+      .from(trash)
+      .innerJoin(notes, eq(notes.id, trash.noteId))
+      .where(and(eq(notes.id, noteId), inTrashOf(userId)))
+  );
+  if (!entry) throw new HTTPException(404);
+
+  const { trackId } = entry.links;
+  const link =
+    trackId === undefined ? null : await linkStillOpen(trackId, userId);
+
+  const restore = (to: NoteLink | null) =>
+    withTrash(async (tx) => {
+      const [found] = await tx
+        .select({ row: notes, entryId: trash.id })
+        .from(trash)
+        .innerJoin(notes, eq(notes.id, trash.noteId))
+        .where(and(eq(notes.id, noteId), inTrashOf(userId)))
+        .for("update");
+      if (!found) throw new HTTPException(404);
+      const { row, entryId } = found;
+
+      const authorId = row.authorId ?? (to ? null : userId);
+      const envelope = rewrap(
+        notesMasterKeys,
+        row,
+        scopeFor(authorId, to?.projectId ?? null)
+      );
+      await tx
+        .update(notes)
+        .set({
+          authorId,
+          trackId: to?.trackId ?? null,
+          ...envelope,
+          updatedAt: sql`${notes.updatedAt}`,
+        })
+        .where(eq(notes.id, noteId));
+      await tx.delete(trash).where(eq(trash.id, entryId));
+    });
+
+  let restoredTo = link;
+  try {
+    await restore(link);
+  } catch (error) {
+    // Other lyrics took the track in the moment since it was looked at.
+    if (link === null || !isUniqueViolation(error)) throw error;
+    restoredTo = null;
+    await restore(null);
+  }
+
+  return {
+    note: await getNote(noteId, userId),
+    link: restoredTo,
+    linkLost: trackId !== undefined && restoredTo === null,
+  };
+}
+
+/** The link back to `trackId`, or null when it has other lyrics or is out of the user's reach. */
+async function linkStillOpen(
+  trackId: number,
+  userId: string
+): Promise<NoteLink | null> {
+  const [track] = await db
+    .select({ projectId: tracks.projectId })
+    .from(tracks)
+    .where(eq(tracks.id, trackId));
+  if (!track || (await noteIdForTrack(trackId)) !== null) return null;
+  const { projectId } = track;
+  return (await isMemberAtLeast(userId, projectId, "editor"))
+    ? { projectId, trackId }
+    : null;
+}
+
+/** Deletes a note in the caller's trash for good. */
+export async function purgeNote(noteId: number, userId: string): Promise<void> {
+  await withTrash(async (tx) => {
+    const [found] = await tx
+      .select({ id: notes.id })
+      .from(trash)
+      .innerJoin(notes, eq(notes.id, trash.noteId))
+      .where(and(eq(notes.id, noteId), inTrashOf(userId)))
+      .for("update");
+    if (!found) throw new HTTPException(404);
+    await tx.delete(notes).where(eq(notes.id, found.id));
+  });
+}
+
+/** Deletes for good every note that has been in a trash since before `before`. */
+export function purgeNotesTrashedBefore(before: Date): Promise<number> {
+  return withTrash(async (tx) => {
+    const due = await tx
+      .select({ id: trash.noteId })
+      .from(trash)
+      .where(and(isNotNull(trash.noteId), lt(trash.trashedAt, before)))
+      .for("update");
+    const gone = await tx
+      .delete(notes)
+      .where(
+        inArray(
+          notes.id,
+          due.flatMap((row) => row.id ?? [])
+        )
+      )
+      .returning({ id: notes.id });
+    return gone.length;
+  });
 }
