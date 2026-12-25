@@ -1,5 +1,7 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
+import type { PlacedSet } from "@/components/session/use-set-place";
 import { UnreadMark } from "@/components/feedback/UnreadCount";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
@@ -61,15 +63,15 @@ export function sessionFolder(
 export const inDitLabel = (inDit: boolean): "Yes" | "No" =>
   inDit ? "Yes" : "No";
 
-function AssignSessionCell({ sessionId }: { sessionId: number }) {
+function AssignSessionCell({ set }: { set: PlacedSet }) {
   const canEdit = useProjectRole()?.can?.("editor") ?? false;
   if (!canEdit) return <span className="text-ink-soft">—</span>;
   return (
-    <LinkToDialog targetKind="session" targetId={sessionId}>
+    <LinkToDialog targetKind="session" set={set}>
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label="Assign to a track"
+        aria-label={`Link ${set.name} to a track`}
         className="size-6 text-ink-soft hover:text-ink"
       >
         <Plus size={14} />
@@ -145,7 +147,7 @@ export function sessionColumns(
           );
         }
 
-        return <AssignSessionCell sessionId={session.id} />;
+        return <AssignSessionCell set={session} />;
       },
     }),
     columnHelper.accessor(
@@ -182,7 +184,7 @@ export function sessionColumns(
       id: "daw",
       header: "DAW",
       size: 132,
-      value: (row) => row.dawName ?? row.daw,
+      value: (row) => dawNameOf(row),
     }),
     labelsColumn(columnHelper, "session", projectLabels),
     textColumn(columnHelper, {

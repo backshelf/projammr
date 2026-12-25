@@ -84,6 +84,7 @@ mock.module("@/actions/sessions", () => ({
   getSessionCommits: async () => commitsRes,
   getSessionDiff: async () => ({ error: "Not found", status: 404 }),
   getSessionPresence: async () => [],
+  getSessionSummaries: async () => [],
 }));
 mock.module("@/lib/formatters", () => ({
   cachedFormatters: async () => formattersFor(DEFAULT_FORMAT_PREFS, "UTC"),
@@ -131,6 +132,7 @@ mock.module("@/components/session/SessionSamples", () => ({
 }));
 mock.module("@/components/session/SessionSaveDiffCard", () => ({
   SessionSaveDiffCard: () => null,
+  SINCE_PREVIOUS_SAVE: "CHANGES",
 }));
 mock.module("@/components/session/SessionCommitLog", () => ({
   SessionCommitLog: () => <div data-testid="commit-log" />,

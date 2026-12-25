@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { updateTrackNumber } from "@/actions/tracks";
 import type { BulkSelection } from "@/entities/api";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
@@ -79,6 +80,10 @@ import {
   trackHref,
   TrackKey,
 } from "./columns";
+
+/** The DAW of a set under a track, once the whole row has loaded. */
+const setDaw = ({ daw, dawName = null }: SessionRow): string | undefined =>
+  daw && dawNameOf({ daw, dawName });
 
 /** The ids `trackToPeekRow` gives its fields — what a card's `keyFields` may name. */
 type TrackPeekFieldId =
@@ -783,7 +788,7 @@ export const trackTable = {
                 collectionId={collectionId}
               />
             ),
-            artists: (session) => session.dawName ?? session.daw,
+            artists: (session) => setDaw(session),
             key: (session) => (
               <Formatted>
                 {(format) => format.key(session.rootNote, session.scale)}
@@ -826,7 +831,7 @@ export const trackTable = {
           id: session.id,
           title: session.name,
           subtitle: [
-            session.dawName ?? session.daw,
+            setDaw(session),
             session.tempo && format.tempo(session.tempo, { unit: true }),
           ]
             .filter(Boolean)

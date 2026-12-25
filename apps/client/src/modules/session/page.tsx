@@ -1,5 +1,4 @@
 import { cn } from "@workspace/ui/lib/utils";
-import { STUDIO_RETURN_PARAM } from "@/lib/studio-return";
 import { roleSatisfies } from "@/lib/roles";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
@@ -21,6 +20,7 @@ import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
+import { SetActionsMenu } from "@/components/session/SetActionsMenu";
 import MainToggle from "@/components/session/MainToggle";
 import { SessionSamples } from "@/components/session/SessionSamples";
 import { Masthead } from "@/components/masthead/Masthead";
@@ -59,6 +59,7 @@ import {
   dawCanReport,
   dawLabel,
   dawNameOf,
+  isHandAdded,
   structureEmptyLabel,
 } from "@/lib/daw";
 import {
@@ -84,8 +85,6 @@ import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
 import { Link } from "@backshelf/icons";
-import { SET_COMMENT_PARAM } from "@/lib/set-comment";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 /** How many saves the session page shows before pointing at the history page. */
@@ -107,7 +106,6 @@ export default async function SessionPage({
   sessionId: number;
   searchParams?: RouteSearchParams;
 }) {
-  const standalone = searchParam(searchParams.standalone) === "1";
   const requestedBranch = searchParam(searchParams.branch);
   const requestedBranchName = requestedBranch?.trim() || null;
 
@@ -131,8 +129,8 @@ export default async function SessionPage({
       })
     : undefined;
 
-  // Attach no-op rejection handlers so early notFound() / redirect() exits
-  // never surface unhandled promise rejections from in-flight parallel reads.
+  // Attach no-op rejection handlers so an early notFound() exit
+  // never surfaces unhandled promise rejections from in-flight parallel reads.
   for (const prom of [
     projectProm,
     collectionProm,
@@ -151,26 +149,6 @@ export default async function SessionPage({
     collectionId,
     trackId,
   });
-
-  if (session.trackId != null && !standalone) {
-    const targetTrackHref = hrefFromParsedRoute(
-      {
-        kind: "track",
-        trackId: session.trackId,
-        collectionId: collectionId ?? session.track?.collections?.[0]?.id,
-      },
-      projectId
-    );
-    const qs = new URLSearchParams({
-      studio: "overview",
-      session: String(sessionId),
-      [STUDIO_RETURN_PARAM]: "1",
-    });
-    if (requestedBranch) qs.set("branch", requestedBranch);
-    const comment = searchParam(searchParams[SET_COMMENT_PARAM]);
-    if (comment) qs.set(SET_COMMENT_PARAM, comment);
-    redirect(`${targetTrackHref}?${qs.toString()}`);
-  }
 
   const initialBranch = resolveBranchName({
     requested: requestedBranch,
@@ -314,13 +292,30 @@ export default async function SessionPage({
     { kind: "session-history", sessionId, trackId, collectionId },
     projectId
   );
-  const branchHistoryHref =
+  const historyHref =
     branches.length > 0
       ? withBranchHref(baseHistoryHref, activeBranchName)
       : baseHistoryHref;
-  const historyHref = standalone
-    ? `${branchHistoryHref}${branchHistoryHref.includes("?") ? "&" : "?"}standalone=1`
-    : branchHistoryHref;
+
+  // A set that is only what someone typed has no file, tracks or history.
+  const handAdded = isHandAdded(session);
+  const place = {
+    id: sessionId,
+    name: session.name,
+    trackId: session.trackId,
+    main: session.main,
+  };
+  // The set's address without the track, which moving it would make wrong.
+  const homeHref = hrefFromParsedRoute(
+    { kind: "session", sessionId },
+    projectId
+  );
+  const deletedHref = hrefFromParsedRoute(
+    track
+      ? { kind: "track", trackId: track.id, collectionId }
+      : { kind: "session-all" },
+    projectId
+  );
 
   const uncommitted = uncommittedSaves({
     commits,
@@ -354,10 +349,10 @@ export default async function SessionPage({
                 aria-hidden
                 className="mr-1 inline-block align-[-1px]"
               />
-              Main session
+              Main set
             </>
           ) : (
-            "Session"
+            "Set"
           )
         }
         compact
@@ -374,6 +369,13 @@ export default async function SessionPage({
             {byline.length > 0 && <span>{byline.join(" · ")}</span>}
             <OpenInLiveFlag openOn={session.openOn} dawName={session.dawName} />
             {session.archived && <ArchivedFlag />}
+            {canEdit && (
+              <SetActionsMenu
+                set={place}
+                homeHref={homeHref}
+                deletedHref={deletedHref}
+              />
+            )}
           </>
         }
       />
@@ -382,17 +384,16 @@ export default async function SessionPage({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
             <div>
               <p className="text-body text-ink">
-                This DAW set isn&apos;t assigned to a track yet.
+                This set isn&apos;t on a track yet.
               </p>
               <p className="text-small text-ink-soft">
-                Assign it so collaborators see it under the song&apos;s Studio
-                drawer.
+                Link it so collaborators find it from the song.
               </p>
             </div>
-            <LinkToDialog targetKind="session" targetId={sessionId}>
+            <LinkToDialog targetKind="session" set={place}>
               <Button variant="outline" size="sm">
                 <Link data-icon="inline-start" />
-                Assign to a track
+                Link to a track
               </Button>
             </LinkToDialog>
           </div>
@@ -506,7 +507,7 @@ export default async function SessionPage({
                   <EmptySection
                     label={"HISTORY"}
                     empty={branchSaveCount === 0 && commits.length === 0}
-                    emptyLabel={"No saves yet"}
+                    emptyLabel={handAdded ? undefined : "No saves yet"}
                   >
                     <section>
                       <SectionHead
@@ -565,7 +566,7 @@ export default async function SessionPage({
                   <CommentSection entityType="session" entityId={sessionId} />
                 </Suspense>
               ),
-              add: <AddLine label={"Add to this session"} />,
+              add: <AddLine label={"Add to this set"} />,
             }}
           />
         </SectionFold>
@@ -676,13 +677,15 @@ export default async function SessionPage({
             </RailBlock>
           )
         )}
-        <RailBlock>
-          <OpenInDawButton
-            sessionId={sessionId}
-            holder={holder}
-            branch={activeBranchName}
-          />
-        </RailBlock>
+        {!handAdded && (
+          <RailBlock>
+            <OpenInDawButton
+              sessionId={sessionId}
+              holder={holder}
+              branch={activeBranchName}
+            />
+          </RailBlock>
+        )}
       </RightSideBlur>
     </ArtProvider>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   assignSession,
@@ -58,7 +59,7 @@ function setMetaParts(
   format: ReturnType<typeof useFormat>
 ): string[] {
   const parts: string[] = [];
-  const daw = item.dawName ?? item.daw;
+  const daw = dawNameOf(item);
   if (daw) parts.push(daw);
   if (item.saveCount > 0) parts.push(pluralizeCount(item.saveCount, "save"));
   const lastActivity =

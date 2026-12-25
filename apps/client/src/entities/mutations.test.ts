@@ -20,7 +20,7 @@ const {
   setEntityLabels,
   trackSessionsChanged,
   unassignSession,
-  unlinkSessionFromTrack,
+  placeSession,
 } = await import("./mutations");
 
 describe("entity mutation invalidation contracts", () => {
@@ -63,10 +63,9 @@ describe("entity mutation invalidation contracts", () => {
       "route",
       "track-sessions",
     ]);
-    expect(unlinkSessionFromTrack(12).invalidates).toEqual([
-      "route",
-      "track-sessions",
-    ]);
+    expect(
+      placeSession(12, { trackId: null, main: false }).invalidates
+    ).toEqual(["route", "track-sessions"]);
     expect(renameSession(12, "Mix v2").invalidates).toEqual([
       "route",
       "track-sessions",

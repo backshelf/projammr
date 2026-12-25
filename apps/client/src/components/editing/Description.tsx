@@ -16,6 +16,7 @@ import {
   isBlankDocument,
   parseInitialValue,
 } from "@workspace/ui/lib/block-document";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { REVEAL_FOCUS } from "@workspace/ui/lib/reveal-focus";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
@@ -48,6 +49,8 @@ interface DescriptionProps {
   label?: string;
   placeholder?: string;
   variant?: EditorVariant;
+  /** Told once the edits are saved, for a caller that holds the text itself. */
+  onSaved?: () => void;
 }
 
 export default function Description({
@@ -58,6 +61,7 @@ export default function Description({
   label,
   placeholder,
   variant = "document",
+  onSaved,
 }: DescriptionProps) {
   // The document lives in refs, not state: nothing here renders it — the
   // editor owns its own document from the moment it mounts and never re-reads
@@ -71,6 +75,7 @@ export default function Description({
   const inFlightRef = useRef<Promise<void> | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mountedRef = useRef(true);
+  const onSavedRef = useLatestRef(onSaved);
 
   const { resolvedTheme } = useTheme();
   const projectRole = useProjectRole();
@@ -188,12 +193,13 @@ export default function Description({
           setSaveStatus("saved");
           setSaveError(null);
         }
+        onSavedRef.current?.();
       })();
 
       if (!finished) inFlightRef.current = run;
       return run;
     },
-    [entityType, entityId, fieldName]
+    [entityType, entityId, fieldName, onSavedRef]
   );
 
   useEffect(() => {

@@ -10,8 +10,14 @@ export type DawIdentity = {
 };
 
 /** Whether the set was added by hand, so no file or save ever stands behind it. */
-export const isManualSet = ({ daw }: Pick<DawIdentity, "daw">): boolean =>
+const isManualSet = ({ daw }: Pick<DawIdentity, "daw">): boolean =>
   daw === "manual";
+
+/** Whether a set is only what a person typed: added by hand, and never taken up
+ *  by dit since. It has no history, tracks, samples or file to open. */
+export const isHandAdded = (
+  set: Pick<DawIdentity, "daw"> & { saveCount: number; repoId: number | null }
+): boolean => isManualSet(set) && set.saveCount === 0 && set.repoId === null;
 
 /** The DAW a set was made in as a reader knows it; "Added by hand" for a set
  *  whose DAW nobody named. */
@@ -49,19 +55,16 @@ export function dawCanReport(
 }
 
 /**
- * The structure section's empty state, in one of three distinct readings: a
- * session added by hand has no file to read structure from, a DAW that never
- * reports structure never will regardless of how many times it is scanned,
- * and anything else just hasn't been scanned yet. Conflating any two of
- * these into "scan this session" tells the reader to retry something that
- * cannot work.
+ * The structure section's empty state: a set added by hand has no file to read
+ * it from and says nothing, a DAW that never reports structure never will
+ * regardless of how many times it is scanned, and anything else just hasn't
+ * been scanned yet. Conflating the last two tells the reader to retry
+ * something that cannot work.
  */
-export function structureEmptyLabel(session: DawIdentity): string {
-  if (isManualSet(session)) {
-    return "Sessions added by hand have no structure to show.";
-  }
+export function structureEmptyLabel(session: DawIdentity): string | undefined {
+  if (isManualSet(session)) return undefined;
   if (!dawCanReport(session, "structure")) {
     return `${session.dawName ?? "This DAW"} doesn't report tracks and devices.`;
   }
-  return "Track this session with dit to read its tracks and devices.";
+  return "Track this set with dit to read its tracks and devices.";
 }

@@ -329,14 +329,13 @@ export const unassignSession = (
     ["route", "track-sessions"]
   );
 
-/** Unlinks a session from its track and clears its main flag. */
-export const unlinkSessionFromTrack = (sessionId: number) =>
+/** Puts a session on a track, or on none, with its main flag as given. */
+export const placeSession = (
+  sessionId: number,
+  place: { trackId: number | null; main: boolean }
+) =>
   defineMutation(
-    () =>
-      ENTITY_API.session.patch(browserApi, sessionId, {
-        trackId: null,
-        main: false,
-      }),
+    () => ENTITY_API.session.patch(browserApi, sessionId, place),
     ["route", "track-sessions"]
   );
 
