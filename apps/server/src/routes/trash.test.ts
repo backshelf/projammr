@@ -538,7 +538,8 @@ describe("what is in the trash is nowhere else", () => {
     const after = await readEverything(s);
     // What the feed and the job queue add between two reads aside, every
     // answer is the one it was.
-    const settles = /\/(health|activity|feed(?!back)|today|heatmap|storage|jobs|audit)/;
+    const settles =
+      /\/(health|activity|feed(?!back)|today|heatmap|storage|jobs|audit)/;
     const steady = (at: string) => !settles.test(at);
     expect(mentions(after).filter(steady)).toEqual(servedBefore.filter(steady));
     for (const [address, { status, body }] of before) {
