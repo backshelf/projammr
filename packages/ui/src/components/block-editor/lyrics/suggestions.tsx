@@ -139,7 +139,7 @@ export function LyricsSuggestionMenu({
     <div
       className={cn(
         OVERLAY_SURFACE,
-        "max-h-72 w-max max-w-72 min-w-44 overflow-y-auto p-1 font-mono"
+        "max-h-[min(18rem,calc(100dvh-var(--keyboard,0px)-1rem))] w-max max-w-[min(18rem,calc(100vw-1rem))] min-w-44 overflow-y-auto overscroll-contain p-1 font-mono"
       )}
     >
       <div

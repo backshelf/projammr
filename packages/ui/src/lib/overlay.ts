@@ -49,6 +49,26 @@ export const BACKDROP =
   "fixed inset-0 isolate z-50 bg-[oklch(0.09_0_0/55%)] select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-sm phone:supports-backdrop-filter:backdrop-blur-none dark:bg-[oklch(0_0_0/70%)]";
 
 /**
+ * Default viewport edge padding (px) for Base UI floating positioners so
+ * popovers, menus, selects, and tooltips stay 8px inside narrow screens.
+ */
+export const OVERLAY_COLLISION_PADDING = 8;
+
+/**
+ * Viewport width cap for floating overlays, leaving 8px (0.5rem) of breathing
+ * room on each horizontal edge.
+ */
+export const OVERLAY_MAX_WIDTH = "max-w-[calc(100vw-1rem)]";
+
+/**
+ * Keyboard- and positioner-aware vertical cap for floating overlays. Respects
+ * Base UI's `--available-height` while subtracting `--keyboard` so scrollable
+ * popups stay above the soft keyboard on phones.
+ */
+export const OVERLAY_MAX_HEIGHT =
+  "max-h-[min(var(--available-height,calc(100dvh-1rem)),calc(100dvh-var(--keyboard,0px)-1rem))]";
+
+/**
  * A centred modal panel. The centring is the CSS `translate` property, which
  * composes with the `transform` Motion writes for an entrance's `scale` or
  * `y`, so the two never overwrite each other. Vertical placement and max
@@ -62,6 +82,13 @@ export const BACKDROP =
  */
 export const POPUP =
   "fixed top-[calc((100dvh-var(--keyboard,0px))/2)] left-1/2 z-50 grid max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain p-5 text-sm text-popover-foreground outline-none sm:max-w-md";
+
+/**
+ * Full-bleed phone height for modal panels that fill the viewport above the
+ * soft keyboard, overriding `POPUP`'s 85dvh max-height cap on `phone:` screens.
+ */
+export const POPUP_PHONE_FULL_HEIGHT =
+  "phone:h-[calc(100dvh-var(--keyboard,0px))] phone:max-h-[calc(100dvh-var(--keyboard,0px))]";
 
 /**
  * How a modal panel arrives. `pop` comes into focus where it rests; `sheet`
