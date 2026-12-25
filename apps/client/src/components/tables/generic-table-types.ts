@@ -1,6 +1,6 @@
 import type { PlaybackSubject } from "@/components/music-player/use-playback";
 import type { GroupSummary } from "@/components/tables/group-sections";
-import type { BulkSelection } from "@/entities/api";
+import type { BulkLabelChange, BulkSelection } from "@/entities/api";
 import type { FieldConfig, FieldKindName, FieldValue } from "@/fields/types";
 import type { Icon } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
@@ -23,6 +23,8 @@ import type { ReactNode } from "react";
 import type { RowCardChild, RowCardPlay } from "./cards/row-card-model";
 import type { NewRowConfig } from "./DraftRow";
 import type { PeekRow } from "./PeekPanel";
+import type { SearchedField } from "./search-match";
+import type { DefaultSort } from "./shown-sort";
 
 /**
  * A value a cell edit saves: what an editor produces, or a checkbox's state.
@@ -38,6 +40,13 @@ export type CellValue = FieldValue;
 export type TableActionResult =
   | { ok: true; message: string; undo?: () => Promise<TableActionResult> }
   | { ok: false; message: string };
+
+/** What a bulk write reports back: how many rows it changed, and the way back. */
+export type BulkWriteResult = {
+  ok: boolean;
+  count?: number;
+  undo?: () => Promise<TableActionResult>;
+};
 
 /** A row and bulk operation a table kind declares for itself. */
 export type TableAction<TData> = {
@@ -68,6 +77,11 @@ export type SavedViewsConfig = {
   /** Persists the current view under a name (creates or overwrites). */
   onSave: (name: string, query: string) => Promise<boolean>;
   onDelete: (viewId: number) => Promise<boolean>;
+  /** Renames a view, or saves another arrangement of the table under it. */
+  onEdit: (
+    viewId: number,
+    change: { name: string } | { query: string }
+  ) => Promise<boolean>;
   /** Shares or unshares a view the caller owns. */
   onShare: (viewId: number, shared: boolean) => Promise<boolean>;
   /**
@@ -82,8 +96,11 @@ export type SavedViewsConfig = {
   onClearDefault: (viewId: number) => Promise<boolean>;
 };
 
-/** One value a choice filter offers. */
-type FilterOption = { value: string; label: string };
+/**
+ * One value a choice filter offers. A `retired` one (an archived collection)
+ * is offered only while the filter holds it, so it can be read and taken off.
+ */
+export type FilterOption = { value: string; label: string; retired?: boolean };
 
 type FilterColumnBase = {
   /** The column id this filter belongs to (for the menu label). */
@@ -168,7 +185,10 @@ export type PageResult<TData> = {
 export interface DataTableProps<TData extends RowData, TChild = never> {
   data: TData[];
   columns: DataTableColumns<TData>;
+  /** What the table says when it has no rows at all. */
   emptyText?: string;
+  /** What it says when its search or filters leave none. */
+  noMatchText?: string;
   /** Map of column ID → editable cell config. Supersedes column meta */
   editableCells?: Record<string, EditableCellConfig>;
   /**
@@ -246,6 +266,11 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    */
   initiallyHiddenColumns?: string[];
   /**
+   * The order `data` arrives in when the view names no sort, shown on that
+   * column's header. It is never written to the URL or a saved view.
+   */
+  defaultSort?: DefaultSort;
+  /**
    * Turns on the leading checkbox column, shift-range selection, and the
    * floating action bar. The bar shows only the actions whose handler is
    * supplied. Selection is transient (not mirrored to the URL).
@@ -271,17 +296,31 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   onBulkPatch?: (
     selection: BulkSelection,
     patch: Record<string, unknown>
-  ) => Promise<{ ok: boolean; count?: number }>;
+  ) => Promise<BulkWriteResult>;
   /** Adds the selected rows (tracks) to a collection. */
   onBulkAddToCollection?: (
     collectionId: number,
     trackIds: number[]
   ) => Promise<{ ok: boolean; count?: number }>;
+  /**
+   * Makes a collection of the selected rows (tracks). `open` goes to it; a
+   * failure says why itself.
+   */
+  /**
+   * The page listing these rows with everything a table owning its URL has
+   * (filters, grouping, saved views, the board), for a table inside another
+   * page. Offered once there are enough rows to want them.
+   */
+  wholeList?: { label: string; href: string };
+  onBulkNewCollection?: (
+    title: string,
+    trackIds: number[]
+  ) => Promise<{ ok: boolean; open?: () => void }>;
   /** Adds and removes labels across the selected rows. */
   onBulkSetLabels?: (
     selection: BulkSelection,
-    labels: { add: number[]; remove: number[] }
-  ) => Promise<{ ok: boolean; count?: number }>;
+    labels: BulkLabelChange
+  ) => Promise<BulkWriteResult>;
   /**
    * Moves the selected rows to another project, reporting how many moved and
    * the priority levels that fell back to the destination's default.
@@ -303,6 +342,11 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * for a table whose rows are never deleted from it (the repositories table).
    */
   deleteKind?: DeleteKind;
+  /** What the confirm says is lost with `count` rows, and its button's label. */
+  deleteCopy?: (count: number) => {
+    description: string;
+    confirmLabel?: string;
+  };
   /** The actions the table's kind declares; a viewer gets none. */
   actions?: TableAction<TData>[];
   /**
@@ -346,6 +390,10 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
     toPeekRow: (row: TData) => PeekRow;
     href: (row: TData) => string;
     titleField: string;
+    /** What the rows are and whose, which lets the panel save their fields and
+     *  read their recent activity. */
+    kind?: TableEntityKind;
+    projectId?: number;
     /** Mirrors the open row into the `peek` query param. */
     inUrl?: boolean;
   };
@@ -395,6 +443,12 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
     projectId: number;
     hrefInProject: (row: TData, projectId: number) => string;
   };
+  /**
+   * The fields the table's search reads that a row carries, so a row can say
+   * where it matched when no column on show does. The notes, which the server
+   * searches too, are left out: a listing does not carry them.
+   */
+  searchedFields?: (row: TData) => readonly SearchedField[];
   rowActions?: {
     /** Copies this row's full-page URL. Omit to hide "Copy link". */
     copyHref?: (row: TData) => string;
@@ -419,9 +473,18 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   /**
    * Track reordering within a scoped collection. Provided for editors on
    * collection-scoped track tables; gated by `canEdit` inside `DataTable`.
+   * Both calls resolve whether the save succeeded.
    */
   reorder?: {
-    onMove: (rowId: number, trackNumber: number) => Promise<boolean>;
+    /** The column, and row field, holding a row's place. */
+    columnId: string;
+    /**
+     * Moves a row to where the row `overId` stands, shifting the rows between
+     * them. The table withholds it while its rows are listed in another order.
+     */
+    onMove?: (rowId: number, overId: number) => Promise<boolean>;
+    /** Gives a row a number, whatever order the table is in. */
+    onSetPlace: (rowId: number, place: number) => Promise<boolean>;
   };
   /**
    * Identity column to pin while the grid scrolls sideways. The table keeps
@@ -436,6 +499,12 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * in React alone.
    */
   urlState?: TableStateSource;
+  /**
+   * The same state for a table that leaves the URL alone, built with
+   * `useTableLocalState`, when the caller has something to add to it. A table
+   * given neither makes its own.
+   */
+  localState?: TableStateSource;
   /**
    * `"page"` claims the table's hotkey scope from mount, for the one table
    * that is the page; `"focus"` claims it only while the pointer or focus is

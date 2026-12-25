@@ -29,6 +29,9 @@ export type DataTableColumnMeta = {
    *  project's custom fields). Columns with none are listed first, under no
    *  heading. */
   group?: string;
+  /** What an export writes for a row where the column's own value is only what
+   *  it sorts by (a status's rank, a count of labels). */
+  exportText?(row: unknown): string;
 };
 
 /**

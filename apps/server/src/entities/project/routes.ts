@@ -37,6 +37,7 @@ import {
   repoBytes,
   reportFor,
 } from "../../db/queries/storage-usage.js";
+import { projectSchema } from "../../db/schema/projects.js";
 import { dawIdSchema } from "../../db/schema/sessions.js";
 import { projectStorageReportSchema } from "../../db/schema/storage-usage.js";
 import {
@@ -48,6 +49,8 @@ import {
   validator,
 } from "../../lib/http.js";
 import { isSupportedTimeZone } from "../../lib/timezone.js";
+import { requireRole } from "../../middleware/authorize-project.js";
+import { logArchives } from "../../routes/activity-log.js";
 import {
   ditCandidateSchema,
   getDitCandidates,
@@ -68,9 +71,12 @@ import membersRoutes from "./members-routes.js";
 import metadataRoutes from "./metadata-routes.js";
 import {
   getProjectCounts,
+  getProjectSetup,
   getProjectToday,
   projectCountsSchema,
+  projectSetupSchema,
   projectTodaySchema,
+  setProjectArchived,
 } from "./queries.js";
 
 const { describe, route } = describer(entityTag(project));
@@ -297,12 +303,44 @@ app.get(
     )
 );
 
+for (const [verb, archived] of [
+  ["archive", true],
+  ["unarchive", false],
+] as const) {
+  app.post(
+    `/:id/${verb}`,
+    describe(
+      archived
+        ? "Archive a project: it leaves its members' project lists and is " +
+            "otherwise unchanged. Requires owner."
+        : "Bring an archived project back to its members' project lists. " +
+            "Requires owner.",
+      {
+        schema: projectSchema,
+        description: `Project ${verb}d`,
+      },
+      400,
+      403,
+      404
+    ),
+    idParam(),
+    requireRole("owner"),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const { project: row, changed } = await setProjectArchived(id, archived);
+      if (changed) await logArchives(c, "project", id, [id], `${verb}d`);
+      return respond(c, projectSchema, row);
+    }
+  );
+}
+
 app.get(
   "/:id/counts",
   describe(
-    "Summary totals for a project: active tracks, archived tracks, active " +
-      "sessions, unassigned DAW sets, and missing samples. Feeds the project " +
-      "home page, track list, and sidebar.",
+    "Summary totals for a project: active tracks, archived tracks and " +
+      "collections, active sessions, unassigned DAW sets, and missing " +
+      "samples. Feeds the project home page, track and collection lists, and " +
+      "sidebar.",
     {
       schema: projectCountsSchema,
       description: "Counts fetched successfully",
@@ -315,6 +353,24 @@ app.get(
       c,
       projectCountsSchema,
       await getProjectCounts(c.req.valid("param").id)
+    )
+);
+
+app.get(
+  "/:id/setup",
+  describe(
+    "How far a project has got with its first steps: whether it has audio " +
+      "to listen to, a save from dit, and a second member or a pending " +
+      "invite. Feeds the project home page.",
+    { schema: projectSetupSchema, description: "Setup fetched successfully" },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      projectSetupSchema,
+      await getProjectSetup(c.req.valid("param").id)
     )
 );
 

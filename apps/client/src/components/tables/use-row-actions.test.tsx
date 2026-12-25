@@ -102,6 +102,65 @@ async function chooseMenuItem(index: number, name: string) {
   });
 }
 
+describe("useRowActions Move up and Move down", () => {
+  const reorderWith = (
+    onMove: Mock<(a: number, b: number) => Promise<boolean>>
+  ) =>
+    ({
+      columnId: "trackNumber",
+      onMove,
+      onSetPlace: mock(async () => true),
+    }) as const;
+  const menuNames = async (index: number) => {
+    await act(async () => {
+      fireEvent.keyDown(barButton("More actions for row", index), {
+        key: "ArrowDown",
+      });
+    });
+    return screen.getAllByRole("menuitem").map((item) => item.textContent);
+  };
+  const titles = () =>
+    screen
+      .getAllByRole("row")
+      .map((row) => /One|Two|Three/.exec(row.textContent)?.[0])
+      .filter(Boolean);
+
+  it("moves an unnumbered row past the one listed beside it, and shows it at once", async () => {
+    const onMove = mock(async () => true);
+    renderActions({ reorder: reorderWith(onMove), persistStateInUrl: false });
+
+    await chooseMenuItem(1, "Move down");
+
+    expect(onMove).toHaveBeenCalledWith(11, 12);
+    expect(titles()).toEqual(["One", "Three", "Two"]);
+  });
+
+  it("puts the rows back when the move is not saved", async () => {
+    renderActions({
+      reorder: reorderWith(mock(async () => false)),
+      persistStateInUrl: false,
+    });
+
+    await chooseMenuItem(1, "Move up");
+
+    expect(titles()).toEqual(["One", "Two", "Three"]);
+  });
+
+  it("offers neither while the table is sorted by something else", async () => {
+    renderActions({
+      reorder: reorderWith(mock(async () => true)),
+      persistStateInUrl: false,
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Title" }));
+    });
+    const names = await menuNames(1);
+    expect(names).not.toContain("Move up");
+    expect(names).not.toContain("Move down");
+  });
+});
+
 describe("useRowActions targets & single-row actions", () => {
   it("routes status changes to onCellSave for unselected or lone-selected rows without clearing selection", async () => {
     const { onBulkPatch, onCellSave } = renderActions();
@@ -118,8 +177,17 @@ describe("useRowActions targets & single-row actions", () => {
     expect(onBulkPatch).not.toHaveBeenCalled();
   });
 
-  it("routes status changes inside a multi-row selection to onBulkPatch and clears selection only on success", async () => {
-    const { onBulkPatch, onCellSave, unmount } = renderActions();
+  it("routes status changes inside a multi-row selection to onBulkPatch, offers Undo and keeps the selection", async () => {
+    const undo = async (): Promise<TableActionResult> => ({
+      ok: true,
+      message: "Put 2 rows back",
+    });
+    const onBulkPatch = mock<BulkPatch>(async () => ({
+      ok: true,
+      count: 2,
+      undo,
+    }));
+    const { onCellSave, unmount } = renderActions({ onBulkPatch });
     selectRows(0, 1);
 
     await chooseStatus(1);
@@ -128,7 +196,8 @@ describe("useRowActions targets & single-row actions", () => {
       { statusId: 2 }
     );
     expect(onCellSave).not.toHaveBeenCalled();
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
+    expect(toastSuccess.mock.calls.at(-1)?.[1]?.action?.label).toBe("Undo");
     unmount();
 
     const failing = mock<BulkPatch>(async () => ({ ok: false }));
@@ -146,7 +215,7 @@ describe("useRowActions targets & single-row actions", () => {
     renderActions({ peek });
 
     await act(async () => {
-      fireEvent.click(barButton("Open row", 1));
+      fireEvent.click(barButton("Open row in side panel", 1));
     });
     expect((await screen.findByTestId("peek-title")).textContent).toBe("Two");
 
@@ -165,7 +234,9 @@ describe("useRowActions targets & single-row actions", () => {
 
   it("withholds action bar when rowActions is absent and gates Set status to editors", async () => {
     const bare = renderActions({ rowActions: undefined, peek });
-    expect(screen.queryByRole("button", { name: "Open row" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More actions for row" })
+    ).toBeNull();
     bare.unmount();
 
     const viewer = renderGrid("viewer", undefined, {
@@ -235,14 +306,14 @@ describe("useRowActions declared actions", () => {
     expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
   });
 
-  it("runs a declared action across a mixed selection from row menu or bulk bar and clears selection", async () => {
+  it("runs a declared action across a mixed selection from row menu or bulk bar", async () => {
     const action = archive(archivedOk);
     const first = renderActions({ actions: [action] });
     selectRows(0, 1);
 
     await chooseMenuItem(1, "Archive");
     expect(action.run).toHaveBeenCalledWith({ ids: [10, 11] });
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
     first.unmount();
 
     const bulk = archive(archivedOk);
@@ -252,7 +323,7 @@ describe("useRowActions declared actions", () => {
       fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     });
     expect(bulk.run).toHaveBeenCalledWith({ ids: [10, 11] });
-    expect(checkedRows()).toEqual([]);
+    expect(checkedRows()).toEqual([0, 1]);
   });
 
   it("toasts Undo on success and preserves selection with error toast on failure or throw", async () => {

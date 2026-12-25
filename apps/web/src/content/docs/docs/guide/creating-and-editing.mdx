@@ -31,23 +31,45 @@ To add a row without leaving a table, use the table's **+ Add** row instead. See
 
 - **Collection:** **Title** (required), **Notes**, **Status**, **Release date** and **UPC**. Select **Create
   collection**.
-- **Track:** **Title** and **Status** (both required), **Artists** (separate several with commas), **Notes**,
-  **Track position**, **ISRC**, **ISWC** and **Explicit**. Select **Create track**.
+- **Track:** **Title** (required), **Artists** (separate several with commas; it starts with the project's default
+  artists, or its name), **Collection**, and **Status**, which starts at the project's default. Choose a collection
+  and you can give the track its **Track position** too. **Notes**, **ISRC**, **ISWC** and **Explicit** are under
+  **Distribution & details**. Select **Create track**.
 - **Session:** **Title** (required), **Notes**, and the **DAW** it lives in, which suggests the DAWs already in
   the project. Select **Create session**.
 
 A session you make here has no file behind it, so it stays a name and notes. Sessions read from your Ableton
 projects come from [dit](/dit/).
 
+If you leave a form half filled, it is still there when you come back to it, with **Start again** to empty it.
+**Cancel**, creating, and reloading the page all clear it.
+
+### Making tracks from audio files
+
+Drop audio files anywhere on the project's home, on **All tracks** or on a collection's page, or select **Import
+audio** there. On a phone, use **+** and then **Upload Audio**. Nothing is made until you have looked it over:
+
+- Each file becomes a track, titled from its file name. Change any title, or leave a file out.
+- Pick the collection the tracks go in. On a collection's page it is that one.
+- When files are named as tries at one song ("Coast Road v1", "Coast Road v2"), they go in one track as its
+  [versions](/docs/guide/audio-versions/). Untick the box to keep them apart.
+- A single file can go to a track you already have instead, as its next version.
+
+If a file fails, the ones that worked stay, and **Try again** carries on with the rest.
+
 ### Adding a track to a collection
 
-On a collection's page, the **+** in the **Tracks** section offers:
+On a collection's page, the **+** in the **Tracks** section (**+ Track** while the collection is empty) offers:
 
 - **New track**, which makes a track and puts it in this collection.
 - **Existing track**, which adds a track already in the project. A track can be in any number of collections.
+- **Import audio…**, which makes tracks in this collection from audio files.
 
 From the track's side, the **Collections** block in its rail adds it to more collections and takes it out of
 them. In a table, **Add to collection** in the row's actions or the bulk bar does the same for many tracks.
+
+To take tracks out of a collection, use **Remove from collection** in the row's actions or the bulk bar on that
+collection's page. The tracks stay in the project, and **Undo** puts them back where they were.
 
 ## Editing
 
@@ -62,10 +84,14 @@ Changes save as you make them.
 
 ### Setting the running order
 
-A collection's page lists its tracks with a **#** column: their places in the running order. To move a track,
-change its number. If another track already holds that number, the two swap places.
+A collection's page lists its tracks with a **#** column: their places in the running order. A track takes the next
+place when you add it. To move one, drag it by the handle beside its number, or choose **Move up** or **Move down**
+in its row's actions. You can also change its number: if another track already holds that number, the two swap
+places.
 
-You can also give a track its place as you create it, with **Track position**.
+Dragging and moving are there while the table shows the running order, so not while it is sorted by another column.
+
+You can also give a track its place as you create it, with **Track position**, once its collection is chosen.
 
 ### Assigning a session to a track
 
@@ -80,19 +106,48 @@ this track's work." A track has only one.
 Tracks, collections and sessions can move to another project, from **Move to project…** in a table. See
 [Moving to another project](/docs/guide/editing-in-tables/#moving-to-another-project) for what travels with them.
 
+## Duplicating
+
+To start an alternate version of a track, or a deluxe edition of a collection, copy the one you have. Select
+**Duplicate track** or **Duplicate collection** at the foot of its page's rail. Name the copy and, for a track, say how
+it relates to the original, such as a remix of it. **Duplicate** in a table's **⋯** menu or bulk bar copies straight away,
+up to 50 at a time.
+
+A copy has the original's artists, notes, artwork, status, priority, labels and custom fields, and the key and tempo you
+gave it. A collection's copy holds
+the same tracks in the same order. Audio, sessions, lyrics, attachments, comments, release codes and release dates are not
+copied.
+
+## Archiving
+
+Archive puts something away without losing it. It leaves your lists, and you can bring it back at any time.
+
+- **A track** or **a collection**: select **Archive** in the row's **⋯** menu or in the bulk bar, or **Archive track** or
+  **Archive collection** at the foot of its page's rail. A track's sessions are archived with it. A collection's tracks
+  are not.
+- **A project**: its owner can select **Archive project** in **Settings** → **Project** → **Danger zone**. It leaves
+  every member's project list and switcher, and opens as before from **archived projects** below the list.
+
+The **archived** link at the top of the tracks and collections lists opens what you have put away. Select
+**Unarchive** there, or on the page itself.
+
 ## Deleting
 
 Delete collections, tracks and sessions from a table: **Delete** in the row's **⋯** menu, in its right-click menu,
-or in the bulk bar for a selection. Projammr asks first.
+or in the bulk bar for a selection. A track's and a collection's own page has it too, at the foot of the rail.
+Projammr asks first, and says what goes with it.
 
-- **Deleting a track** takes it out of every collection it was on. Its sessions stay, with no track.
-- **Deleting a collection** leaves its tracks in the project; they just leave the collection.
+- **Deleting a track** takes it out of every collection it was on, along with its audio versions, comments and share
+  links. Its sessions stay, with no track. To put a track away without losing it, archive it instead.
+- **Deleting a collection** leaves its tracks in the project; they just leave the collection. To keep the collection
+  too, archive it instead.
 
 <Aside type="danger">Deleting is permanent. There is no bin and no undo.</Aside>
 
 ### Deleting a project
 
-Only the project's owner can delete it, from **Settings** → **Project** → **Danger zone**.
+Only the project's owner can delete it, from **Settings** → **Project** → **Danger zone**. To keep it but clear it from
+your list, [archive it](#archiving) instead.
 
 <Steps>
 

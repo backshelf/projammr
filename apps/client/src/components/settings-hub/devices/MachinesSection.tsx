@@ -1,11 +1,14 @@
 "use client";
 
 import { clientGetMyMachines } from "@/lib/client-api";
+import { AppLink } from "@/components/navigation/AppLink";
+import { DIT_SETUP_HREF } from "@/lib/dit";
 import { onInvalidated } from "@/lib/mutation";
 import type { MachineList, NotABounce } from "@workspace/api/api";
+import { Button } from "@workspace/ui/components/button";
 import { Rows } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import { DESKTOP_APP_DOWNLOAD_URL } from "@workspace/ui/lib/site";
+
 import { useEffect, useState } from "react";
 import { createMachinePoll } from "./machine-poll";
 import { MachineRow } from "./MachineRow";
@@ -64,11 +67,19 @@ export function MachinesSection({ initial }: { initial: MachineList | null }) {
           {list.machines.length === 0 ? (
             <NoMachines />
           ) : (
-            <Rows as="ul" className="border-b border-rule">
-              {list.machines.map((machine) => (
-                <MachineRow key={machine.id} machine={machine} />
-              ))}
-            </Rows>
+            <>
+              <Rows as="ul" className="border-b border-rule">
+                {list.machines.map((machine) => (
+                  <MachineRow key={machine.id} machine={machine} />
+                ))}
+              </Rows>
+              <AppLink
+                href={DIT_SETUP_HREF}
+                className="mt-3 self-start text-small text-ink-soft motion-ink hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+              >
+                Connect another computer
+              </AppLink>
+            </>
           )}
         </>
       )}
@@ -111,18 +122,13 @@ function NoMachines() {
   return (
     <div className="flex flex-col items-start gap-2 border-t border-rule pt-5">
       <p className="text-body text-ink">No machines yet.</p>
-      <p className="max-w-[54ch] text-small text-pretty text-ink-soft">
-        Install dit on the Mac you make music on.
+      <p className="mb-1 max-w-[54ch] text-small text-pretty text-ink-soft">
+        dit is the desktop app that watches your Ableton folders. Install it on
+        the computer you make music on and sign in.
       </p>
-      <a
-        href={DESKTOP_APP_DOWNLOAD_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="text-small text-art underline-offset-4 hover:underline focus-visible:underline"
-      >
-        Download dit for Mac
-        <span className="sr-only"> (opens in a new tab)</span>
-      </a>
+      <Button asChild>
+        <AppLink href={DIT_SETUP_HREF}>Connect dit</AppLink>
+      </Button>
     </div>
   );
 }

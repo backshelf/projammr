@@ -40,6 +40,26 @@ describe("Grid", () => {
     expect(screen.getByRole("columnheader", { name: /Title/ })).not.toBeNull();
   });
 
+  it("shows the default order on its header, unwritten, and lets a click reverse it and return", () => {
+    renderGrid(undefined, undefined, {
+      defaultSort: { id: "genre", desc: true },
+    });
+    const sortOf = (name: RegExp) =>
+      screen.getByRole("columnheader", { name }).getAttribute("aria-sort");
+    const genre = screen.getByRole("button", { name: /Genre/ });
+
+    expect(sortOf(/Genre/)).toBe("descending");
+    expect(window.location.search).not.toContain("sort=");
+    fireEvent.click(genre);
+    expect(sortOf(/Genre/)).toBe("ascending");
+    fireEvent.click(genre);
+    expect(sortOf(/Genre/)).toBe("descending");
+
+    fireEvent.click(screen.getByRole("button", { name: /Title/ }));
+    expect(sortOf(/Genre/)).toBe("none");
+    expect(sortOf(/Title/)).toBe("ascending");
+  });
+
   it("shows emptyText only when the table has no rows", () => {
     const empty = renderGrid(undefined, undefined, {
       data: [],
@@ -51,6 +71,48 @@ describe("Grid", () => {
 
     renderGrid(undefined, undefined, { emptyText: "Nothing here." });
     expect(screen.queryByText("Nothing here.")).toBeNull();
+  });
+
+  it("scrolls the pinned head and the body sideways together", () => {
+    const { container } = renderGrid();
+    const [head, body] = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="table-container"]'
+      ),
+    ];
+    if (!head || !body) throw new Error("expected a head and a body");
+    expect(head.className).toContain("sticky");
+    expect(head.querySelector("thead")).not.toBeNull();
+    expect(body.querySelector("thead")).toBeNull();
+
+    body.scrollLeft = 40;
+    fireEvent.scroll(body);
+    expect(head.scrollLeft).toBe(40);
+    head.scrollLeft = 0;
+    fireEvent.scroll(head);
+    expect(body.scrollLeft).toBe(0);
+
+    // The body's columns are sized by its own colgroup, one per head cell.
+    expect(body.querySelectorAll("col").length).toBe(
+      head.querySelectorAll("th").length
+    );
+  });
+
+  it("says a search left nothing, not that the table is empty, and clears it", () => {
+    const { container } = renderGrid(undefined, undefined, {
+      emptyText: "No tracks yet",
+      noMatchText: "No tracks match",
+    });
+    fireEvent.change(
+      screen.getAllByRole("searchbox", { name: "Search the table" })[0]!,
+      { target: { value: "zzz" } }
+    );
+    expect(titles(container)).toEqual([]);
+    expect(screen.getByText("No tracks match")).not.toBeNull();
+    expect(screen.queryByText("No tracks yet")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(titles(container)).toEqual(["One", "Two"]);
   });
 
   it("lifts cell clipping while editing so floating validation errors stay visible", () => {

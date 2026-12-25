@@ -1,7 +1,6 @@
 "use client";
 
 import type { FieldValue } from "@/fields/types";
-import type { CustomField } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Label } from "@workspace/ui/components/label";
 import {
@@ -19,13 +18,14 @@ import {
 import { useState } from "react";
 
 import {
+  type BulkField,
   BulkSetFieldDraftInput,
   BulkSetFieldNote,
   useBulkSetFieldForm,
 } from "./use-bulk-set-field-form";
 
 /**
- * The bulk bar's "Set field…": pick one of the project's custom fields, type a
+ * The bulk bar's "Set field…": pick a column of its own or one of the project's custom fields, type a
  * value with the input its kind takes, and apply it to every selected row at
  * once. A value the kind does not read says why under the input and applies
  * nothing; an empty one clears the field on every row.
@@ -35,7 +35,7 @@ export function SetFieldPopover({
   disabled,
   onApply,
 }: {
-  fields: readonly CustomField[];
+  fields: readonly BulkField[];
   disabled?: boolean;
   onApply: (key: string, value: FieldValue) => void | Promise<void>;
 }) {
@@ -81,9 +81,9 @@ export function SetFieldPopover({
               Field
             </Label>
             <Select
-              value={field ? String(field.id) : ""}
+              value={field?.key ?? ""}
               items={fields.map((f) => ({
-                value: String(f.id),
+                value: f.key,
                 label: f.name,
               }))}
               onValueChange={(next) => selectField(String(next))}
@@ -96,7 +96,7 @@ export function SetFieldPopover({
               </SelectTrigger>
               <SelectContent>
                 {fields.map((f) => (
-                  <SelectItem key={f.id} value={String(f.id)}>
+                  <SelectItem key={f.key} value={f.key}>
                     {f.name}
                   </SelectItem>
                 ))}

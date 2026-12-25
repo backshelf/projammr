@@ -1,5 +1,7 @@
 "use client";
 
+import type { ActivityVocabularies } from "@/components/activity/ActivityList";
+import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
 import { AppLink } from "@/components/navigation/AppLink";
 import { StatusChip } from "@workspace/ui/components/status-chip";
@@ -16,6 +18,7 @@ import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { imageUrl } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { ResponsivePicker } from "@workspace/ui/components/responsive-picker";
 import { Spinner } from "@workspace/ui/components/spinner";
 import {
@@ -26,13 +29,19 @@ import {
 } from "@workspace/ui/components/sheet";
 import { AnimatePresence, FADE, LEAVE, m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import type { PriorityLevel, Status } from "@workspace/api/api";
+import type {
+  PriorityLevel,
+  Status,
+  TableEntityKind,
+} from "@workspace/api/api";
 import * as React from "react";
 
+import { PeekActivity } from "./PeekActivity";
 import { PeekTitleEditor } from "./PeekTitleEditor";
 import { PriorityBadge } from "./Priority";
 
-/** One cell of the metadata grid. A `null`/empty value renders as "Not set". */
+/** One cell of the metadata grid. A `null`/empty value leaves its cell out,
+ *  until "Add details" offers the ones the panel can fill. */
 export type PeekField = {
   /** Stable identity: the React key, and what a card's `keyFields` names. */
   id: string;
@@ -42,7 +51,18 @@ export type PeekField = {
   span?: 1 | 2 | 3;
   /** Renders the value in the mono face — for codes and identifiers. */
   mono?: boolean;
+  /** Lets an editor set the value here: the row field it is saved to, and the
+   *  stored value where `value` is the readable one. */
+  edit?: {
+    field: string;
+    type: "text" | "date";
+    value: string | null;
+    placeholder?: string;
+  };
 };
+
+const isEmptyField = ({ value }: PeekField) =>
+  value === null || value === undefined || value === "";
 
 /** A named list of related records, shown as pills under the metadata grid. */
 type PeekRelated = {
@@ -52,8 +72,8 @@ type PeekRelated = {
 
 /**
  * What the panel renders for one row. Every field comes from data the table
- * row already holds, so opening the panel costs no request — anything needing
- * a fetch (comments, activity, audio) lives on the full page instead.
+ * row already holds, so the panel opens complete; only its recent activity is
+ * fetched (`PeekActivity`).
  */
 export type PeekRow = {
   id: number;
@@ -156,7 +176,103 @@ export type PeekPanelProps = {
     statuses: Status[];
     onSelect: (statusId: number) => Promise<boolean>;
   };
+  /** Saves a field that has an `edit`; without it the fields are plain text. */
+  fieldEdit?: {
+    kind: TableEntityKind;
+    onSave: (
+      field: string,
+      value: string | number | boolean | null
+    ) => Promise<boolean>;
+  };
+  /** Whose recent activity closes the panel; none is shown without it. */
+  activity?: {
+    projectId: number;
+    kind: TableEntityKind;
+    vocabularies?: ActivityVocabularies;
+  };
 };
+
+/** The metadata grid: the fields that hold something, and behind one "Add
+ *  details" the empty ones the viewer can fill. */
+function Fields({
+  row,
+  open,
+  onOpen,
+  fieldEdit,
+}: {
+  row: PeekRow;
+  open: boolean;
+  onOpen: () => void;
+  fieldEdit: PeekPanelProps["fieldEdit"];
+}) {
+  const format = useFormat();
+  const fields = row.fields ?? [];
+  const canFill = (field: PeekField) => field.edit != null && fieldEdit;
+  const shown = fields.filter(
+    (field) => !isEmptyField(field) || (open && canFill(field))
+  );
+  const fillable = open
+    ? []
+    : fields.filter((field) => isEmptyField(field) && canFill(field));
+  if (shown.length === 0 && fillable.length === 0) return null;
+
+  return (
+    <div className="relative grid grid-flow-row-dense grid-cols-3 gap-x-4 gap-y-5 border-t border-rule px-6 py-5 phone:grid-cols-2 phone:gap-x-3 phone:px-4">
+      {shown.map((field) => {
+        const span =
+          field.span === 3
+            ? "col-span-3 phone:col-span-2"
+            : field.span === 2
+              ? "col-span-2"
+              : undefined;
+        const { edit } = field;
+        if (edit && fieldEdit) {
+          return (
+            <InlinePropertyEditor
+              key={field.id}
+              label={field.label}
+              value={edit.value ?? undefined}
+              displayValue={
+                edit.type === "date" && edit.value
+                  ? format.date(edit.value)
+                  : undefined
+              }
+              type={edit.type}
+              clearable
+              placeholder={edit.placeholder}
+              entityType={fieldEdit.kind}
+              entityId={row.id}
+              fieldName={edit.field}
+              onSave={(value) => fieldEdit.onSave(edit.field, value)}
+              className={cn("min-w-0", span)}
+            />
+          );
+        }
+        return (
+          <Field key={field.id} label={field.label} className={span}>
+            {field.mono ? (
+              <span className="font-mono">{field.value}</span>
+            ) : (
+              field.value
+            )}
+          </Field>
+        );
+      })}
+      {fillable.length > 0 && (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={`Add details: ${fillable
+            .map((field) => field.label)
+            .join(", ")}`}
+          className="col-span-full justify-self-start rounded-sm text-small text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring coarse:min-h-11"
+        >
+          Add details
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * Row detail shown beside the table rather than on its own page, so the grid
@@ -178,7 +294,12 @@ export function PeekPanel({
   rename,
   play,
   statusEdit,
+  fieldEdit,
+  activity,
 }: PeekPanelProps) {
+  // Held here so it stays open while stepping from row to row, filling each.
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
+
   // Left/right step through rows while the panel is open. Pushed innermost
   // over the table's own scope and the global player seek arrows, so the
   // panel's step wins the same keys for as long as it shows a row. Escape is
@@ -409,29 +530,12 @@ export function PeekPanel({
                   </div>
                 </header>
 
-                {row.fields && row.fields.length > 0 && (
-                  <div className="relative grid grid-cols-3 gap-x-4 gap-y-5 border-t border-rule px-6 py-5 phone:grid-cols-2 phone:gap-x-3 phone:px-4">
-                    {row.fields.map((field) => (
-                      <Field
-                        key={field.id}
-                        label={field.label}
-                        className={
-                          field.span === 3
-                            ? "col-span-3 phone:col-span-2"
-                            : field.span === 2
-                              ? "col-span-2"
-                              : undefined
-                        }
-                      >
-                        {field.mono && field.value ? (
-                          <span className="font-mono">{field.value}</span>
-                        ) : (
-                          field.value
-                        )}
-                      </Field>
-                    ))}
-                  </div>
-                )}
+                <Fields
+                  row={row}
+                  open={detailsOpen}
+                  onOpen={() => setDetailsOpen(true)}
+                  fieldEdit={fieldEdit}
+                />
 
                 {row.related?.map(
                   (group) =>
@@ -464,6 +568,8 @@ export function PeekPanel({
                       </Section>
                     )
                 )}
+
+                {activity && <PeekActivity {...activity} id={row.id} />}
               </m.div>
             </AnimatePresence>
           </>

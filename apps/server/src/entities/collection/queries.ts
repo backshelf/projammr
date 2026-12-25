@@ -6,6 +6,8 @@ import {
   eq,
   getColumns,
   inArray,
+  isNotNull,
+  isNull,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -29,7 +31,8 @@ import {
   artworkSchema,
   withArtwork,
 } from "../../db/queries/artwork.js";
-import { isStatusUsable } from "../../db/queries/authorization.js";
+import { defaultStatusId } from "../../db/queries/statuses.js";
+import type { HeldValues } from "../types.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -37,6 +40,7 @@ import {
   valuesFor,
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
+import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
@@ -45,6 +49,8 @@ import {
 import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import { isUniqueViolation } from "../../db/unique-violation.js";
 import {
+  type ArchivedScope,
+  archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
   deleteSelected,
@@ -76,6 +82,11 @@ import {
   priorityLevelColumns,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
+import {
+  latestDate,
+  trackLastActivityAt,
+  trackLastSaveAt,
+} from "../../db/queries/saves.js";
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
@@ -93,6 +104,7 @@ import {
   collections,
   collectionSchema,
   collectionTracks,
+  collectionTrackSchema,
   type NewCollection,
 } from "../../db/schema/collections.js";
 import { commentSchema } from "../../db/schema/comments.js";
@@ -141,6 +153,12 @@ export const listCollectionSchema = withFieldValues(
     priority: priorityLevelSchema,
     tracks: z.array(listCollectionTrackSchema),
     labels: z.array(labelSchema),
+    /** How many of the collection's tracks have a finished status. */
+    finishedTrackCount: z.number(),
+    /** The newest save across the collection's tracks, null with none. */
+    lastSaveAt: z.date().nullable(),
+    /** The newest edit, save or audio version of the collection or a track in it. */
+    lastActivityAt: z.date(),
   })
 );
 
@@ -332,7 +350,7 @@ async function collectionProjectId(
  */
 async function orderedTitles(
   exec: Executor,
-  memberships: { trackId: number; trackNumber: number | null }[]
+  memberships: Membership[]
 ): Promise<string[]> {
   if (memberships.length === 0) return [];
   const rows = await exec
@@ -346,13 +364,37 @@ async function orderedTitles(
     );
   const titleById = new Map(rows.map((r) => [r.id, r.title]));
 
-  return [...memberships]
-    .sort((a, b) => {
-      if (a.trackNumber == null) return b.trackNumber == null ? 0 : 1;
-      if (b.trackNumber == null) return -1;
-      return a.trackNumber - b.trackNumber;
-    })
-    .map((m) => titleById.get(m.trackId) ?? "");
+  return inRunningOrder(memberships).map((m) => titleById.get(m.trackId) ?? "");
+}
+
+type Membership = { trackId: number; trackNumber: number | null };
+
+/** Memberships as a tracklist lists them: by number, the unnumbered last by id. */
+function inRunningOrder(memberships: Membership[]): Membership[] {
+  return [...memberships].sort((a, b) => {
+    if (a.trackNumber === b.trackNumber) return a.trackId - b.trackId;
+    if (a.trackNumber == null) return 1;
+    if (b.trackNumber == null) return -1;
+    return a.trackNumber - b.trackNumber;
+  });
+}
+
+/**
+ * The numbering that puts `added` at the end of a tracklist, in the order
+ * given. Members that have no number yet are listed after the numbered ones,
+ * so they are numbered too, or a track added last would list above them.
+ */
+function appendedNumbers(
+  memberships: Membership[],
+  added: number[]
+): Map<number, number> {
+  let last = Math.max(0, ...memberships.map((m) => m.trackNumber ?? 0));
+  const numbers = new Map<number, number>();
+  for (const { trackId, trackNumber } of inRunningOrder(memberships)) {
+    numbers.set(trackId, trackNumber ?? ++last);
+  }
+  for (const trackId of added) numbers.set(trackId, ++last);
+  return numbers;
 }
 
 /**
@@ -373,6 +415,10 @@ async function lockCollectionTracklist(tx: Tx, collectionId: number) {
   return { projectId: row.projectId, memberships };
 }
 
+/**
+ * Adds one track to a collection: at `trackNumber` when given, else at the end
+ * of the tracklist with the next number.
+ */
 export async function addTrackToCollection(
   trackId: number,
   collectionId: number,
@@ -432,11 +478,22 @@ export async function addTrackToCollection(
         });
       }
 
-      const after = await orderedTitles(tx, [
-        ...memberships,
-        { trackId: result.trackId, trackNumber: result.trackNumber },
-      ]);
-      return { projectId, before, after, result };
+      if (trackNumber != null) {
+        const after = await orderedTitles(tx, [...memberships, result]);
+        return { projectId, before, after, result };
+      }
+
+      const rows = await applyTrackNumbers(
+        tx,
+        collectionId,
+        appendedNumbers(memberships, [trackId])
+      );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        result: rows.find((row) => row.trackId === trackId) ?? result,
+      };
     }
   );
 
@@ -461,8 +518,8 @@ export const addedCountSchema = z.object({ added: z.number() });
 
 /**
  * Add many tracks to a collection at once. Existing memberships are left as-is
- * (`onConflictDoNothing`); new rows get no track number, matching the per-row
- * add. Returns how many memberships were created.
+ * (`onConflictDoNothing`); new rows are numbered after the current last track
+ * in `trackIds` order. Returns how many memberships were created.
  */
 export async function bulkAddTracksToCollection(
   collectionId: number,
@@ -483,16 +540,26 @@ export async function bulkAddTracksToCollection(
         .insert(collectionTracks)
         .values(trackIds.map((trackId) => ({ collectionId, trackId })))
         .onConflictDoNothing()
-        .returning({
-          trackId: collectionTracks.trackId,
-          trackNumber: collectionTracks.trackNumber,
-        });
+        .returning({ trackId: collectionTracks.trackId });
+      if (inserted.length === 0) {
+        return { projectId, before, after: before, added: 0 };
+      }
 
-      const after =
-        inserted.length === 0
-          ? before
-          : await orderedTitles(tx, [...memberships, ...inserted]);
-      return { projectId, before, after, added: inserted.length };
+      const insertedIds = new Set(inserted.map((row) => row.trackId));
+      const rows = await applyTrackNumbers(
+        tx,
+        collectionId,
+        appendedNumbers(
+          memberships,
+          [...new Set(trackIds)].filter((id) => insertedIds.has(id))
+        )
+      );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        added: inserted.length,
+      };
     }
   );
 
@@ -510,57 +577,109 @@ export async function bulkAddTracksToCollection(
   return { added };
 }
 
-export async function removeTrackFromCollection(
+/** Body of `DELETE /collections/:id/tracks/bulk`. */
+export const removeTracksFromCollectionSchema = z.object({
+  trackIds: z.array(positiveInt4).min(1),
+});
+
+export const removedTracksSchema = z.object({
+  /** The memberships that were removed, as they stood. */
+  removed: z.array(collectionTrackSchema),
+  /** Every member's id in running order before the removal; sent back as an
+   *  order, it undoes it. */
+  previousOrder: z.array(z.number()),
+});
+
+/**
+ * Takes tracks out of a collection; the tracks themselves stay in the project.
+ * Every later number moves down to close the gap, so the running order has no
+ * holes the removal made. Ids that are not members are ignored.
+ */
+export async function removeTracksFromCollection(
   collectionId: number,
-  trackId: number,
+  trackIds: number[],
   actorId: string
-): Promise<typeof collectionTracks.$inferSelect> {
-  const { projectId, before, after, result } = await db.transaction(
-    async (tx) => {
+): Promise<z.infer<typeof removedTracksSchema>> {
+  const { projectId, before, after, removed, previousOrder } =
+    await db.transaction(async (tx) => {
       const { projectId, memberships } = await lockCollectionTracklist(
         tx,
         collectionId
       );
       const before = await orderedTitles(tx, memberships);
+      const previousOrder = inRunningOrder(memberships).map((m) => m.trackId);
 
-      const [result] = await tx
+      const removed = await tx
         .delete(collectionTracks)
         .where(
           and(
             eq(collectionTracks.collectionId, collectionId),
-            eq(collectionTracks.trackId, trackId)
+            inArray(collectionTracks.trackId, trackIds)
           )
         )
         .returning();
+      if (removed.length === 0) {
+        return { projectId, before, after: before, removed, previousOrder };
+      }
 
-      if (!result)
-        throw new HTTPException(404, {
-          message: "Track not found in collection",
-        });
-
-      const after = await orderedTitles(
+      const removedIds = new Set(removed.map((row) => row.trackId));
+      const removedNumbers = removed.flatMap((row) => row.trackNumber ?? []);
+      const rows = await applyTrackNumbers(
         tx,
-        memberships.filter((m) => m.trackId !== trackId)
+        collectionId,
+        new Map(
+          memberships
+            .filter((m) => !removedIds.has(m.trackId))
+            .map(({ trackId, trackNumber }) => [
+              trackId,
+              trackNumber == null
+                ? null
+                : trackNumber -
+                  removedNumbers.filter((n) => n < trackNumber).length,
+            ])
+        )
       );
-      return { projectId, before, after, result };
-    }
-  );
+      return {
+        projectId,
+        before,
+        after: await orderedTitles(tx, rows),
+        removed,
+        previousOrder,
+      };
+    });
 
-  await recordActivity({
-    projectId,
-    entityType: "collection",
-    entityId: collectionId,
-    userId: actorId,
-    action: "updated",
-    before: { tracks: before },
-    after: { tracks: after },
-  });
+  if (removed.length > 0) {
+    await recordActivity({
+      projectId,
+      entityType: "collection",
+      entityId: collectionId,
+      userId: actorId,
+      action: "updated",
+      before: { tracks: before },
+      after: { tracks: after },
+    });
+  }
+  return { removed, previousOrder };
+}
+
+/** Takes one track out of a collection; 404s when it is not a member. */
+export async function removeTrackFromCollection(
+  collectionId: number,
+  trackId: number,
+  actorId: string
+): Promise<typeof collectionTracks.$inferSelect> {
+  const {
+    removed: [result],
+  } = await removeTracksFromCollection(collectionId, [trackId], actorId);
+  if (!result) {
+    throw new HTTPException(404, { message: "Track not found in collection" });
+  }
   return result;
 }
 
 /**
  * Creates a collection. A body that leaves out its status gets the project's
- * default one if the project can still use it (the column default if not),
+ * default one if the project can still use it (its first status if not),
  * one that leaves out its priority gets the project's default level, and the
  * new collection carries the project's default labels it still has, linked in
  * the same transaction as the row.
@@ -570,16 +689,19 @@ export async function createCollection(
   existingTx?: Tx
 ): Promise<Collection> {
   const { defaults } = await projectPolicy(collection.projectId);
-  const defaultStatus =
-    collection.statusId === undefined &&
-    (await isStatusUsable(defaults.collectionStatusId, collection.projectId))
-      ? { statusId: defaults.collectionStatusId }
-      : {};
+  const statusId =
+    collection.statusId === undefined
+      ? await defaultStatusId(
+          collection.projectId,
+          defaults.collectionStatusId,
+          existingTx
+        )
+      : collection.statusId;
 
   const run = async (tx: Tx) => {
     const [result] = await tx
       .insert(collections)
-      .values(await withDefaultLevel({ ...collection, ...defaultStatus }, tx))
+      .values(await withDefaultLevel({ ...collection, statusId }, tx))
       .onConflictDoNothing()
       .returning();
 
@@ -597,6 +719,50 @@ export async function createCollection(
   };
 
   return existingTx ? run(existingTx) : db.transaction(run);
+}
+
+/**
+ * Copies a collection: see `EntityModule.duplicate`. The copy holds the same
+ * tracks under the same numbers.
+ */
+export async function duplicateCollection(
+  id: number,
+  tx: Tx,
+  title?: string
+): Promise<Collection> {
+  const [original] = await tx
+    .select()
+    .from(collections)
+    .where(eq(collections.id, id));
+  if (!original)
+    throw new HTTPException(404, { message: "Collection not found" });
+
+  const { projectId } = original;
+  const [copy] = await tx
+    .insert(collections)
+    .values({
+      projectId,
+      title:
+        title ?? (await copyTitle(tx, collections, projectId, original.title)),
+      priorityId: original.priorityId,
+      statusId: original.statusId,
+      notes: original.notes,
+      image: original.image,
+    })
+    .returning();
+  if (!copy) throw new Error("Failed to copy collection");
+
+  const members = await tx
+    .select()
+    .from(collectionTracks)
+    .where(eq(collectionTracks.collectionId, id));
+  if (members.length > 0) {
+    await tx
+      .insert(collectionTracks)
+      .values(members.map((row) => ({ ...row, collectionId: copy.id })));
+  }
+  await copyLabelsAndFields(tx, "collection", projectId, id, copy.id);
+  return copy;
 }
 
 export async function deleteCollection(
@@ -711,7 +877,8 @@ export const trackNumberSchema = z.object({ trackNumber: positiveInt4 });
 
 /**
  * Update a single track's number in a collection.
- * If the new number conflicts with another track, swap them.
+ * If the new number conflicts with another track, swap them; a track that had
+ * no number to swap is inserted there and the later ones move up by one.
  */
 export async function updateTrackNumberInCollection(
   collectionId: number,
@@ -736,7 +903,15 @@ export async function updateTrackNumberInCollection(
       current.map((r) => [r.trackId, r.trackNumber])
     );
     numbers.set(trackId, newNumber);
-    if (conflict) numbers.set(conflict.trackId, target.trackNumber);
+    if (conflict && target.trackNumber != null) {
+      numbers.set(conflict.trackId, target.trackNumber);
+    } else if (conflict) {
+      for (const { trackId: id, trackNumber } of current) {
+        if (trackNumber != null && trackNumber >= newNumber) {
+          numbers.set(id, trackNumber + 1);
+        }
+      }
+    }
 
     // Read both orderings inside the transaction the write already opened,
     // off the memberships it already locked, rather than a fresh
@@ -763,7 +938,10 @@ export async function updateTrackNumberInCollection(
   return rows;
 }
 
-/** Body of `set_collection_order`: ordered list of track ids to number `1..N`. */
+/**
+ * Body of `PUT /collections/:id/tracks/order` and of `set_collection_order`:
+ * ordered list of track ids to number `1..N`.
+ */
 export const setCollectionOrderSchema = z.object({
   trackIds: z.array(z.number().int()),
 });
@@ -932,13 +1110,31 @@ export async function getCollectionTrackSummaries(
  * paginated page, the bulk writes and the summary list.
  */
 
+/**
+ * `value` over the tracks of the collection a row lists. A correlated
+ * subquery, so it neither multiplies the row nor needs a grouping.
+ */
+const overMemberTracks = (value: SQL) =>
+  sql`(select ${value} from ${collectionTracks} join ${tracks} on ${tracks.id} = ${collectionTracks.trackId} left join ${statuses} as ${memberStatus} on ${memberStatus.id} = ${tracks.statusId} where ${collectionTracks.collectionId} = ${collections.id})`;
+
+/** A member track's status, apart from the collection's own that `statusJoin` reads. */
+const memberStatus = alias(statuses, "member_status");
+const finishedTracks = sql<number>`count(*) filter (where ${memberStatus.percentage} >= 100)`;
+
+/** When a collection was last worked on: its own last edit, or a member track's last activity. */
+const collectionLastActivityAt = sql`greatest(${collections.updatedAt}, ${overMemberTracks(sql`max(${trackLastActivityAt})`)})`;
+
 export const collectionSortColumns = {
   id: collections.id,
   title: collections.title,
   priority: priorityLevels.rank,
   upc: collections.upc,
   releaseDate: collections.releaseDate,
-  status: statuses.percentage,
+  status: statuses.rank,
+  trackCount: overMemberTracks(sql`count(*)`),
+  finishedTrackCount: overMemberTracks(finishedTracks),
+  lastSaveAt: overMemberTracks(sql`max(${trackLastSaveAt})`),
+  lastActivityAt: collectionLastActivityAt,
   createdAt: collections.createdAt,
   updatedAt: collections.updatedAt,
 } as const;
@@ -967,7 +1163,7 @@ const collectionSortJoins: Partial<
 const collectionGroupKeys: Record<string, GroupKey> = {
   status: {
     keyColumn: collections.statusId,
-    orderColumn: statuses.percentage,
+    orderColumn: statuses.rank,
     labelColumn: statuses.name,
     joins: [statusJoin],
     noneLabel: "No status",
@@ -986,6 +1182,7 @@ export const collectionGroupColumns: readonly string[] =
   Object.keys(collectionGroupKeys);
 
 type CollectionFilters = {
+  archived?: ArchivedScope;
   q?: string;
   status?: number;
   priority?: number[];
@@ -996,10 +1193,26 @@ type CollectionFilters = {
  * the `cf_<id>` filters a project's own fields add reach the page.
  */
 export const collectionQuerySchema = paginationQuerySchema
-  .extend(collectionFilterSchema.shape)
+  .extend({
+    ...collectionFilterSchema.shape,
+    archived: archivedScopeSchema.optional(),
+  })
   .loose();
 
 export type CollectionQuery = z.infer<typeof collectionQuerySchema>;
+
+/**
+ * The archived scope of a collection listing: live collections unless `only`
+ * asks for the archived ones or `include` for both.
+ */
+export function collectionArchivedScope(
+  scope: ArchivedScope | undefined
+): SQL | undefined {
+  if (scope === "include") return undefined;
+  return scope === "only"
+    ? isNotNull(collections.archivedAt)
+    : isNull(collections.archivedAt);
+}
 
 function collectionQueryFilterSql(q: string | undefined): SQL | undefined {
   return columnsFilterQuery(
@@ -1014,6 +1227,7 @@ function collectionsWhere(
 ): SQL | undefined {
   return and(
     eq(collections.projectId, projectId),
+    collectionArchivedScope(f.archived),
     collectionQueryFilterSql(f.q),
     statusFilterSql(collections.statusId, f.status),
     membershipFilterSql(collections.priorityId, f.priority)
@@ -1031,7 +1245,10 @@ export async function getCollectionsPage(
     ...fields.sortKeys,
   ]);
 
-  const base = eq(collections.projectId, projectId);
+  const base = and(
+    eq(collections.projectId, projectId),
+    collectionArchivedScope(query.archived)
+  );
   const qFilter = collectionQueryFilterSql(query.q);
   const statusFilter = statusFilterSql(collections.statusId, query.status);
   const priorityFilter = membershipFilterSql(
@@ -1045,7 +1262,7 @@ export async function getCollectionsPage(
   const orderKey = sort
     ? (fieldSort?.order ??
       collectionSortColumns[sort.key as keyof typeof collectionSortColumns])
-    : collections.updatedAt;
+    : collectionLastActivityAt;
   const group = query.groupBy
     ? (ownGroupKey(collectionGroupKeys, query.groupBy) ??
       fields.group(query.groupBy) ??
@@ -1057,8 +1274,9 @@ export async function getCollectionsPage(
       [])
     : [];
   const sortSql = [
-    sortTerm(orderKey, sort?.desc ?? false),
-    sql`${asc(collections.id)}`,
+    // With no sort asked for, the most recently worked on lead.
+    sortTerm(orderKey, sort?.desc ?? true),
+    sort ? asc(collections.id) : desc(collections.id),
   ];
 
   const pageIds = async (): Promise<number[]> => {
@@ -1133,12 +1351,39 @@ export async function getCollectionsPage(
       })
     );
     const hydratedIds = hydrated.map((r) => r.id);
-    const [labelsByCollection, fieldValues] = await settleAll([
+    const workRowsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({
+              id: collectionTracks.collectionId,
+              finishedTrackCount: finishedTracks.mapWith(Number),
+              lastSaveAt: sql<Date | null>`max(${trackLastSaveAt})`.mapWith(
+                tracks.updatedAt
+              ),
+              lastActivityAt: sql<Date>`max(${trackLastActivityAt})`.mapWith(
+                tracks.updatedAt
+              ),
+            })
+            .from(collectionTracks)
+            .innerJoin(tracks, eq(tracks.id, collectionTracks.trackId))
+            .leftJoin(memberStatus, eq(memberStatus.id, tracks.statusId))
+            .where(inArray(collectionTracks.collectionId, hydratedIds))
+            .groupBy(collectionTracks.collectionId)
+        : Promise.resolve([]);
+    const [labelsByCollection, fieldValues, workRows] = await settleAll([
       getEntityLabelsBatch("collection", hydratedIds),
       valuesFor("collection", hydratedIds),
+      workRowsQuery,
     ]);
+    const work = new Map(workRows.map((r) => [r.id, r]));
     const rows = hydrated.map((row) => ({
       ...row,
+      finishedTrackCount: work.get(row.id)?.finishedTrackCount ?? 0,
+      lastSaveAt: work.get(row.id)?.lastSaveAt ?? null,
+      lastActivityAt: latestDate(
+        row.updatedAt,
+        work.get(row.id)?.lastActivityAt
+      ),
       labels: labelsByCollection.get(row.id) ?? [],
       fields: fieldValues.get(row.id) ?? {},
     }));
@@ -1153,11 +1398,17 @@ export async function getCollectionsPage(
   return { rows, rowCount, page, pageSize, facets, groups };
 }
 
+/**
+ * An `all: true` selection carries the page's archived scope among its
+ * filters; an id list reaches its rows whether they are archived or not.
+ */
 function collectionSelectionFilters(
   selection: BulkSelection
 ): CollectionFilters {
+  if (!("all" in selection)) return { archived: "include" };
   const f = selectionFilters(selection);
   return {
+    archived: archivedScopeSchema.safeParse(f.archived).data,
     q: selectionString(f.q),
     status: selectionNumber(f.status),
     priority: selectionIds(f.priority),
@@ -1189,9 +1440,13 @@ export async function bulkUpdateCollections(
   projectId: number,
   selection: BulkSelection,
   patch: Partial<NewCollection>,
-  actorId: string
+  actorId: string,
+  held?: HeldValues
 ): Promise<{ updated: number }> {
-  const where = await collectionSelectionWhere(projectId, selection);
+  const where = and(
+    await collectionSelectionWhere(projectId, selection),
+    held?.where
+  );
   const before = await db.select().from(collections).where(where);
   const beforeById = new Map(before.map((row) => [row.id, row]));
 
@@ -1229,6 +1484,34 @@ export async function selectCollectionIds(
   return rows.map((row) => row.id);
 }
 
+/**
+ * Archive (or unarchive) the given collections, answering only those that
+ * changed. Their tracks are left as they are, and so no session follows.
+ */
+export async function setCollectionsArchived(
+  ids: number[],
+  archived: boolean
+): Promise<{ ids: number[]; sessionCount: number }> {
+  if (ids.length === 0) return { ids: [], sessionCount: 0 };
+
+  const changed = await db
+    .update(collections)
+    .set({ archivedAt: archived ? new Date() : null })
+    .where(
+      and(
+        inArray(collections.id, ids),
+        archived
+          ? isNull(collections.archivedAt)
+          : isNotNull(collections.archivedAt)
+      )
+    )
+    .returning({ id: collections.id });
+  return {
+    ids: changed.map((row) => row.id).sort((a, b) => a - b),
+    sessionCount: 0,
+  };
+}
+
 export async function bulkDeleteCollections(
   projectId: number,
   selection: BulkSelection
@@ -1248,12 +1531,16 @@ export const collectionSummarySchema = collectionSchema
     statusId: true,
     releaseDate: true,
     updatedAt: true,
+    archivedAt: true,
   })
   .extend({ trackCount: z.number(), artwork: artworkSchema.nullable() });
 
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
-/** Every collection in a project as the sidebar and pickers read it. */
+/**
+ * Every collection in a project as the sidebar and pickers read it, archived
+ * ones included: `archivedAt` is theirs to leave out or flag.
+ */
 export async function getCollectionSummaries(
   projectId: number
 ): Promise<CollectionSummary[]> {
@@ -1266,6 +1553,7 @@ export async function getCollectionSummaries(
       statusId: collections.statusId,
       releaseDate: collections.releaseDate,
       updatedAt: collections.updatedAt,
+      archivedAt: collections.archivedAt,
       trackCount: sql<number>`count(${collectionTracks.trackId})::int`,
     })
     .from(collections)

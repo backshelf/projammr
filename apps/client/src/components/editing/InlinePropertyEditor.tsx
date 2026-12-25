@@ -60,6 +60,9 @@ interface InlinePropertyEditorProps {
   /** A quiet line under the value that qualifies it ("Releases in 12 days").
    *  Sits inside the field so it belongs to this value, not the next label. */
   hint?: React.ReactNode;
+  /** Writes a typed value (text, number, date, link) in place of the field
+   *  patch, for a host that holds the row itself. Resolves whether it saved. */
+  onSave?: (value: string | number | boolean | null) => Promise<boolean>;
 }
 
 /**
@@ -140,6 +143,9 @@ function LinkValue({
     </div>
   );
 }
+
+/** Labels that stay in capitals in a sentence, unlike "RELEASE DATE". */
+const ACRONYMS = new Set(["ISRC", "ISWC", "UPC", "BPM", "DAW"]);
 
 /** What a stored value reads as when not being edited: the caller's readable
  *  form, else a select's option label, else the value itself. */
@@ -247,6 +253,7 @@ function DraftPropertyEditor({
   copyable,
   displayValue: readableValue,
   hint,
+  onSave,
 }: InlinePropertyEditorProps) {
   // An empty draft clears a clearable value; non-empty drafts delegate to
   // `fieldKind(type).parse` so validation and coercion stay uniform with table
@@ -268,6 +275,7 @@ function DraftPropertyEditor({
     entityId,
     fieldName,
     value: String(value ?? ""),
+    save: onSave,
     prepare,
   });
 
@@ -290,7 +298,7 @@ function DraftPropertyEditor({
   // A select's value is an option's; it reads as that option's label, or as
   // itself once the option is gone.
   const displayValue = isEmpty
-    ? `Add ${label.toLowerCase()}`
+    ? `Add ${ACRONYMS.has(label) ? label : label.toLowerCase()}`
     : readableText({
         value: effectiveValue,
         options,
@@ -380,7 +388,10 @@ function DraftPropertyEditor({
             }
           >
             <RailLabel>{label}</RailLabel>
-            <div className="mb-2 flex w-full items-center gap-1">
+            <div
+              className="mb-2 flex w-full items-center gap-1"
+              onBlur={edit.onBlur}
+            >
               {inputEl}
               <InlineEditActions
                 label={label.toLowerCase()}

@@ -67,18 +67,24 @@ import {
   withJoins,
 } from "../../db/queries/pagination.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
+import type { HeldValues } from "../types.js";
 import {
   type DefaultableLevel,
   priorityLevelColumns,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import {
+  latestDate,
   recordRevisions,
   saveFromSession,
   sessionSaveStats,
   sourceOfPatch,
 } from "../../db/queries/saves.js";
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
+import {
+  versionedAssets,
+  versionedAssetSchema,
+} from "../../db/queries/track-audios.js";
 import {
   assetSchema,
   attachedAssetSchema,
@@ -274,9 +280,11 @@ export async function getSessionRow(
  */
 export function updateSession(
   sessionId: number,
-  session: WithSamples<Partial<NewSession>>
+  session: WithSamples<Partial<NewSession>>,
+  existingTx?: Tx
 ): Promise<Session> {
-  return db.transaction((tx) => patchSession(tx, sessionId, session));
+  const run = (tx: Tx) => patchSession(tx, sessionId, session);
+  return existingTx ? run(existingTx) : db.transaction(run);
 }
 
 class RetryTrackLock extends Error {}
@@ -473,6 +481,10 @@ export const listSessionSchema = sessionSchema
     lastSaveAt: z.date().nullable(),
     /** How many saves the session has recorded. */
     saveCount: z.number(),
+    /** The folder name of the repo holding the session's set; null for a session in no repo. */
+    repoName: z.string().nullable(),
+    /** The newer of the session's last save and its `updatedAt`. */
+    lastActivityAt: z.date(),
     /** Whether the session's set is in a dit repo: a repo holds it. */
     inDit: z.boolean(),
   });
@@ -507,6 +519,8 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
   history: sessionHistorySchema,
   /** True when the session's track is archived; false for a session with no track. */
   archived: z.boolean(),
+  /** The files that are versions of the session's track, so an attachment can say which one it is. */
+  trackVersions: z.array(versionedAssetSchema),
 });
 
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
@@ -566,15 +580,23 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
 
   if (!result) throw new HTTPException(404);
 
-  const [openOn, labels, artwork, samples, history, currentBranchName] =
-    await Promise.all([
-      openOnFor(sessionId),
-      getEntityLabels("session", sessionId),
-      artworkForSession(result),
-      samplesWithHeld(sessionId, result.projectId, result.repoId),
-      getSessionHistory(sessionId),
-      activeBranchName(result.currentBranchId),
-    ]);
+  const [
+    openOn,
+    labels,
+    artwork,
+    samples,
+    history,
+    currentBranchName,
+    trackVersions,
+  ] = await Promise.all([
+    openOnFor(sessionId),
+    getEntityLabels("session", sessionId),
+    artworkForSession(result),
+    samplesWithHeld(sessionId, result.projectId, result.repoId),
+    getSessionHistory(sessionId),
+    activeBranchName(result.currentBranchId),
+    result.trackId === null ? [] : versionedAssets(result.trackId),
+  ]);
 
   const { repo, ...session } = result;
   return {
@@ -588,6 +610,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
     saveCount: history.saves,
     history,
     archived: result.track?.archivedAt != null,
+    trackVersions,
   };
 }
 
@@ -802,6 +825,11 @@ function unassignedFilterSql(unassigned: boolean | undefined): SQL | undefined {
       : isNotNull(sessions.trackId);
 }
 
+const sessionLastSaveAt = sql`(select max(${saves.fileUpdatedAt}) from ${saves} where ${saves.sessionId} = ${sessions.id})`;
+
+/** When a session was last worked on: the newer of its last save and its own `updated_at`. */
+const sessionLastActivityAt = sql`greatest(${sessionLastSaveAt}, ${sessions.updatedAt})`;
+
 export const sessionSortColumns = {
   id: sessions.id,
   name: sessions.name,
@@ -818,7 +846,8 @@ export const sessionSortColumns = {
   localFileCreatedAt: sessions.localFileCreatedAt,
   createdAt: sessions.createdAt,
   updatedAt: sessions.updatedAt,
-  lastSaveAt: sql`(select max(${saves.fileUpdatedAt}) from ${saves} where ${saves.sessionId} = ${sessions.id})`,
+  lastSaveAt: sessionLastSaveAt,
+  lastActivityAt: sessionLastActivityAt,
   saveCount: sql`(select count(*) from ${saves} where ${saves.sessionId} = ${sessions.id})`,
   inDit: inDitSql,
 } as const;
@@ -970,7 +999,7 @@ export async function getSessionsPage(
 
   const orderKey = sort
     ? sessionSortColumns[sort.key as keyof typeof sessionSortColumns]
-    : sessions.updatedAt;
+    : sessionLastActivityAt;
   const group = query.groupBy
     ? (ownGroupKey(sessionGroupKeys, query.groupBy) ?? null)
     : null;
@@ -978,8 +1007,9 @@ export async function getSessionsPage(
     ? (sessionSortJoins[sort.key as keyof typeof sessionSortColumns] ?? [])
     : [];
   const sortSql = [
-    sortTerm(orderKey, sort?.desc ?? false),
-    sql`${asc(sessions.id)}`,
+    // With no sort asked for, the most recently worked on lead.
+    sortTerm(orderKey, sort?.desc ?? true),
+    sort ? asc(sessions.id) : desc(sessions.id),
   ];
 
   const pageIds = async (): Promise<number[]> => {
@@ -1091,6 +1121,7 @@ export async function getSessionsPage(
         },
         with: {
           priority: { columns: priorityLevelColumns },
+          repo: { columns: { name: true } },
           track: {
             columns: { id: true, title: true, archivedAt: true },
             with: { collections: { columns: { id: true, title: true } } },
@@ -1103,8 +1134,9 @@ export async function getSessionsPage(
       getEntityLabelsBatch("session", hydratedIds),
       sessionSaveStats(hydratedIds),
     ]);
-    const rows = hydrated.map(({ track, ...row }) => ({
+    const rows = hydrated.map(({ track, repo, ...row }) => ({
       ...row,
+      repoName: repo?.name ?? null,
       track: track
         ? { id: track.id, title: track.title, collections: track.collections }
         : null,
@@ -1113,6 +1145,10 @@ export async function getSessionsPage(
       inDit: row.repoId != null,
       lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
       saveCount: statsBySession.get(row.id)?.saveCount ?? 0,
+      lastActivityAt: latestDate(
+        row.updatedAt,
+        statsBySession.get(row.id)?.lastSaveAt
+      ),
     }));
     return { rows, rowCount };
   })();
@@ -1170,15 +1206,19 @@ export async function bulkUpdateSessions(
   projectId: number,
   selection: BulkSelection,
   patch: Partial<NewSession>,
-  actorId: string
+  actorId: string,
+  held?: HeldValues
 ): Promise<{ updated: number }> {
   const safePatch = { ...patch };
   delete safePatch.main;
   delete safePatch.localFilepath;
-  const where = selectionScope(
-    sessions.id,
-    selection,
-    sessionsWhere(projectId, sessionSelectionFilters(selection))
+  const where = and(
+    selectionScope(
+      sessions.id,
+      selection,
+      sessionsWhere(projectId, sessionSelectionFilters(selection))
+    ),
+    held?.where
   );
   const { before, updated } = await db.transaction(async (tx) => {
     const targetTrackId = safePatch.trackId;

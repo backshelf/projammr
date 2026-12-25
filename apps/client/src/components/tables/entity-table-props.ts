@@ -6,6 +6,7 @@ import type {
   SavedViewsConfig,
 } from "@/components/tables/generic-table-types";
 import { ENTITY_API, selectionScopeOf } from "@/entities/api";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import type {
   EntityTableChild,
   EntityTableDefinition,
@@ -36,6 +37,9 @@ import type {
  * a fresh `[]` per render changes the identity of everything derived from it.
  */
 export const EMPTY_LIST: never[] = [];
+
+/** The order the server lists every kind in when no sort is asked for. */
+export const RECENT_FIRST = { id: "lastActivityAt", desc: true };
 
 /** The handlers `useEntityMutations` hands a table. */
 export type EntityMutationHandlers = ReturnType<typeof useEntityMutations>;
@@ -78,6 +82,11 @@ export type EntityTableProps<K extends TableEntityKind> = {
    * which the page owns.
    */
   embedded?: boolean;
+  /**
+   * The layout an embedded table opens with, as a URL query: what the viewer
+   * left it in, which `rows` have been loaded for.
+   */
+  layout?: string;
   scope: EntityTableScope[K];
 };
 
@@ -152,6 +161,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
   return {
     ...fromParts,
     data: rows,
+    defaultSort: parts.defaultSort ?? RECENT_FIRST,
     // The kind's own set wins; otherwise the identity column plus whatever the
     // kind made editable, which is the same answer for every kind.
     navigableColumns:
@@ -163,6 +173,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       ),
     onCellSave: mutations.onCellSave,
     emptyText: `No ${nouns.plural} yet`,
+    noMatchText: `No ${nouns.plural} match`,
     entityLabel: nouns.singular,
     pinnedColumnId: pinnedIdentityColumn ? identityField : undefined,
     serverPage:
@@ -203,6 +214,10 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
     onBulkPatch: mutations.onBulkPatch,
     onBulkDelete: mutations.onBulkDelete,
     deleteKind: definition.kind,
+    deleteCopy: (count: number) => ({
+      description: DELETION_LOSS[definition.kind](count),
+      ...parts.deleteCopy?.(count),
+    }),
     onBulkSetLabels: mutations.onBulkSetLabels,
     onBulkMove: mutations.onBulkMove,
     // An embedded table keeps its state out of the URL, and a saved view is
@@ -213,6 +228,8 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       toPeekRow: definition.toPeekRow,
       href,
       titleField: identityField,
+      kind: definition.kind,
+      projectId,
       inUrl: !embedded,
     },
     // A moved row leaves the parents it was listed under behind, so its URL in
@@ -223,6 +240,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       hrefInProject: (row: EntityTableRow[K], targetProjectId: number) =>
         definition.href(row, targetProjectId),
     },
+    searchedFields: definition.searchedFields,
     rowActions: {
       copyHref: href,
       label: labelOf,
@@ -235,7 +253,8 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
               title: labelOf(row),
               collectionId:
                 definition.kind === "track"
-                  ? (scope as EntityTableScope["track"]).collectionId
+                  ? (scope as EntityTableScope["track"] | undefined)
+                      ?.collectionId
                   : undefined,
             })
           : undefined,

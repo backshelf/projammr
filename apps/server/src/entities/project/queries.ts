@@ -1,4 +1,13 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -12,6 +21,7 @@ import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
 import { deleteSharelinksForProject } from "../../db/queries/polymorphic-cleanup.js";
 import { seedPriorityLevels } from "../../db/queries/priority-levels.js";
+import { seedStatuses } from "../../db/queries/statuses.js";
 import { seedRelationTypes } from "../../db/queries/track-relation-types.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
@@ -36,6 +46,7 @@ import { collections } from "../../db/schema/collections.js";
 import { rawMemberRoleEnum } from "../../db/schema/enums.js";
 import { images } from "../../db/schema/images.js";
 import {
+  invites,
   members,
   type NewProject,
   type Project,
@@ -44,7 +55,8 @@ import {
 } from "../../db/schema/projects.js";
 import { saves } from "../../db/schema/saves.js";
 import { sessions, sessionSchema } from "../../db/schema/sessions.js";
-import { tracks } from "../../db/schema/tracks.js";
+import { trackAudios, tracks } from "../../db/schema/tracks.js";
+import { collectionArchivedScope } from "../collection/queries.js";
 import { sessionArchivedOf, sessionArchivedScope } from "../session/queries.js";
 import {
   getQuietTracks,
@@ -106,6 +118,7 @@ const unassignedSetSchema = sessionSchema
 export const projectCountsSchema = z.object({
   activeTracks: z.number().int().nonnegative(),
   archivedTracks: z.number().int().nonnegative(),
+  archivedCollections: z.number().int().nonnegative(),
   activeSessions: z.number().int().nonnegative(),
   unassignedSets: z.number().int().nonnegative(),
   missingSamples: z.number().int().nonnegative(),
@@ -115,14 +128,21 @@ const unassignedSetPredicate = () =>
   and(isNull(sessions.trackId), isNull(sessions.inboxDismissedAt));
 
 /**
- * Summary totals for a project: active tracks, archived tracks, active
- * sessions, unassigned undismissed DAW sets, and distinct missing sample paths.
- * Uses the same predicates as the paginated listings and triage views in three
- * lightweight count queries.
+ * Summary totals for a project: active tracks, archived tracks and
+ * collections, active sessions, unassigned undismissed DAW sets, and distinct
+ * missing sample paths. Uses the same predicates as the paginated listings and
+ * triage views in three lightweight `COUNT(*)` queries; the archived
+ * collections are a subquery of the first.
  */
 export async function getProjectCounts(
   projectId: number
 ): Promise<z.infer<typeof projectCountsSchema>> {
+  const archivedCollections = db
+    .select({ n: count() })
+    .from(collections)
+    .where(
+      and(eq(collections.projectId, projectId), collectionArchivedScope("only"))
+    );
   const [[trackCounts], [sessionCounts], missingSamples] = await Promise.all([
     db
       .select({
@@ -134,6 +154,9 @@ export async function getProjectCounts(
           sql<number>`count(*) filter (where ${trackArchivedScope("only")})`.mapWith(
             Number
           ),
+        archivedCollections: sql<number>`(${archivedCollections})`.mapWith(
+          Number
+        ),
       })
       .from(tracks)
       .where(eq(tracks.projectId, projectId)),
@@ -156,10 +179,68 @@ export async function getProjectCounts(
   return {
     activeTracks: trackCounts?.activeTracks ?? 0,
     archivedTracks: trackCounts?.archivedTracks ?? 0,
+    archivedCollections: trackCounts?.archivedCollections ?? 0,
     activeSessions: sessionCounts?.activeSessions ?? 0,
     unassignedSets: sessionCounts?.unassignedSets ?? 0,
     missingSamples,
   };
+}
+
+export const projectSetupSchema = z.object({
+  /** Whether any track holds a version to listen to. */
+  hasAudio: z.boolean(),
+  /** Whether dit has ever recorded a save of one of its sets. */
+  hasSaves: z.boolean(),
+  /** Whether it has a second member, or an invite nobody has accepted yet. */
+  hasCompany: z.boolean(),
+});
+
+/**
+ * How far a project has got with its first steps: something to listen to, a
+ * save from dit, and someone to share it with. Three `EXISTS` in one
+ * statement, so it costs the same however large the project grows.
+ */
+export async function getProjectSetup(
+  projectId: number
+): Promise<z.infer<typeof projectSetupSchema>> {
+  const has = (query: SQLWrapper) =>
+    sql<boolean>`exists (${query})`.mapWith(Boolean);
+  const [setup] = await db
+    .select({
+      hasAudio: has(
+        db
+          .select({ one: sql`1` })
+          .from(trackAudios)
+          .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
+          .where(eq(tracks.projectId, projectId))
+      ),
+      hasSaves: has(
+        db
+          .select({ one: sql`1` })
+          .from(saves)
+          .where(eq(saves.projectId, projectId))
+      ),
+      hasCompany: sql<boolean>`${has(
+        db
+          .select({ one: sql`1` })
+          .from(members)
+          .where(eq(members.projectId, projectId))
+          .offset(1)
+      )} or ${has(
+        db
+          .select({ one: sql`1` })
+          .from(invites)
+          .where(
+            and(eq(invites.projectId, projectId), isNull(invites.acceptedAt))
+          )
+      )}`.mapWith(Boolean),
+    })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+
+  if (!setup) throw new HTTPException(404);
+
+  return setup;
 }
 
 export const projectTodaySchema = z.object({
@@ -265,7 +346,7 @@ export async function getProjectToday(
 
 /**
  * Creates a project with its first membership, its starting priority scale
- * and its starting relation types. A project with no owner is unreachable —
+ * its starting statuses and its starting relation types. A project with no owner is unreachable —
  * nobody can see it, nobody can delete it, and it resolves to no member for
  * authorization — and one with no scale has no level to give its first track,
  * so the inserts share a transaction.
@@ -289,6 +370,7 @@ export async function createProject(
         .insert(members)
         .values({ userId: ownerId, projectId: result.id, role: "owner" });
       await seedPriorityLevels(tx, result.id);
+      await seedStatuses(tx, result.id);
       await seedRelationTypes(tx, result.id);
 
       return result;
@@ -409,6 +491,31 @@ export async function updateProject(
   if (!result) throw new HTTPException(404, { message: "Project not found" });
 
   return result;
+}
+
+/**
+ * Archives (or unarchives) a project. `changed` is false when it was already
+ * in that state, and then nothing is written.
+ */
+export async function setProjectArchived(
+  projectId: number,
+  archived: boolean
+): Promise<{ project: Project; changed: boolean }> {
+  const [written] = await db
+    .update(projects)
+    .set({ archivedAt: archived ? new Date() : null })
+    .where(
+      and(
+        eq(projects.id, projectId),
+        archived ? isNull(projects.archivedAt) : isNotNull(projects.archivedAt)
+      )
+    )
+    .returning();
+  if (written) return { project: written, changed: true };
+
+  const project = await getProjectRow(projectId);
+  if (!project) throw new HTTPException(404, { message: "Project not found" });
+  return { project, changed: false };
 }
 
 /** The bare project row — for diffing before an update. */

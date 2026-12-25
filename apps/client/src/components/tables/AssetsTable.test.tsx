@@ -75,7 +75,7 @@ describe("AssetsTable", () => {
     expect(screen.queryByRole("link", { name: "LP One" })).toBeNull();
 
     const pill = screen.getByRole("button", {
-      name: "Show 1 more attachments",
+      name: "Show all 3 attachments",
     });
     await act(async () => {
       fireEvent.click(pill);

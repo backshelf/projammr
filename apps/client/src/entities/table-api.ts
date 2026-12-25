@@ -1,5 +1,8 @@
 import type { PageResult } from "@/components/tables/generic-table-types";
 import type {
+  BulkLabelChange,
+  BulkLabelled,
+  BulkPatched,
   BulkSelection,
   MovePreview,
   TableEntityApi,
@@ -50,8 +53,13 @@ type TableEntityEndpoints<Row, New, Patch, BulkPatch, Query, PageRow> = {
   create: (api: ApiClient, body: New) => Promise<ApiResponse<Row>>;
   bulkPatch: (
     api: ApiClient,
-    body: { projectId: number; selection: BulkSelection; patch: BulkPatch }
-  ) => Promise<ApiResponse<{ updated: number }>>;
+    body: {
+      projectId: number;
+      selection: BulkSelection;
+      patch: BulkPatch;
+      expected?: BulkPatch;
+    }
+  ) => Promise<ApiResponse<BulkPatched>>;
   bulkRemove: (
     api: ApiClient,
     body: { projectId: number; selection: BulkSelection }
@@ -61,10 +69,8 @@ type TableEntityEndpoints<Row, New, Patch, BulkPatch, Query, PageRow> = {
     body: {
       projectId: number;
       selection: BulkSelection;
-      add: number[];
-      remove: number[];
-    }
-  ) => Promise<ApiResponse<{ updated: number }>>;
+    } & BulkLabelChange
+  ) => Promise<ApiResponse<BulkLabelled>>;
   bulkMove: (
     api: ApiClient,
     body: {
@@ -126,12 +132,13 @@ function buildTableEntityApi<Row, New, Patch, BulkPatch, Query, PageRow>(
         `Failed to create ${endpoints.singular}`
       );
     },
-    async bulkPatch(api, projectId, selection, patch) {
+    async bulkPatch(api, projectId, selection, patch, expected) {
       return toActionResult(
         await endpoints.bulkPatch(api, {
           projectId: Number(projectId),
           selection,
           patch,
+          expected,
         }),
         "Failed to update rows"
       );
@@ -145,13 +152,12 @@ function buildTableEntityApi<Row, New, Patch, BulkPatch, Query, PageRow>(
         "Failed to delete rows"
       );
     },
-    async bulkSetLabels(api, projectId, selection, { add, remove }) {
+    async bulkSetLabels(api, projectId, selection, labels) {
       return toActionResult(
         await endpoints.bulkSetLabels(api, {
           projectId: Number(projectId),
           selection,
-          add,
-          remove,
+          ...labels,
         }),
         "Failed to update labels"
       );

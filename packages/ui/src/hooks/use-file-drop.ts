@@ -1,18 +1,23 @@
 "use client";
 
+import { matchesAccept, refusedFilesMessage } from "@workspace/ui/lib/accept";
 import * as React from "react";
+import { toast } from "sonner";
 
 /**
  * The behaviour behind a drop target: click or keyboard to open the file
  * picker, drag state while a file is over it, and one `onFiles` for both a
  * drop and a pick. Spread `rootProps` on the target and `inputProps` on a
- * hidden file input inside it.
+ * hidden file input inside it. With `accept`, a file of another kind is
+ * refused by name rather than handed on.
  */
 export function useFileDrop({
   onFiles,
+  accept: accepted,
   disabled = false,
 }: {
   onFiles: (files: File[]) => void;
+  accept?: string;
   disabled?: boolean;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -25,9 +30,17 @@ export function useFileDrop({
   const accept = React.useCallback(
     (list: FileList | null) => {
       if (disabled || !list || list.length === 0) return;
-      onFiles(Array.from(list));
+      const files = Array.from(list);
+      const refused = accepted
+        ? files.filter((file) => !matchesAccept(file, accepted))
+        : [];
+      if (accepted && refused.length > 0) {
+        toast.error(refusedFilesMessage(refused, accepted));
+      }
+      const taken = files.filter((file) => !refused.includes(file));
+      if (taken.length > 0) onFiles(taken);
     },
-    [disabled, onFiles]
+    [disabled, onFiles, accepted]
   );
 
   const rootProps = {
@@ -60,6 +73,7 @@ export function useFileDrop({
   const inputProps = {
     ref: inputRef,
     type: "file" as const,
+    accept: accepted,
     className: "hidden",
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       accept(e.target.files);

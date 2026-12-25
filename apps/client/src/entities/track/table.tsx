@@ -1,6 +1,5 @@
 "use client";
 
-import { removeTrackFromCollection } from "@/actions/collections";
 import { updateTrackNumber } from "@/actions/tracks";
 import type { BulkSelection } from "@/entities/api";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
@@ -22,13 +21,22 @@ import {
 import { customFieldWrites, isCustomFieldKey } from "@/fields/custom-field";
 import { LabelsCell } from "@/components/tables/LabelsCell";
 import { draftFieldsFrom } from "@/components/tables/new-row";
+import {
+  lastSaveField,
+  releaseDateField,
+} from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
+import { duplicateRows } from "@/entities/duplicate";
 import { pageQueryOf, trackApi } from "@/entities/track/api";
 import { sessionHref } from "@/entities/session/columns";
 import {
-  collectionTracksChanged,
+  moveTrackInCollection,
+  removeTracksFromCollection,
+} from "@/entities/collection/membership";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
+import {
   createEntity,
   linkTracksToCollection,
   removeTrackRelation,
@@ -39,13 +47,24 @@ import type {
 } from "@/entities/table-types";
 import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
+import { toastActionResult } from "@/lib/action-toast";
+import { withoutArchived } from "@/lib/archived";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { useSetting } from "@/lib/settings/provider";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
-import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
+import { withFilters } from "@/lib/table-params";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import {
+  Archive as ArchiveIcon,
+  ArchiveOff,
+  Copy as CopyIcon,
+  LinkOff,
+} from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { keyParts } from "@workspace/session-diff/musical-key";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
@@ -54,51 +73,74 @@ import { toast } from "sonner";
 import {
   type SessionRow,
   SessionTitle,
+  TrackBpm,
   trackColumns,
   trackCoverImage,
   trackHref,
+  TrackKey,
 } from "./columns";
 
 /** The ids `trackToPeekRow` gives its fields — what a card's `keyFields` may name. */
 type TrackPeekFieldId =
-  "collections" | "releaseDate" | "bpm" | "key" | "id" | "isrc" | "iswc";
+  | "lastSave"
+  | "bpm"
+  | "key"
+  | "collections"
+  | "releaseDate"
+  | "isrc"
+  | "iswc"
+  | "id";
 
 /** A track's row data projected onto the peek panel's shape — shared by the
  *  table and the board view, which both open the same panel from a row. */
 function trackToPeekRow(row: ListTrack): PeekRow {
   const artists = Array.isArray(row.artists) ? row.artists : [];
   const fields: (PeekField & { id: TrackPeekFieldId })[] = [
-    {
-      id: "collections",
-      label: "Collections",
-      value: (row.collections ?? []).map((c) => c.title).join(", "),
-    },
-    {
-      id: "releaseDate",
-      label: "Release",
-      value: row.releaseDate ? (
-        <Formatted>{(format) => format.date(row.releaseDate!)}</Formatted>
-      ) : null,
-    },
+    lastSaveField(row.lastSaveAt),
     {
       id: "bpm",
       label: "BPM",
-      value: row.bpm && (
-        <Formatted>{(format) => format.tempo(row.bpm!)}</Formatted>
-      ),
+      value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
     },
     {
       id: "key",
       label: "Key",
-      value: row.key && (
-        <Formatted>
-          {(format) => format.key(row.keyTonic, row.keyScale)}
-        </Formatted>
-      ),
+      value: (row.key ?? row.detectedKey) != null && <TrackKey row={row} />,
+    },
+    {
+      id: "collections",
+      label: "Collections",
+      value: (row.collections ?? []).map((c) => c.title).join(", "),
+      span: 3,
+    },
+    releaseDateField(row.releaseDate),
+    {
+      id: "isrc",
+      label: "ISRC",
+      value: row.isrc,
+      mono: true,
+      span: 2,
+      edit: {
+        field: "isrc",
+        type: "text",
+        value: row.isrc,
+        placeholder: "e.g. US-ABC-12-34567",
+      },
+    },
+    {
+      id: "iswc",
+      label: "ISWC",
+      value: row.iswc,
+      mono: true,
+      span: 2,
+      edit: {
+        field: "iswc",
+        type: "text",
+        value: row.iswc,
+        placeholder: "e.g. T-12345678900",
+      },
     },
     { id: "id", label: "ID", value: row.id, mono: true },
-    { id: "isrc", label: "ISRC", value: row.isrc, mono: true, span: 2 },
-    { id: "iswc", label: "ISWC", value: row.iswc, mono: true },
   ];
   return {
     id: row.id,
@@ -112,14 +154,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
     fields,
     related: [
       {
-        label: "Collections",
-        items: (row.collections ?? []).map((c) => ({
-          id: c.id,
-          label: c.title,
-        })),
-      },
-      {
-        label: "Sessions",
+        label: "Sets",
         items: (row.sessions ?? []).map((session) => ({
           id: session.id,
           label: session.name,
@@ -141,20 +176,58 @@ function trackToPeekRow(row: ListTrack): PeekRow {
 const TRACK_CARD_FIELDS: TrackPeekFieldId[] = ["collections", "bpm"];
 
 /**
- * Archive on a live track, Unarchive on an archived one. A run of exactly one
- * id names that track (from `rows`) in its toast.
+ * Duplicate, Archive on a live track, Unarchive on an archived one, and in a collection's
+ * own table a way out of the collection that keeps the track. A run of exactly
+ * one id names that track (from `rows`) in its toast.
  */
 export function trackTableActions(
   projectId: number,
   rows: ListTrack[],
-  router: MutationRouter
+  router: MutationRouter,
+  collectionId?: number
 ): TableAction<ListTrack>[] {
   const titleOf = (selection: BulkSelection) =>
     selection.all || selection.ids.length !== 1
       ? undefined
       : rows.find((row) => row.id === selection.ids[0])?.title;
 
+  const inCollection: TableAction<ListTrack>[] =
+    collectionId === undefined
+      ? []
+      : [
+          {
+            id: "remove-from-collection",
+            label: "Remove from collection",
+            icon: LinkOff,
+            offered: () => true,
+            run: async (selection) =>
+              selection.all
+                ? { ok: false, message: "Pick the tracks to remove" }
+                : removeTracksFromCollection({
+                    collectionId,
+                    trackIds: selection.ids,
+                    title: titleOf(selection),
+                    router,
+                  }),
+          },
+        ];
+
   return [
+    ...inCollection,
+    {
+      id: "duplicate",
+      label: "Duplicate",
+      icon: CopyIcon,
+      offered: () => true,
+      run: (selection) =>
+        duplicateRows("track", {
+          projectId,
+          selection,
+          title: titleOf(selection),
+          router,
+          collectionId,
+        }),
+    },
     {
       id: "archive",
       label: "Archive",
@@ -184,12 +257,27 @@ export function trackTableActions(
   ];
 }
 
+/**
+ * The confirm in a collection's own table, where Delete sits a row below
+ * "Remove from collection" and does far more.
+ */
+const deleteCopyInCollection = (count: number) => ({
+  description: `This deletes ${count === 1 ? "the track" : "the tracks"} from the whole project, not just this collection. ${DELETION_LOSS.track(count)}`,
+  confirmLabel: "Delete from the project",
+});
+
 export const trackTable = {
   kind: "track",
   identityField: "title",
   href: (row, projectId, scope) =>
     trackHref(row, projectId, scope?.collectionId),
   toPeekRow: trackToPeekRow,
+  searchedFields: (row) => [
+    { column: "title", label: "title", text: row.title },
+    { column: "artists", label: "artists", text: row.artists?.join(", ") },
+    { column: "isrc", label: "ISRC", text: row.isrc },
+    { column: "iswc", label: "ISWC", text: row.iswc },
+  ],
   pageQuery: pageQueryOf,
   board: {
     fetchPage: async (
@@ -206,10 +294,18 @@ export const trackTable = {
       if (isActionError(result)) return result;
       return { rows: result.rows, rowCount: result.rowCount };
     },
-    toCard: (row) => ({
+    toCard: (row, { ownArtists }) => ({
       id: row.id,
       title: row.title,
-      subtitle: Array.isArray(row.artists) ? row.artists.join(", ") : "",
+      subtitle: [
+        (row.collections ?? []).map((c) => c.title).join(", "),
+        (row.artists ?? [])
+          .filter((artist) => !ownArtists.includes(artist))
+          .join(", "),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      savedAt: row.lastSaveAt,
       image: trackCoverImage(row),
       priority: row.priority,
       archived: row.archivedAt !== null,
@@ -218,6 +314,7 @@ export const trackTable = {
   useParts: ({
     projectId,
     embedded,
+    canEdit,
     statuses,
     projectLabels,
     priorityLevels,
@@ -227,28 +324,32 @@ export const trackTable = {
     rows: tracks,
     scope: { collectionId, collections },
   }) => {
+    const liveCollections = useMemo(
+      () => withoutArchived(collections),
+      [collections]
+    );
     const mutate = useMutate();
     const router = useRouter();
+    const { undoWindowMs } = useFeedbackPolicy();
+    const format = useFormat();
 
     const actions = useMemo(
-      () => trackTableActions(projectId, tracks, router),
-      [projectId, tracks, router]
+      () => trackTableActions(projectId, tracks, router, collectionId),
+      [projectId, tracks, router, collectionId]
     );
 
     const removeFromCollection = useCallback(
-      async (targetCollectionId: number, trackId: number) => {
-        const result = await removeTrackFromCollection(
-          targetCollectionId,
-          trackId
-        );
-        if (isActionError(result)) {
-          toast.error(`Failed to unlink: ${result.error}`);
-          return;
-        }
-        toast.success("Unlinked from collection");
-        await mutate(collectionTracksChanged());
-      },
-      [mutate]
+      async (targetCollectionId: number, trackId: number) =>
+        toastActionResult(
+          await removeTracksFromCollection({
+            collectionId: targetCollectionId,
+            trackIds: [trackId],
+            title: tracks.find((track) => track.id === trackId)?.title,
+            router,
+          }),
+          undoWindowMs
+        ),
+      [tracks, router, undoWindowMs]
     );
 
     const removeRelation = useCallback(
@@ -319,6 +420,7 @@ export const trackTable = {
           options: collections.map((c) => ({
             value: String(c.id),
             label: c.title,
+            retired: c.archivedAt !== null,
           })),
         },
         {
@@ -359,6 +461,47 @@ export const trackTable = {
             { value: "false", label: "Not explicit" },
           ],
         },
+        {
+          id: "key",
+          label: "Key",
+          param: "key",
+          options: Object.keys(facets?.key ?? {})
+            .map((key) => {
+              const { tonic, scale } = keyParts(key);
+              return { value: key, label: format.key(tonic, scale) ?? key };
+            })
+            .sort((a, b) => a.label.localeCompare(b.label)),
+        },
+        {
+          id: "bpm",
+          label: "BPM",
+          param: "bpm",
+          control: "range",
+          input: "number",
+        },
+        {
+          id: "lufs",
+          label: "LUFS",
+          param: "lufs",
+          control: "range",
+          input: "number",
+        },
+        {
+          id: "releaseDate",
+          label: "Release date",
+          param: "releaseDate",
+          control: "range",
+          input: "date",
+        },
+        {
+          id: "hasAudio",
+          label: "Audio",
+          param: "hasAudio",
+          options: [
+            { value: "true", label: "Has audio" },
+            { value: "false", label: "No audio" },
+          ],
+        },
         ...customFieldFilterColumns(customFields),
       ],
       [
@@ -369,6 +512,7 @@ export const trackTable = {
         projectLabels,
         facets,
         customFields,
+        format,
       ]
     );
 
@@ -483,11 +627,21 @@ export const trackTable = {
       () => [
         { id: "status", label: "Status", filterParam: "status" },
         { id: "priority", label: "Priority", filterParam: "priority" },
+        // One collection's own list is all in that group.
+        ...(collectionId == null
+          ? [
+              {
+                id: "collection",
+                label: "Collection",
+                filterParam: "collection",
+              },
+            ]
+          : []),
         { id: "label", label: "Label", filterParam: "label" },
         { id: "artist", label: "Artist", filterParam: "artist" },
         ...customFieldGroupings(customFields),
       ],
-      [customFields]
+      [customFields, collectionId]
     );
 
     const getRowGroupKey = useCallback(
@@ -495,6 +649,8 @@ export const trackTable = {
         if (isCustomFieldKey(groupKey))
           return customFieldGroupKey(row, groupKey);
         if (groupKey === "priority") return String(row.priority.id);
+        if (groupKey === "collection")
+          return row.collections.map((c) => String(c.id));
         if (groupKey === "label")
           return (row.labels ?? []).map((l) => String(l.id));
         if (groupKey === "artist")
@@ -542,6 +698,35 @@ export const trackTable = {
           : { ok: true, count: result.added };
       },
       [mutate]
+    );
+
+    const onBulkNewCollection = useCallback(
+      async (title: string, trackIds: number[]) => {
+        // The link that follows does the refresh.
+        const created = await mutate(
+          createEntity("collection", { title, projectId }, [])
+        );
+        if (isActionError(created)) {
+          toast.error(`Failed to create collection: ${created.error}`);
+          return { ok: false };
+        }
+        const open = () =>
+          router.push(`/project/${projectId}/collection/${created.id}`);
+        const linked = await mutate(
+          linkTracksToCollection(created.id, trackIds)
+        );
+        if (isActionError(linked)) {
+          toast.error(
+            `Made "${title}", but could not add the tracks: ${linked.error}`,
+            { action: { label: "Open", onClick: open } }
+          );
+          router.refresh();
+          // Trying again would make a second one.
+          return { ok: true };
+        }
+        return { ok: true, open };
+      },
+      [mutate, projectId, router]
     );
 
     // Full session rows per track, once the track has been expanded. Until the
@@ -618,7 +803,6 @@ export const trackTable = {
         ]
       );
 
-    const format = useFormat();
     const cards = useMemo(
       () => ({
         keyFields: TRACK_CARD_FIELDS,
@@ -647,6 +831,10 @@ export const trackTable = {
       []
     );
 
+    const numberless =
+      !canEdit &&
+      tracks.length > 0 &&
+      tracks.every((track) => track.trackNumber == null);
     const initiallyHiddenColumns = useMemo(
       () => [
         "id",
@@ -654,13 +842,40 @@ export const trackTable = {
         "isrc",
         "iswc",
         "explicit",
+        "relations",
+        "lastSaveAt",
+        "saveCount",
+        "updatedAt",
         "createdAt",
         ...(embedded ? ["collections"] : []),
-        // Only a collection gives a track a number.
-        ...(collectionId == null ? ["trackNumber"] : []),
+        // Only a collection gives a track a number, and one that numbers none
+        // of its tracks would show a column of blanks, but for the drag handle
+        // an editor gets there. Its page 1 is in track order with the
+        // unnumbered last, so that page answers for them all.
+        ...(collectionId == null || numberless ? ["trackNumber"] : []),
         ...customFieldKeys(customFields),
       ],
-      [embedded, collectionId, customFields]
+      [embedded, collectionId, numberless, customFields]
+    );
+
+    const defaultSort = useMemo(
+      () =>
+        collectionId == null ? undefined : { id: "trackNumber", desc: false },
+      [collectionId]
+    );
+
+    const wholeList = useMemo(
+      () =>
+        collectionId == null
+          ? undefined
+          : {
+              label: "Filter or group in All tracks",
+              href: withFilters(
+                hrefFromParsedRoute({ kind: "track-all" }, projectId),
+                { collection: collectionId }
+              ),
+            },
+      [collectionId, projectId]
     );
 
     const reorder = useMemo(
@@ -668,7 +883,18 @@ export const trackTable = {
         collectionId == null
           ? undefined
           : {
-              onMove: async (trackId: number, trackNumber: number) => {
+              columnId: "trackNumber",
+              onMove: async (trackId: number, overTrackId: number) => {
+                const result = await mutate(
+                  moveTrackInCollection(collectionId, trackId, overTrackId)
+                );
+                if (isActionError(result)) {
+                  toast.error(`Reorder failed: ${result.error}`);
+                  return false;
+                }
+                return true;
+              },
+              onSetPlace: async (trackId: number, trackNumber: number) => {
                 const result = await updateTrackNumber(
                   collectionId,
                   trackId,
@@ -681,7 +907,7 @@ export const trackTable = {
                 return true;
               },
             },
-      [collectionId]
+      [collectionId, mutate]
     );
 
     return {
@@ -695,9 +921,13 @@ export const trackTable = {
       cards,
       rowAccent,
       reorder,
+      wholeList,
+      deleteCopy: collectionId == null ? undefined : deleteCopyInCollection,
       initiallyHiddenColumns,
-      bulkCollections: collections,
+      defaultSort,
+      bulkCollections: liveCollections,
       onBulkAddToCollection,
+      onBulkNewCollection,
       mutationOptions,
       actions,
     };

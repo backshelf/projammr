@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
+import { collectionTracks } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
-import type { Session } from "../../db/schema/sessions.js";
+import { sessions, type Session } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 import {
   deriveTrackMusicMeta,
   getQuietTracks,
+  getTrackSummaries,
   getTracksPage,
   trackQuerySchema,
 } from "./queries.js";
@@ -24,7 +26,28 @@ const session = (fields: Partial<MusicSession> = {}): MusicSession => ({
 
 const NO_KEY = { key: null, keyTonic: null, keyScale: null };
 
+/** A track nobody gave a key or a tempo. */
+const bare = { rootNote: null, scale: null, tempo: null };
+
 describe("deriveTrackMusicMeta", () => {
+  it("takes what a person gave the track over its main session, a key as one value", () => {
+    const main = session({
+      main: true,
+      rootNote: "A",
+      scale: "Dorian",
+      tempo: "174",
+    });
+    expect(
+      deriveTrackMusicMeta({ ...bare, rootNote: "C", tempo: "87" }, [main])
+    ).toEqual({ key: "C", keyTonic: "C", keyScale: null, bpm: "87" });
+    expect(deriveTrackMusicMeta({ ...bare, tempo: "87" }, [main])).toEqual({
+      key: "A Dorian",
+      keyTonic: "A",
+      keyScale: "Dorian",
+      bpm: "87",
+    });
+  });
+
   it("derives key and tempo solely from the main session, supporting partial halves and ignoring non-main sessions", () => {
     const other = session({ rootNote: "F", scale: "major", tempo: "90" });
     const main = session({
@@ -33,19 +56,24 @@ describe("deriveTrackMusicMeta", () => {
       scale: "minor",
       tempo: "174",
     });
-    expect(deriveTrackMusicMeta([other, main])).toEqual({
+    expect(deriveTrackMusicMeta(bare, [other, main])).toEqual({
       key: "A minor",
       keyTonic: "A",
       keyScale: "minor",
       bpm: "174",
     });
-    expect(deriveTrackMusicMeta([other])).toEqual({ ...NO_KEY, bpm: null });
-    expect(deriveTrackMusicMeta([])).toEqual({ ...NO_KEY, bpm: null });
+    expect(deriveTrackMusicMeta(bare, [other])).toEqual({
+      ...NO_KEY,
+      bpm: null,
+    });
+    expect(deriveTrackMusicMeta(bare, [])).toEqual({ ...NO_KEY, bpm: null });
     expect(
-      deriveTrackMusicMeta([session({ main: true, rootNote: "E#" })])
+      deriveTrackMusicMeta(bare, [session({ main: true, rootNote: "E#" })])
     ).toEqual({ key: "E#", keyTonic: "E#", keyScale: null, bpm: null });
     expect(
-      deriveTrackMusicMeta([session({ main: true, rootNote: "", scale: "" })])
+      deriveTrackMusicMeta(bare, [
+        session({ main: true, rootNote: "", scale: "" }),
+      ])
     ).toEqual({ ...NO_KEY, bpm: null });
   });
 });
@@ -124,6 +152,30 @@ describe("getQuietTracks", () => {
     });
   });
 
+  it("orders the summaries by the same touch, so a DAW save lifts a track over a rename", async () => {
+    const renamed = await mkQuietTrack("Renamed", { updatedAt: day(10) });
+    const saved = await mkQuietTrack("Saved in the DAW", { saveAt: day(20) });
+    const bounced = await mkQuietTrack("New version", { renderAt: day(15) });
+    const shelved = await mkQuietTrack("Shelved", { saveAt: RECENT });
+    await db
+      .update(tracks)
+      .set({ archivedAt: RECENT, updatedAt: LONG_AGO })
+      .where(eq(tracks.id, shelved));
+
+    const summaries = await getTrackSummaries(suite.projectId);
+    expect(summaries.map(({ id }) => id)).toEqual([
+      saved,
+      bounced,
+      renamed,
+      shelved,
+    ]);
+    expect(summaries[0]).toMatchObject({
+      lastTouchedAt: day(20),
+      lastSaveAt: day(20),
+    });
+    expect(summaries[1]?.lastSaveAt).toBeNull();
+  });
+
   it("excludes archived and 100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {
     const archived = await mkQuietTrack("Shelved");
     await db
@@ -164,6 +216,57 @@ describe("getTracksPage audit filters and flags", () => {
   const pageWith = (params: Record<string, unknown>) =>
     getTracksPage(suite.projectId, trackQuerySchema.parse(params));
 
+  it("lists, sorts, filters and counts by the key and tempo a track shows", async () => {
+    const typed = await suite.mkTrack("Typed");
+    await db
+      .update(tracks)
+      .set({ rootNote: "F#", scale: "Minor", tempo: "90" })
+      .where(eq(tracks.id, typed));
+    await suite.mkPrimaryAudioWithLoudness(typed, -10, undefined, {
+      bpm: 180,
+      musicalKey: "A major",
+    });
+    const fromSet = await suite.mkTrack("From its set");
+    await suite.mkSession({
+      trackId: fromSet,
+      main: true,
+      rootNote: "C",
+      scale: "Major",
+      tempo: "120",
+    });
+    const heard = await suite.mkTrack("Only detected");
+    await suite.mkPrimaryAudioWithLoudness(heard, -10, undefined, {
+      bpm: 140.2,
+      musicalKey: "F♯ minor",
+    });
+    const unknown = await suite.mkTrack("Unknown");
+
+    const page = await pageWith({ sort: "bpm.asc" });
+    expect(page.rows.map((r) => r.id)).toEqual([
+      typed,
+      fromSet,
+      heard,
+      unknown,
+    ]);
+    expect(page.rows[2]).toMatchObject({
+      key: null,
+      bpm: null,
+      detectedKey: "F♯ minor",
+      detectedBpm: 140.2,
+    });
+    expect(page.facets.key).toMatchObject({ "F# Minor": 2, "C Major": 1 });
+    expect((await pageWith({ sort: "key.asc" })).rows.map((r) => r.id)).toEqual(
+      [fromSet, typed, heard, unknown]
+    );
+
+    const ids = async (params: Record<string, unknown>) =>
+      (await pageWith({ sort: "bpm.asc", ...params })).rows.map((r) => r.id);
+    expect(await ids({ key: "F# Minor" })).toEqual([typed, heard]);
+    expect(await ids({ bpm: "100..150" })).toEqual([fromSet, heard]);
+    expect(await ids({ bpm: "..100" })).toEqual([typed]);
+    expect(await ids({ bpm: "quick.." })).toHaveLength(4);
+  });
+
   it("computes hasNotes/audioCount and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
     const empty = await suite.mkTrack("Empty");
     const media = await suite.mkTrack("With media");
@@ -193,5 +296,65 @@ describe("getTracksPage audit filters and flags", () => {
         empty,
       ]);
     }
+  });
+
+  it("filters by key, BPM, loudness and release date, open-ended or not, and counts the keys", async () => {
+    const slow = await suite.mkTrack("Slow");
+    const fast = await suite.mkTrack("Fast");
+    const bare = await suite.mkTrack("Bare");
+    for (const [trackId, tempo, rootNote, lufs, releaseDate] of [
+      [slow, "92.5", "C", -14, "2026-03-01"],
+      [fast, "174", "F#", -7, "2026-09-10"],
+    ] as const) {
+      await suite.mkPrimaryAudioWithLoudness(trackId, lufs);
+      const session = await suite.mkSession({ trackId, main: true });
+      await db
+        .update(sessions)
+        .set({ tempo, rootNote, scale: "Minor" })
+        .where(eq(sessions.id, session.id));
+      await db
+        .update(tracks)
+        .set({ releaseDate })
+        .where(eq(tracks.id, trackId));
+    }
+    const idsFor = async (params: Record<string, unknown>) =>
+      (await pageWith(params)).rows.map((r) => r.id).sort((a, b) => a - b);
+
+    expect(await idsFor({ key: "F# Minor" })).toEqual([fast]);
+    expect(await idsFor({ bpm: "90..100" })).toEqual([slow]);
+    expect(await idsFor({ bpm: "100.." })).toEqual([fast]);
+    expect(await idsFor({ lufs: "..-8" })).toEqual([slow]);
+    expect(await idsFor({ releaseDate: "2026-09-01.." })).toEqual([fast]);
+    // A range that does not read narrows nothing.
+    expect(await idsFor({ bpm: "fast" })).toEqual([slow, fast, bare]);
+
+    const { facets } = await pageWith({ key: "F# Minor" });
+    expect(facets.key).toEqual({ "C Minor": 1, "F# Minor": 1 });
+    expect((await pageWith({})).facets.hasAudio).toEqual({ true: 2, false: 1 });
+  });
+
+  it("sorts by artist and groups by collection", async () => {
+    const zed = await suite.mkTrack("Zed's");
+    const amy = await suite.mkTrack("Amy's");
+    const nobody = await suite.mkTrack("Nobody's");
+    for (const [id, artists] of [
+      [zed, ["Zed"]],
+      [amy, ["amy", "Zed"]],
+      [nobody, []],
+    ] as [number, string[]][]) {
+      await db.update(tracks).set({ artists }).where(eq(tracks.id, id));
+    }
+    const byArtist = await pageWith({ sort: "artists" });
+    expect(byArtist.rows.map((r) => r.id)).toEqual([amy, zed, nobody]);
+
+    const ep = await suite.mkCollection("EP");
+    await db
+      .insert(collectionTracks)
+      .values({ collectionId: ep, trackId: amy });
+    const grouped = await pageWith({ groupBy: "collection" });
+    expect(grouped.groups).toEqual([
+      { key: String(ep), label: "EP", count: 1 },
+      { key: "__none__", label: "No collection", count: 2 },
+    ]);
   });
 });

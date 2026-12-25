@@ -1,3 +1,7 @@
+import {
+  AudioImportProvider,
+  ImportAudioButton,
+} from "@/components/audio-import/AudioImport";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
 import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
@@ -15,6 +19,7 @@ import { entityModule } from "@/entities";
 import type { EntityModule } from "@/entities/types";
 import { loaded } from "@/lib/loaded";
 import { PEEK_PARAM } from "@/lib/peek-param";
+import { lastLayoutOf, layoutQueryOf } from "@/lib/table-layout";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import {
   cachedCustomFields,
@@ -26,7 +31,11 @@ import {
   cachedSavedViews,
   cachedStatuses,
 } from "@/lib/server-data";
-import { TABLE_PARAM, type TableSearchParams } from "@/lib/table-params";
+import {
+  narrowsRows,
+  TABLE_PARAM,
+  type TableSearchParams,
+} from "@/lib/table-params";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { listBody, type ListScope } from "@/modules/entity-list/body";
 import { archivedListCopy, listCopy } from "@/modules/entity-list/copy";
@@ -68,7 +77,7 @@ export default async function EntityList<K extends TableEntityKind>({
   projectId: number;
   query?: TableSearchParams;
   /** Which of the kind's rows the page lists: its live rows by default, or its
-   *  archived ones (tracks only). */
+   *  archived ones (tracks and collections only). */
   scope?: ListScope;
   /** The route's raw search params, for the bare-URL redirect below —
    *  `query` alone has already lost `cols`/`order`/`w`. */
@@ -102,6 +111,14 @@ export default async function EntityList<K extends TableEntityKind>({
       ? `${path}?${plainListParams.toString()}`
       : undefined;
     if (target && target !== plainListTarget) redirect(target);
+  } else if (path) {
+    const layoutQuery = await linkedLayoutQuery(
+      kind,
+      config,
+      projectId,
+      searchParams
+    );
+    if (layoutQuery !== undefined) redirect(`${path}?${layoutQuery}`);
   }
 
   const [projectResult, settings] = await Promise.all([
@@ -158,7 +175,10 @@ export default async function EntityList<K extends TableEntityKind>({
     </Suspense>
   );
 
-  return (
+  // The tracks page takes audio: a button, and files dropped anywhere on it.
+  const takesAudio = kind === "track" && !archived;
+
+  const page = (
     <ScrollRoot className={PAGE_WIDE}>
       <PageHead
         crumbs={<Breadcrumbs crumbs={crumbs} />}
@@ -170,7 +190,9 @@ export default async function EntityList<K extends TableEntityKind>({
                 kind={kind}
                 config={config}
                 scope={scope}
+                projectId={projectId}
                 projectName={project.name}
+                query={query}
                 pagePromise={pagePromise}
               />
             </Suspense>
@@ -182,7 +204,14 @@ export default async function EntityList<K extends TableEntityKind>({
           archived ? undefined : entity.hasStatus || archivedLink ? (
             <div className="flex flex-wrap items-center gap-2">
               {archivedLink}
-              {entity.hasStatus && <ViewSwitcher current={view} />}
+              {entity.hasStatus && (
+                <ViewSwitcher
+                  current={view}
+                  projectId={projectId}
+                  place={kind}
+                />
+              )}
+              {takesAudio && <ImportAudioButton size="lg" variant="outline" />}
               {newButton}
             </div>
           ) : (
@@ -205,15 +234,53 @@ export default async function EntityList<K extends TableEntityKind>({
       </Suspense>
     </ScrollRoot>
   );
+  return takesAudio ? (
+    <AudioImportProvider projectId={projectId}>{page}</AudioImportProvider>
+  ) : (
+    page
+  );
+}
+
+/**
+ * The query to redirect a link that only narrows the list to ("tracks with
+ * this label"), carrying the viewer's own layout along with its filters;
+ * `undefined` when they have none, or the link brings its own. A URL that
+ * names a `view` has been through the table, whose layout it already is.
+ */
+export async function linkedLayoutQuery<K extends TableEntityKind>(
+  kind: K,
+  config: EntityListConfig<K>,
+  projectId: number,
+  searchParams: RouteSearchParams
+): Promise<string | undefined> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(searchParams)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined) params.append(key, item);
+    }
+  }
+  if (params.get(TABLE_PARAM.view) || layoutQueryOf(params.toString())) {
+    return undefined;
+  }
+  const { values } = await cachedEffectiveSettings(projectId);
+  const layout =
+    lastLayoutOf(values["tables.lastLayouts"], projectId, kind)?.layout ??
+    config.defaultQuery(values).query;
+  if (!layout) return undefined;
+  for (const [key, value] of new URLSearchParams(layout)) {
+    params.set(key, value);
+  }
+  return params.toString();
 }
 
 /**
  * The redirect target for a bare list URL: a default saved view's query when
  * one is set for `(projectId, kind)` and the view still exists, else the
- * kind's own columns/sort/grouping settings; `view=` is always added.
+ * layout the viewer left the list in, else the kind's own
+ * columns/sort/grouping settings; `view=` is always added.
  * `undefined` when the kind has no route to redirect to for this scope
  * (never true for the live scope; the archived scope only ever reaches this
- * for track, the only archivable kind). On the live scope, the tracks
+ * for an archivable kind). On the live scope, the tracks
  * table's default archived visibility rides along too — the archived scope
  * itself is fixed by the route, not by a setting, so it never does.
  */
@@ -249,9 +316,13 @@ export async function defaultViewTarget<K extends TableEntityKind>(
       ? await defaultSavedViewOf(projectId, kind, defaultViewId)
       : undefined;
 
+  const defaults = config.defaultQuery(values);
+  const last = lastLayoutOf(values["tables.lastLayouts"], projectId, kind);
   const { query, view } = savedView
     ? { query: savedView.config.query, view: "list" as const }
-    : config.defaultQuery(values);
+    : last
+      ? { query: last.layout, view: last.view ?? defaults.view }
+      : defaults;
   // The archived scope only ever renders a table (`body.ts`'s `listBody`
   // ignores `view` there), so a board default must never reach its URL —
   // that view mode would be permanently unreachable and unfixable by any
@@ -261,7 +332,7 @@ export async function defaultViewTarget<K extends TableEntityKind>(
   const params = new URLSearchParams(defaultViewQuery(query, resolvedView));
   if (
     scope === "live" &&
-    config.archived != null &&
+    kind === "track" &&
     values["tables.archived"] !== "hide"
   ) {
     params.set(TABLE_PARAM.archived, values["tables.archived"]);
@@ -308,21 +379,30 @@ async function EntityListLede<K extends TableEntityKind>({
   kind,
   config,
   scope,
+  projectId,
   projectName,
+  query,
   pagePromise,
 }: {
   kind: K;
   config: EntityListConfig<K>;
   scope: ListScope;
+  projectId: number;
   projectName: string;
+  query: TableSearchParams;
   pagePromise: ReturnType<PageLoader[K]>;
 }) {
-  const page = await pagePromise;
+  const [page, total] = await Promise.all([
+    pagePromise,
+    scope === "live" && narrowsRows(query)
+      ? config.total(projectId, query.archived)
+      : undefined,
+  ]);
   const count = isActionError(page) ? undefined : page.rowCount;
   const entity = entityModule(kind);
   return scope === "archived"
     ? archivedListCopy(entity, count).lede
-    : listCopy(entity, config, projectName, count).lede;
+    : listCopy(entity, config, projectName, count, total).lede;
 }
 
 /** The table, the board or the empty state, as {@link listBody} decides once

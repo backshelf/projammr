@@ -4,7 +4,8 @@ import { Button } from "@workspace/ui/components/button";
 /**
  * Confirm and cancel for an open inline editor. Confirm is ink and cancel is
  * `--danger`; neither invents a hue, so a row of editors reads as one control
- * pair rather than a traffic light.
+ * pair rather than a traffic light. A press leaves focus in the input, since
+ * leaving it is itself a save.
  */
 export const InlineEditActions = ({
   onConfirm,
@@ -18,7 +19,10 @@ export const InlineEditActions = ({
   /** Names the field in the two button labels, e.g. "title" or "ISRC". */
   label: string;
 }) => (
-  <div className={"flex shrink-0 gap-0.5 coarse:gap-2"}>
+  <div
+    className={"flex shrink-0 gap-0.5 coarse:gap-2"}
+    onMouseDown={(event) => event.preventDefault()}
+  >
     <Button
       variant={"ghost"}
       size={"icon-xs"}

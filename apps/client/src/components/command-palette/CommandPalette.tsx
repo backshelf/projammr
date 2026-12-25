@@ -8,7 +8,9 @@ import {
   matchActions,
   matchPrefixCommand,
   PREFIX_COMMANDS,
+  promotedActions,
   resultHref,
+  typedCommandExamples,
 } from "@/components/command-palette/action-context";
 import {
   matchCollectionOpPrefix,
@@ -24,6 +26,7 @@ import {
   searchLocalIndex,
   searchResultKey,
   sortStudioResults,
+  withNoteLines,
   type PaletteRecents,
   type SearchScopeId,
 } from "@/components/command-palette/local-search";
@@ -33,6 +36,8 @@ import {
   type PaletteCommand,
   type PlayTarget,
 } from "@/components/command-palette/palette-types";
+import { usePins } from "@/components/pins/PinsProvider";
+import { pinnedItems } from "@/components/sidebar/sidebar-lists";
 import { PaletteEmptyView } from "@/components/command-palette/PaletteEmptyView";
 import { PaletteSearchResults } from "@/components/command-palette/PaletteSearchResults";
 import {
@@ -55,7 +60,10 @@ import {
   usePrefixCommandResults,
 } from "@/components/command-palette/use-prefix-command";
 import type { SearchResult } from "@/components/command-palette/use-search";
-import { useSearch } from "@/components/command-palette/use-search";
+import {
+  searchOtherProjects,
+  useSearch,
+} from "@/components/command-palette/use-search";
 import { PALETTE_SCOPE } from "@/components/commands/palette";
 import {
   useActionContext,
@@ -65,16 +73,20 @@ import {
 } from "@/components/commands/provider";
 import type { ListedCommand } from "@/components/commands/types";
 import { comboLabel } from "@/components/hotkeys/combo-format";
+import { Searched } from "@/components/search/Highlight";
 import {
   collectionToPlayable,
   trackToPlayable,
 } from "@/components/music-player/play-track";
 import { linkTracksToCollection } from "@/entities/mutations";
 import { useCurrentRoute } from "@/hooks/use-current-route";
+import { useDebouncedRead } from "@/hooks/use-debounced-read";
 import { useMutate } from "@/hooks/use-mutate";
+import { searchNoteLines } from "@/lib/notes-client";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { type ParsedRoute } from "@/lib/route-parser";
 import { hrefFromParsedRoute } from "@/lib/utils";
+import { startsWord } from "@/lib/search-scoring";
 import { X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
@@ -145,7 +157,10 @@ export function CommandPalette({
   // Outside a project, non-project scopes only include All, Notes & Comments, Commands & Settings.
   const effectiveScope: SearchScopeId =
     projectId === undefined &&
-    (scope === "collections" || scope === "tracks" || scope === "studio")
+    (scope === "collections" ||
+      scope === "tracks" ||
+      scope === "studio" ||
+      scope === "files")
       ? "all"
       : scope;
 
@@ -173,7 +188,7 @@ export function CommandPalette({
 
   const {
     results: remoteResults,
-    isLoading: isRemoteLoading,
+    isLoading: isProjectLoading,
     hasError: hasRemoteError,
   } = useSearch(projectId, query, {
     types: serverTypes,
@@ -196,12 +211,31 @@ export function CommandPalette({
     projectId !== undefined && recents?.projectId === projectId
       ? recents
       : undefined;
+  const pins = usePins();
+  const pinned = useMemo(
+    () =>
+      listedRecents
+        ? pinnedItems(
+            pins?.pins ?? [],
+            (listedRecents.indexTracks ?? listedRecents.tracks).filter(
+              (track) => !track.archived
+            ),
+            (listedRecents.collections ?? []).filter(
+              (collection) => !collection.archived
+            )
+          )
+        : [],
+    [pins, listedRecents]
+  );
   const recentCollections = useMemo(
     () =>
       projectId !== undefined
-        ? (listedRecents?.collections ?? []).slice(0, 4)
+        ? (listedRecents?.collections ?? [])
+            .filter((collection) => !collection.archived)
+            .filter(({ id }) => !pins?.isPinned({ kind: "collection", id }))
+            .slice(0, 4)
         : [],
-    [projectId, listedRecents]
+    [projectId, listedRecents, pins]
   );
   const recentTracks = useMemo(
     () => (projectId !== undefined ? (listedRecents?.tracks ?? []) : []),
@@ -270,7 +304,23 @@ export function CommandPalette({
     () => mergedResults.filter((r) => r.type === "asset"),
     [mergedResults]
   );
-  const noteHits = localHits.notes;
+  const searchesNotes =
+    !inSubMode && (effectiveScope === "all" || effectiveScope === "notes");
+  const { data: noteLines, settled: notesSettled } = useDebouncedRead(
+    searchesNotes && trimmedQuery.length > 1 ? trimmedQuery : null,
+    searchNoteLines
+  );
+  const isRemoteLoading = isProjectLoading || !notesSettled;
+  const noteHits = useMemo(
+    () => withNoteLines(localHits.notes, recents?.notes ?? [], noteLines),
+    [localHits.notes, recents?.notes, noteLines]
+  );
+  const { data: otherProjectHits } = useDebouncedRead(
+    !inSubMode && effectiveScope === "all" && trimmedQuery.length > 1
+      ? trimmedQuery
+      : null,
+    (q, signal) => searchOtherProjects(q, projectId, signal)
+  );
   const projectHits = localHits.projects;
 
   const matchedActions = useMemo(
@@ -294,8 +344,7 @@ export function CommandPalette({
     return filtered.map((s) => s.entry);
   }, [effectiveScope, trimmedQuery.length, hasCatalogueHits, scoredSettings]);
 
-  const notesAndCommentsCount =
-    commentHits.length + noteHits.length + assetHits.length;
+  const notesAndCommentsCount = commentHits.length + noteHits.length;
   const commandsAndSettingsCount =
     matchedActions.length + commandCandidates.length + matchedSettings.length;
 
@@ -305,6 +354,7 @@ export function CommandPalette({
       tracks: trackHits.length,
       studio: studioHits.length,
       notes: notesAndCommentsCount,
+      files: assetHits.length,
       commands: commandsAndSettingsCount,
     }),
     [
@@ -312,6 +362,7 @@ export function CommandPalette({
       trackHits.length,
       studioHits.length,
       notesAndCommentsCount,
+      assetHits.length,
       commandsAndSettingsCount,
     ]
   );
@@ -323,6 +374,7 @@ export function CommandPalette({
   const showTracks = effectiveScope === "all" || effectiveScope === "tracks";
   const showStudio = effectiveScope === "all" || effectiveScope === "studio";
   const showNotes = effectiveScope === "all" || effectiveScope === "notes";
+  const showFiles = effectiveScope === "all" || effectiveScope === "files";
   const showCommands =
     effectiveScope === "all" || effectiveScope === "commands";
   const showProjects = effectiveScope === "all";
@@ -337,22 +389,31 @@ export function CommandPalette({
   );
   const visibleStudio = showStudio ? studioHits.slice(0, cap) : [];
 
-  // Combine Comments + Notes + Assets under one capped "Comments & Notebook" section.
+  // Combine Comments + Notes under one capped "Comments & Notebook" section.
   const visibleComments = showNotes ? commentHits.slice(0, cap) : [];
   const remainingNotesSlots = showNotes
     ? Math.max(0, cap - visibleComments.length)
     : 0;
   const visibleNotes = showNotes ? noteHits.slice(0, remainingNotesSlots) : [];
-  const remainingAssetSlots = showNotes
-    ? Math.max(0, remainingNotesSlots - visibleNotes.length)
-    : 0;
-  const visibleAssets = showNotes
-    ? assetHits.slice(0, remainingAssetSlots)
-    : [];
+  const visibleAssets = showFiles ? assetHits.slice(0, cap) : [];
 
   // Combine Actions + Prefix candidates + Settings under "Commands & Settings".
+  // Read off the local index alone, so a late server answer never moves a row
+  // that is already under the reader's finger.
+  const promotedCommands =
+    effectiveScope === "all"
+      ? promotedActions(
+          matchedActions,
+          trimmedQuery,
+          localHits.projectResults.some(({ title }) =>
+            startsWord(title, trimmedQuery)
+          )
+        )
+      : [];
   const visibleActions = showCommands
-    ? matchedActions.slice(0, effectiveScope === "all" ? 3 : SEARCH_LIMIT)
+    ? matchedActions
+        .filter((command) => !promotedCommands.includes(command))
+        .slice(0, effectiveScope === "all" ? 3 : SEARCH_LIMIT)
     : [];
   const visibleCandidates = showCommands
     ? commandCandidates.slice(0, effectiveScope === "all" ? 2 : SEARCH_LIMIT)
@@ -366,8 +427,12 @@ export function CommandPalette({
     : [];
 
   const visibleProjects = showProjects ? projectHits.slice(0, 4) : [];
+  const visibleElsewhere = showProjects
+    ? (otherProjectHits ?? []).slice(0, cap)
+    : [];
 
   const totalVisibleMatches =
+    promotedCommands.length +
     visibleCollections.length +
     visibleTracks.length +
     visibleStudio.length +
@@ -377,11 +442,19 @@ export function CommandPalette({
     visibleActions.length +
     visibleCandidates.length +
     visibleSettings.length +
+    visibleElsewhere.length +
     visibleProjects.length;
 
   // Map every playable row's `cmdk` item value to its play target for `⌘↵`.
   const playTargetByValue = useMemo(() => {
     const map = new Map<string, PlayTarget>();
+    for (const { kind, row } of pinned) {
+      map.set(`pinned-${kind}-${row.id}`, {
+        kind,
+        id: row.id,
+        title: row.title,
+      });
+    }
     for (const col of recentCollections) {
       map.set(`recent-collection-${col.id}`, {
         kind: "collection",
@@ -428,6 +501,7 @@ export function CommandPalette({
   }, [
     listedRecents?.collections,
     listedRecents?.indexTracks,
+    pinned,
     recentCollections,
     recentTracks,
     visibleCollections,
@@ -478,6 +552,13 @@ export function CommandPalette({
   const displayedLiveStatus = liveRegionActive ? liveStatus : "";
 
   if (!shouldRenderPalette(current?.projectId, route)) return null;
+
+  // The highlighted row may not be in the new scope: letting go of it has the
+  // list highlight its own first row.
+  function changeScope(next: SearchScopeId) {
+    setScope(next);
+    setSelectedValue("");
+  }
 
   function go(href: string) {
     onOpenChange(false);
@@ -588,7 +669,7 @@ export function CommandPalette({
         event.preventDefault();
         event.stopPropagation();
         event.nativeEvent.stopImmediatePropagation();
-        setScope("all");
+        changeScope("all");
         return;
       }
     }
@@ -607,6 +688,9 @@ export function CommandPalette({
     }
   }
 
+  const projectName = recents?.projects?.find(
+    (project) => project.id === projectId
+  )?.name;
   const highlightedPlayable = playTargetByValue.has(selectedValue);
 
   return (
@@ -627,8 +711,8 @@ export function CommandPalette({
               : projectId === undefined
                 ? "Search notes, projects, settings…"
                 : isMobile
-                  ? "Search project, notes, commands…"
-                  : "Search collections, tracks, studio, notes, or commands…"
+                  ? `Search ${projectName ?? "this project"}…`
+                  : `Search ${projectName ?? "this project"}, notes, or commands…`
           }
           value={query}
           onValueChange={setQuery}
@@ -662,7 +746,7 @@ export function CommandPalette({
         {!inSubMode && (
           <SearchScopeBar
             activeScope={effectiveScope}
-            onSelect={setScope}
+            onSelect={changeScope}
             counts={scopeCounts}
             showCounts={trimmedQuery.length > 0}
             projectScoped={projectId !== undefined}
@@ -673,82 +757,90 @@ export function CommandPalette({
           {displayedLiveStatus}
         </span>
 
-        <CommandList aria-busy={isRemoteLoading && trimmedQuery.length > 0}>
-          {pendingOp ? (
-            <PendingCollectionOpView
-              query={query}
-              trimmedQuery={trimmedQuery}
-              collectionPickerResults={collectionPickerResults}
-              onPickCollection={(result) => void pickCollectionForOp(result)}
-            />
-          ) : trackToCollectionMatch ? (
-            <TrackToCollectionPickerView
-              verb={trackToCollectionMatch.verb}
-              remainder={trackToCollectionMatch.remainder}
-              trackPickerResults={trackPickerResults}
-              onPickTrack={pickTrackForCollectionOp}
-            />
-          ) : trimmedQuery.length === 0 ? (
-            <PaletteEmptyView
-              effectiveScope={effectiveScope}
-              projectId={projectId}
-              recents={recents}
-              listedRecents={listedRecents}
-              recentCollections={recentCollections}
-              recentTracks={recentTracks}
-              recentSessions={recentSessions}
-              paletteCommands={paletteCommands}
-              paletteEmptyGroups={paletteEmptyGroups}
-              quickJumps={quickJumps}
-              settings={settings}
-              canPlay={canPlay}
-              commandShortcut={commandShortcut}
-              onGo={go}
-              onSelectRoute={select}
-              onOpenResult={openResult}
-              onRunCommand={runCommandRow}
-              onPlay={(target) => void playTarget(target)}
-            />
-          ) : activePrefixMatch ? (
-            <PrefixCommandView
-              command={activePrefixMatch.command}
-              remainder={activePrefixMatch.remainder}
-              results={prefixResults}
-              isLoading={isPrefixLoading}
-              onRun={runPrefixCommand}
-            />
-          ) : (
-            <PaletteSearchResults
-              effectiveScope={effectiveScope}
-              trimmedQuery={trimmedQuery}
-              isRemoteLoading={isRemoteLoading}
-              totalVisibleMatches={totalVisibleMatches}
-              collectionHitsCount={collectionHits.length}
-              trackHitsCount={trackHits.length}
-              studioHitsCount={studioHits.length}
-              notesAndCommentsCount={notesAndCommentsCount}
-              commandsAndSettingsCount={commandsAndSettingsCount}
-              visibleCollections={visibleCollections}
-              visibleTracks={visibleTracks}
-              visibleStudio={visibleStudio}
-              visibleComments={visibleComments}
-              visibleNotes={visibleNotes}
-              visibleAssets={visibleAssets}
-              visibleActions={visibleActions}
-              visibleCandidates={visibleCandidates}
-              visibleSettings={visibleSettings}
-              visibleProjects={visibleProjects}
-              canPlay={canPlay}
-              commandShortcut={commandShortcut}
-              onSetScope={setScope}
-              onOpenResult={openResult}
-              onGo={go}
-              onRunCommand={runCommandRow}
-              onPickCandidate={pickCommandCandidate}
-              onPlay={(target) => void playTarget(target)}
-            />
-          )}
-        </CommandList>
+        <Searched query={inSubMode ? undefined : trimmedQuery}>
+          <CommandList aria-busy={isRemoteLoading && trimmedQuery.length > 0}>
+            {pendingOp ? (
+              <PendingCollectionOpView
+                query={query}
+                trimmedQuery={trimmedQuery}
+                collectionPickerResults={collectionPickerResults}
+                onPickCollection={(result) => void pickCollectionForOp(result)}
+              />
+            ) : trackToCollectionMatch ? (
+              <TrackToCollectionPickerView
+                verb={trackToCollectionMatch.verb}
+                remainder={trackToCollectionMatch.remainder}
+                trackPickerResults={trackPickerResults}
+                onPickTrack={pickTrackForCollectionOp}
+              />
+            ) : trimmedQuery.length === 0 ? (
+              <PaletteEmptyView
+                effectiveScope={effectiveScope}
+                projectId={projectId}
+                recents={recents}
+                listedRecents={listedRecents}
+                pinned={pinned}
+                recentCollections={recentCollections}
+                recentTracks={recentTracks}
+                recentSessions={recentSessions}
+                paletteCommands={paletteCommands}
+                paletteEmptyGroups={paletteEmptyGroups}
+                quickJumps={quickJumps}
+                typedExamples={typedCommandExamples(actionContext)}
+                settings={settings}
+                canPlay={canPlay}
+                commandShortcut={commandShortcut}
+                onGo={go}
+                onSelectRoute={select}
+                onOpenResult={openResult}
+                onRunCommand={runCommandRow}
+                onPickCandidate={pickCommandCandidate}
+                onPlay={(target) => void playTarget(target)}
+              />
+            ) : activePrefixMatch ? (
+              <PrefixCommandView
+                command={activePrefixMatch.command}
+                remainder={activePrefixMatch.remainder}
+                results={prefixResults}
+                isLoading={isPrefixLoading}
+                onRun={runPrefixCommand}
+              />
+            ) : (
+              <PaletteSearchResults
+                effectiveScope={effectiveScope}
+                trimmedQuery={trimmedQuery}
+                isRemoteLoading={isRemoteLoading}
+                totalVisibleMatches={totalVisibleMatches}
+                collectionHitsCount={collectionHits.length}
+                trackHitsCount={trackHits.length}
+                studioHitsCount={studioHits.length}
+                notesAndCommentsCount={notesAndCommentsCount}
+                assetHitsCount={assetHits.length}
+                commandsAndSettingsCount={commandsAndSettingsCount}
+                promotedCommands={promotedCommands}
+                visibleCollections={visibleCollections}
+                visibleTracks={visibleTracks}
+                visibleStudio={visibleStudio}
+                visibleComments={visibleComments}
+                visibleNotes={visibleNotes}
+                visibleAssets={visibleAssets}
+                visibleActions={visibleActions}
+                visibleCandidates={visibleCandidates}
+                visibleSettings={visibleSettings}
+                otherProjectHits={visibleElsewhere}
+                visibleProjects={visibleProjects}
+                canPlay={canPlay}
+                commandShortcut={commandShortcut}
+                onSetScope={changeScope}
+                onOpenResult={openResult}
+                onGo={go}
+                onRunCommand={runCommandRow}
+                onPickCandidate={pickCommandCandidate}
+                onPlay={(target) => void playTarget(target)}
+              />
+            )}
+          </CommandList>
+        </Searched>
 
         <CommandFooter>
           <span className="flex items-center gap-3">

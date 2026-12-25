@@ -18,14 +18,18 @@ const { effectiveSettings } = await import("@/lib/settings/effective");
 const { HubRowsProvider } = await import("../../hub-rows");
 const { ProjectStatusControl } = await import("./project-status");
 
-function mount(value: number | null, projectId: number | null = 3) {
+function mount(
+  value: number | null,
+  projectId: number | null = 3,
+  definition: { default?: number } = {}
+) {
   const onChange = mock<(value: unknown) => void>();
   render(
     <SettingsProvider initial={effectiveSettings({}, "v1")}>
       <HubRowsProvider initial={{}} projectId={projectId} userId="u1">
         <span id="status-label">Track status</span>
         <ProjectStatusControl
-          definition={{} as never}
+          definition={definition as never}
           value={value}
           onChange={onChange}
           disabled={false}
@@ -55,6 +59,7 @@ const status = (id: number, name: string): Status => ({
   id,
   name,
   percentage: 0,
+  rank: 0,
   description: null,
   // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
   colourHex: "#336699",
@@ -73,6 +78,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ProjectStatusControl", () => {
+  it("shows the first status, with no warning, while the setting is at its default", async () => {
+    getStatuses.mockResolvedValue([status(8, "To Do"), status(9, "Mixing")]);
+    mount(1, 3, { default: 1 });
+    await settle();
+
+    expect(screen.getByRole("combobox").textContent).toContain("To Do");
+    expect(screen.queryByText(/no longer exists/)).toBeNull();
+  });
+
   it("disables the select until statuses arrive, then hands up the picked status id", async () => {
     getStatuses.mockResolvedValue([status(1, "Mixing"), status(2, "Mastered")]);
     const onChange = mount(null);

@@ -1,4 +1,4 @@
-import { and, eq, getColumns, inArray } from "drizzle-orm";
+import { and, count, eq, getColumns, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
@@ -42,6 +42,10 @@ export const setEntityLabelsSchema = z.object({
 export const bulkSetEntityLabelsSchema = z.object({
   add: z.array(z.number().int().positive()),
   remove: z.array(z.number().int().positive()),
+  names: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe("Labels to add by name, created in the project where missing."),
 });
 
 export const newLabelSchema = z.object({
@@ -76,6 +80,41 @@ export async function getLabelsInProject(
     .from(labels)
     .where(eq(labels.projectId, projectId))
     .orderBy(labels.name);
+}
+
+/** A label with how many rows of each kind carry it. */
+export type LabelUsage = Label & {
+  counts: { tracks: number; collections: number; sessions: number };
+};
+
+/** A project's labels, each with the rows that carry it, archived ones included. */
+export async function getLabelsWithUsage(
+  projectId: number
+): Promise<LabelUsage[]> {
+  const [rows, usage] = await Promise.all([
+    getLabelsInProject(projectId),
+    db
+      .select({
+        labelId: entityLabels.labelId,
+        entityType: entityLabels.entityType,
+        n: count(),
+      })
+      .from(entityLabels)
+      .innerJoin(labels, eq(entityLabels.labelId, labels.id))
+      .where(eq(labels.projectId, projectId))
+      .groupBy(entityLabels.labelId, entityLabels.entityType),
+  ]);
+  const held = new Map(
+    usage.map((row) => [`${row.entityType}:${row.labelId}`, row.n])
+  );
+  return rows.map((label) => ({
+    ...label,
+    counts: {
+      tracks: held.get(`track:${label.id}`) ?? 0,
+      collections: held.get(`collection:${label.id}`) ?? 0,
+      sessions: held.get(`session:${label.id}`) ?? 0,
+    },
+  }));
 }
 
 /** Creates a label; a name the project already has is a 409. */
@@ -335,6 +374,27 @@ export async function getEntityLabelsBatch(
   return out;
 }
 
+/** The project's labels of these names, each created where it is missing. */
+export async function labelIdsForNames(
+  projectId: number,
+  names: readonly string[] | undefined,
+  executor: typeof db | Tx = db
+): Promise<number[]> {
+  const ids: number[] = [];
+  for (const name of names ?? []) {
+    const [row] = await executor
+      .insert(labels)
+      .values({ projectId, name })
+      .onConflictDoUpdate({
+        target: [labels.projectId, labels.name],
+        set: { updatedAt: new Date() },
+      })
+      .returning({ id: labels.id });
+    if (row) ids.push(row.id);
+  }
+  return ids;
+}
+
 /**
  * Replaces an entity's full label set. `labelIds` must belong to `projectId` —
  * one from another project 404s, the way every other cross-project id does;
@@ -363,16 +423,8 @@ export async function setEntityLabels(
       for (const id of found) ids.add(id);
     }
 
-    for (const name of input.names ?? []) {
-      const [row] = await tx
-        .insert(labels)
-        .values({ projectId, name })
-        .onConflictDoUpdate({
-          target: [labels.projectId, labels.name],
-          set: { updatedAt: new Date() },
-        })
-        .returning({ id: labels.id });
-      if (row) ids.add(row.id);
+    for (const id of await labelIdsForNames(projectId, input.names, tx)) {
+      ids.add(id);
     }
 
     await tx

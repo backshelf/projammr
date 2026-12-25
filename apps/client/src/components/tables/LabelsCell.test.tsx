@@ -93,7 +93,7 @@ describe("LabelsCell", () => {
     expect(screen.getByRole("link", { name: "Demo" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Master" })).toBeNull();
 
-    const pill = screen.getByRole("button", { name: "Show 2 more labels" });
+    const pill = screen.getByRole("button", { name: "Show all 4 labels" });
     await act(async () => {
       fireEvent.click(pill);
     });
@@ -200,11 +200,11 @@ describe("LabelsCell", () => {
       expect(demoOpt.getAttribute("aria-selected")).toBe("true");
       expect(masterOpt.getAttribute("aria-selected")).toBe("true");
 
-      // Badges render immediately (first 2 visible + "+1" overflow pill).
+      // Badges render immediately (first 2 drawn, the rest behind the pill).
       expect(screen.getAllByText("Single").length).toBeGreaterThanOrEqual(2);
       expect(screen.getAllByText("Demo").length).toBeGreaterThanOrEqual(2);
       expect(
-        screen.getByRole("button", { name: "Show 1 more labels" })
+        screen.getByRole("button", { name: "Show all 3 labels" })
       ).toBeTruthy();
 
       // Only the first request is in flight so far; the next two are coalesced.

@@ -2,9 +2,9 @@
 
 import { InlineEditActions } from "@/components/editing/InlineEditActions";
 import {
-  adoptKeyPatches,
-  adoptTempoPatch,
-  type AdoptPatch,
+  detectedKeyFields,
+  tempoField,
+  type KeyFields,
 } from "@/components/track-audio/adopt-detected";
 import { patchEntityFields } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
@@ -72,6 +72,9 @@ function canonicalKeyValue(
  *  `packages/dsp`'s `tempo.rs` tests hold across seeds. */
 const LOW_CONFIDENCE_THRESHOLD = 0.1;
 
+const isLowConfidence = (confidence: number | null) =>
+  confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD;
+
 /** A fine pointer gets a hover/focus tooltip; a coarse one, which has no
  *  hover, gets the same copy behind a tap — `LoudnessUnit`'s pattern. */
 function LowConfidenceMark() {
@@ -107,189 +110,137 @@ function LowConfidenceMark() {
 }
 
 /**
- * One rail cell: the track's own value when it has one, otherwise the
- * primary version's detected value in faint ink with a `detected` hint, a
- * `?` under {@link LOW_CONFIDENCE_THRESHOLD}, and — where the track has a
- * main session to write it to — an `Adopt` action.
+ * One rail cell as a viewer reads it: the track's own value when it has one,
+ * otherwise the primary version's detected value in faint ink with a
+ * `detected` hint and a `?` under {@link LOW_CONFIDENCE_THRESHOLD}.
  */
-function DetectedField({
+function ReadOnlyField({
   label,
   ownValue,
   detectedValue,
   confidence,
-  patches,
   tabular,
 }: {
   label: string;
   ownValue: string | null;
   detectedValue: string | null;
   confidence: number | null;
-  /** The patches `Adopt` sends, or null when there is nowhere to write them
-   *  (no main session) or nothing valid to adopt. */
-  patches: AdoptPatch[] | null;
   tabular?: boolean;
 }) {
-  const mutate = useMutate();
-  const [adopting, setAdopting] = useState(false);
-
-  if (ownValue) {
-    return (
-      <div>
-        <RailLabel>{label}</RailLabel>
+  return (
+    <div>
+      <RailLabel>{label}</RailLabel>
+      {ownValue || !detectedValue ? (
         <MetadataItem>
-          {tabular ? (
+          {tabular && ownValue ? (
             <span className="tabular-nums">{ownValue}</span>
           ) : (
             ownValue
           )}
         </MetadataItem>
-      </div>
-    );
-  }
-
-  if (!detectedValue) {
-    return (
-      <div>
-        <RailLabel>{label}</RailLabel>
-        <MetadataItem>{null}</MetadataItem>
-      </div>
-    );
-  }
-
-  const lowConfidence =
-    confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD;
-
-  const adopt = async () => {
-    const first = patches?.[0];
-    if (!first) return;
-    setAdopting(true);
-    const body = Object.fromEntries(patches.map((p) => [p.fieldName, p.value]));
-    const result = await mutate(
-      patchEntityFields(first.entityType, first.entityId, body)
-    );
-    if (isActionError(result)) {
-      toast.error(
-        `Couldn't adopt the detected ${label.toLowerCase()}: ${result.error}`
-      );
-      setAdopting(false);
-      return;
-    }
-    setAdopting(false);
-  };
-
-  return (
-    <div>
-      <RailLabel>{label}</RailLabel>
-      {/* Adopting settles the value into ink as it becomes the track's own,
-          and the detection's marks fade out, before the refresh swaps in the
-          stored field in the same ink. */}
-      <p
-        data-adopting={adopting ? "" : undefined}
-        className="group/adopt flex items-baseline gap-1.5 text-small"
-      >
-        <span
-          className={cn(
-            "text-ink-faint motion-settle group-data-adopting/adopt:text-ink",
-            tabular && "tabular-nums"
-          )}
-        >
-          {detectedValue}
-        </span>
-        <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
-          {lowConfidence && <LowConfidenceMark />}
+      ) : (
+        <p className="flex items-baseline gap-1.5 text-small">
+          <span className={cn("text-ink-faint", tabular && "tabular-nums")}>
+            {detectedValue}
+          </span>
+          {isLowConfidence(confidence) && <LowConfidenceMark />}
           <span className="text-micro text-ink-faint">detected</span>
-          {patches && (
-            <button
-              type="button"
-              disabled={adopting}
-              onClick={adopt}
-              className="inline-flex cursor-pointer items-center text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none coarse:min-h-11 coarse:px-1.5"
-            >
-              Adopt
-            </button>
-          )}
-        </span>
-      </p>
+        </p>
+      )}
     </div>
   );
 }
 
 /**
- * The rail's KEY · BPM block: the track's own fields when they have values —
- * derived from its main session, `deriveTrackMusicMeta` — else the primary
- * version's detection, with a one-click way to write it back onto that
- * session so it becomes the track's own answer. Editors with a main session
- * can also pick any key or enter a BPM directly against that session.
+ * The rail's KEY · BPM block: what a person gave the track, else what its main
+ * session says (`deriveTrackMusicMeta`), else what was heard in the primary
+ * version. An editor can set either on any track, with a set or without one,
+ * or adopt the detected value in one press; both write to the track itself, so
+ * the answer stays when the set or the bounce changes.
  */
 export function DetectedMeta({
+  trackId,
   ownKey,
   ownBpm,
+  typed,
   detectedKey,
   keyConfidence,
   detectedBpm,
   bpmConfidence,
-  mainSessionId,
 }: {
+  trackId: number;
   /** The two halves of the track's own key, `keyTonic`/`keyScale`. */
   ownKey: { tonic: string | null; scale: string | null };
   ownBpm: string | null;
+  /** Which of the two a person gave the track, so can be cleared again; the
+   *  other comes from its main session. */
+  typed: { key: boolean; bpm: boolean };
   detectedKey: string | null;
   keyConfidence: number | null;
   detectedBpm: number | null;
   bpmConfidence: number | null;
-  /** The track's main session, wherever edits and `Adopt` write to; null
-   *  leaves the field informational, since `tracks` has no key/BPM columns. */
-  mainSessionId: number | null;
 }) {
   const format = useFormat();
   const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const detected = detectedKey ? keyParts(detectedKey) : null;
-  const editableSessionId = canEdit ? mainSessionId : null;
+
+  const key = {
+    ownValue: format.key(ownKey.tonic, ownKey.scale),
+    detectedValue: detected && format.key(detected.tonic, detected.scale),
+    confidence: keyConfidence,
+  };
+  const bpm = {
+    ownValue: ownBpm && format.tempo(ownBpm),
+    detectedValue: detectedBpm != null ? format.tempo(detectedBpm) : null,
+    confidence: bpmConfidence,
+  };
 
   return (
     <RailBlock grid>
-      <KeyField
-        ownKey={ownKey}
-        ownValue={format.key(ownKey.tonic, ownKey.scale)}
-        detectedValue={detected && format.key(detected.tonic, detected.scale)}
-        confidence={keyConfidence}
-        patches={
-          editableSessionId != null && detectedKey
-            ? adoptKeyPatches(editableSessionId, detectedKey)
-            : null
-        }
-        sessionId={editableSessionId}
-      />
-      <BpmField
-        ownBpm={ownBpm}
-        ownValue={ownBpm && format.tempo(ownBpm)}
-        detectedValue={detectedBpm != null ? format.tempo(detectedBpm) : null}
-        confidence={bpmConfidence}
-        patches={
-          editableSessionId != null && detectedBpm != null
-            ? [adoptTempoPatch(editableSessionId, detectedBpm)]
-            : null
-        }
-        sessionId={editableSessionId}
-      />
+      {canEdit ? (
+        <>
+          <KeyField
+            {...key}
+            trackId={trackId}
+            ownKey={ownKey}
+            typed={typed.key}
+            adoptable={detectedKey ? detectedKeyFields(detectedKey) : null}
+          />
+          <BpmField
+            {...bpm}
+            trackId={trackId}
+            ownBpm={ownBpm}
+            typed={typed.bpm}
+            adoptable={detectedBpm != null ? tempoField(detectedBpm) : null}
+          />
+        </>
+      ) : (
+        <>
+          <ReadOnlyField label="KEY" {...key} />
+          <ReadOnlyField label="BPM" {...bpm} tabular />
+        </>
+      )}
     </RailBlock>
   );
 }
 
 function KeyField({
+  trackId,
   ownKey,
   ownValue,
+  typed,
   detectedValue,
   confidence,
-  patches,
-  sessionId,
+  adoptable,
 }: {
+  trackId: number;
   ownKey: { tonic: string | null; scale: string | null };
   ownValue: string | null;
+  typed: boolean;
   detectedValue: string | null;
   confidence: number | null;
-  patches: AdoptPatch[] | null;
-  sessionId: number | null;
+  /** What `Adopt` writes; null when the detected key names no mode. */
+  adoptable: KeyFields | null;
 }) {
   const format = useFormat();
   const mutate = useMutate();
@@ -311,18 +262,6 @@ function KeyField({
     [format]
   );
 
-  if (sessionId == null) {
-    return (
-      <DetectedField
-        label="KEY"
-        ownValue={ownValue}
-        detectedValue={detectedValue}
-        confidence={confidence}
-        patches={patches}
-      />
-    );
-  }
-
   const currentValue = canonicalKeyValue(ownKey.tonic, ownKey.scale);
 
   const selectKey = async (encoded: string) => {
@@ -330,7 +269,7 @@ function KeyField({
     if (!rootNote || !scale) return;
     setSaving(true);
     const result = await mutate(
-      patchEntityFields("session", sessionId, { rootNote, scale })
+      patchEntityFields("track", trackId, { rootNote, scale })
     );
     setSaving(false);
     if (isActionError(result)) {
@@ -341,7 +280,7 @@ function KeyField({
   const clearKey = async () => {
     setSaving(true);
     const result = await mutate(
-      patchEntityFields("session", sessionId, { rootNote: null, scale: null })
+      patchEntityFields("track", trackId, { rootNote: null, scale: null })
     );
     setSaving(false);
     if (isActionError(result)) {
@@ -350,13 +289,9 @@ function KeyField({
   };
 
   const adopt = async () => {
-    const first = patches?.[0];
-    if (!first || !patches) return;
+    if (!adoptable) return;
     setAdopting(true);
-    const body = Object.fromEntries(patches.map((p) => [p.fieldName, p.value]));
-    const result = await mutate(
-      patchEntityFields(first.entityType, first.entityId, body)
-    );
+    const result = await mutate(patchEntityFields("track", trackId, adoptable));
     setAdopting(false);
     if (isActionError(result)) {
       toast.error(`Couldn't adopt the detected key: ${result.error}`);
@@ -413,7 +348,7 @@ function KeyField({
       onSelect={(val) => void selectKey(val)}
       searchable
       searchPlaceholder="Search key…"
-      showClear={Boolean(ownKey.tonic || ownKey.scale)}
+      showClear={typed}
       clearLabel="Clear key"
       onClear={() => void clearKey()}
       trigger={pickerTrigger}
@@ -421,8 +356,7 @@ function KeyField({
   );
 
   if (!ownValue && detectedValue) {
-    const lowConfidence =
-      confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD;
+    const lowConfidence = isLowConfidence(confidence);
     return (
       <div>
         <RailLabel>KEY</RailLabel>
@@ -436,7 +370,7 @@ function KeyField({
           <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
             {lowConfidence && <LowConfidenceMark />}
             <span className="text-micro text-ink-faint">detected</span>
-            {patches && (
+            {adoptable && (
               <button
                 type="button"
                 disabled={adopting}
@@ -462,19 +396,22 @@ function KeyField({
 }
 
 function BpmField({
+  trackId,
   ownBpm,
   ownValue,
+  typed,
   detectedValue,
   confidence,
-  patches,
-  sessionId,
+  adoptable,
 }: {
+  trackId: number;
   ownBpm: string | null;
   ownValue: string | null;
+  typed: boolean;
   detectedValue: string | null;
   confidence: number | null;
-  patches: AdoptPatch[] | null;
-  sessionId: number | null;
+  /** What `Adopt` writes. */
+  adoptable: { tempo: string } | null;
 }) {
   const isMobile = useIsMobile();
   const mutate = useMutate();
@@ -483,19 +420,6 @@ function BpmField({
   const [saving, setSaving] = useState(false);
   const [adopting, setAdopting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (sessionId == null) {
-    return (
-      <DetectedField
-        label="BPM"
-        ownValue={ownValue}
-        detectedValue={detectedValue}
-        confidence={confidence}
-        patches={patches}
-        tabular
-      />
-    );
-  }
 
   const begin = () => {
     setDraft(ownBpm ?? "");
@@ -518,12 +442,16 @@ function BpmField({
         setError("Enter a valid BPM");
         return;
       }
-      nextTempo = String(num);
+      nextTempo = tempoField(num).tempo;
+    } else if (!typed) {
+      // Nothing of the track's own to clear.
+      cancel();
+      return;
     }
 
     setSaving(true);
     const result = await mutate(
-      patchEntityFields("session", sessionId, { tempo: nextTempo })
+      patchEntityFields("track", trackId, { tempo: nextTempo })
     );
     setSaving(false);
     if (isActionError(result)) {
@@ -535,16 +463,12 @@ function BpmField({
   };
 
   const adopt = async () => {
-    const first = patches?.[0];
-    if (!first || !patches) return;
+    if (!adoptable) return;
     setAdopting(true);
-    const body = Object.fromEntries(patches.map((p) => [p.fieldName, p.value]));
-    const result = await mutate(
-      patchEntityFields(first.entityType, first.entityId, body)
-    );
+    const result = await mutate(patchEntityFields("track", trackId, adoptable));
     setAdopting(false);
     if (isActionError(result)) {
-      toast.error(`Couldn't adopt the detected bpm: ${result.error}`);
+      toast.error(`Couldn't adopt the detected BPM: ${result.error}`);
     }
   };
 
@@ -591,8 +515,7 @@ function BpmField({
   }
 
   if (!ownValue && detectedValue) {
-    const lowConfidence =
-      confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD;
+    const lowConfidence = isLowConfidence(confidence);
     return (
       <div>
         <RailLabel>BPM</RailLabel>
@@ -606,7 +529,7 @@ function BpmField({
           <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
             {lowConfidence && <LowConfidenceMark />}
             <span className="text-micro text-ink-faint">detected</span>
-            {patches && (
+            {adoptable && (
               <button
                 type="button"
                 disabled={adopting}

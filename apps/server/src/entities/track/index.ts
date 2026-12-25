@@ -28,6 +28,7 @@ import {
   bulkUpdateTracks,
   createTrack,
   deleteTrack,
+  duplicateTrack,
   getTrack,
   getTrackRow,
   getTracksPage,
@@ -123,7 +124,8 @@ export const track = defineEntity({
   priorityLevel: true,
   relationFilter: true,
   move: moveTrackToProject,
-  archive: { set: setTracksArchived },
+  archive: { set: setTracksArchived, withSessions: true },
+  duplicate: duplicateTrack,
   attachments,
   assetSources: [attachments, audios],
   commentSearchImagePath: trackImagePathSql(
@@ -159,8 +161,13 @@ export const track = defineEntity({
     patchSchema: withFieldWrites(editTrackSchema.partial()),
     page: getTracksPage,
     summaries: getTrackSummaries,
-    bulkUpdate: (projectId, selection, patch: Partial<NewTrack>, actorId) =>
-      bulkUpdateTracks(projectId, selection, patch, actorId),
+    bulkUpdate: (
+      projectId,
+      selection,
+      patch: Partial<NewTrack>,
+      actorId,
+      held
+    ) => bulkUpdateTracks(projectId, selection, patch, actorId, held),
     bulkDelete: bulkDeleteTracks,
     selectIds: selectTrackIds,
   }),

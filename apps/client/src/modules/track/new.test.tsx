@@ -33,6 +33,7 @@ const cachedRepo = mock();
 mock.module("@/lib/server-data", () => ({
   cachedProject,
   cachedCustomFields,
+  cachedCollectionSummaries: mock(async () => []),
   cachedCollection,
   cachedTrack,
   cachedSession,

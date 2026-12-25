@@ -1,18 +1,31 @@
+"use client";
+
 import { JobsTray } from "@/components/jobs/JobsTray";
 import { AppLink } from "@/components/navigation/AppLink";
 import LeaveProjectDropdownMenuItem, {
   LeaveProjectScope,
 } from "@/components/sidebar/LeaveProjectDropdownMenuItem";
+import { useSidebarData } from "@/components/sidebar/SidebarDataProvider";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import { SidebarSearchTrigger } from "@/components/sidebar/SidebarSearchTrigger";
+import { settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   imageUrl,
   initials,
   NEW_PROJECT_HREF,
+  PROJECTS_HREF,
 } from "@/lib/utils";
-import { Home as HomeIcon, Plus, ChevronsUpDown } from "@backshelf/icons";
-import { Project } from "@workspace/api/api";
+import {
+  Check,
+  ChevronsUpDown,
+  Home as HomeIcon,
+  LayoutGrid,
+  Plus,
+  Settings,
+  Users,
+} from "@backshelf/icons";
+import type { Project } from "@workspace/api/api";
 import {
   Avatar,
   AvatarFallback,
@@ -33,16 +46,46 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 
-export default async function AppSidebarHeader({
+type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+
+function ProjectAvatar({ project }: { project?: SwitcherProject }) {
+  return (
+    <Avatar className={"size-5 shrink-0 rounded-sm"}>
+      <AvatarImage src={imageUrl(project?.image, 64)} alt="" />
+      <AvatarFallback className={"rounded-sm text-micro"}>
+        {project && initials(project.name)}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** The project switcher, search and Home, for the project the shell is on. */
+export default function AppSidebarHeader({
   projects,
-  currentProject,
-  unassignedCount = 0,
 }: {
-  projects: Pick<Project, "name" | "image" | "id">[];
-  currentProject?: Pick<Project, "name" | "image" | "id">;
-  unassignedCount?: number;
+  projects: SwitcherProject[];
 }) {
+  const { projectId, loaded } = useSidebarData();
+  const router = useRouter();
+  const currentProject = projects.find((project) => project.id === projectId);
+  const unassignedCount =
+    loaded?.kind === "project" ? loaded.unassignedCount : 0;
+
+  // `projects` is as old as the shell's last server render, so a project created
+  // or joined since is missing from it. One refresh per project fetches it; a
+  // project the viewer cannot see stays missing.
+  const missingId =
+    projectId !== null && currentProject === undefined ? projectId : null;
+  const refreshedForRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (missingId === null || refreshedForRef.current === missingId) return;
+    refreshedForRef.current = missingId;
+    router.refresh();
+  }, [missingId, router]);
+
   return (
     <SidebarHeader className={"border-b border-rule/70"}>
       <SidebarMenu className={"gap-1"}>
@@ -57,15 +100,7 @@ export default async function AppSidebarHeader({
                   }
                 >
                   <span className={"flex min-w-0 items-center gap-2"}>
-                    <Avatar className={"size-5 shrink-0 rounded-sm"}>
-                      <AvatarImage
-                        src={imageUrl(currentProject?.image, 64)}
-                        alt=""
-                      />
-                      <AvatarFallback className={"rounded-sm text-micro"}>
-                        {currentProject && initials(currentProject.name)}
-                      </AvatarFallback>
-                    </Avatar>
+                    <ProjectAvatar project={currentProject} />
 
                     {currentProject?.name ? (
                       <span className={"truncate font-medium text-ink"}>
@@ -95,8 +130,20 @@ export default async function AppSidebarHeader({
                             { kind: "project" },
                             project.id
                           )}
+                          aria-current={
+                            project.id === projectId ? "true" : undefined
+                          }
                         >
-                          <span>{project.name}</span>
+                          <ProjectAvatar project={project} />
+                          <span className="min-w-0 truncate">
+                            {project.name}
+                          </span>
+                          {project.id === projectId && (
+                            <Check
+                              className="ml-auto text-ink-soft"
+                              aria-hidden
+                            />
+                          )}
                         </AppLink>
                       </DropdownMenuItem>
                     ))
@@ -107,13 +154,49 @@ export default async function AppSidebarHeader({
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem asChild>
-                    <AppLink href={NEW_PROJECT_HREF}>
-                      <Plus />
-                      Add New
+                    <AppLink href={PROJECTS_HREF}>
+                      <LayoutGrid />
+                      All projects
                     </AppLink>
                   </DropdownMenuItem>
-                  <LeaveProjectDropdownMenuItem />
+                  <DropdownMenuItem asChild>
+                    <AppLink href={NEW_PROJECT_HREF}>
+                      <Plus />
+                      New project
+                    </AppLink>
+                  </DropdownMenuItem>
                 </DropdownMenuGroup>
+                {currentProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem asChild>
+                        <AppLink
+                          href={settingsHref({
+                            section: "project",
+                            projectId: currentProject.id,
+                          })}
+                        >
+                          <Settings />
+                          Project settings
+                        </AppLink>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <AppLink
+                          href={settingsHref({
+                            section: "project",
+                            projectId: currentProject.id,
+                            group: "members",
+                          })}
+                        >
+                          <Users />
+                          Members
+                        </AppLink>
+                      </DropdownMenuItem>
+                      <LeaveProjectDropdownMenuItem />
+                    </DropdownMenuGroup>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </LeaveProjectScope>

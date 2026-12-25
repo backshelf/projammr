@@ -3,6 +3,7 @@ import { cachedBrand } from "@/lib/brand";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { signInUrlFor } from "@/lib/next-path";
 import { roleSatisfies } from "@/lib/roles";
+import { withoutArchived } from "@/lib/archived";
 import { cachedMyProjects, currentProjectIdCookie } from "@/lib/server-data";
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
@@ -44,7 +45,7 @@ export default async function ShareTargetPage({
   }
   const projects = isActionError(projectsResult) ? [] : projectsResult;
 
-  const editableProjects = projects
+  const editableProjects = withoutArchived(projects)
     .filter((project) => roleSatisfies(project.role, "editor"))
     .map((project) => ({ id: project.id, name: project.name }));
 

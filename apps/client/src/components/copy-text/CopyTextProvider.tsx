@@ -10,6 +10,7 @@ import {
 } from "@workspace/ui/components/dialog";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
+import { Textarea } from "@workspace/ui/components/textarea";
 import {
   createContext,
   type ReactNode,
@@ -87,7 +88,9 @@ function ManualCopyDialog({
   value: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  // A note's text has lines, which an input would run together.
+  const TextBox = value?.includes("\n") ? Textarea : Input;
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const inputId = useId();
 
   return (
@@ -103,7 +106,7 @@ function ManualCopyDialog({
           <FieldLabel htmlFor={inputId} className="sr-only">
             Text to copy
           </FieldLabel>
-          <Input
+          <TextBox
             ref={inputRef}
             id={inputId}
             value={value ?? ""}

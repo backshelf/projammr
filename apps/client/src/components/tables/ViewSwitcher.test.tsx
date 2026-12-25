@@ -33,14 +33,14 @@ afterEach(() => {
 
 describe("ViewSwitcher", () => {
   it("writes view=list and view=board explicitly with scroll: false on click even without a command registry", () => {
-    render(<ViewSwitcher current="board" />);
+    render(<ViewSwitcher current="board" projectId={1} place="track" />);
     fireEvent.click(screen.getByText("List"));
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list", {
       scroll: false,
     });
 
     cleanup();
-    render(<ViewSwitcher current="list" />);
+    render(<ViewSwitcher current="list" projectId={1} place="track" />);
     fireEvent.click(screen.getByText("Board"));
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board", {
       scroll: false,
@@ -59,7 +59,7 @@ describe("ViewSwitcher", () => {
       });
 
     const { rerender, unmount } = render(
-      registry(<ViewSwitcher current="list" />)
+      registry(<ViewSwitcher current="list" projectId={1} place="track" />)
     );
     pressB();
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board", {
@@ -67,7 +67,9 @@ describe("ViewSwitcher", () => {
     });
 
     router.push.mockClear();
-    rerender(registry(<ViewSwitcher current="board" />));
+    rerender(
+      registry(<ViewSwitcher current="board" projectId={1} place="track" />)
+    );
     pressB();
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list", {
       scroll: false,

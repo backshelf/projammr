@@ -57,6 +57,9 @@ const extendCommands: CommandSpec<GridSurface>[] = DIRECTIONS.map(
   })
 );
 
+/** Whether DOM focus is on a link in the cell rather than on the cell. */
+const onLink = () => document.activeElement?.closest("a[href]") != null;
+
 /** The cell grid's spreadsheet-style keys. */
 export const GRID_COMMANDS = defineCommands(GRID_SCOPE, [
   ...moveCommands,
@@ -80,6 +83,15 @@ export const GRID_COMMANDS = defineCommands(GRID_SCOPE, [
     label: "Edit cell",
     group: "Table",
     keys: ["Enter"],
+    // A title is a link in an editable cell: Enter on the link follows it.
+    when: (ctx) => ctx.surface.enter !== null && !onLink(),
+    run: (ctx) => ctx.surface.enter?.(),
+  },
+  {
+    id: "grid-edit-cell-f2",
+    label: "Edit cell",
+    group: "Table",
+    keys: ["F2"],
     when: (ctx) => ctx.surface.enter !== null,
     run: (ctx) => ctx.surface.enter?.(),
   },

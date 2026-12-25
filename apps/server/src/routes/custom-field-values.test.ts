@@ -571,7 +571,7 @@ describe("custom field values on tracks", () => {
         }),
       });
       expect(byIds.status).toBe(200);
-      expect(await byIds.json()).toEqual({ updated: 2 });
+      expect(await byIds.json()).toMatchObject({ updated: 2 });
       expect((await lastActivity(e))!.changes).toEqual({
         [key(batch)]: { from: null, to: 5 },
       });
@@ -585,7 +585,7 @@ describe("custom field values on tracks", () => {
         }),
       });
       expect(byFilter.status).toBe(200);
-      expect(await byFilter.json()).toEqual({ updated: 2 });
+      expect(await byFilter.json()).toMatchObject({ updated: 2 });
       const page = await trackPage({ q: "List", [key(batch)]: "9..9" });
       expect(page.rows.map((row) => row.title).sort()).toEqual([
         "List A",

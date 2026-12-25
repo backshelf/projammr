@@ -88,7 +88,8 @@ describe("openInDawTarget", () => {
     });
     expect(openInDawTarget(9, null, "alt")).toEqual({
       href: null,
-      tooltip: "Needs dit on the computer that has this set.",
+      tooltip:
+        "Needs dit on the computer that has this set. Press to see how to get it.",
     });
   });
 });

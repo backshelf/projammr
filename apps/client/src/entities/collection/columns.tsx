@@ -1,11 +1,15 @@
 "use client";
 
+import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
+  countColumn,
   idColumn,
+  lastActivityColumn,
   labelsColumn,
   PLAY_COLUMN_SIZE,
   priorityColumn,
+  relativeDateColumn,
   releaseDateColumn,
   TABLE_THUMB_WIDTH,
   textColumn,
@@ -51,19 +55,48 @@ export function collectionColumns(
       title: (row) => row.title,
       href: (row) => collectionHref(row, projectId),
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
+      trailing: (row) => row.archivedAt !== null && <ArchivedFlag />,
     }),
-    priorityColumn(columnHelper),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListCollection) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;
         return <StatusDisplay status={status} variant="chip" />;
       },
     }),
-    labelsColumn(columnHelper, "collection", projectLabels),
+    countColumn(columnHelper, {
+      id: "trackCount",
+      header: "Tracks",
+      size: 104,
+      value: (row) => row.tracks.length,
+    }),
+    columnHelper.accessor((row) => row.finishedTrackCount, {
+      id: "finishedTrackCount",
+      header: "Finished",
+      size: 124,
+      cell: (info) => {
+        const total = info.row.original.tracks.length;
+        if (total === 0) return <span className="text-ink-soft">—</span>;
+        return (
+          <span className="tabular-nums">
+            {info.getValue()} of {total}
+          </span>
+        );
+      },
+    }),
+    lastActivityColumn(columnHelper),
+    relativeDateColumn(columnHelper, {
+      id: "lastSaveAt",
+      header: "Last save",
+      size: 132,
+      value: (row) => row.lastSaveAt,
+    }),
     releaseDateColumn(columnHelper),
+    labelsColumn(columnHelper, "collection", projectLabels),
+    priorityColumn(columnHelper),
     textColumn(columnHelper, {
       id: "upc",
       header: "UPC",

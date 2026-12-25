@@ -14,7 +14,6 @@ mock.module("@/lib/session", () => ({
 }));
 mock.module("@/lib/server-data", () => ({
   cachedShellData: () => never(),
-  cachedProjectCounts: () => never(),
 }));
 mock.module("@/components/music-player/MusicPlayer", () => ({
   MusicPlayer: () => null,
@@ -33,11 +32,20 @@ mock.module("@/components/sidebar/AppSidebarHeader", () => ({
   default: () => null,
 }));
 const renderIds: string[] = [];
-mock.module("@/components/sidebar/AppSidebarGroup", () => ({
-  AppSidebarGroup: ({ renderId }: { renderId: string }) => {
+mock.module("@/components/sidebar/SidebarDataProvider", () => ({
+  SidebarDataProvider: ({
+    renderId,
+    children,
+  }: {
+    renderId: string;
+    children: ReactNode;
+  }) => {
     renderIds.push(renderId);
-    return null;
+    return children;
   },
+}));
+mock.module("@/components/sidebar/AppSidebarGroup", () => ({
+  AppSidebarGroup: () => null,
 }));
 mock.module("@/components/sidebar/SignOutDropdownMenuItem", () => ({
   default: () => null,

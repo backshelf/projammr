@@ -38,11 +38,21 @@ mock.module("next/link", () => ({
 }));
 
 const clientGetCollectionTrackSummaries = mock();
-mock.module("@/lib/client-api", () => ({ clientGetCollectionTrackSummaries }));
+const clientApi = await import("@/lib/client-api");
+mock.module("@/lib/client-api", () => ({
+  ...clientApi,
+  clientGetCollectionTrackSummaries,
+}));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: ({ title }: { title?: string }) => (
+    <button type="button">{`Play ${title}`}</button>
+  ),
+}));
 
 const { SidebarCollectionItem } = await import("./SidebarCollectionItem");
-const { applyMutation } = await import("@/lib/mutation");
-const { collectionTracksChanged } = await import("@/entities/mutations");
+const { applyMutation, defineMutation } = await import("@/lib/mutation");
+const collectionTracksChanged = () =>
+  defineMutation(async () => ({ ok: true }) as const, ["collection-tracks"]);
 
 afterEach(cleanup);
 
@@ -52,6 +62,7 @@ const collection: CollectionSummary = {
   image: null,
   projectId: 7,
   statusId: null,
+  archivedAt: null,
   releaseDate: null,
   updatedAt: "2026-01-01T00:00:00.000Z",
   trackCount: 1,

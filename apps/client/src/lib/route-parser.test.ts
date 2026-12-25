@@ -47,6 +47,7 @@ const ONE_OF_EVERY_KIND: readonly ParsedRoute[] = [
   { kind: "collection", collectionId: 3 },
   { kind: "collection-new" },
   { kind: "collection-all" },
+  { kind: "collection-archived" },
   { kind: "session", sessionId: 7 },
   { kind: "session-new" },
   { kind: "session-all" },

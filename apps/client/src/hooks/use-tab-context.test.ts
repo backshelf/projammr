@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 
 const pathname = { value: "/" };
-const cookieProjectId = { value: null as number | null };
+const shellProjectId = { value: null as number | null };
 
 const paramsFromPath = (
   path: string
@@ -17,8 +17,8 @@ mock.module("next/navigation", () => ({
   useParams: () => paramsFromPath(pathname.value),
 }));
 
-mock.module("@/components/dock/CurrentProjectProvider", () => ({
-  useCurrentProjectId: () => cookieProjectId.value,
+mock.module("@/components/layout/CurrentProjectProvider", () => ({
+  useCurrentProjectId: () => shellProjectId.value,
 }));
 
 const react = await import("react");
@@ -31,18 +31,18 @@ const { useTabContext: tabContext } = await import("./use-tab-context");
 
 const contextAt = (path: string, cookieId: number | null = null) => {
   pathname.value = path;
-  cookieProjectId.value = cookieId;
+  shellProjectId.value = cookieId;
   return tabContext();
 };
 
 describe("useTabContext", () => {
-  it("parses project routes ignoring the cookie, and overrides cookie on /settings/project/:id", () => {
+  it("parses project routes ignoring the shell's project, and takes the shell's in the settings hub", () => {
     expect(contextAt("/project/7/collection/3", 99)).toEqual({
       projectId: 7,
       route: { kind: "collection", collectionId: 3 },
       pathname: "/project/7/collection/3",
     });
-    expect(contextAt("/settings/project/12/labels", 7)).toEqual({
+    expect(contextAt("/settings/project/12/labels", 12)).toEqual({
       projectId: 12,
       route: null,
       pathname: "/settings/project/12/labels",

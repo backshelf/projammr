@@ -10,6 +10,7 @@ import {
 } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
+import { withoutArchived } from "@/lib/archived";
 import { clientGetCollectionTrackSummaries } from "@/lib/client-api";
 import { scoreMultiField } from "@/lib/search-scoring";
 import { Disc } from "@backshelf/icons";
@@ -89,7 +90,7 @@ export function CollectionPicker({
     return isActionError(result)
       ? result
       : {
-          items: result,
+          items: withoutArchived(result),
           linkedIds: linkedKey ? linkedKey.split(",").map(Number) : [],
         };
   }, [projectId, linkedKey]);

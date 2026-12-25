@@ -114,6 +114,7 @@ const FILTER_VALUE_PARSERS: {
       : undefined,
   priority: (raw) => (ID_LIST.test(raw) ? raw : undefined),
   explicit: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
+  hasAudio: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
   inDit: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
   unassigned: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
 };
@@ -124,7 +125,7 @@ const FILTER_VALUE_PARSERS: {
  * through as it is, the server being the judge of its encoding.
  */
 function readFilters(entries: Iterable<[string, string]>): TableFilters {
-  const out: Record<string, string | number> = {};
+  const out: Record<string, FilterValues[FilterParam]> = {};
   for (const [key, raw] of entries) {
     if (raw === "" || !isFilterParam(key)) continue;
     const parse = isCustomFieldKey(key)
@@ -237,6 +238,14 @@ export function withFilters(href: string, filters: TableFilters): string {
   return query ? `${href}?${query}` : href;
 }
 
+/** Whether `view` leaves rows out: it searches, or it sets a column filter. */
+export function narrowsRows(view: TableSearchParams): boolean {
+  return Object.entries(view).some(
+    ([key, value]) =>
+      (key === "q" || isFilterParam(key)) && value !== undefined && value !== ""
+  );
+}
+
 type RawSearchParams = Record<string, string | string[] | undefined>;
 
 /**
@@ -253,11 +262,12 @@ export function parseTableQuery(sp: RawSearchParams): TableSearchParams {
     })
   );
   const archived = one(sp[TABLE_PARAM.archived]);
+  const view = one(sp[TABLE_PARAM.view]);
   return {
     q: one(sp[TABLE_PARAM.search]),
     sort: one(sp[TABLE_PARAM.sort]),
     group: one(sp[TABLE_PARAM.grouping]),
-    view: one(sp[TABLE_PARAM.view]) === "board" ? "board" : undefined,
+    view: view === "board" || view === "list" ? view : undefined,
     archived:
       archived === "include" || archived === "only" ? archived : undefined,
     ...filters,

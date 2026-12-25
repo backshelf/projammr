@@ -1,3 +1,4 @@
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import type { DataTableStateValue } from "@/components/tables/data-table-context";
 import type {
   DataTableProps,
@@ -92,6 +93,7 @@ export const mixing: NonNullable<FieldConfig["statuses"]>[number] = {
   // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
   colourHex: "#336699",
   percentage: 50,
+  rank: 0,
   description: null,
   projectId: null,
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -347,7 +349,7 @@ export function renderGrid(
       </ProjectProvider>
     );
   };
-  const result = render(gridFor());
+  const result = render(gridFor(), { wrapper: MotionProvider });
   const cell = (key: string) => {
     const element = result.container.querySelector<HTMLElement>(
       `[data-cell="${key}"]`
@@ -382,15 +384,12 @@ export function press(target: HTMLElement) {
  * tests with no `afterEach(cleanup)`, so more than one `[role="grid"]` can be
  * in the document at once; the last one in document order is always the one
  * the calling test just rendered, so that's the one that gets the pointer.
- * `role="grid"` is the `<table>` itself, and `Table`'s own wrapper div sits
- * between it and the div `Grid.tsx` attaches `gridHandlers` to, so the pointer
- * has to clear that wrapper too, not just the table's parent.
+ * `role="grid"` holds the head's table and the body's, directly inside the div
+ * `GridTable` attaches `gridHandlers` to.
  */
 export function pressHotkey(combo: string) {
   const grids = document.querySelectorAll('[role="grid"]');
-  const gridRoot = grids[grids.length - 1]?.closest(
-    '[data-slot="table-container"]'
-  )?.parentElement;
+  const gridRoot = grids[grids.length - 1]?.parentElement;
   if (gridRoot) fireEvent.pointerEnter(gridRoot);
   const parts = combo.split("+");
   const key = parts.pop() || "+";

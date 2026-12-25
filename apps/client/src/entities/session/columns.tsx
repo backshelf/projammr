@@ -6,6 +6,7 @@ import { holderOfRepo } from "@/components/session/open-in-daw";
 import {
   countColumn,
   idColumn,
+  lastActivityColumn,
   labelsColumn,
   priorityColumn,
   relativeDateColumn,
@@ -41,6 +42,18 @@ export function sessionHref(
     },
     projectId
   );
+}
+
+/**
+ * Where a session's set lives: the folder its file sits in, or the repo that
+ * holds it. Two sets named alike are usually told apart by this alone.
+ */
+export function sessionFolder(
+  row: Pick<ListSession, "localFilepath" | "repoName">
+): { text: string; title?: string } | null {
+  const folder = row.localFilepath?.split(/[\\/]/).filter(Boolean).at(-2);
+  if (folder) return { text: folder, title: row.localFilepath ?? undefined };
+  return row.repoName ? { text: row.repoName } : null;
 }
 
 /** The "In dit" column's cell and the filter's option text for one value. */
@@ -104,14 +117,9 @@ export function sessionColumns(
             Main
           </StatusChip>
         ) : null,
+      detail: sessionFolder,
     }),
-    textColumn(columnHelper, {
-      id: "daw",
-      header: "DAW",
-      size: 132,
-      value: (row) => row.dawName ?? row.daw,
-    }),
-    priorityColumn(columnHelper),
+    lastActivityColumn(columnHelper),
     columnHelper.accessor((row) => row.track?.title ?? undefined, {
       id: "track",
       header: "Track",
@@ -148,7 +156,6 @@ export function sessionColumns(
           return (
             <OverflowChipList
               items={collections}
-              maxVisible={2}
               getKey={(c) => c.id}
               overflowLabel="collections"
               renderItem={(c) => (
@@ -166,6 +173,12 @@ export function sessionColumns(
         },
       }
     ),
+    textColumn(columnHelper, {
+      id: "daw",
+      header: "DAW",
+      size: 132,
+      value: (row) => row.dawName ?? row.daw,
+    }),
     labelsColumn(columnHelper, "session", projectLabels),
     textColumn(columnHelper, {
       id: "key",
@@ -181,10 +194,12 @@ export function sessionColumns(
       value: (row) => row.tempo,
       display: (row, format) => row.tempo && format.tempo(row.tempo),
     }),
+    priorityColumn(columnHelper),
+    // The set's own tracks, which are not the project track it belongs to.
     textColumn(columnHelper, {
       id: "tracks",
-      header: "Tracks",
-      size: 112,
+      header: "DAW tracks",
+      size: 128,
       value: (row) => row.tracksCount,
     }),
     textColumn(columnHelper, {

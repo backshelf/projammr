@@ -8,17 +8,27 @@ import type { FieldSpec } from "@/components/forms/components/EntityForm";
 
 type FlatFieldSpec<T extends FieldValues> = Exclude<
   FieldSpec<T>,
-  { kind: "pair" } | { kind: "disclosure" }
+  { kind: "pair" } | { kind: "disclosure" } | { kind: "when" }
 >;
 
+/** Every field that counts for `values`: a `when` whose test fails has none. */
 function flatten<T extends FieldValues>(
-  fields: FieldSpec<T>[]
+  fields: FieldSpec<T>[],
+  values: T
 ): FlatFieldSpec<T>[] {
-  return fields.flatMap((field): FlatFieldSpec<T> | FlatFieldSpec<T>[] =>
-    field.kind === "pair" || field.kind === "disclosure"
-      ? flatten(field.fields)
-      : field
-  );
+  return fields.flatMap((field): FlatFieldSpec<T> | FlatFieldSpec<T>[] => {
+    switch (field.kind) {
+      case "pair":
+      case "disclosure":
+        return flatten(field.fields, values);
+      case "when":
+        return field.test(values[field.name])
+          ? flatten([field.field], values)
+          : [];
+      default:
+        return field;
+    }
+  });
 }
 
 /**
@@ -54,7 +64,7 @@ export function fieldKindResolver<
     const parsed: Record<string, unknown> = {};
     const errors: Record<string, unknown> = {};
 
-    for (const spec of flatten(fields)) {
+    for (const spec of flatten(fields, values)) {
       if (spec.kind === "custom") {
         parsed[spec.key] = values[spec.key];
         if (!spec.validate) continue;

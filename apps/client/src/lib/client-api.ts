@@ -20,6 +20,7 @@ import {
 } from "@workspace/api/lib/action-result";
 import {
   ActionError,
+  Activity,
   Asset,
   CollectionPrimaryAudios,
   CollectionTrackSummary,
@@ -77,6 +78,23 @@ export const clientGetTrackAttachments = async (
   });
 
   return toActionResult(res, "Failed to load attachments");
+};
+
+/** The latest changes to one entity and comments on it, newest first. */
+export const clientGetEntityActivity = async (
+  projectId: number,
+  entityType: TableEntityKind,
+  entityId: number,
+  limit: number
+): Promise<Activity[] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/activity", {
+    params: {
+      path: { id: String(projectId) },
+      query: { entityType, entityId, limit },
+    },
+  });
+
+  return toActionResult(res, "Failed to load activity");
 };
 
 /** One file by id, or null once it is gone. */

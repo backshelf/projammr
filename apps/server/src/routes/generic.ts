@@ -2,10 +2,12 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
+import { db } from "../db/index.js";
 import {
   assertLabelsInProject,
   bulkSetEntityLabels,
   bulkSetEntityLabelsSchema,
+  labelIdsForNames,
   setEntityLabels,
   setEntityLabelsSchema,
 } from "../db/queries/labels.js";
@@ -31,6 +33,13 @@ import { assertInProject } from "../db/queries/authorization.js";
 import { isForeignKeyViolation } from "../db/unique-violation.js";
 import { labelSchema } from "../db/schema/labels.js";
 import { entityModules } from "../entities/index.js";
+import {
+  heldValuesOf,
+  labelsUndo,
+  labelsUndoSchema,
+  patchUndo,
+  patchUndoSchema,
+} from "../entities/bulk-undo.js";
 import { entityTag } from "../entities/shared.js";
 import type { EntityModule } from "../entities/types.js";
 import {
@@ -60,9 +69,32 @@ import {
 const logger = log("entities");
 
 const labelsSchema = z.array(labelSchema);
-const updatedCountSchema = z.object({ updated: z.number() });
+const UNDO_DESCRIPTION =
+  "The writes to this same route that put the rows back as they were.";
+const bulkPatchedSchema = z.object({
+  updated: z.number(),
+  undo: patchUndoSchema.describe(UNDO_DESCRIPTION),
+});
+const bulkLabelledSchema = z.object({
+  updated: z.number(),
+  undo: labelsUndoSchema.describe(UNDO_DESCRIPTION),
+});
 const movedCountSchema = moveReportSchema.extend({ moved: z.number() });
 const bulkArchiveSchema = bulkDeleteSchema;
+const bulkDuplicateSchema = bulkDeleteSchema;
+const duplicateSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('The copy\'s title; "<title> (copy)" when absent'),
+});
+/** The most rows one request copies: a slip on select-all stays a small one. */
+const MAX_DUPLICATES = 50;
+const duplicatedSchema = z.object({
+  ids: z.array(z.number().int()).describe("The new rows, in id order"),
+});
 const bulkArchivedSchema = z.object({
   ids: z
     .array(z.number().int())
@@ -97,8 +129,11 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
     describe(
       `Apply one patch to many ${one}s. Select rows by \`ids\`, or by ` +
         "`all: true` plus the same filters the paginated list takes. " +
-        "`projectId` scopes the write.",
-      { schema: updatedCountSchema, description: `${m.label}s updated` },
+        "`projectId` scopes the write. With `expected`, a row that no " +
+        "longer holds every value it names is left alone and not counted, " +
+        "which is how an undo spares what has changed since; it answers no " +
+        "`undo` of its own.",
+      { schema: bulkPatchedSchema, description: `${m.label}s updated` },
       400,
       404
     ),
@@ -108,17 +143,33 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
         projectId: z.coerce.number().int(),
         selection: bulkSelectionSchema,
         patch: list.patchSchema,
+        expected: list.patchSchema.optional(),
       })
     ),
     async (c) => {
-      const { selection, patch } = c.req.valid("json");
+      const { selection, patch, expected } = c.req.valid("json");
       const projectId = gatedProject(c);
       await m.assertWritable(patch, projectId);
-      return respond(
-        c,
-        updatedCountSchema,
-        await list.bulkUpdate(projectId, selection, patch, c.get("user").id)
+      const held =
+        expected === undefined
+          ? undefined
+          : await heldValuesOf(m, projectId, expected);
+      const undo = held
+        ? []
+        : await patchUndo(
+            m,
+            projectId,
+            await list.selectIds(projectId, selection),
+            patch
+          );
+      const { updated } = await list.bulkUpdate(
+        projectId,
+        selection,
+        patch,
+        c.get("user").id,
+        held
       );
+      return respond(c, bulkPatchedSchema, { updated, undo });
     }
   );
 
@@ -225,6 +276,46 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
     );
   }
 
+  if (m.duplicate) {
+    const { duplicate } = m;
+    app.post(
+      "/bulk/duplicate",
+      describe(
+        `Copy many ${one}s, up to ${MAX_DUPLICATES} at a time, as ` +
+          `\`POST ${m.mountPath}/{id}/duplicate\` does one. Select rows by ` +
+          "`ids`, or by `all: true` plus the same filters the paginated " +
+          "list takes.",
+        {
+          status: 201,
+          schema: duplicatedSchema,
+          description: `${m.label}s copied`,
+        },
+        400,
+        404
+      ),
+      validator("json", bulkDuplicateSchema),
+      async (c) => {
+        const projectId = gatedProject(c);
+        const selected = await list.selectIds(
+          projectId,
+          c.req.valid("json").selection
+        );
+        if (selected.length > MAX_DUPLICATES) {
+          throw new HTTPException(400, {
+            message: `Duplicate up to ${MAX_DUPLICATES} ${one}s at a time`,
+          });
+        }
+        const ids = await db.transaction(async (tx) => {
+          const copies: number[] = [];
+          for (const id of selected) copies.push((await duplicate(id, tx)).id);
+          return copies;
+        });
+        for (const id of ids) await logCreate(c, m.kind, projectId, id);
+        return respond(c, duplicatedSchema, { ids }, 201);
+      }
+    );
+  }
+
   if (m.archive) {
     const { archive } = m;
 
@@ -277,7 +368,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
         `Add or remove labels across many ${one}s. Select rows by \`ids\`, ` +
           "or by `all: true` plus the same filters the paginated list " +
           "takes. Every other label a row carries is left alone.",
-        { schema: updatedCountSchema, description: `${m.label}s updated` },
+        { schema: bulkLabelledSchema, description: `${m.label}s updated` },
         400,
         404
       ),
@@ -291,21 +382,28 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
           .extend(bulkSetEntityLabelsSchema.shape)
       ),
       async (c) => {
-        const { selection, add, remove } = c.req.valid("json");
+        const { selection, remove, names, ...body } = c.req.valid("json");
         const projectId = gatedProject(c);
 
-        const overlap = add.filter((id) => remove.includes(id));
+        const overlap = body.add.filter((id) => remove.includes(id));
         if (overlap.length > 0) {
           throw new HTTPException(400, {
             message: "A label cannot be both added and removed",
           });
         }
-        await assertLabelsInProject(projectId, [...add, ...remove]);
+        await assertLabelsInProject(projectId, [...body.add, ...remove]);
 
         const ids = await list.selectIds(projectId, selection);
         if (ids.length === 0) {
-          return respond(c, updatedCountSchema, { updated: 0 });
+          return respond(c, bulkLabelledSchema, { updated: 0, undo: [] });
         }
+        const add = [
+          ...new Set([
+            ...body.add,
+            ...(await labelIdsForNames(projectId, names)),
+          ]),
+        ];
+        const undo = await labelsUndo(target, ids, { add, remove });
 
         const updated = await bulkSetEntityLabels(
           projectId,
@@ -314,7 +412,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
           { add, remove },
           c.get("user").id
         );
-        return respond(c, updatedCountSchema, { updated });
+        return respond(c, bulkLabelledSchema, { updated, undo });
       }
     );
   }
@@ -428,6 +526,35 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
       return c.body(null, 204);
     }
   );
+
+  const { duplicate } = m;
+  if (duplicate) {
+    app.post(
+      "/:id/duplicate",
+      describe(
+        `Copy a ${one} within its project: its own details, labels and ` +
+          "custom fields, but no codes, release date, audio, sessions, " +
+          "attachments or comments. The copy is live even when the original " +
+          "is archived.",
+        {
+          status: 201,
+          schema: m.schemas.row,
+          description: `${m.label} copied`,
+        },
+        400,
+        404
+      ),
+      idParam(),
+      validator("json", duplicateSchema),
+      async (c) => {
+        const { id } = c.req.valid("param");
+        const { title } = c.req.valid("json");
+        const copy = await db.transaction((tx) => duplicate(id, tx, title));
+        await logCreate(c, m.kind, gatedProject(c), copy.id);
+        return respond(c, m.schemas.row, (await m.row(copy.id)) ?? copy, 201);
+      }
+    );
+  }
 
   if (m.labels) {
     const target = m.labels;

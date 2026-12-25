@@ -7,6 +7,7 @@ import {
   useEntityForm,
 } from "@/components/forms/components/EntityForm";
 import { FormPair } from "@/components/forms/components/FormLayout";
+import { normaliseUrl } from "@/lib/links";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { Minus, Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
@@ -63,7 +64,7 @@ function LinksField({ form }: { form: UseFormReturn<ProjectFormDraft> }) {
               control={form.control}
               name={`links.${index}.url`}
               label="URL"
-              placeholder="https://mywebsite.com"
+              placeholder="mywebsite.com"
               inputType="url"
               trailing={
                 <InputGroupButton
@@ -93,26 +94,32 @@ function LinksField({ form }: { form: UseFormReturn<ProjectFormDraft> }) {
   );
 }
 
-function isHttpUrl(raw: string): boolean {
-  if (!z.url().safeParse(raw).success) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
+/** Whether `raw` names a web address, with or without its `https://`. */
+function isWebAddress(raw: string): boolean {
+  // A scheme of its own that is not http(s) must not pass as a host name.
+  if (
+    /^[a-z][a-z\d+.-]*:\/\//i.test(raw.trim()) &&
+    !/^https?:/i.test(raw.trim())
+  )
     return false;
-  }
+  return z.url().safeParse(normaliseUrl(raw)).success;
 }
 
-/** A blank name gets "Name this link"; a URL that is not an `http(s)://` URL
- *  gets "Enter a valid URL, including https://" — react-hook-form ignores
+/** A row nobody filled in, which the form neither checks nor sends. */
+const isBlankLink = (link: ProjectLink) =>
+  link.name.trim() === "" && link.url.trim() === "";
+
+/** A blank name gets "Name this link"; a URL that is not a web address gets
+ *  "Enter a web address, such as example.com" — react-hook-form ignores
  *  field-level `rules` once a resolver is set, so the links validate here. */
 export function validateLinks(value: unknown): Record<string, string> {
   const links = value as ProjectLink[];
   const errors: Record<string, string> = {};
   links.forEach((link, index) => {
+    if (isBlankLink(link)) return;
     if (!link.name.trim()) errors[`links.${index}.name`] = "Name this link";
-    if (!isHttpUrl(link.url)) {
-      errors[`links.${index}.url`] = "Enter a valid URL, including https://";
+    if (!link.url.trim() || !isWebAddress(link.url)) {
+      errors[`links.${index}.url`] = "Enter a web address, such as example.com";
     }
   });
   return errors;
@@ -125,7 +132,7 @@ export const ProjectForm = () => {
       name: "name",
       label: "Name (required)",
       type: "title",
-      placeholder: "Name your project",
+      placeholder: "Artist or band, such as Low Tide",
     },
     {
       name: "description",
@@ -142,12 +149,19 @@ export const ProjectForm = () => {
     },
   ];
 
-  const { form, onSubmit } = useEntityForm({
+  const { form, onSubmit, discardDraft, restored } = useEntityForm({
     fields,
+    draftKey: "project",
     defaultValues: { name: "", description: "", links: [] },
     submit: (data: ProjectFormValues) =>
       createProject({
         ...data,
+        links: data.links
+          .filter((link) => !isBlankLink(link))
+          .map((link) => ({
+            name: link.name.trim(),
+            url: normaliseUrl(link.url),
+          })),
         description: richTextDocument(data.description),
       }),
     created: (project) => `Created project ${project.name}`,
@@ -164,6 +178,8 @@ export const ProjectForm = () => {
       fields={fields}
       submitLabel="Create project"
       busyLabel="Creating…"
+      discardDraft={discardDraft}
+      restored={restored}
     />
   );
 };

@@ -71,6 +71,13 @@ const estimatedItemHeight = (density: number) =>
 const getTheadHeight = (container: HTMLElement) =>
   container.querySelector("thead")?.getBoundingClientRect().height ?? 0;
 
+/** The toolbar and the head, which stay over the top of the page. */
+const getPinnedHeight = (container: HTMLElement) =>
+  getTheadHeight(container) +
+  (Number.parseFloat(
+    getComputedStyle(container).getPropertyValue("--table-toolbar-h")
+  ) || 0);
+
 /** One slot of the flattened list the virtualiser indexes: a group's header,
  *  or a row — top-level or sub-row, the virtualiser does not tell them apart. */
 type GridItem<TData extends RowData> =
@@ -201,6 +208,7 @@ export function GridSections<
       getRowIndex: getGridItemRowIndex,
       containerRef: gridRef,
       getExtraOffset: getTheadHeight,
+      getPinnedHeight,
       estimateSize: () => estimatedItemHeight(density),
       grouped: Boolean(sections),
       loaded,

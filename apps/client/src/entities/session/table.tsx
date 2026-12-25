@@ -7,6 +7,7 @@ import type {
   FilterPreset,
 } from "@/components/tables/generic-table-types";
 import { draftFieldsFrom } from "@/components/tables/new-row";
+import { lastSaveField } from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { sessionFromDraft } from "@/components/tables/session-draft";
@@ -27,6 +28,7 @@ import { dawSuggestions } from "./daw-suggestions";
  *  may name. */
 type SessionPeekFieldId =
   | "daw"
+  | "lastSave"
   | "track"
   | "tempo"
   | "key"
@@ -36,10 +38,10 @@ type SessionPeekFieldId =
   | "dawVersion"
   | "localFilepath";
 
-/** The card's meta line: the DAW and the parent track. A session's counts mean
- *  little without the file open. */
+/** The card's meta line: the parent track, the subtitle already naming the
+ *  DAW. A session's counts mean little without the file open. */
 const SESSION_CARDS: { keyFields: SessionPeekFieldId[] } = {
-  keyFields: ["daw", "track"],
+  keyFields: ["track"],
 };
 
 export const sessionTable = {
@@ -48,8 +50,16 @@ export const sessionTable = {
   href: (row, projectId, scope) =>
     sessionHref(row, projectId, scope?.collectionId),
   pageQuery: pageQueryOf,
+  searchedFields: (row) => [
+    { column: "name", label: "name", text: row.name },
+    { column: "daw", label: "DAW", text: row.dawName ?? row.daw },
+    // Read by the search beside the name it goes by.
+    { label: "DAW", text: row.daw },
+    { label: "file path", text: row.localFilepath },
+  ],
   toPeekRow: (row) => {
     const fields: (PeekField & { id: SessionPeekFieldId })[] = [
+      lastSaveField(row.lastSaveAt),
       { id: "daw", label: "DAW", value: row.dawName ?? row.daw },
       { id: "track", label: "Track", value: row.track?.title ?? null },
       {
@@ -69,7 +79,7 @@ export const sessionTable = {
         ),
       },
       { id: "timeSignature", label: "Time", value: row.timeSignature },
-      { id: "tracksCount", label: "Tracks", value: row.tracksCount },
+      { id: "tracksCount", label: "DAW tracks", value: row.tracksCount },
       { id: "scenesCount", label: "Scenes", value: row.scenesCount },
       { id: "dawVersion", label: "Version", value: row.dawVersion },
       {
@@ -176,11 +186,18 @@ export const sessionTable = {
     );
 
     const initiallyHiddenColumns = useMemo(
-      () =>
-        embedded
-          ? ["id", "createdAt", "track", "collection"]
-          : ["id", "createdAt"],
-      [embedded]
+      () => [
+        "id",
+        "scenes",
+        "inDit",
+        "lastSaveAt",
+        "updatedAt",
+        "createdAt",
+        // One DAW across the whole project says nothing about a row.
+        ...(daws.length === 1 ? ["daw"] : []),
+        ...(embedded ? ["track", "collection"] : []),
+      ],
+      [embedded, daws]
     );
 
     const newRow: NewRowConfig = useMemo(

@@ -1,7 +1,13 @@
 "use client";
 
 import type { RowData } from "@tanstack/react-table";
-import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
+import { Button } from "@workspace/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
+} from "@workspace/ui/components/empty";
 import dynamic from "next/dynamic";
 import type { ComponentType, ReactNode } from "react";
 
@@ -17,42 +23,64 @@ const DynamicGridTable = dynamic(
   { ssr: true }
 );
 
+// Dragging rows pulls in `@dnd-kit/*`, which only a reorderable table uses.
+const DynamicRowReorder = dynamic(
+  () =>
+    import("./RowReorder").then(
+      (m) => m.RowReorder as ComponentType<{ children: ReactNode }>
+    ),
+  { ssr: true }
+);
+
 /**
- * Resolves the lazy `GridTable` chunk ahead of synchronous unit tests so
- * `render()` and `renderToStaticMarkup()` exercise the real dynamic wrapper
+ * Resolves the lazy grid chunks ahead of synchronous unit tests so
+ * `render()` and `renderToStaticMarkup()` exercise the real dynamic wrappers
  * without suspending.
  */
 export function preloadGridTable(): Promise<unknown> {
-  const preload = (
-    DynamicGridTable as unknown as {
-      render?: { preload?: () => Promise<unknown> };
-    }
-  ).render?.preload;
-  return preload ? preload() : Promise.resolve();
+  return Promise.all(
+    [DynamicGridTable, DynamicRowReorder].map((lazy) =>
+      (
+        lazy as unknown as {
+          render?: { preload?: () => Promise<unknown> };
+        }
+      ).render?.preload?.()
+    )
+  );
 }
 
 /**
  * The grid tier of the table: mounts the lazy desktop `GridTable` when the
  * active viewport tier is desktop (or when the table has no card tier),
- * followed by the draft toggle and the shared empty state.
+ * followed by the draft toggle and the shared empty state, which tells a table
+ * with no rows apart from a search or filter that leaves none.
  */
 export function Grid<TData extends RowData, TChild = never>(): ReactNode {
-  const { hasCardTier, showCards, hasRows, emptyText } = useDataTable<
-    TData,
-    TChild
-  >();
+  const {
+    hasCardTier,
+    showCards,
+    hasRows,
+    emptyText,
+    noMatchText,
+    reorder,
+    urlState,
+  } = useDataTable<TData, TChild>();
+  const { globalFilter, columnFilters } = urlState.state;
+  const searching = globalFilter !== "";
+  const filtering = Object.keys(columnFilters).length > 0;
   const mountGrid = !hasCardTier || !showCards;
+  const grid = reorder ? (
+    <DynamicRowReorder>
+      <DynamicGridTable />
+    </DynamicRowReorder>
+  ) : (
+    <DynamicGridTable />
+  );
 
   return (
     <>
       {mountGrid &&
-        (hasCardTier ? (
-          <div className="hidden md:block">
-            <DynamicGridTable />
-          </div>
-        ) : (
-          <DynamicGridTable />
-        ))}
+        (hasCardTier ? <div className="hidden md:block">{grid}</div> : grid)}
 
       <Draft<TData, TChild> />
 
@@ -60,8 +88,25 @@ export function Grid<TData extends RowData, TChild = never>(): ReactNode {
         <div className="sticky left-0 w-full">
           <Empty className="border-0 py-10">
             <EmptyHeader>
-              <EmptyTitle>{emptyText}</EmptyTitle>
+              <EmptyTitle>
+                {searching || filtering ? noMatchText : emptyText}
+              </EmptyTitle>
             </EmptyHeader>
+            {(searching || filtering) && (
+              <EmptyContent>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={urlState.clearFilters}
+                >
+                  {!filtering
+                    ? "Clear search"
+                    : searching
+                      ? "Clear search and filters"
+                      : "Clear filters"}
+                </Button>
+              </EmptyContent>
+            )}
           </Empty>
         </div>
       )}

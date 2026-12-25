@@ -9,10 +9,13 @@ import {
   listNotes,
   getNote,
   noteDetailSchema,
+  noteMatchSchema,
   noteSummarySchema,
   saveNote,
+  searchNotes,
   unlinkNote,
 } from "../db/queries/notes.js";
+import { MAX_SEARCH_QUERY_LENGTH } from "../db/queries/search.js";
 import { blockDocumentSchema } from "../db/schema/base.js";
 import { blockLines } from "../lib/block-text.js";
 import { describer, idParam, respond, validator } from "../lib/http.js";
@@ -23,6 +26,12 @@ const { describe, describeRaw } = describer("Notes");
 const app = new Hono<AuthedEnv>();
 
 const notesSchema = z.array(noteSummarySchema);
+
+const noteMatchesSchema = z.array(noteMatchSchema);
+
+const noteSearchSchema = z.object({
+  q: z.string().trim().max(MAX_SEARCH_QUERY_LENGTH).default(""),
+});
 
 const notePatchSchema = z.object({
   version: z.number().int(),
@@ -46,6 +55,22 @@ app.get(
     { schema: notesSchema, description: "The caller's notes" }
   ),
   async (c) => respond(c, notesSchema, await listNotes(c.get("user").id))
+);
+
+// Registered before `/:id`, which would otherwise read "search" as an id.
+app.get(
+  "/search",
+  describe(
+    "The signed-in user's own notes whose full text answers `q`, each with the line that does",
+    { schema: noteMatchesSchema, description: "Matching notes" },
+    400
+  ),
+  validator("query", noteSearchSchema),
+  async (c) => {
+    const { q } = c.req.valid("query");
+    const matches = q ? await searchNotes(c.get("user").id, q) : [];
+    return respond(c, noteMatchesSchema, matches);
+  }
 );
 
 app.post(

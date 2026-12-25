@@ -21,7 +21,9 @@ export function listCopy(
   module: Pick<EntityModule, "nouns">,
   config: Pick<EntityListConfig<TableEntityKind>, "ledeOpening">,
   projectName: string,
-  count?: number
+  count?: number,
+  /** The list's size before the search and filters `count` is what is left of. */
+  total?: number
 ): ListCopy {
   const { singular, plural } = module.nouns;
   const opening = `${config.ledeOpening} ${projectName}`;
@@ -32,7 +34,9 @@ export function listCopy(
     lede:
       count === undefined
         ? `${opening}.`
-        : `${opening} — ${pluralizeCount(count, singular)}.`,
+        : total === undefined
+          ? `${opening} — ${pluralizeCount(count, singular)}.`
+          : `${opening} — ${count} of ${pluralizeCount(total, singular)}.`,
   };
 }
 
@@ -48,17 +52,21 @@ export type ArchivedListCopy = {
 
 /** The strings of a kind's archived list page, from the kind's nouns. */
 export function archivedListCopy(
-  module: Pick<EntityModule, "nouns">,
+  module: Pick<EntityModule, "nouns" | "kind">,
   count?: number
 ): ArchivedListCopy {
   const { singular, plural } = module.nouns;
+  const hiddenFrom =
+    module.kind === "track"
+      ? "from Tracks and Sessions"
+      : `from ${singular} lists; their tracks are not archived`;
   return {
     title: `Archived ${plural}`,
     crumb: "Archived",
     lede:
       count === undefined
-        ? "Hidden from Tracks and Sessions"
-        : `${pluralizeCount(count, `archived ${singular}`)} · hidden from Tracks and Sessions`,
+        ? `Hidden ${hiddenFrom}`
+        : `${pluralizeCount(count, `archived ${singular}`)} · hidden ${hiddenFrom}`,
     empty: "Nothing archived yet",
   };
 }

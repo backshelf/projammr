@@ -9,7 +9,6 @@ import { getPriorityLevels } from "@/actions/priorities";
 import {
   getCollectionSummaries,
   getProject,
-  getProjectCounts,
   getProjectSamples,
   getProjectToday,
 } from "@/actions/projects";
@@ -97,8 +96,6 @@ export const cachedRelationTypes = cache(getRelationTypes);
 
 export const cachedSavedViews = cache(getSavedViews);
 
-export const cachedProjectCounts = cache(getProjectCounts);
-
 export const cachedProjectToday = cache(getProjectToday);
 
 export const cachedProjectSamples = cache(getProjectSamples);
@@ -143,7 +140,10 @@ export const cachedShellData = cache(async () => {
 
   return {
     user: sessionUser(session),
-    projects,
+    // The switcher leaves archived projects out, save the one being read.
+    projects: projects.filter(
+      (project) => !project.archivedAt || project.id === currentProjectId
+    ),
     currentProject: projects.find((project) => project.id === currentProjectId),
   };
 });

@@ -3,6 +3,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { SampleRows } from "@/components/inventory/SampleRows";
 import { cachedSamplesGraph, cachedSamplesWeb } from "@/lib/inventory-data";
+import { GetDitLink } from "@/components/dit/GetDitLink";
 import { loaded } from "@/lib/loaded";
 import { samplesPageHref, type SamplesShow } from "@/lib/samples-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -61,11 +62,17 @@ export default async function SamplesPage({
   ].join(" · ");
 
   const emptyLine =
-    usage.length === 0
-      ? "No set has reported its samples yet. Track a project folder with dit to fill this."
-      : show === "missing"
-        ? "Nothing missing."
-        : "Every sample is in the Library. Turn Library on to see them.";
+    usage.length === 0 ? (
+      <>
+        No set has reported its samples yet. Track a project folder with dit to
+        fill this. <GetDitLink />, the desktop app that watches your Ableton
+        folders.
+      </>
+    ) : show === "missing" ? (
+      "Nothing missing."
+    ) : (
+      "Every sample is in the Library. Turn Library on to see them."
+    );
 
   return (
     <InventoryPage

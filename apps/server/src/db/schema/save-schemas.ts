@@ -1,13 +1,10 @@
 import { createInsertSchema, createSelectSchema } from "drizzle-orm/zod";
 import { z } from "zod";
 import { baseSchemaIgnores } from "./base.js";
+import { rootNoteWireSchema, scaleWireSchema } from "./musical-key.js";
 import { sampleRefSchema } from "./samples.js";
 import { saves } from "./saves.js";
-import {
-  rootNoteWireSchema,
-  scaleWireSchema,
-  sessionSchema,
-} from "./sessions.js";
+import { sessionSchema } from "./sessions.js";
 
 /**
  * The wire shapes of a save. They read `sessionSchema` while the module

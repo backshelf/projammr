@@ -270,6 +270,62 @@ describe("tracks", () => {
     expect(summaries.find((row) => row.id === trackId)).toMatchObject(halves);
   });
 
+  it("says which tracks already have lyrics in the summary, without the note", async () => {
+    requireProject();
+    const withLyrics = await mkTrack("Has Lyrics");
+    const without = await mkTrack("No Lyrics");
+    const created = await request("owner", "/notes", {
+      method: "POST",
+      body: JSON.stringify({
+        trackId: withLyrics,
+        body: [{ type: "paragraph", content: [{ type: "text", text: "la" }] }],
+      }),
+    });
+    expect(created.status).toBe(201);
+
+    const summaries = (await (
+      await request("viewer", `/projects/${suite.projectId}/tracks/summary`)
+    ).json()) as { id: number; hasLyrics: boolean }[];
+    const lyricsOf = (id: number) =>
+      summaries.find((row) => row.id === id)?.hasLyrics;
+    expect(lyricsOf(withLyrics)).toBe(true);
+    expect(lyricsOf(without)).toBe(false);
+  });
+
+  it("takes a key and tempo typed on the track over its main session's", async () => {
+    requireProject();
+    const trackId = await mkTrack("Typed Key Track");
+    const patch = (body: object) =>
+      request("owner", `/tracks/${trackId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+
+    expect(
+      (await patch({ rootNote: "F#", scale: "Minor", tempo: "92.5" })).status
+    ).toBe(200);
+    await mkSession({
+      trackId,
+      main: true,
+      tempo: "185",
+      rootNote: "A",
+      scale: "Major",
+    });
+    const typed = await (await request("viewer", `/tracks/${trackId}`)).json();
+    expect(typed).toMatchObject({ key: "F# Minor", bpm: "92.5" });
+
+    // Cleared, the track goes by its main session again.
+    await patch({ rootNote: null, scale: null, tempo: null });
+    const cleared = await (
+      await request("viewer", `/tracks/${trackId}`)
+    ).json();
+    expect(cleared).toMatchObject({ key: "A Major", bpm: "185" });
+
+    for (const tempo of ["fast", "0", "-3", "1e2"]) {
+      expect((await patch({ tempo })).status).toBe(400);
+    }
+  });
+
   it("gates track endpoints by role", async () => {
     requireProject();
     const trackId = await mkTrack("Gated Track");
@@ -883,6 +939,41 @@ describe("tracks list archive scope and saves", () => {
     }
   });
 
+  it("lists the most recently worked on first by default, but a collection in track order", async () => {
+    requireProject();
+    const edited = await mkTrack("recentsort edited");
+    const saved = await mkTrack("recentsort saved");
+    const stale = await mkTrack("recentsort stale");
+    const editedAt = (id: number, at: string) =>
+      db
+        .update(tracks)
+        .set({ updatedAt: new Date(at) })
+        .where(eq(tracks.id, id));
+    await editedAt(edited, "2026-04-03T10:00:00.000Z");
+    await editedAt(saved, "2026-04-01T10:00:00.000Z");
+    await editedAt(stale, "2026-04-02T10:00:00.000Z");
+    const session = await mkSession({ trackId: saved });
+    await seedSaves(session.id, [new Date("2026-04-04T10:00:00.000Z")]);
+
+    const byDefault = await page("q=recentsort");
+    expect(byDefault.rows.map((r) => r.id)).toEqual([saved, edited, stale]);
+    expect(byDefault.rows[0]).toMatchObject({
+      lastActivityAt: "2026-04-04T10:00:00.000Z",
+    });
+    const oldest = await page("q=recentsort&sort=lastActivityAt.asc");
+    expect(oldest.rows.map((r) => r.id)).toEqual([stale, edited, saved]);
+
+    const collectionId = await mkCollection("recentsort order");
+    for (const [i, trackId] of [stale, saved, edited].entries()) {
+      await request("owner", `/collections/${collectionId}/tracks`, {
+        method: "POST",
+        body: JSON.stringify({ trackId, trackNumber: i + 1 }),
+      });
+    }
+    const inOrder = await page(`collection=${collectionId}`);
+    expect(inOrder.rows.map((r) => r.id)).toEqual([stale, saved, edited]);
+  });
+
   it("ranks rows inside a many-to-many group by the active sort, both ways", async () => {
     requireProject();
     // The later-created track sorts first by title, so title order and id
@@ -978,7 +1069,7 @@ describe("track create under the project's defaults", () => {
     expect(track.explicit).toBe(false);
   });
 
-  it("skips a default status and labels the project no longer has, falling to the column default", async () => {
+  it("skips a default status and labels the project no longer has, falling to its first status", async () => {
     requireProject();
     const elsewhere = await suite.throwawayProject("Foreign Defaults");
     const foreignLabel = await mkLabel(
@@ -1009,7 +1100,10 @@ describe("track create under the project's defaults", () => {
       () => createTrack({ title: "Skipped Defaults Track" })
     );
 
-    expect(track.statusId).toBe(1);
+    const [first] = (await (
+      await request("owner", `/projects/${suite.projectId}/statuses`)
+    ).json()) as { id: number }[];
+    expect(track.statusId).toBe(first!.id);
     expect(track.labels).toEqual([]);
   });
 });
@@ -1163,5 +1257,121 @@ describe("track facets under the label and artist filters", () => {
       tally(byLabel.rows, (r) => [r.statusId])
     );
     expect(byLabel.facets.relation).toEqual({ any: 1, [remaster.id]: 1 });
+  });
+});
+
+describe("duplicating tracks", () => {
+  const post = (path: string, body: object, who: "editor" | "viewer") =>
+    request(who, path, { method: "POST", body: JSON.stringify(body) });
+
+  it("copies the details, labels and fields, and leaves out codes, dates and archiving", async () => {
+    requireProject();
+    const project = `/projects/${suite.projectId}`;
+    const label = await (
+      await post(`${project}/labels`, { name: "dup-label" }, "editor")
+    ).json();
+    const field = await (
+      await post(
+        `${project}/fields`,
+        { kind: "track", name: "Vocalist", type: "text" },
+        "editor"
+      )
+    ).json();
+    const original = await (
+      await post(
+        "/tracks",
+        {
+          projectId: suite.projectId,
+          title: "Night Bus",
+          artists: ["Ana"],
+          explicit: true,
+          isrc: "GBAYE0601498",
+          releaseDate: "2026-03-01",
+          tempo: "92",
+          rootNote: "F#",
+          scale: "Minor",
+          fields: { [`cf_${field.id}`]: "Bea" },
+        },
+        "editor"
+      )
+    ).json();
+    await request("editor", `/tracks/${original.id}/labels`, {
+      method: "PUT",
+      body: JSON.stringify({ labelIds: [label.id] }),
+    });
+    await post(
+      "/tracks/bulk/archive",
+      { projectId: suite.projectId, selection: { ids: [original.id] } },
+      "editor"
+    );
+    const lyrics = await post(
+      "/notes",
+      { trackId: original.id, body: [] },
+      "editor"
+    );
+    expect(lyrics.status).toBe(201);
+
+    const res = await post(`/tracks/${original.id}/duplicate`, {}, "editor");
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    const copy = await (await request("viewer", `/tracks/${id}`)).json();
+    expect(copy).toMatchObject({
+      title: "Night Bus (copy)",
+      artists: ["Ana"],
+      explicit: true,
+      isrc: null,
+      releaseDate: null,
+      archivedAt: null,
+      statusId: original.statusId,
+      tempo: "92",
+      rootNote: "F#",
+      scale: "Minor",
+      labels: [{ id: label.id }],
+      fields: { [`cf_${field.id}`]: "Bea" },
+    });
+    // The lyrics are the original's own note, so the copy starts without.
+    const summaries = (await (
+      await request("viewer", `/projects/${suite.projectId}/tracks/summary`)
+    ).json()) as { id: number; hasLyrics: boolean }[];
+    const hasLyrics = (trackId: number) =>
+      summaries.find((row) => row.id === trackId)?.hasLyrics;
+    expect(hasLyrics(original.id)).toBe(true);
+    expect(hasLyrics(id)).toBe(false);
+
+    // A second copy, and a copy of the copy, both count on.
+    const again = await post(`/tracks/${id}/duplicate`, {}, "editor");
+    expect((await again.json()).title).toBe("Night Bus (copy 2)");
+    const named = await post(
+      `/tracks/${id}/duplicate`,
+      { title: "Night Bus (live)" },
+      "editor"
+    );
+    expect((await named.json()).title).toBe("Night Bus (live)");
+
+    expect((await post(`/tracks/${id}/duplicate`, {}, "viewer")).status).toBe(
+      403
+    );
+  });
+
+  it("copies a selection of up to fifty, and refuses more whole", async () => {
+    requireProject();
+    const ids: number[] = [];
+    for (let i = 0; i < 51; i++) ids.push(await suite.mkTrack(`Bulk dup ${i}`));
+    const duplicate = (selected: number[]) =>
+      post(
+        "/tracks/bulk/duplicate",
+        { projectId: suite.projectId, selection: { ids: selected } },
+        "editor"
+      );
+
+    const refused = await duplicate(ids);
+    expect(refused.status).toBe(400);
+
+    const res = await duplicate(ids.slice(0, 2));
+    expect(res.status).toBe(201);
+    const copies = ((await res.json()) as { ids: number[] }).ids;
+    expect(copies).toHaveLength(2);
+    const first = await request("viewer", `/tracks/${copies[0]}`);
+    expect((await first.json()).title).toBe("Bulk dup 0 (copy)");
   });
 });

@@ -1,7 +1,8 @@
 import type { TableStateSource } from "./DataTable";
 import type { PageResult } from "./generic-table-types";
 import type { LoadCall, Row, TestDataTableProps } from "./test-support";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { resetScrollRestorationCache } from "@workspace/ui/hooks/use-scroll-restoration";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { useLayoutEffect } from "react";
 import { useDataTableState } from "./data-table-context";
@@ -38,7 +39,11 @@ function locate(search: string) {
   happyDOM.setURL(`http://localhost/project/1/tracks${search}`);
 }
 
-beforeEach(() => toastError.mockClear());
+beforeEach(() => {
+  toastError.mockClear();
+  sessionStorage.clear();
+  resetScrollRestorationCache();
+});
 afterEach(() => happyDOM.setURL(START_URL));
 
 const footer = () => screen.getByText(/^\d+ rows?( in \d+ groups)?$/);
@@ -511,6 +516,7 @@ describe("DataTable loaded window: a view change", () => {
 
     expect(calls.map(({ page }) => page)).toEqual([1]);
     expect(calls[0]?.view.sort).toBeDefined();
+    expect(state().rowsStale).toBe(true);
 
     const sorted = rowsOf(PAGE, 21);
     await settle(calls[0], pageResult(sorted, 9));
@@ -521,6 +527,7 @@ describe("DataTable loaded window: a view change", () => {
       hasMore: true,
       state: "idle",
     });
+    expect(state().rowsStale).toBe(false);
   });
 
   it("does not page an embedded table's mount rows when its new view's refetch fails", async () => {
@@ -532,10 +539,36 @@ describe("DataTable loaded window: a view change", () => {
 
     expect(toastError).toHaveBeenCalledWith("Couldn't refresh the table");
     expect(state().loaded.hasMore).toBe(false);
+    expect(state().rowsStale).toBe(false);
     await (
       await begin(() => state().loadMore())
     ).promise;
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DataTable loaded window: coming back to a list", () => {
+  it("loads as many pages as the history entry had, in one go", async () => {
+    const first = deferredLoad();
+    const left = await renderWindow(urlTable(first.load));
+    const { promise } = await begin(() => left.state().loadMore());
+    await first.settle(
+      first.calls[0],
+      pageResult(rowsOf(PAGE, PAGE + 1), 3 * PAGE)
+    );
+    await promise;
+    expect(left.state().loaded.count).toBe(2 * PAGE);
+    cleanup();
+
+    const again = deferredLoad();
+    const back = await renderWindow(urlTable(again.load));
+    expect(again.calls.map(({ page }) => page)).toEqual([1, 2]);
+    await again.settle(again.calls[0], pageResult(rowsOf(PAGE), 3 * PAGE));
+    await again.settle(
+      again.calls[1],
+      pageResult(rowsOf(PAGE, PAGE + 1), 3 * PAGE)
+    );
+    expect(back.state().loaded.count).toBe(2 * PAGE);
   });
 });
 

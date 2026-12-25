@@ -4,6 +4,9 @@ import { ENTITIES } from "@/entities";
 import {
   ENTITY_API,
   type BulkPatchOf,
+  type BulkLabelChange,
+  type BulkLabelled,
+  type BulkPatched,
   type BulkSelection,
   type NewOf,
   type PatchOf,
@@ -13,6 +16,7 @@ import { linkTracks } from "@/entities/collection/api";
 import {
   createSavedView as createSavedViewCall,
   deleteSavedView as deleteSavedViewCall,
+  type SavedViewPatch,
   updateSavedView as updateSavedViewCall,
 } from "@/entities/project/api";
 import {
@@ -24,6 +28,7 @@ import { addRelation, removeRelation } from "@/entities/track/api";
 import { fieldWriteBody } from "@/fields/custom-field";
 import { browserApi } from "@/lib/browser-api";
 import { defineMutation, type InvalidationKey } from "@/lib/mutation";
+import { isActionError } from "@workspace/api/lib/action-result";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import type {
   ActionError,
@@ -31,6 +36,8 @@ import type {
   SavedViewKind,
   TableEntityKind,
 } from "@workspace/api/api";
+
+const UNDO_CONCURRENCY = 6;
 
 /** A value a table cell or a page control can write to a field. */
 export type PatchFieldValue = string | number | boolean | null | string[];
@@ -125,10 +132,59 @@ export const bulkPatchEntities = <K extends TableEntityKind>(
           projectId: number,
           selection: BulkSelection,
           patch: BulkPatchOf[K]
-        ) => Promise<{ updated: number } | ActionError>
+        ) => Promise<BulkPatched | ActionError>
       )(browserApi, projectId, selection, patch),
     ["route"]
   );
+
+/**
+ * Runs the writes a bulk change answered with, which put its rows back, and
+ * refreshes once for them all. Rows can go back to many different values, so
+ * a few run at a time. A row changed again since keeps its newer value and
+ * counts in `changedSince`.
+ */
+export const undoBulkChange = (
+  kind: TableEntityKind,
+  projectId: number,
+  undo: BulkPatched["undo"] | BulkLabelled["undo"]
+) =>
+  defineMutation(async () => {
+    const api = ENTITY_API[kind] as {
+      bulkPatch: (
+        api: ApiClient,
+        projectId: number,
+        selection: BulkSelection,
+        patch: Record<string, unknown>,
+        expected: Record<string, unknown>
+      ) => Promise<BulkPatched | ActionError>;
+      bulkSetLabels: (typeof ENTITY_API)[typeof kind]["bulkSetLabels"];
+    };
+    const waiting = [...undo];
+    let restored = 0;
+    let changedSince = 0;
+    let failed = false;
+    const work = async () => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const { ids, ...change } = next;
+        const result = await ("patch" in change
+          ? api.bulkPatch(
+              browserApi,
+              projectId,
+              { ids },
+              change.patch,
+              change.expected
+            )
+          : api.bulkSetLabels(browserApi, projectId, { ids }, change));
+        if (isActionError(result)) failed = true;
+        else {
+          restored += result.updated;
+          changedSince += ids.length - result.updated;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: UNDO_CONCURRENCY }, work));
+    return { restored, changedSince, failed };
+  }, ["route"]);
 
 /** Deletes every row in a bulk selection. */
 export const bulkRemoveEntities = (
@@ -146,7 +202,7 @@ export const bulkSetEntityLabels = (
   kind: TableEntityKind,
   projectId: number,
   selection: BulkSelection,
-  labels: { add: number[]; remove: number[] }
+  labels: BulkLabelChange
 ) =>
   defineMutation(
     () =>
@@ -241,21 +297,12 @@ export const deleteSavedView = (projectId: number, viewId: number) =>
 export const updateSavedView = (
   projectId: number,
   viewId: number,
-  patch: { shared: boolean }
+  patch: SavedViewPatch
 ) =>
   defineMutation(
     () => updateSavedViewCall(browserApi, projectId, viewId, patch),
     ["route"]
   );
-
-/**
- * Notifies the collection's client-held track list without calling the API,
- * for a caller whose write was a server action: that already refreshed the
- * route through `written()`, but a server action can't reach a client-held
- * list, so this is the only way left to tell it.
- */
-export const collectionTracksChanged = () =>
-  defineMutation(async () => ({ ok: true }) as const, ["collection-tracks"]);
 
 /** Atomically assigns a session to an existing track or a newly created one. */
 export const assignSession = (sessionId: number, body: AssignSessionBody) =>

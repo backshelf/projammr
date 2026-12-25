@@ -20,6 +20,7 @@ describe("fieldKindResolver", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
       name: "Mixing",
       percentage: 40,
+      rank: 0,
       description: null,
       // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
       colourHex: "#336699",

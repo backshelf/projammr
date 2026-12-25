@@ -24,13 +24,14 @@ const NONE = "none";
  * nothing.
  */
 export const ProjectStatusControl: CustomSettingControl = ({
+  definition,
   value,
   onChange,
   disabled,
   id,
 }) => {
   const { projectId } = useHub();
-  const selected = typeof value === "number" ? value : null;
+  const stored = typeof value === "number" ? value : null;
   const [loaded, setLoaded] = useState<{
     projectId: number;
     statuses: Status[] | null;
@@ -56,6 +57,15 @@ export const ProjectStatusControl: CustomSettingControl = ({
   const current = loaded?.projectId === projectId ? loaded : null;
   const statuses = current?.statuses ?? null;
   const loadError = current?.error ?? null;
+
+  // The setting's own default names no status of this project. The server
+  // reads it as the first in the list, so that is the one shown.
+  const selected =
+    stored !== null &&
+    stored === definition.default &&
+    !statuses?.some((status) => status.id === stored)
+      ? (statuses?.[0]?.id ?? stored)
+      : stored;
 
   const stale =
     selected !== null &&

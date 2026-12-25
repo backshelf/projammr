@@ -345,7 +345,9 @@ describe("the Move part for a selection", () => {
       children: <probe.Probe />,
     });
     selectRows(0, 1);
-    fireEvent.click(screen.getAllByRole("button", { name: "Open row" })[0]!);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Open row in side panel" })[0]!
+    );
     expect(probe.state().peekId).toBe(DATA[0]!.id);
 
     openRowMenu(0);

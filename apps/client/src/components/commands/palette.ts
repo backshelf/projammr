@@ -3,7 +3,8 @@ import {
   defineScope,
   GLOBAL,
 } from "@/components/commands/define";
-import { Keyboard as KeyboardIcon } from "@backshelf/icons";
+import { ExternalLink, Keyboard as KeyboardIcon } from "@backshelf/icons";
+import { DOCS } from "@workspace/ui/lib/site";
 
 /**
  * Pushed modal, above the dialog's scope, while the command palette is open,
@@ -52,6 +53,15 @@ export const PALETTE_COMMANDS = [
       when: (ctx) => !ctx.coarsePointer,
       run: (ctx) => ctx.setShortcutsOpen((open) => !open),
       palette: { icon: KeyboardIcon },
+    },
+    {
+      id: "help-and-docs",
+      label: "Help and docs",
+      group: "Help",
+      run: () => {
+        window.open(DOCS.guide, "_blank", "noopener,noreferrer");
+      },
+      palette: { icon: ExternalLink, keywords: "guide documentation manual" },
     },
   ]),
   ...defineCommands(SHORTCUTS_SCOPE, [

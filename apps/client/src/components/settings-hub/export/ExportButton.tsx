@@ -1,7 +1,7 @@
 "use client";
 
 import { toastActionResult } from "@/lib/action-toast";
-import { downloadBlob } from "@/lib/download";
+import { datedFileName, downloadBlob } from "@/lib/download";
 import { Download } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -10,12 +10,6 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { useState } from "react";
 import { exportSettings } from "../api";
 import { useHub } from "../hub-rows";
-
-const twoDigits = (n: number) => String(n).padStart(2, "0");
-
-/** The name an export downloads under: the day it was made, in the reader's own calendar. */
-const exportFileName = (date: Date) =>
-  `projammr-settings-${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}.json`;
 
 /**
  * Downloads the user's own settings as a file an import takes back: the
@@ -40,7 +34,7 @@ export function ExportButton() {
         new Blob([`${JSON.stringify(file, null, 2)}\n`], {
           type: "application/json",
         }),
-        exportFileName(new Date())
+        datedFileName("projammr-settings", "json", new Date())
       );
       toastActionResult({
         ok: true,

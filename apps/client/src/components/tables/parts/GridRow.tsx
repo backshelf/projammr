@@ -18,8 +18,11 @@ import {
   type RowMenuRequest,
 } from "@/components/tables/RowActions";
 import { useRowActions } from "@/components/tables/use-row-actions";
+import type { EditableCellConfig } from "../generic-table-types";
 import { useCellGridConfig } from "./cell-grid-context";
 import type { RowData } from "@tanstack/react-table";
+import { PanelRightOpen } from "@backshelf/icons";
+import { Button } from "@workspace/ui/components/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -32,6 +35,9 @@ import {
 } from "@workspace/ui/components/table";
 import { cn } from "@workspace/ui/lib/utils";
 import { memo, type ReactNode } from "react";
+
+/** A title takes any text but none. */
+const TITLE_EDITOR: EditableCellConfig = { type: "text", required: true };
 
 /**
  * What marks a cell as editable, on a fine pointer hover: a 1px inset hairline
@@ -112,6 +118,13 @@ type GridRowProps<TData extends RowData> = {
 };
 
 /**
+ * Fades the grid's right edge out while more columns lie past it. It hangs off
+ * the pinned actions cell, so a row's actions cover it when they show.
+ */
+export const MORE_COLUMNS_FADE =
+  "before:pointer-events-none before:absolute before:inset-y-0 before:right-0 before:w-10 before:bg-linear-to-l before:from-paper before:to-transparent before:opacity-0 before:motion-reveal group-data-more-columns/grid:before:opacity-100";
+
+/**
  * One row of the grid: its cells, the pinned actions cell, click-to-peek and
  * the context menu. It reads only the root's config half; what changes per
  * row as the table is used arrives as props.
@@ -142,6 +155,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
     pinnedColumnId,
     subRows,
     editableCells,
+    titleEditColumnId,
     firstNavigableColumnId,
     leadingColumnCount,
     setMenuRequest,
@@ -191,6 +205,24 @@ function GridRowBody<TData extends RowData, TChild = never>({
             isEditing ? editSeed : undefined
           )
         : cellGrid.renderOwnControl(kind, value, editable, target);
+    }
+
+    if (cell.column.id === titleEditColumnId && rowId != null) {
+      if (editingColumnId === cell.column.id) {
+        return cellGrid.renderEditableCell(
+          (cell.getValue() ?? null) as FieldValue,
+          null,
+          TITLE_EDITOR,
+          {
+            field: cell.column.id,
+            columnId: cell.column.id,
+            rowId,
+            rowKey: row.id,
+          },
+          true,
+          undefined
+        );
+      }
     }
 
     return <table.FlexRender cell={cell} />;
@@ -298,6 +330,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
               "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
               EDITABLE_CELL,
               isLeadingColumn && "px-0 text-center [&>*]:mx-auto",
+              cell.column.id === peek?.titleField && "relative",
               cell.column.id === pinnedColumnId && PINNED_CELL
             )}
             data-slot={cell.column.id === pinnedColumnId ? "pinned" : undefined}
@@ -307,6 +340,27 @@ function GridRowBody<TData extends RowData, TChild = never>({
                 {(appCell) => renderCellContent(appCell, rowId)}
               </table.AppCell>
             </div>
+            {peekable &&
+              !isEditingCell &&
+              cell.column.id === peek?.titleField && (
+                // Most of a row is cells that take the click for editing, so the
+                // panel gets a button where the pointer already is.
+                <Button
+                  type="button"
+                  data-title-control
+                  variant="outline"
+                  size="icon-sm"
+                  title="Open in side panel"
+                  aria-label={`Open ${entityLabel} in side panel`}
+                  className="absolute top-1/2 right-1 hidden -translate-y-1/2 bg-paper fine:inline-flex fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-visible:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setPeekId(rowId ?? null);
+                  }}
+                >
+                  <PanelRightOpen />
+                </Button>
+              )}
           </TableCell>
         );
       })}
@@ -319,7 +373,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
         <TableCell
           role="gridcell"
           aria-colindex={row.getVisibleCells().length + 1}
-          className="sticky right-0 z-3 w-0 p-0 fine:pointer-events-none fine:opacity-0 fine:motion-reveal fine:group-hover/row:pointer-events-auto fine:group-hover/row:opacity-100 fine:focus-within:pointer-events-auto fine:focus-within:opacity-100 fine:has-aria-expanded:pointer-events-auto fine:has-aria-expanded:opacity-100"
+          className={cn("sticky right-0 z-3 w-0 p-0", MORE_COLUMNS_FADE)}
           style={{ width: 0, padding: 0 }}
         >
           {actions && (
@@ -329,6 +383,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
               data-slot="row-actions-plate"
               className={cn(
                 "pointer-events-none absolute top-0 right-0 flex h-full items-center gap-0.5 border-l border-rule/70 bg-(--row-plate-bg) pr-2 pl-2 [&_a]:pointer-events-auto [&_button]:pointer-events-auto",
+                "fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-within:opacity-100 fine:has-aria-expanded:opacity-100",
                 isPeeked
                   ? "[--row-plate-bg:color-mix(in_oklab,var(--ink)_6%,var(--paper))]"
                   : "[--row-plate-bg:var(--paper)] group-hover/row:[--row-plate-bg:color-mix(in_oklab,var(--ink)_4%,var(--paper))]",
@@ -355,7 +410,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
     <ContextMenu>
       <ContextMenuTrigger asChild>{tableRow}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-44">
-        <RowContextMenuItems config={actions} target={actions.target} />
+        <RowContextMenuItems config={actions} target={actions.target} keys />
       </ContextMenuContent>
     </ContextMenu>
   );

@@ -16,6 +16,7 @@ import {
 } from "./schema/collections.js";
 import { editCommentSchema, newCommentSchema } from "./schema/comments.js";
 import * as enums from "./schema/enums.js";
+import { normaliseRootNote, normaliseScale } from "./schema/musical-key.js";
 import {
   editProjectSchema,
   members,
@@ -25,8 +26,6 @@ import {
   dawCapabilitiesSchema,
   editSessionSchema,
   newSessionSchema,
-  normaliseRootNote,
-  normaliseScale,
   sessionStructureSchema,
 } from "./schema/sessions.js";
 import { sharelinkSnapshotTrackAudios } from "./schema/sharelinks.js";

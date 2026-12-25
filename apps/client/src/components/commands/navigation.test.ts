@@ -33,6 +33,10 @@ describe("NAVIGATION_COMMANDS", () => {
       ["new-track", "/project/7/track/new"],
       ["new-collection", "/project/7/collection/new"],
       ["new-session", "/project/7/session/new"],
+      ["go-to-project-settings", "/settings/project/7"],
+      ["go-to-members", "/settings/project/7/members"],
+      ["go-to-statuses", "/settings/project/7/statuses"],
+      ["go-to-labels", "/settings/project/7/labels"],
     ] as const;
 
     for (const [id, href] of projectRoutes) {
@@ -65,11 +69,15 @@ describe("NAVIGATION_COMMANDS", () => {
     expect(command("go-to-repositories").when!(viewer)).toBe(true);
   });
 
-  it("keeps settings, notebook, and new-note available outside a project", () => {
+  it("keeps the places that need no project available outside a project", () => {
     const globalRoutes = [
       ["go-to-settings", "/settings/personal"],
       ["go-to-notebook", "/notes"],
       ["new-note", "/notes/new"],
+      ["new-project", "/project/new"],
+      ["go-to-projects", "/projects"],
+      ["go-to-connect-dit", "/settings/devices"],
+      ["go-to-profile", "/profile"],
     ] as const;
 
     for (const [id, href] of globalRoutes) {

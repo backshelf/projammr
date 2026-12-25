@@ -15,6 +15,7 @@ import { branches, commits, repoMachines, repos } from "../schema/repos.js";
 import { saves } from "../schema/saves.js";
 import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
+import { statuses } from "../schema/statuses.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import { notesMasterKeys } from "../../lib/env.js";
 import { newEnvelope, scopeFor, sealJson } from "../../lib/notes-crypto.js";
@@ -104,9 +105,11 @@ beforeAll(async () => {
   otherProjectId = otherProject!.id;
   const otherPriorityId = await seedScale(otherProjectId);
 
-  const blockNoteNotes = (text: string) => [
-    { type: "paragraph", content: [{ type: "text", text, styles: {} }] },
-  ];
+  const blockNoteNotes = (...lines: string[]) =>
+    lines.map((text) => ({
+      type: "paragraph",
+      content: [{ type: "text", text, styles: {} }],
+    }));
 
   await db.insert(tracks).values([
     { title: "Low Tide", artists: [], projectId, priorityId },
@@ -174,9 +177,17 @@ beforeAll(async () => {
     wrappedKey: envelope.wrappedKey,
     summary: sealJson(dataKey, {
       title: "Lantern Verse",
-      preview: "underneath the neon pier we count the satellites",
+      preview: "hold the light",
     }),
-    body: sealJson(dataKey, []),
+    // Past the title and the preview: a search reads the whole text.
+    body: sealJson(
+      dataKey,
+      blockNoteNotes(
+        "Lantern Verse",
+        "hold the light",
+        "underneath the neon pier we count the satellites"
+      )
+    ),
   });
 
   await db.insert(collections).values([
@@ -651,6 +662,117 @@ describe("searchProject", () => {
     const lyricHit = byLyrics.find((r) => r.id === lyricsTrackId);
     expect(lyricHit?.matchedField).toBe("lyrics");
     expect(lyricHit?.snippet).toContain("satellites");
+  });
+
+  it("guesses at spelling only when nothing holds the words, and never in a comment", async () => {
+    const titles = async (query: string) =>
+      (await searchProject(projectId, query, ALL_SEARCH_TYPES, 50)).map(
+        (hit) => hit.title
+      );
+
+    // "Velvet Horizons" resembles nothing exactly, so the near title is offered.
+    expect(await titles("velvt horizn")).toContain("Velvet Horizon");
+    // The words are there, so only rows that hold them are.
+    expect(await titles("velvet horizon")).toEqual(["Velvet Horizon"]);
+
+    const [comment] = await db
+      .insert(comments)
+      .values({
+        userId: authorUserId,
+        content: "Can we get a radio edit",
+        projectId,
+        targetType: "track",
+        targetId: commentTrackId,
+      })
+      .returning({ id: comments.id });
+    try {
+      const near = await searchProject(projectId, "can wee", ["comment"], 50);
+      expect(near).toEqual([]);
+      const held = await searchProject(projectId, "radio", ["comment"], 50);
+      expect(held.map((hit) => hit.id)).toEqual([comment!.id]);
+    } finally {
+      await db.delete(comments).where(eq(comments.id, comment!.id));
+    }
+  });
+
+  it("matches a track by the status, tempo and key its row prints", async () => {
+    const [mastering] = await db
+      .insert(statuses)
+      .values({ projectId, name: "Mastering", colourHex: "#aabbcc" })
+      .returning({ id: statuses.id });
+    const [before] = await db
+      .select({ statusId: tracks.statusId })
+      .from(tracks)
+      .where(eq(tracks.id, artistTrackId));
+    await db
+      .update(tracks)
+      .set({ statusId: mastering!.id })
+      .where(eq(tracks.id, artistTrackId));
+
+    try {
+      const find = (query: string) =>
+        searchProject(projectId, query, ["track"], 20);
+      const byStatus = await find("mastering");
+      expect(
+        byStatus.find((hit) => hit.id === artistTrackId)?.status?.name
+      ).toBe("Mastering");
+      for (const query of ["124", "124 bpm", "f# min", "F# Minor"]) {
+        expect((await find(query)).map((hit) => hit.id)).toContain(
+          artistTrackId
+        );
+      }
+      for (const query of ["125 bpm", "a minor"]) {
+        expect((await find(query)).map((hit) => hit.id)).not.toContain(
+          artistTrackId
+        );
+      }
+    } finally {
+      await db
+        .update(tracks)
+        .set({ statusId: before!.statusId })
+        .where(eq(tracks.id, artistTrackId));
+      await db.delete(statuses).where(eq(statuses.id, mastering!.id));
+    }
+  });
+
+  it("matches the tempo and key a track was given over its set's", async () => {
+    const find = async (query: string) =>
+      (await searchProject(projectId, query, ["track"], 20)).map(
+        (hit) => hit.id
+      );
+    await db
+      .update(tracks)
+      .set({ tempo: "97", rootNote: "A", scale: "Minor" })
+      .where(eq(tracks.id, artistTrackId));
+
+    try {
+      expect(await find("97 bpm")).toContain(artistTrackId);
+      expect(await find("a minor")).toContain(artistTrackId);
+      expect(await find("124 bpm")).not.toContain(artistTrackId);
+      expect(await find("f# minor")).not.toContain(artistTrackId);
+    } finally {
+      await db
+        .update(tracks)
+        .set({ tempo: null, rootNote: null, scale: null })
+        .where(eq(tracks.id, artistTrackId));
+    }
+  });
+
+  it("matches a sharp key detected in the audio, which is spelt with ♯", async () => {
+    await db
+      .update(trackAudios)
+      .set({ musicalKey: "F♯ minor" })
+      .where(eq(trackAudios.id, commentTrackAudioId));
+
+    try {
+      const hits = await searchProject(projectId, "f# minor", ["track"], 20);
+      expect(hits.map((hit) => hit.id)).toContain(commentAudioParentTrackId);
+    } finally {
+      await db
+        .update(trackAudios)
+        .set({ musicalKey: null })
+        .where(eq(trackAudios.id, commentTrackAudioId));
+    }
   });
 
   it("searches studio repos, commits, plugins (name + manufacturer), and samples (with missing flag)", async () => {
@@ -1131,7 +1253,9 @@ describe("bounded parallel searchProject and linked lyrics optimization", () => 
           keyVersion: envelope.keyVersion,
           wrappedKey: envelope.wrappedKey,
           summary: sealJson(dataKey, { title: "Verse", preview }),
-          body: sealJson(dataKey, []),
+          body: sealJson(dataKey, [
+            { type: "paragraph", content: [{ type: "text", text: preview }] },
+          ]),
         };
       };
 

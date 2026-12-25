@@ -98,6 +98,8 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   onBulkPatch: DataTableProps<TData, TChild>["onBulkPatch"];
   /** Undefined unless the table can edit. */
   onBulkAddToCollection: DataTableProps<TData, TChild>["onBulkAddToCollection"];
+  wholeList: DataTableProps<TData, TChild>["wholeList"];
+  onBulkNewCollection: DataTableProps<TData, TChild>["onBulkNewCollection"];
   /** Undefined unless the table can edit. */
   onBulkSetLabels: DataTableProps<TData, TChild>["onBulkSetLabels"];
   /** Undefined unless the table can edit. */
@@ -129,6 +131,8 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   pinnedColumnId: DataTableProps<TData, TChild>["pinnedColumnId"];
   /** Undefined unless the table can edit. */
   editableCells: DataTableProps<TData, TChild>["editableCells"];
+  /** The title column, when its cells take an edit; unset for a viewer. */
+  titleEditColumnId: string | undefined;
   /** The first column the cell grid can navigate to; it holds the tab stop until a cell has focus. */
   firstNavigableColumnId: string | undefined;
   /** How many columns the table puts before the caller's own (disclosure, selection). */
@@ -139,6 +143,7 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   groupByOptions: DataTableProps<TData, TChild>["groupByOptions"];
   savedViews: DataTableProps<TData, TChild>["savedViews"];
   activeGroupKey: string | null;
+  defaultSort: DataTableProps<TData, TChild>["defaultSort"];
   /** Undefined unless the table can edit. */
   newRow: DataTableProps<TData, TChild>["newRow"];
   setSelectMode: Dispatch<SetStateAction<boolean>>;
@@ -154,8 +159,10 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   gridHandlers: ReturnType<typeof useRowCursor>["gridHandlers"];
   /** Whether the current page has any rows. */
   hasRows: boolean;
-  /** What the empty state says. */
+  /** What the empty state says when the table holds no rows. */
   emptyText: string;
+  /** What it says when the search or the filters leave none. */
+  noMatchText: string;
   /** Undefined when the table cannot move rows, which includes a viewer. */
   moveToProject: DataTableProps<TData, TChild>["moveToProject"];
   setMoveTarget: (target: MoveTarget<TData> | null) => void;
@@ -212,6 +219,8 @@ export type DataTableStateValue<TData extends RowData> = {
   menuRequest: RowMenuRequest | null;
   /** How far the loaded rows reach and whether their next page is on its way. */
   loaded: LoadedStatus;
+  /** Whether the rows shown are still the last search, sort or filter's. */
+  rowsStale: boolean;
   /**
    * Appends the next page; a call while one loads shares its promise. Settles
    * once the page has committed, or at once when there is nothing to load.

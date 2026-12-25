@@ -7,7 +7,9 @@ import {
   type EntityTableProps,
   type EntityTableRootProps,
 } from "@/components/tables/entity-table-props";
+import { useRememberedLayout } from "@/components/tables/use-remembered-layout";
 import { useSavedViews } from "@/components/tables/use-saved-views";
+import { useTableLocalState } from "@/components/tables/use-table-local-state";
 import { entityModule } from "@/entities";
 import {
   type EntityTableChild,
@@ -20,6 +22,7 @@ import { useProjectRole } from "@/hooks/use-project-role";
 import { useShallowStable } from "@/hooks/use-shallow-stable";
 import { BUILT_IN_VIEW_QUERY } from "@/lib/default-view";
 import { useSetting } from "@/lib/settings/provider";
+import { EMBEDDED_PLACE } from "@/lib/table-layout";
 import type { TableEntityKind } from "@workspace/api/api";
 import { useMemo } from "react";
 
@@ -54,6 +57,7 @@ export function EntityTable<K extends TableEntityKind>({
   savedViews: initialSavedViews,
   me,
   embedded,
+  layout,
   scope,
 }: EntityTableProps<K>) {
   const definition = entityTable(kind);
@@ -165,9 +169,14 @@ export function EntityTable<K extends TableEntityKind>({
   );
 
   return embedded ? (
-    <EmbeddedEntityTable<K> {...tableProps} />
+    <EmbeddedEntityTable<K>
+      {...tableProps}
+      kind={kind}
+      projectId={projectId}
+      layout={layout}
+    />
   ) : (
-    <PageEntityTable<K> {...tableProps} />
+    <PageEntityTable<K> {...tableProps} kind={kind} projectId={projectId} />
   );
 }
 
@@ -176,10 +185,15 @@ export function EntityTable<K extends TableEntityKind>({
  * claims the hotkey scope from mount. The URL source navigates when the server
  * pages the rows.
  */
-function PageEntityTable<K extends TableEntityKind>(
-  props: EntityTableRootProps<K>
-) {
-  const urlState = usePageTableState(props.serverPage, BUILT_IN_VIEW_QUERY);
+function PageEntityTable<K extends TableEntityKind>({
+  kind,
+  projectId,
+  ...props
+}: EntityTableRootProps<K> & { kind: K; projectId: number }) {
+  const urlState = useRememberedLayout(
+    usePageTableState(props.serverPage, BUILT_IN_VIEW_QUERY),
+    { kind, projectId, place: kind }
+  );
 
   return (
     <DataTable<EntityTableRow[K], EntityTableChild[K]>
@@ -187,7 +201,10 @@ function PageEntityTable<K extends TableEntityKind>(
       urlState={urlState}
       hotkeys="page"
     >
-      <EntityTableLayout<K> />
+      <EntityTableLayout<K>
+        entityLabel={props.entityLabel}
+        serverPage={props.serverPage}
+      />
     </DataTable>
   );
 }
@@ -197,22 +214,48 @@ function PageEntityTable<K extends TableEntityKind>(
  * the URL belongs to the page, and the hotkey scope follows the pointer or
  * focus.
  */
-function EmbeddedEntityTable<K extends TableEntityKind>(
-  props: EntityTableRootProps<K>
-) {
+function EmbeddedEntityTable<K extends TableEntityKind>({
+  kind,
+  projectId,
+  layout,
+  ...props
+}: EntityTableRootProps<K> & {
+  kind: K;
+  projectId: number;
+  layout?: string;
+}) {
+  const localState = useRememberedLayout(useTableLocalState(layout), {
+    kind,
+    projectId,
+    place: EMBEDDED_PLACE[kind],
+  });
+
   return (
-    <DataTable<EntityTableRow[K], EntityTableChild[K]> {...props}>
-      <EntityTableLayout<K> />
+    <DataTable<EntityTableRow[K], EntityTableChild[K]>
+      {...props}
+      localState={localState}
+    >
+      <EntityTableLayout<K>
+        entityLabel={props.entityLabel}
+        serverPage={props.serverPage}
+      />
     </DataTable>
   );
 }
 
 /** The parts every entity table renders, in the order they render. */
-function EntityTableLayout<K extends TableEntityKind>() {
+function EntityTableLayout<K extends TableEntityKind>({
+  entityLabel,
+  serverPage,
+}: Pick<EntityTableRootProps<K>, "entityLabel" | "serverPage">) {
   return (
     <>
       <DataTable.Toolbar<EntityTableRow[K], EntityTableChild[K]>>
         <DataTable.SavedViews<EntityTableRow[K], EntityTableChild[K]> />
+        <DataTable.ExportCsv<EntityTableRow[K], EntityTableChild[K]>
+          name={`${entityLabel}s`}
+          load={serverPage?.load}
+        />
       </DataTable.Toolbar>
 
       <DataTable.Cards<EntityTableRow[K], EntityTableChild[K]> />

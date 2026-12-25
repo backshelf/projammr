@@ -3,6 +3,7 @@ import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { cachedBrand } from "@/lib/brand";
 import { landingHref } from "@/lib/landing";
 import { redirectIfUnauthorized } from "@/lib/loaded";
+import { withoutArchived } from "@/lib/archived";
 import { cachedMyProjects } from "@/lib/server-data";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
@@ -49,7 +50,9 @@ export default async function Page() {
   if (isActionError(projectsResult)) {
     redirectIfUnauthorized(projectsResult);
   }
-  const projects = isActionError(projectsResult) ? [] : projectsResult;
+  const projects = isActionError(projectsResult)
+    ? []
+    : withoutArchived(projectsResult);
 
   redirect(
     landingHref({

@@ -58,11 +58,10 @@ export function TrackStudioRailBlock({
     mainSession.dawVersion ?? mainSession.dawName ?? mainSession.daw;
   const stats = [
     `${studio.sessionCount} ${studio.sessionCount === 1 ? "set" : "sets"}`,
-    studio.commitCount > 0
-      ? `${studio.commitCount} ${studio.commitCount === 1 ? "commit" : "commits"}`
-      : studio.saveCount > 0
-        ? `${studio.saveCount} ${studio.saveCount === 1 ? "save" : "saves"}`
-        : null,
+    // Saves, as every list counts them; commits are the history tab's.
+    studio.saveCount > 0
+      ? `${studio.saveCount} ${studio.saveCount === 1 ? "save" : "saves"}`
+      : null,
     studio.lastSaveAt ? `saved ${format.relative(studio.lastSaveAt)}` : null,
   ]
     .filter(Boolean)

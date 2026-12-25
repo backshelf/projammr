@@ -1,18 +1,31 @@
 import { defineCommands, GLOBAL } from "@/components/commands/define";
 import type { ActionContext } from "@/components/commands/types";
 import type { ParsedRoute } from "@/lib/route-parser";
-import { SETTINGS_HREF } from "@/lib/settings/href";
-import { hrefFromParsedRoute, NEW_NOTE_HREF, NOTES_HREF } from "@/lib/utils";
+import { SETTINGS_HREF, settingsHref } from "@/lib/settings/href";
+import {
+  hrefFromParsedRoute,
+  NEW_NOTE_HREF,
+  NEW_PROJECT_HREF,
+  NOTES_HREF,
+  PROJECTS_HREF,
+} from "@/lib/utils";
 import {
   Archive,
   Disc,
   FileMusic,
   FileText,
+  CircleDot,
+  FolderPlus,
   GitBranch,
+  Laptop,
+  LayoutGrid,
   Music,
   Notebook as NotebookIcon,
   Plug,
   Settings as SettingsIcon,
+  Tag,
+  UserCircle,
+  Users,
   Waveform,
 } from "@backshelf/icons";
 
@@ -22,6 +35,16 @@ function goTo(route: ParsedRoute) {
   return (ctx: ActionContext) => {
     if (ctx.projectId === null) return;
     ctx.router.push(hrefFromParsedRoute(route, ctx.projectId));
+  };
+}
+
+/** Opens one of the project's settings pages, or its first when none is named. */
+function goToProjectSettings(group?: string) {
+  return (ctx: ActionContext) => {
+    if (ctx.projectId === null) return;
+    ctx.router.push(
+      settingsHref({ section: "project", projectId: ctx.projectId, group })
+    );
   };
 }
 
@@ -48,6 +71,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g c"],
     when: inProject,
     run: goTo({ kind: "collection-all" }),
+    palette: { icon: FileMusic },
   },
   {
     id: "go-to-tracks",
@@ -56,6 +80,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g t"],
     when: inProject,
     run: goTo({ kind: "track-all" }),
+    palette: { icon: Music },
   },
   {
     id: "go-to-sessions",
@@ -64,6 +89,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g s"],
     when: inProject,
     run: goTo({ kind: "session-all" }),
+    palette: { icon: Disc },
   },
   {
     id: "go-to-archived-tracks",
@@ -72,6 +98,14 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g a"],
     when: inProject,
     run: goTo({ kind: "track-archived" }),
+    palette: { icon: Archive },
+  },
+  {
+    id: "go-to-archived-collections",
+    label: "Archived collections",
+    group: "Go to",
+    when: inProject,
+    run: goTo({ kind: "collection-archived" }),
     palette: { icon: Archive },
   },
   {
@@ -118,6 +152,62 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: NotebookIcon },
   },
   {
+    id: "go-to-projects",
+    label: "All projects",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(PROJECTS_HREF),
+    palette: { icon: LayoutGrid, keywords: "switch project list" },
+  },
+  {
+    id: "go-to-project-settings",
+    label: "Project settings",
+    group: "Go to",
+    when: inProject,
+    run: goToProjectSettings(),
+    palette: { icon: SettingsIcon },
+  },
+  {
+    id: "go-to-members",
+    label: "Members",
+    group: "Go to",
+    when: inProject,
+    run: goToProjectSettings("members"),
+    palette: { icon: Users, keywords: "invite people team roles" },
+  },
+  {
+    id: "go-to-statuses",
+    label: "Statuses",
+    group: "Go to",
+    when: inProject,
+    run: goToProjectSettings("statuses"),
+    palette: { icon: CircleDot, keywords: "edit status" },
+  },
+  {
+    id: "go-to-labels",
+    label: "Labels",
+    group: "Go to",
+    when: inProject,
+    run: goToProjectSettings("labels"),
+    palette: { icon: Tag, keywords: "edit label tags" },
+  },
+  {
+    id: "go-to-connect-dit",
+    label: "Connect dit",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(settingsHref({ section: "devices" })),
+    palette: {
+      icon: Laptop,
+      keywords: "install download desktop app devices machines",
+    },
+  },
+  {
+    id: "go-to-profile",
+    label: "Profile",
+    group: "Go to",
+    run: (ctx) => ctx.router.push("/profile"),
+    palette: { icon: UserCircle, keywords: "account name email password" },
+  },
+  {
     id: "new-track",
     label: "Track",
     group: "New",
@@ -151,5 +241,12 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["n n"],
     run: (ctx) => ctx.router.push(NEW_NOTE_HREF),
     palette: { icon: FileText },
+  },
+  {
+    id: "new-project",
+    label: "Project",
+    group: "New",
+    run: (ctx) => ctx.router.push(NEW_PROJECT_HREF),
+    palette: { icon: FolderPlus, keywords: "create project" },
   },
 ]);

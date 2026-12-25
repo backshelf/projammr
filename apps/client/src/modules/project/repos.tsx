@@ -1,5 +1,6 @@
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
+import { GetDitLink } from "@/components/dit/GetDitLink";
 import { ProjectReposList } from "@/components/settings/ProjectReposList";
 import { cachedFormatters } from "@/lib/formatters";
 import { loaded } from "@/lib/loaded";
@@ -64,10 +65,14 @@ export default async function ReposPage({ projectId }: { projectId: number }) {
           <div className="space-y-3 border-t border-rule pt-4">
             <p className="max-w-[54ch] text-body text-ink-soft">
               <span className="text-ink">No repositories yet.</span> Track an
-              Ableton project folder with dit to sync sets, commits, and samples
-              here.
+              Ableton project folder with dit, the desktop app, to sync sets,
+              commits, and samples here.
             </p>
             <div className="flex flex-wrap items-center gap-2 text-small text-ink-soft">
+              <GetDitLink />
+              <span aria-hidden="true" className="text-ink-faint">
+                ·
+              </span>
               <AppLink
                 href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?inDit=false`}
                 className="text-ink underline decoration-rule underline-offset-4 motion-ink hover:decoration-ink-soft focus-visible:decoration-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"

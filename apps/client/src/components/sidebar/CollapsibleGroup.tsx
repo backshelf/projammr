@@ -1,4 +1,5 @@
 "use client";
+import { CommandKeys } from "@/components/hotkeys/CommandKeys";
 import { AppLink } from "@/components/navigation/AppLink";
 import { Plus } from "@backshelf/icons";
 import {
@@ -30,6 +31,7 @@ export function CollapsibleGroup({
   label,
   hrefNew,
   newLabel,
+  newCommand,
   hrefAll,
   separator = false,
   hint,
@@ -42,6 +44,8 @@ export function CollapsibleGroup({
   /** The "+" link's accessible name and tooltip — the entity it creates
    *  ("New track"), since `label` names the group ("Tracks") instead. */
   newLabel?: string;
+  /** The command that opens the same form, whose key the tooltip shows. */
+  newCommand?: string;
   hrefAll?: string;
   separator?: boolean;
   hint?: string;
@@ -102,7 +106,10 @@ export function CollapsibleGroup({
                   <Plus className="size-3.5" aria-hidden />
                 </AppLink>
               </TooltipTrigger>
-              <TooltipContent>{newLabel}</TooltipContent>
+              <TooltipContent>
+                {newLabel}
+                {newCommand && <CommandKeys id={newCommand} />}
+              </TooltipContent>
             </Tooltip>
           )}
         </div>

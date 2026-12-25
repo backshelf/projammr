@@ -11,12 +11,10 @@ import { pageQueryOf as collectionPageQueryOf } from "@/entities/collection/api"
 import { pageQueryOf as sessionPageQueryOf } from "@/entities/session/api";
 import type { EntityTableScope } from "@/entities/table-types";
 import { pageQueryOf as trackPageQueryOf } from "@/entities/track/api";
+import { namingArchived, withoutArchived } from "@/lib/archived";
 import type { ParsedRoute } from "@/lib/route-parser";
-import {
-  serializeVisibility,
-  TABLE_PARAM,
-  type TableSearchParams,
-} from "@/lib/table-params";
+import { defaultLayoutQuery } from "@/lib/table-layout";
+import type { TableSearchParams } from "@/lib/table-params";
 import type { TableEntityKind, TracksPageQuery } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { SettingsValues } from "@workspace/settings";
@@ -30,19 +28,6 @@ export type PageLoader = {
   session: typeof getSessionsPageForProject;
   collection: typeof getCollectionsPageForProject;
 };
-
-function buildDefaultQuery(
-  columns: Record<string, boolean>,
-  sort: string,
-  grouping: string
-): string {
-  const params = new URLSearchParams();
-  const visibility = serializeVisibility(columns);
-  if (visibility) params.set(TABLE_PARAM.visibility, visibility);
-  if (sort) params.set(TABLE_PARAM.sort, sort);
-  if (grouping) params.set(TABLE_PARAM.grouping, grouping);
-  return params.toString();
-}
 
 /** What a kind's list page needs beyond what its entity module already says. */
 export type EntityListConfig<K extends TableEntityKind> = {
@@ -61,6 +46,14 @@ export type EntityListConfig<K extends TableEntityKind> = {
     archived?: TracksPageQuery["archived"],
     pageSize?: number
   ) => ReturnType<PageLoader[K]>;
+  /**
+   * How many rows the live list holds with no search or filter, in the
+   * archived scope it is in; `undefined` when that cannot be read.
+   */
+  total: (
+    projectId: number,
+    archived?: TracksPageQuery["archived"]
+  ) => Promise<number | undefined>;
   /** Loads the lists the kind's table offers in its pickers. */
   loadScope: (projectId: number) => Promise<EntityTableScope[K]>;
   /**
@@ -87,21 +80,31 @@ export type EntityListConfig<K extends TableEntityKind> = {
 const collectionList: EntityListConfig<"collection"> = {
   kind: "collection",
   ledeOpening: "Every release and grouping in",
-  loadPage: (projectId, query, _archived, pageSize) =>
+  loadPage: (projectId, query, archived, pageSize) =>
     getCollectionsPageForProject(projectId, {
-      ...collectionPageQueryOf(query),
+      ...collectionPageQueryOf(query, { archived }),
       page: 1,
       pageSize,
     }),
+  total: async (projectId, archived) => {
+    const collections = await getCollectionSummaries(projectId);
+    if (isActionError(collections)) return undefined;
+    const live = withoutArchived(collections).length;
+    if (archived === "only") return collections.length - live;
+    return archived === "include" ? collections.length : live;
+  },
   loadScope: async () => ({}),
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.collectionColumns"],
-      values["tables.collectionSort"],
-      values["tables.collectionGrouping"]
-    ),
+    query: defaultLayoutQuery("collection", values),
     view: values["tables.collectionView"],
   }),
+  archived: {
+    route: { kind: "collection-archived" },
+    count: async (projectId) => {
+      const counts = await getProjectCounts(projectId);
+      return isActionError(counts) ? 0 : counts.archivedCollections;
+    },
+  },
 };
 
 const sessionList: EntityListConfig<"session"> = {
@@ -113,6 +116,10 @@ const sessionList: EntityListConfig<"session"> = {
       page: 1,
       pageSize,
     }),
+  total: async (projectId) => {
+    const counts = await getProjectCounts(projectId);
+    return isActionError(counts) ? undefined : counts.activeSessions;
+  },
   loadScope: async (projectId) => {
     const [tracks, daws, machines] = await Promise.all([
       getTrackSummaries(projectId),
@@ -120,21 +127,13 @@ const sessionList: EntityListConfig<"session"> = {
       getMachines(),
     ]);
     return {
-      tracks: isActionError(tracks)
-        ? []
-        : tracks.map((t) =>
-            t.archivedAt ? { ...t, title: `${t.title} (archived)` } : t
-          ),
+      tracks: isActionError(tracks) ? [] : namingArchived(tracks),
       daws: isActionError(daws) ? [] : daws,
       machines,
     };
   },
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.sessionColumns"],
-      values["tables.sessionSort"],
-      values["tables.sessionGrouping"]
-    ),
+    query: defaultLayoutQuery("session", values),
     view: "list",
   }),
 };
@@ -152,16 +151,24 @@ const trackList: EntityListConfig<"track"> = {
       page: 1,
       pageSize,
     }),
+  total: async (projectId, archived) => {
+    const counts = await getProjectCounts(projectId);
+    if (isActionError(counts)) return undefined;
+    if (archived === "only") return counts.archivedTracks;
+    return archived === "include"
+      ? counts.activeTracks + counts.archivedTracks
+      : counts.activeTracks;
+  },
   loadScope: async (projectId) => {
     const collections = await getCollectionSummaries(projectId);
-    return { collections: isActionError(collections) ? [] : collections };
+    return {
+      collections: isActionError(collections)
+        ? []
+        : namingArchived(collections),
+    };
   },
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.trackColumns"],
-      values["tables.trackSort"],
-      values["tables.trackGrouping"]
-    ),
+    query: defaultLayoutQuery("track", values),
     view: values["tables.trackView"],
   }),
   archived: {

@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { afterEach, describe, expect, it, mock } from "bun:test";
@@ -159,6 +160,7 @@ const STATUSES: Status[] = [
     projectId: 1,
     name: "Idea",
     percentage: 10,
+    rank: 0,
     description: null,
     colourHex: "var(--ink-soft)",
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -169,6 +171,7 @@ const STATUSES: Status[] = [
     projectId: 1,
     name: "Mixing",
     percentage: 60,
+    rank: 0,
     description: null,
     colourHex: "var(--ink-soft)",
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -776,7 +779,46 @@ describe("BoardView", () => {
     expect(screen.getByRole("tab", { name: /mixing/i })).toBeTruthy();
   });
 
+  it("loads a column's next page as its end scrolls into view", async () => {
+    let reach: (() => void) | undefined;
+    stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+          reach = () => report([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const fetchColumn = mock(async (statusId: number, page: number) =>
+      statusId === 1
+        ? { rows: [{ id: page, title: `Page ${page}` }], rowCount: 2 }
+        : { rows: [], rowCount: 0 }
+    );
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+    await screen.findByText("Page 1");
+    await waitFor(() => expect(reach).toBeDefined());
+    await act(async () => reach?.());
+    expect(await screen.findByText("Page 2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();
+  });
+
   it("keeps loaded cards and renders LoadMoreRetry when a page 2 fetch fails", async () => {
+    // Nothing scrolls here; the button is what asks for page 2.
+    stubGlobal("IntersectionObserver", undefined);
     let page2Attempt = 0;
     const fetchColumn = mock(async (statusId: number, page: number) => {
       if (statusId === 1) {

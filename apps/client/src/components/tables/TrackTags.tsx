@@ -35,7 +35,6 @@ export function TrackTags<T>({
   return (
     <OverflowChipList
       items={items}
-      maxVisible={2}
       getKey={getKey}
       overflowLabel={defaultTab === "relation" ? "relations" : "collections"}
       renderItem={renderItem}
@@ -70,12 +69,12 @@ export function Tag({
   onRemove,
 }: PropsWithChildren<{ href: string; onRemove?: () => void }>) {
   return (
-    <StatusChip
-      flag
-      colour="var(--ink-soft)"
-      className="max-w-48 flex-none gap-1 pr-1.5"
-    >
-      <AppLink href={href} className="min-w-0 truncate hover:underline">
+    <StatusChip flag colour="var(--ink-soft)" className="max-w-48 gap-1 pr-1.5">
+      <AppLink
+        href={href}
+        title={typeof children === "string" ? children : undefined}
+        className="min-w-0 truncate hover:underline"
+      >
         {children}
       </AppLink>
       {onRemove && (

@@ -41,45 +41,35 @@ test("move through the tracks table and edit a cell with the keyboard alone", as
       () => document.activeElement?.getAttribute("role") === "gridcell"
     );
   }
-  const alphaTitle = row("Alpha").getByRole("gridcell", {
-    name: "Alpha",
-    exact: true,
-  });
-  await expectAt(alphaTitle);
+  // The latest track is on top. A title's cell also holds its panel button,
+  // which its accessible name takes in.
+  const titleCell = (title: string) =>
+    row(title).getByRole("gridcell", { name: new RegExp(`^${title}`) });
+  const statusCell = (title: string) =>
+    row(title).getByRole("gridcell", { name: "TO DO", exact: true });
+  const priorityCell = (title: string) =>
+    row(title).getByRole("gridcell", { name: "None", exact: true });
+  await expectAt(titleCell("Charlie"));
 
   // Arrow keys move the selected cell one step and the focus goes with it.
   await page.keyboard.press("ArrowDown");
-  const bravoTitle = row("Bravo").getByRole("gridcell", {
-    name: "Bravo",
-    exact: true,
-  });
-  await expectAt(bravoTitle);
+  await expectAt(titleCell("Bravo"));
 
   await page.keyboard.press("ArrowRight");
-  const bravoArtists = artistsCell("Bravo");
-  await expectAt(bravoArtists);
+  await expectAt(artistsCell("Bravo"));
 
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  const bravoStatus = row("Bravo").getByRole("gridcell", {
-    name: "TO DO",
-    exact: true,
-  });
-  await expectAt(bravoStatus);
+  await expectAt(priorityCell("Bravo"));
 
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowUp");
-  const alphaPriority = row("Alpha").getByRole("gridcell", {
-    name: "None",
-    exact: true,
-  });
-  await expectAt(alphaPriority);
+  await expectAt(statusCell("Charlie"));
 
   // Enter on an editable cell opens its editor with focus inside; Escape puts
   // the old value and the focus back on the cell.
   await page.keyboard.press("ArrowLeft");
-  const alphaArtists = artistsCell("Alpha");
-  await expectAt(alphaArtists);
+  await expectAt(artistsCell("Charlie"));
   await page.keyboard.press("Enter");
   // The cell's name changes while the editor is in it, so the editor is found
   // through the grid: the only text box a grid holds is one being edited.
@@ -89,17 +79,18 @@ test("move through the tracks table and edit a cell with the keyboard alone", as
   await expect(editor).toHaveValue("Nobody");
   await page.keyboard.press("Escape");
   await expect(editor).toBeHidden();
-  await expectAt(alphaArtists);
+  await expectAt(artistsCell("Charlie"));
 
   // A picker cell opens its options on Enter, and Escape closes them with the
   // cell still selected and focused.
   await page.keyboard.press("ArrowRight");
-  await expectAt(alphaPriority);
+  await page.keyboard.press("ArrowRight");
+  await expectAt(priorityCell("Charlie"));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toBeHidden();
-  await expectAt(alphaPriority);
+  await expectAt(priorityCell("Charlie"));
 
   await expectNoSeriousViolations(page);
 });

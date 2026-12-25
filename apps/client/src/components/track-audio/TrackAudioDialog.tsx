@@ -1,18 +1,26 @@
 "use client";
 
-import { attachAssetTo, deleteAsset } from "@/actions/assets";
+import { deleteAsset } from "@/actions/assets";
 import {
   getCandidateAudios,
   linkTrackAudios,
   unlinkTrackAudio,
 } from "@/actions/track-audios";
-import { FileUploader } from "@/components/uploads/FileUploader";
+import {
+  useVersionUploads,
+  type WordedVersion,
+} from "@/components/track-audio/version-uploads-context";
+import {
+  audioDate,
+  byNewest,
+  commentsLost,
+} from "@/components/track-audio/version-rows";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionWordsDialog } from "@/components/track-audio/VersionWordsDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { useFormat } from "@workspace/ui/components/format-provider";
-import { Square, SquareCheckFilled, Trash } from "@backshelf/icons";
-import type { CandidateAudio } from "@workspace/api/api";
+import { DotsVertical, Pencil, Trash, Upload, X } from "@backshelf/icons";
+import type { ActionError, CandidateAudio } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { AUDIO_ACCEPT } from "@workspace/api/lib/upload";
 import { Button } from "@workspace/ui/components/button";
@@ -24,22 +32,41 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import { DropZone, dropZoneLabel } from "@workspace/ui/components/drop-zone";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { Input } from "@workspace/ui/components/input";
-import { Separator } from "@workspace/ui/components/separator";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-/**
- * When the file came from a scanned folder its own creation date is what the
- * musician recognises; the asset row's date is just when it reached the app.
- */
-const audioDate = (asset: CandidateAudio) =>
-  new Date(asset.localFileCreatedAt ?? asset.createdAt);
+/** Below this many files the list is short enough to read without a filter. */
+const FILTER_FROM = 8;
 
+/** A listed file that is a version of the track. */
+type VersionCandidate = CandidateAudio & {
+  trackAudio: NonNullable<CandidateAudio["trackAudio"]>;
+};
+
+const isVersion = (candidate: CandidateAudio): candidate is VersionCandidate =>
+  candidate.trackAudio !== null;
+
+/**
+ * The track's versions, and the other audio files on the track and its sets
+ * that could become one. Every action applies as it is chosen, so there is
+ * nothing to save: adding a file gives it the next number, and removing a
+ * version says first which one it is and how many comments go with it.
+ */
 export function TrackAudioDialog({
   trackId,
   open,
@@ -49,138 +76,105 @@ export function TrackAudioDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const projectRole = useProjectRole();
-  const canEdit = projectRole?.can?.("editor") ?? false;
+  const canEdit = useProjectRole()?.can("editor") ?? false;
+  const uploads = useVersionUploads();
   const isMobile = useIsMobile();
+  const coarsePointer = useCoarsePointer();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const format = useFormat();
   const [candidates, setCandidates] = useState<CandidateAudio[]>([]);
-  const [checked, setChecked] = useState<Set<number>>(() => new Set());
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
-  const attachedAssetKeysRef = useRef<Set<string>>(new Set());
+  /** The file an action is running on. */
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<WordedVersion | null>(null);
+  const [wordsOpen, setWordsOpen] = useState(false);
 
-  const load = useCallback(
-    async (options?: { preserveChecked?: boolean; mergeIds?: number[] }) => {
-      setLoading(true);
-      setLoadError(null);
-      const result = await getCandidateAudios(trackId);
-      if (isActionError(result)) {
-        setLoadError(result.error);
-        toast.error(`Couldn't load audio files: ${result.error}`);
-        setLoading(false);
-        return;
-      }
-
-      const byNewest = [...result].sort(
-        (a, b) => audioDate(b).getTime() - audioDate(a).getTime()
-      );
-      const validIds = new Set(byNewest.map((c) => c.id));
-      setCandidates(byNewest);
-      if (options?.preserveChecked) {
-        setChecked((prev) => {
-          const next = new Set<number>();
-          for (const id of prev) {
-            if (validIds.has(id)) next.add(id);
-          }
-          for (const id of options.mergeIds ?? []) {
-            if (validIds.has(id)) next.add(id);
-          }
-          return next;
-        });
-      } else {
-        setChecked(
-          new Set(byNewest.filter((c) => c.trackAudio).map((c) => c.id))
-        );
-      }
-      setLoading(false);
-    },
-    [trackId]
-  );
+  const load = useCallback(async () => {
+    setLoadError(null);
+    const result = await getCandidateAudios(trackId);
+    setLoading(false);
+    if (isActionError(result)) {
+      setLoadError(result.error);
+      return;
+    }
+    setCandidates(result);
+  }, [trackId]);
 
   useEffect(() => {
-    // Opening the dialog starts the fetch; the synchronous part is the loading
-    // flag the dialog renders while it is in flight.
+    // Opening the dialog starts the fetch; what it held before stays up
+    // meanwhile.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (open && canEdit) load();
+    if (open && canEdit) void load();
   }, [open, canEdit, load]);
 
-  const visible = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return candidates;
-    return candidates.filter((c) => c.name.toLowerCase().includes(q));
-  }, [candidates, filter]);
-
-  const toggle = (assetId: number) =>
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(assetId)) next.delete(assetId);
-      else next.add(assetId);
-      return next;
-    });
-
   const handleOpenChange = (isOpen: boolean) => {
-    if (!isOpen) {
-      setFilter("");
-      attachedAssetKeysRef.current.clear();
-    }
+    if (!isOpen) setFilter("");
     onOpenChange(isOpen);
   };
 
-  const remove = async (candidate: CandidateAudio) => {
-    setDeletingId(candidate.id);
-    const result = await deleteAsset(candidate.id);
+  /** Runs one write on a file, then reads the list again. */
+  const write = async <T extends object>(
+    candidate: CandidateAudio,
+    failed: string,
+    run: () => Promise<T | ActionError>
+  ): Promise<T | null> => {
+    setBusyId(candidate.id);
+    const result = await run();
+    setBusyId(null);
     if (isActionError(result)) {
-      toast.error(`Couldn't delete ${candidate.name}: ${result.error}`);
-      setDeletingId(null);
-      return;
+      toast.error(`${failed}: ${result.error}`);
+      return null;
     }
-    setDeletingId(null);
-    await load({ preserveChecked: true });
+    void load();
+    return result;
   };
-  const deletion = useDeleteGate<CandidateAudio>("audioVersion", remove);
 
-  const save = async () => {
-    setSaving(true);
-
-    const unlinked = candidates.filter(
-      (c) => c.trackAudio && !checked.has(c.id)
+  const add = async (candidate: CandidateAudio) => {
+    const linked = await write(
+      candidate,
+      `Couldn't add ${candidate.name}`,
+      () => linkTrackAudios(trackId, [candidate.id])
     );
-    const toLink = candidates
-      .filter((c) => checked.has(c.id) && !c.trackAudio)
-      .map((c) => c.id);
-
-    let unlinkedAny = false;
-    for (const candidate of unlinked) {
-      const result = await unlinkTrackAudio(candidate.trackAudio!.id);
-      if (isActionError(result)) {
-        toast.error(`Couldn't remove ${candidate.name}: ${result.error}`);
-        if (unlinkedAny) await load({ preserveChecked: true });
-        setSaving(false);
-        return;
-      }
-      unlinkedAny = true;
-    }
-
-    if (toLink.length > 0) {
-      const result = await linkTrackAudios(trackId, toLink);
-      if (isActionError(result)) {
-        toast.error(`Couldn't add versions: ${result.error}`);
-        if (unlinkedAny) await load({ preserveChecked: true });
-        setSaving(false);
-        return;
-      }
-    }
-
-    setSaving(false);
-    handleOpenChange(false);
+    const audio = linked?.audios.find((a) => a.assetId === candidate.id);
+    if (audio) toast.success(`Added as v${audio.version}`);
   };
 
-  const linkedCount = checked.size;
+  const removal = useDeleteGate<VersionCandidate>(
+    "audioVersion",
+    async (candidate) => {
+      const { id, version } = candidate.trackAudio;
+      const removed = await write(
+        candidate,
+        `Couldn't remove v${version}`,
+        () => unlinkTrackAudio(id)
+      );
+      if (removed) toast.success(`v${version} removed`);
+    }
+  );
+  const deletion = useDeleteGate<CandidateAudio>("audioVersion", (candidate) =>
+    write(candidate, `Couldn't delete ${candidate.name}`, () =>
+      deleteAsset(candidate.id)
+    )
+  );
+
   if (!canEdit) return null;
+
+  const wanted = filter.trim().toLowerCase();
+  const matches = candidates.filter((c) =>
+    [c.name, c.trackAudio?.label, c.trackAudio?.note].some((text) =>
+      text?.toLowerCase().includes(wanted)
+    )
+  );
+  const versions = byNewest(
+    matches.filter(isVersion).map((candidate) => ({
+      candidate,
+      version: candidate.trackAudio.version,
+    }))
+  );
+  const others = matches.filter((c) => !isVersion(c));
+
+  const doomedVersion = deletion.pending?.trackAudio ?? null;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -189,23 +183,22 @@ export function TrackAudioDialog({
         initialFocus={isMobile ? dialogRef : undefined}
         className="flex flex-col bg-paper sm:max-w-2xl"
       >
-        <DialogTitle>Track audios</DialogTitle>
+        <DialogTitle>Versions</DialogTitle>
         <DialogDescription>
-          Every audio file on this track and its sessions. Check the ones that
-          are versions of this track.
+          Every version of this track, newest first. A version keeps its number
+          for good.
         </DialogDescription>
 
-        <Input
-          placeholder="Filter by filename"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          disabled={loadError !== null}
-          // Never auto-focus on phone so opening the dialog does not force the
-          // virtual keyboard up before the user sees the audio list.
-          autoFocus={!isMobile}
-        />
+        {candidates.length >= FILTER_FROM && (
+          <Input
+            placeholder="Filter by name"
+            aria-label="Filter by name"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        )}
 
-        <div className="-mx-2 min-h-40 flex-1 overflow-y-auto px-2">
+        <div className="-mx-2 min-h-24 flex-1 overflow-y-auto px-2">
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <Spinner />
@@ -218,7 +211,7 @@ export function TrackAudioDialog({
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={cn(LABEL, "text-danger")}>LOAD FAILED</span>
                 <p className="text-body font-medium text-pretty text-ink">
-                  Couldn&apos;t load audio files
+                  Couldn&apos;t load the versions
                 </p>
                 <p className="text-small text-pretty text-danger">
                   {loadError}
@@ -234,123 +227,217 @@ export function TrackAudioDialog({
                 Retry
               </Button>
             </div>
-          ) : visible.length === 0 ? (
+          ) : matches.length === 0 ? (
             <p className="py-10 text-center text-body text-ink-soft">
               {candidates.length === 0
-                ? "No audio files on this track or its sessions yet. Upload one below."
-                : `No filenames match "${filter}".`}
+                ? "No versions yet. Add the first one below."
+                : `Nothing here matches "${filter}".`}
             </p>
           ) : (
-            <ul>
-              {visible.map((candidate) => {
-                const isChecked = checked.has(candidate.id);
-                return (
-                  <li
+            <>
+              <ul aria-label="Versions">
+                {versions.map(({ candidate }) => (
+                  <AudioFileRow
                     key={candidate.id}
-                    className={cn(
-                      "flex items-center border-l-2 motion-ink",
-                      isChecked ? "border-l-foreground" : "border-l-transparent"
-                    )}
+                    candidate={candidate}
+                    busy={busyId === candidate.id}
                   >
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={isChecked}
-                      onClick={() => toggle(candidate.id)}
-                      className={cn(
-                        "flex min-w-0 flex-1 items-center gap-3 py-2 pr-2 pl-3 text-left motion-ink",
-                        "hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden"
-                      )}
+                    <FileMenu
+                      label={`Actions for v${candidate.trackAudio.version}`}
+                      disabled={busyId !== null}
+                      onDelete={() => deletion.request(candidate)}
                     >
-                      {isChecked ? (
-                        <SquareCheckFilled className="size-4 shrink-0" />
-                      ) : (
-                        <Square className="size-4 shrink-0 text-ink-soft" />
-                      )}
-                      <VersionBadge
-                        version={candidate.trackAudio?.version ?? null}
-                      />
-                      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
-                        <span
-                          className="min-w-0 truncate text-body sm:flex-1"
-                          title={candidate.name}
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setEditing(candidate.trackAudio);
+                          setWordsOpen(true);
+                        }}
+                      >
+                        <Pencil />
+                        Label and note…
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => removal.request(candidate)}
+                      >
+                        <X />
+                        Remove version…
+                      </DropdownMenuItem>
+                    </FileMenu>
+                  </AudioFileRow>
+                ))}
+              </ul>
+              {others.length > 0 && (
+                <section className="mt-5">
+                  <h3 className={cn(LABEL, "pl-3 text-ink-soft")}>
+                    Other audio files on this track and its sets
+                  </h3>
+                  <ul className="mt-1.5">
+                    {others.map((candidate) => (
+                      <AudioFileRow
+                        key={candidate.id}
+                        candidate={candidate}
+                        busy={busyId === candidate.id}
+                      >
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="shrink-0"
+                          disabled={busyId !== null}
+                          aria-label={`Add as version: ${candidate.name}`}
+                          onClick={() => void add(candidate)}
                         >
-                          {candidate.name}
-                        </span>
-                        <span className="max-w-full truncate font-mono text-small text-ink-soft tabular-nums sm:max-w-none sm:shrink-0">
-                          {format.bytes(candidate.size)} ·{" "}
-                          {format.date(audioDate(candidate))}
-                        </span>
-                      </span>
-                    </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="mr-1 shrink-0 text-ink-soft hover:text-danger"
-                      aria-label={`Delete ${candidate.name}`}
-                      disabled={deletingId !== null}
-                      onClick={() => deletion.request(candidate)}
-                    >
-                      {deletingId === candidate.id ? <Spinner /> : <Trash />}
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
+                          Add as version
+                        </Button>
+                        <FileMenu
+                          label={`Actions for ${candidate.name}`}
+                          disabled={busyId !== null}
+                          onDelete={() => deletion.request(candidate)}
+                        />
+                      </AudioFileRow>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </>
           )}
         </div>
 
-        <Separator />
-
-        <FileUploader
-          attachTo="track"
-          parentId={trackId}
-          accept={AUDIO_ACCEPT}
-          prompt="Drop a bounce"
-          onUploaded={async (asset) => {
-            const attachKey = `${trackId}:${asset.id}`;
-            if (!attachedAssetKeysRef.current.has(attachKey)) {
-              const attached = await attachAssetTo(asset.id, "track", trackId);
-              if (isActionError(attached) && attached.status !== 409) {
-                toast.error(`Couldn't attach ${asset.name}: ${attached.error}`);
-                return { error: attached.error };
-              }
-              attachedAssetKeysRef.current.add(attachKey);
-            }
-
-            const result = await linkTrackAudios(trackId, [asset.id]);
-            if (isActionError(result)) {
-              toast.error(`Couldn't add ${asset.name}: ${result.error}`);
-              return { error: result.error };
-            }
-            await load({ preserveChecked: true, mergeIds: [asset.id] });
-            return result.analysisJobIds[0];
-          }}
-        />
-
-        <DialogFooter showCloseButton>
-          <Button
-            onClick={save}
-            disabled={loading || saving || loadError !== null}
+        {uploads && (
+          <DropZone
+            // The page shows the upload and moves to the version it makes.
+            onFiles={(files) => {
+              handleOpenChange(false);
+              uploads.uploadVersions(files);
+            }}
+            accept={AUDIO_ACCEPT}
+            multiple
+            className="p-5 text-center text-small"
           >
-            {saving
-              ? "Saving…"
-              : `Save ${linkedCount} version${linkedCount === 1 ? "" : "s"}`}
-          </Button>
+            <span className={cn(dropZoneLabel, "block")}>
+              <Upload className="mr-1 inline size-4 align-[-2px]" />
+              {coarsePointer ? "Upload a new version" : "Drop a new version"}
+            </span>
+            {!coarsePointer && (
+              <span className="mt-1.5 block">or click to browse</span>
+            )}
+          </DropZone>
+        )}
+
+        <DialogFooter>
+          <Button onClick={() => handleOpenChange(false)}>Done</Button>
         </DialogFooter>
-        {/* Inside the popup, so the confirm nests in this dialog rather than
-            reading as a press outside it. */}
+        {/* Inside the popup, so each nests in this dialog rather than reading
+            as a press outside it. */}
+        <ConfirmDeleteDialog
+          {...removal.dialog}
+          title={`Remove v${removal.pending?.trackAudio.version ?? ""}?`}
+          description={
+            removal.pending
+              ? `${commentsLost(removal.pending.trackAudio)}${removal.pending.name} stays with this track's attachments, and no other version takes the number.`
+              : undefined
+          }
+          confirmLabel="Remove version"
+        />
         <ConfirmDeleteDialog
           {...deletion.dialog}
           title={`Delete ${deletion.pending?.name ?? "this file"}?`}
           description={
-            deletion.pending?.trackAudio
-              ? `The file comes off everything it is attached to, and version ${deletion.pending.trackAudio.version} of this track goes with it.`
+            doomedVersion
+              ? `This is v${doomedVersion.version}. ${commentsLost(doomedVersion)}The file comes off everything it is attached to.`
               : "The file comes off everything it is attached to."
           }
           confirmLabel="Delete file"
         />
+        {editing && (
+          <VersionWordsDialog
+            key={editing.id}
+            version={editing}
+            open={wordsOpen}
+            onOpenChange={setWordsOpen}
+            onSaved={() => void load()}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** One audio file: its number when it is a version, its name and words, and what can be done with it. */
+function AudioFileRow({
+  candidate,
+  busy,
+  children,
+}: {
+  candidate: CandidateAudio;
+  busy: boolean;
+  children: React.ReactNode;
+}) {
+  const format = useFormat();
+  const { trackAudio } = candidate;
+  return (
+    <li
+      className="flex items-center gap-3 border-b border-rule py-2 pr-1 pl-3"
+      aria-busy={busy || undefined}
+    >
+      {trackAudio && <VersionBadge version={trackAudio.version} />}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-body" title={candidate.name}>
+          {candidate.name}
+        </span>
+        {(trackAudio?.label || trackAudio?.note) && (
+          <span className="text-small text-pretty [overflow-wrap:anywhere] text-ink-soft">
+            {trackAudio.label && (
+              <strong className="font-medium text-ink">
+                {trackAudio.label}
+              </strong>
+            )}
+            {trackAudio.label && trackAudio.note && ": "}
+            {trackAudio.note}
+          </span>
+        )}
+        <span className="font-mono text-micro text-ink-soft tabular-nums">
+          {format.bytes(candidate.size)} · {format.date(audioDate(candidate))}
+          {trackAudio?.isPrimary && " · Primary"}
+        </span>
+      </div>
+      {busy && <Spinner />}
+      {children}
+    </li>
+  );
+}
+
+function FileMenu({
+  label,
+  disabled,
+  onDelete,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onDelete: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="shrink-0 text-ink-soft"
+          aria-label={label}
+          disabled={disabled}
+        >
+          <DotsVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {children}
+        {children && <DropdownMenuSeparator />}
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash />
+          Delete file…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

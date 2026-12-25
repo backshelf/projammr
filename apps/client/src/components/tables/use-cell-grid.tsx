@@ -36,6 +36,10 @@ const IDLE_CELL_STATE: CellState = { editing: null };
 const cellSelector = (rowKey: string, columnId: string) =>
   `[data-cell="${CSS.escape(rowKey)}::${CSS.escape(columnId)}"]`;
 
+/** Whether a click landed on the title's link or the button beside it. */
+const isOwnClick = (event: ReactMouseEvent) =>
+  (event.target as Element).closest("a[href], [data-title-control]") != null;
+
 type CellTarget = {
   field: string;
   columnId: string;
@@ -59,6 +63,7 @@ export function useCellGrid<TData extends RowData>({
   table,
   data,
   editableCells,
+  titleColumnId,
   selectableColumnIds,
   gridRef,
   tableId,
@@ -73,6 +78,13 @@ export function useCellGrid<TData extends RowData>({
   /** The rows the grid holds, which decide whether an editing cell's row is still there. */
   data: TData[];
   editableCells: Record<string, EditableCellConfig> | undefined;
+  /**
+   * The row's title, when it is edited in its cell. A title is a link first:
+   * it takes an edit from Enter, F2, a double click or a second click on the
+   * cell beside the link, never from a typed letter (a row hotkey, on the cell
+   * Tab reaches first) or a paste.
+   */
+  titleColumnId: string | undefined;
   /** The columns the cursor can visit. */
   selectableColumnIds: Set<string>;
   /** The grid's wrapper element, where cells are found by their `data-cell`. */
@@ -184,8 +196,11 @@ export function useCellGrid<TData extends RowData>({
   // column of a viewer's grid is `"none"`: the navigable set stays full and
   // the grid stays selectable and copyable while no gesture can edit it.
   const entryOf = useCallback(
-    (columnId: string): EntryMode => cellEntry(editableCells, columnId),
-    [editableCells]
+    (columnId: string): EntryMode =>
+      columnId === titleColumnId
+        ? "editor"
+        : cellEntry(editableCells, columnId),
+    [editableCells, titleColumnId]
   );
 
   // Whether a typed character means anything on this column. A `date` says no,
@@ -467,6 +482,8 @@ export function useCellGrid<TData extends RowData>({
           // A click with no press of its own — a dispatched one — never counts
           // as the second click on an already-selected cell.
           wasFocusedRef.current = false;
+          // A link or a button in the cell has had its click.
+          if (isOwnClick(event)) return;
           dispatchCell({
             type: "press",
             cell: target,
@@ -476,8 +493,10 @@ export function useCellGrid<TData extends RowData>({
               (event.target as Element).closest("[data-cell-control]") != null,
           });
         },
-        onDoubleClick: () =>
-          dispatchCell({ type: "doublePress", cell: target, entry }),
+        onDoubleClick: (event: ReactMouseEvent) => {
+          if (isOwnClick(event)) return;
+          dispatchCell({ type: "doublePress", cell: target, entry });
+        },
         onFocus: () => {
           if (!cell.getIsFocused()) {
             table.setFocusedCell(cell.row.id, cell.column.id);

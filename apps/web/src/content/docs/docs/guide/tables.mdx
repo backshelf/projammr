@@ -19,6 +19,9 @@ filter, search and group any of them, save the arrangement as a view, and see tr
 | Tracks      | a collection page, as its running order |
 | Sessions    | a track page, as its sessions           |
 
+Those offer search, sorting and **Columns**. On a collection of more than 20 tracks, **Filter or group in All tracks**
+opens the same tracks in the full table, which has filters, grouping, saved views and the board.
+
 To open a table on its own page, select the group's name in the sidebar (**Collections**, **Tracks** or
 **Sessions**), or **Show all tracks** and **Show all sessions** under the recent ones.
 
@@ -32,19 +35,22 @@ A row with more under it has an arrow to open it: a collection opens to show its
 ### The columns
 
 Every row starts with a button (play on tracks and collections, [Open in DAW](/docs/guide/sessions/#open-in-daw)
-on sessions) and the row's ID. After those, each table shows some columns to begin with and keeps the rest hidden
-until you ask for them.
+on sessions). After it, each table shows some columns to begin with and keeps the rest hidden until you ask for them.
 
-- **Tracks:** #, Title, Artists, Priority, Status, Collections, Relations, Labels and Last Updated. You can also
-  show ISRC, ISWC, Explicit and Created At. The # column, the running-order number, only appears on a
-  collection's page.
-- **Collections:** Title, Priority, Status, Labels, Release, UPC and Last Updated, with Created At to show.
-- **Sessions:** Name, DAW, In dit, Priority, Track, Collection, Labels, Key, BPM, Tracks, Scenes, Machine, Local File Last
-  Updated and Local File Created At, with Local Filepath and Created At to show.
+- **Tracks:** Title, Artists, Status, Priority, Collections, Key, BPM, LUFS, Labels and Last activity. You can also
+  show the release date, ISRC, ISWC, Explicit, Relations, Last save, Saves, the ID and the dates its details were
+  edited and it was added. The # column, the running-order number, only appears on the page of a collection that
+  numbers its tracks.
+- **Collections:** Title, Status, Tracks, Finished, Last activity, Last save, the release date and Labels, with Priority,
+  UPC, the ID and more dates to show.
+- **Sessions:** Name, Last activity, Track, Collection, DAW (when the project has more than one), Labels, Key, BPM,
+  Priority, DAW tracks and Saves, with Scenes, In dit, Last save, the ID and more dates to show.
+
+A table starts with the most recently worked on at the top; a collection's tracks start in running order.
 
 An explicit track wears a small "E" beside its title.
 
-Open **Columns** in the toolbar to choose which columns show, and use the arrows beside each to move it left or
+Open **Columns** in the toolbar to choose which columns show, and drag one by its handle, or use the arrows beside it, to move it left or
 right. To make a column wider or narrower, drag the edge of its header. **Reset widths** puts every column back.
 
 ## Sorting
@@ -60,22 +66,34 @@ The **Search...** box in the toolbar narrows the table to rows that match what y
 
 The filter menus narrow it to rows with one value, each showing how many rows have it. Pick **All** to clear one.
 
-| Table       | Filter by                                                       |
-| ----------- | --------------------------------------------------------------- |
-| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit |
-| Collections | Status, Priority                                                |
-| Sessions    | DAW, In dit, Track, Priority                                    |
+| Table       | Filter by                                                                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit, Key, BPM, LUFS, Release date, Audio |
+| Collections | Status, Priority                                                                                     |
+| Sessions    | DAW, In dit, Track, Priority                                                                         |
+
+BPM, LUFS and Release date take a **From** and a **To**; leave either empty for no limit that way. **Audio** finds the
+tracks with no audio yet.
 
 ## Grouping
 
 **Group by** splits the table into sections, one per value:
 
-- **Tracks:** Status, Priority, Label or Artist.
+- **Tracks:** Status, Priority, Collection, Label or Artist. A track in two collections is under both.
 - **Collections:** Status or Priority.
 - **Sessions:** DAW, Priority or Track.
 
 Each section header shows how many rows it holds. A group shows its first 10 rows; when there are more,
 **Show all** takes you to the whole group on its own. Choose **None** to go back to one list.
+
+## Coming back to a table
+
+Each table opens the way you left it: the same sort, grouping, columns, order and widths, and the list or the board.
+This is kept for you alone, for each project. A search or a filter is not kept.
+
+**Reset view** in the toolbar goes back to your default layout. To choose that default, arrange a table's own page,
+open **Columns** and select **Make this my default**; it then applies to that table in every project you have not
+arranged differently. You can also set it in your settings, under **Tables**.
 
 ## Saved views
 
@@ -97,8 +115,9 @@ columns show and in what order and width, the filters and the grouping.
 
 </Steps>
 
-To change a view, arrange the table again and save it under the same name: it replaces the old one. To delete a
-view, open the **⋮** menu beside it and choose **Delete**.
+While the table is on a view, the **Views** button carries its name, with a dot once you have changed the
+arrangement. To keep the change, open the menu and select **Update "…"**, or choose **Update to current layout** from
+any view's **⋮** menu. **Rename** and **Delete** are in the same menu.
 
 A view you save is yours alone until you share it. Editors, admins and owners can choose **Share** from a view's
 **⋮** menu to give it to everyone in the project, and **Unshare** to take it back. A shared view carries a small
@@ -116,7 +135,11 @@ collection. Switch between **List** and **Board** at the top of the table.
 
 - The columns follow your statuses, in order of completion.
 - Drag a card to another column to change its status.
-- Each column shows 50 cards at first; **Load more** at its foot shows the next 50.
+- **Add track** (or **Add collection**) at the top of a column creates one there. Type a title and press
+  <kbd>Enter</kbd>; the field stays open for the next.
+- A card's **⋯** menu is the row menu from the list: status, priority, rename, add to collection, archive, delete.
+- **Sort** in the toolbar orders the cards in every column. The latest activity comes first until you choose.
+- On a computer each column scrolls on its own, so its name stays in view, and shows more cards as you reach the end.
 
 Sessions have no status, so they have no board.
 
@@ -130,6 +153,14 @@ Sessions have no status, so they have no board.
 A table loads 50 rows at a time and fetches more as you scroll toward the end. The foot of the table counts the
 rows, or the rows and groups when it is grouped. If a batch fails to load, "Couldn't load more rows" appears with
 a **Retry** button.
+
+## Exporting a list
+
+Select **Export CSV** above a list to download it as a spreadsheet file. It holds every row the search and filters
+match, not only the ones loaded so far, in the order the list is sorted, with the columns you have showing. The button is
+not on phones.
+
+To take a copy of the whole project, see [Exporting a project](/docs/guide/settings-and-profile/#exporting-a-project).
 
 ## Next
 

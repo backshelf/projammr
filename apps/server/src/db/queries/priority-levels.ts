@@ -133,7 +133,7 @@ export async function levelByName(
 }
 
 /** How many tracks, collections and sessions hold a level. */
-const levelCountsSchema = z.object({
+export const levelCountsSchema = z.object({
   tracks: z.number().int(),
   collections: z.number().int(),
   sessions: z.number().int(),

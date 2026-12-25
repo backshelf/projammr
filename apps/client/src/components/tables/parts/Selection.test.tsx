@@ -55,10 +55,11 @@ afterEach(cleanup);
 function renderSelection({
   selectAllMatching,
   onBulkPatch,
+  ...overrides
 }: {
   selectAllMatching: boolean;
-  onBulkPatch: ReturnType<typeof mock>;
-}) {
+  onBulkPatch?: ReturnType<typeof mock>;
+} & Partial<DataTableConfigValue<{ id: number; title: string }>>) {
   const clearSelection = mock();
   const config = {
     enableSelection: true,
@@ -75,6 +76,7 @@ function renderSelection({
       },
     },
     onBulkPatch,
+    ...overrides,
     data: [
       { id: 1, title: "Alpha" },
       { id: 2, title: "Beta" },
@@ -192,7 +194,74 @@ describe("Selection cross-page confirmation", () => {
       { all: true, status: "1" },
       { priorityId: 22 }
     );
-    expect(clearSelection).toHaveBeenCalledTimes(1);
+    // The next change can follow this one.
+    expect(clearSelection).not.toHaveBeenCalled();
+  });
+
+  it("makes a collection of the selection, even in a project with none", async () => {
+    const onBulkNewCollection = mock(async () => ({ ok: true }));
+    renderSelection({
+      selectAllMatching: false,
+      onBulkAddToCollection: mock(),
+      onBulkNewCollection,
+      bulkCollections: [],
+    });
+    await openMenu("Add to collection");
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /^New collection/ })
+    );
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: "EP" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(onBulkNewCollection).toHaveBeenCalledWith("EP", [1, 2]);
+  });
+
+  it("makes a label and adds it in a project with none", async () => {
+    const onBulkSetLabels = mock(async () => ({ ok: true, count: 2 }));
+    renderSelection({
+      selectAllMatching: false,
+      onBulkSetLabels,
+      bulkLabels: [],
+    });
+    await openMenu("Labels");
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New label…" })
+    );
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: "Needs vocals" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and add" }));
+    });
+    expect(onBulkSetLabels).toHaveBeenCalledWith(
+      { ids: [1, 2] },
+      { add: [], remove: [], names: ["Needs vocals"] }
+    );
+  });
+
+  it("sets the artists of every selected row", async () => {
+    const onBulkPatch = mock(async () => ({ ok: true, count: 2 }));
+    renderSelection({
+      selectAllMatching: false,
+      onBulkPatch,
+      editableCells: { artists: { type: "list" } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    fireEvent.change(await screen.findByLabelText("Value"), {
+      target: { value: "Amy, Zed" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+    expect(onBulkPatch).toHaveBeenCalledWith(
+      { ids: [1, 2] },
+      { artists: ["Amy", "Zed"] }
+    );
   });
 
   it("executes explicit per-page ID bulk mutations immediately without confirmation", async () => {

@@ -12,7 +12,6 @@ mock.module("@/lib/browser-api", () => ({
 
 const {
   assignSession,
-  collectionTracksChanged,
   linkTracksToCollection,
   moveEntity,
   patchEntityField,
@@ -43,9 +42,6 @@ describe("entity mutation invalidation contracts", () => {
   it("declares collection-tracks invalidation on collection track links and leaves moveEntity uninvalidated", () => {
     expect(linkTracksToCollection(1, [2, 3]).invalidates).toEqual([
       "route",
-      "collection-tracks",
-    ]);
-    expect(collectionTracksChanged().invalidates).toEqual([
       "collection-tracks",
     ]);
     expect(moveEntity("track", 1, 2).invalidates).toEqual([]);

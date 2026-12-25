@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
 import type { MemberRole } from "@workspace/api/api";
@@ -49,6 +49,7 @@ function viewsConfig(views: Views["views"] = [justTwo]): Views {
     me: "user-1",
     onSave: mock(async () => true),
     onDelete: mock(async () => true),
+    onEdit: mock(async () => true),
     onShare: mock(async () => true),
     defaultViewId: null,
     onSetDefault: mock(async () => true),
@@ -83,6 +84,59 @@ describe("SavedViews", () => {
 
     expect(screen.queryByText("One")).toBeNull();
     expect(screen.getByText("Two")).toBeTruthy();
+  });
+
+  it("names the view the table is on, says when it has changed, and updates it", async () => {
+    const savedViews = viewsConfig();
+    await renderOwningUrl(savedViews);
+    expect(screen.getByRole("button", { name: "Views" })).toBeTruthy();
+
+    await openViews();
+    fireEvent.click(screen.getByText("Just Two"));
+    await act(async () => {});
+    // Choosing a view is done with the menu.
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/save current view as/i)).toBeNull()
+    );
+    expect(
+      screen.getByRole("button", { name: "Views: Just Two" })
+    ).toBeTruthy();
+
+    const [search] = screen.getAllByLabelText("Search the table");
+    fireEvent.change(search!, { target: { value: "One" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Views: Just Two, changed" })
+    );
+    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Update/ }));
+    });
+    expect(savedViews.onEdit).toHaveBeenCalledWith(7, { query: "q=One" });
+
+    fireEvent.change(search!, { target: { value: "" } });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Views" })).toBeTruthy();
+  });
+
+  it("renames a view in its row", async () => {
+    const savedViews = viewsConfig();
+    await renderOwningUrl(savedViews, "editor");
+    await openViews();
+    fireEvent.click(
+      screen.getByRole("button", { name: /more actions for just two/i })
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await act(async () => {});
+    const input = screen.getByRole("textbox", {
+      name: "New name for Just Two",
+    });
+    fireEvent.change(input, { target: { value: "Only Two" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(savedViews.onEdit).toHaveBeenCalledTimes(1);
+    expect(savedViews.onEdit).toHaveBeenCalledWith(7, { name: "Only Two" });
   });
 
   it("saves the current view's query under the name entered", async () => {

@@ -3,9 +3,9 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { Meter } from "@workspace/ui/components/table";
 
 /**
- * How far the collection has got: the share of its tracks that have reached
- * the end of the status pipeline, over a meter of the average completion
- * across every track.
+ * How far the collection has got: the average completion across every track,
+ * as a figure and a meter, over how many tracks have reached the end of the
+ * status pipeline.
  */
 export function CollectionProgress({
   value,
@@ -16,23 +16,13 @@ export function CollectionProgress({
   trackCount?: number;
   completeCount?: number;
 }) {
-  const showsCount = completeCount !== undefined && trackCount !== undefined;
+  const percent = Math.round(value);
 
   return (
     <div>
-      <RailLabel
-        action={
-          showsCount ? (
-            <span>
-              {completeCount} of {trackCount}
-            </span>
-          ) : undefined
-        }
-      >
-        COMPLETE
-      </RailLabel>
+      <RailLabel action={<span>{percent}%</span>}>OVERALL PROGRESS</RailLabel>
       <Meter
-        value={Math.round(value)}
+        value={percent}
         className={"mt-2"}
         barClassName={"motion-settle"}
         title={
@@ -41,6 +31,11 @@ export function CollectionProgress({
             : `Average completion across ${pluralizeCount(trackCount, "track")}`
         }
       />
+      {completeCount !== undefined && trackCount !== undefined && (
+        <p className="mt-2 font-mono text-micro text-ink-soft tabular-nums">
+          {completeCount} of {pluralizeCount(trackCount, "track")} finished
+        </p>
+      )}
     </div>
   );
 }

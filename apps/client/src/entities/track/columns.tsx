@@ -5,10 +5,12 @@ import {
   inverseRelationLabel,
   relationLabel,
 } from "@/components/product-linking/RelationSelector";
+import { Highlight } from "@/components/search/Highlight";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   countColumn,
   idColumn,
+  lastActivityColumn,
   labelsColumn,
   PLAY_COLUMN_SIZE,
   priorityColumn,
@@ -21,6 +23,7 @@ import {
 } from "@/components/tables/columns";
 import { customFieldColumns } from "@/components/tables/custom-field-columns";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { useRowDragHandle } from "@/components/tables/row-reorder-context";
 import { TableRowPlay } from "@/components/tables/TableRowPlay";
 import { Tag, TrackTags } from "@/components/tables/TrackTags";
 import { duplicateFlagLabel } from "@/components/track-audio/version-rows";
@@ -31,6 +34,8 @@ import { formatLufs } from "@workspace/ui/lib/loudness";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { Laptop } from "@backshelf/icons";
 import type { CustomField, Label, ListTrack } from "@workspace/api/api";
+import { keyParts } from "@workspace/session-diff/musical-key";
+import { Formatted } from "@workspace/ui/components/format-provider";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { createAppColumnHelper } from "@/components/tables/data-table-hook";
 
@@ -54,6 +59,58 @@ export function trackHref(
  */
 export function trackCoverImage(row: ListTrack): string | null | undefined {
   return row.image || row.collections?.[0]?.image;
+}
+
+/** One relation from this track's side: "Remix of Low Tide". */
+function relationText(rel: ListTrack["relations"][number]): string {
+  return rel.direction === "from"
+    ? relationLabel(rel.relationType.name, rel.otherTrack.title)
+    : inverseRelationLabel(rel.relationType.name, rel.otherTrack.title);
+}
+
+type MusicRow = Pick<
+  ListTrack,
+  "key" | "keyTonic" | "keyScale" | "detectedKey" | "bpm" | "detectedBpm"
+>;
+
+/** A value heard in the audio rather than given by a person or a set: faint,
+ *  as the track page draws it, and said in words where faintness is not seen. */
+function Detected({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="text-ink-faint" title="Detected from the audio">
+      {children}
+      <span className="sr-only"> (detected)</span>
+    </span>
+  );
+}
+
+/** A listed track's key: its own, else the one detected in its audio. */
+export function TrackKey({ row }: { row: MusicRow }) {
+  return (
+    <Formatted>
+      {(format) => {
+        const own = format.key(row.keyTonic, row.keyScale);
+        if (own || !row.detectedKey) return own;
+        const { tonic, scale } = keyParts(row.detectedKey);
+        return <Detected>{format.key(tonic, scale)}</Detected>;
+      }}
+    </Formatted>
+  );
+}
+
+/** A listed track's tempo: its own, else the one detected in its audio. */
+export function TrackBpm({ row }: { row: MusicRow }) {
+  return (
+    <Formatted>
+      {(format) =>
+        row.bpm ? (
+          format.tempo(row.bpm)
+        ) : row.detectedBpm != null ? (
+          <Detected>{format.tempo(row.detectedBpm)}</Detected>
+        ) : null
+      }
+    </Formatted>
+  );
 }
 
 export function trackColumns(
@@ -86,7 +143,7 @@ export function trackColumns(
       size: 64,
       minSize: 56,
       cell: (info) => (
-        <span className="block text-right tabular-nums">{info.getValue()}</span>
+        <TrackNumber trackId={info.row.original.id} value={info.getValue()} />
       ),
     }),
     titleColumn(columnHelper, {
@@ -112,14 +169,13 @@ export function trackColumns(
       {
         id: "artists",
         header: "Artists",
-        enableSorting: false,
-        cell: (info) => info.getValue().join(", "),
+        cell: (info) => <Highlight>{info.getValue().join(", ")}</Highlight>,
       }
     ),
-    priorityColumn(columnHelper),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListTrack) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;
@@ -129,7 +185,12 @@ export function trackColumns(
     columnHelper.accessor((row) => row.collections?.length ?? 0, {
       id: "collections",
       header: "Collections",
+      size: 200,
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.collections.map((collection) => collection.title).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -153,10 +214,31 @@ export function trackColumns(
         />
       ),
     }),
+    lastActivityColumn(columnHelper),
+    textColumn(columnHelper, {
+      id: "key",
+      header: "Key",
+      size: 92,
+      value: (row) => row.key ?? row.detectedKey,
+      display: (row) => <TrackKey row={row} />,
+    }),
+    textColumn(columnHelper, {
+      id: "bpm",
+      header: "BPM",
+      size: 92,
+      value: (row) => row.bpm ?? row.detectedBpm,
+      display: (row) => <TrackBpm row={row} />,
+    }),
+    labelsColumn(columnHelper, "track", projectLabels),
+    priorityColumn(columnHelper),
     columnHelper.accessor((row) => row.relations?.length ?? 0, {
       id: "relations",
       header: "Relations",
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.relations.map(relationText).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -171,18 +253,12 @@ export function trackColumns(
               )}
               onRemove={() => onRemoveRelation(info.row.original.id, rel.id)}
             >
-              {rel.direction === "from"
-                ? relationLabel(rel.relationType.name, rel.otherTrack.title)
-                : inverseRelationLabel(
-                    rel.relationType.name,
-                    rel.otherTrack.title
-                  )}
+              {relationText(rel)}
             </Tag>
           )}
         />
       ),
     }),
-    labelsColumn(columnHelper, "track", projectLabels),
     releaseDateColumn(columnHelper),
     textColumn(columnHelper, {
       id: "isrc",
@@ -201,20 +277,6 @@ export function trackColumns(
       cell: (info) => (
         <CheckboxDisplay value={info.getValue()} label="Explicit" />
       ),
-    }),
-    textColumn(columnHelper, {
-      id: "key",
-      header: "Key",
-      size: 92,
-      value: (row) => row.key,
-      display: (row, format) => format.key(row.keyTonic, row.keyScale),
-    }),
-    textColumn(columnHelper, {
-      id: "bpm",
-      header: "BPM",
-      size: 92,
-      value: (row) => row.bpm,
-      display: (row, format) => row.bpm && format.tempo(row.bpm),
     }),
     textColumn(columnHelper, {
       id: "lufs",
@@ -238,6 +300,17 @@ export function trackColumns(
     ...customFieldColumns(columnHelper, customFields),
     ...timestampColumns(columnHelper),
   ]);
+}
+
+/** A track's place in the collection, led by its drag handle where it has one. */
+function TrackNumber({ trackId, value }: { trackId: number; value?: number }) {
+  const dragHandle = useRowDragHandle(trackId);
+  return (
+    <span className="flex items-center justify-between gap-1 tabular-nums">
+      {dragHandle}
+      <span className="ml-auto">{value}</span>
+    </span>
+  );
 }
 
 /** The advisory mark beside an explicit track's title. */

@@ -62,6 +62,7 @@ describe("the id cell's peek handle", () => {
     renderIds();
 
     expect(screen.queryByRole("button", { name: /^Peek track/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /side panel/ })).toBeNull();
     for (const { id } of DATA) {
       expect(screen.getByText(String(id))).toBeTruthy();
     }

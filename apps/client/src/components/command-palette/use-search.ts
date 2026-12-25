@@ -51,6 +51,19 @@ export async function clientSearchProject(
   }
 }
 
+/** Tracks and collections by title in the caller's other projects, each with its project's name for a subtitle. */
+export async function searchOtherProjects(
+  q: string,
+  except: number | undefined,
+  signal: AbortSignal
+): Promise<SearchResult[] | null> {
+  const { data } = await browserApi.GET("/api/me/search", {
+    params: { query: { q, except } },
+    signal,
+  });
+  return data ?? null;
+}
+
 /**
  * Debounced, keystroke-rate search against one project. Each new query aborts
  * the previous request so slower earlier keystrokes never overwrite fresher

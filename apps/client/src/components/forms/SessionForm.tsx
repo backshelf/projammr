@@ -44,7 +44,7 @@ export const SessionForm = ({
   const fields: FieldSpec<SessionFormDraft>[] = [
     {
       name: "name",
-      label: "Title",
+      label: "Title (required)",
       type: "title",
       placeholder: "ydkyb FINAL FINAL",
     },
@@ -66,8 +66,10 @@ export const SessionForm = ({
     },
   ];
 
-  const { form, onSubmit } = useEntityForm({
+  const { form, onSubmit, discardDraft, restored } = useEntityForm({
     fields,
+    draftKey: `session:${projectId}:${trackId ?? ""}`,
+    ignoreDraft: initialName !== undefined,
     defaultValues: { name: initialName ?? "", notes: "", dawName: "" },
     submit: (data: SessionFormValues) =>
       createSession({
@@ -98,6 +100,8 @@ export const SessionForm = ({
       fields={fields}
       submitLabel="Create session"
       busyLabel="Creating…"
+      discardDraft={discardDraft}
+      restored={restored}
     />
   );
 };

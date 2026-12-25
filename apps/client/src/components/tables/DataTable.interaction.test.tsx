@@ -25,6 +25,10 @@ import {
   type Row,
 } from "./test-support";
 
+// The panel is its own chunk; loaded up front so opening a row draws it at once.
+mock.module("server-only", () => ({}));
+await import("./PeekPanel");
+
 describe("DataTable editing outlives its row", () => {
   const gridFor = (data: Row[], onCellSave: () => Promise<boolean>) => (
     <TestDataTable
@@ -58,6 +62,78 @@ describe("DataTable editing outlives its row", () => {
     press(cell("11::title"));
     press(cell("11::title"));
     expect(cell("11::title").querySelector("input")).not.toBeNull();
+  });
+});
+
+describe("a title edited in its cell", () => {
+  const { status, genre, mastered } = EDITABLE;
+  const linked = [
+    createDataTableHelper<Row>().accessor((row) => row.title, {
+      id: "title",
+      header: "Title",
+      cell: (info) => <a href={`#${info.row.id}`}>{info.getValue()}</a>,
+    }),
+    ...columns.slice(1),
+  ] as typeof columns;
+  const titles = (role: MemberRole = "editor") => {
+    const onCellSave = mock(async () => true);
+    const view = renderGrid(role, undefined, {
+      columns: linked,
+      editableCells: { status, genre, mastered } as typeof EDITABLE,
+      navigableColumns: NAVIGABLE,
+      onCellSave,
+      peek: {
+        titleField: "title",
+        href: (row) => `/track/${row.id}`,
+      } as TestDataTableProps<Row>["peek"],
+    });
+    const editor = () => view.cell("10::title").querySelector("input");
+    return { ...view, onCellSave, editor };
+  };
+
+  it("opens on Enter, F2 or a double click beside the link, and saves on Enter", async () => {
+    const { cell, editor, onCellSave } = titles();
+    fireEvent.doubleClick(cell("10::title"));
+    expect(editor()!.value).toBe("One");
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Escape" });
+    });
+    expect(editor()).toBeNull();
+
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "Enter" });
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Escape" });
+    });
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "F2" });
+    fireEvent.change(editor()!, { target: { value: "One, renamed" } });
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Enter" });
+    });
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "One, renamed");
+    expect(cell("10::title").textContent).toBe("One, renamed");
+  });
+
+  it("stays a link: clicks and Enter on it, and typed letters, do not edit the title", () => {
+    const { cell, editor } = titles();
+    const link = cell("10::title").querySelector("a")!;
+    press(link);
+    press(link);
+    fireEvent.doubleClick(link);
+    expect(editor()).toBeNull();
+
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "q" });
+    act(() => link.focus());
+    fireEvent.keyDown(link, { key: "Enter" });
+    expect(editor()).toBeNull();
+  });
+
+  it("is not offered to a viewer", () => {
+    const { cell, editor } = titles("viewer");
+    fireEvent.doubleClick(cell("10::title"));
+    expect(editor()).toBeNull();
   });
 });
 
@@ -282,7 +358,18 @@ describe("DataTable ARIA & row click", () => {
 
   it("sets grid, editable, read-only, and selection ARIA attributes accurately for editors and viewers", () => {
     const { container, cell, unmount } = renderGrid(undefined, NAVIGABLE);
-    expect(container.querySelector("table")?.getAttribute("role")).toBe("grid");
+    // The head and the body are two tables, so the head can pin to the page;
+    // assistive technology is told of one grid.
+    expect(container.querySelectorAll('[role="grid"]')).toHaveLength(1);
+    expect(
+      [...container.querySelectorAll("table")].map((table) => [
+        table.getAttribute("role"),
+        table.parentElement?.parentElement?.getAttribute("role"),
+      ])
+    ).toEqual([
+      ["presentation", "grid"],
+      ["presentation", "grid"],
+    ]);
 
     const title = cell("10::title");
     expect(title.getAttribute("role")).toBe("gridcell");
@@ -418,7 +505,7 @@ describe("DataTable type-to-edit", () => {
 
     press(cell("10::notes"));
     fireEvent.keyDown(cell("10::notes"), { key: " " });
-    fireEvent.keyDown(cell("10::notes"), { key: "F2" });
+    fireEvent.keyDown(cell("10::notes"), { key: "F5" });
     fireEvent.keyDown(cell("10::notes"), { key: "x", isComposing: true });
     fireEvent.keyDown(cell("10::notes"), { key: "c", metaKey: true });
     fireEvent.keyDown(cell("10::notes"), { key: "x", ctrlKey: true });
@@ -634,7 +721,9 @@ describe("DataTable rename action", () => {
     });
     await openMenu(rows()[0]);
     await act(async () => {
-      fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Open in side panel" })
+      );
     });
 
     expect(rows()[0]?.getAttribute("aria-current")).toBe("true");

@@ -65,6 +65,29 @@ export function useSavedViews(
     [projectId, mutate]
   );
 
+  const onEdit = useCallback(
+    async (viewId: number, change: { name: string } | { query: string }) => {
+      const result = await mutate(
+        updateSavedView(
+          projectId,
+          viewId,
+          "name" in change ? change : { config: { query: change.query } }
+        )
+      );
+      if (isActionError(result)) {
+        toast.error(`Failed to update view: ${result.error}`);
+        return false;
+      }
+      toast.success(
+        "name" in change
+          ? `Renamed view to "${change.name}"`
+          : `Updated view "${result.name}"`
+      );
+      return true;
+    },
+    [projectId, mutate]
+  );
+
   const onShare = useCallback(
     async (viewId: number, shared: boolean) => {
       const result = await mutate(
@@ -149,6 +172,7 @@ export function useSavedViews(
       me,
       onSave,
       onDelete,
+      onEdit,
       onShare,
       defaultViewId,
       onSetDefault,
@@ -159,6 +183,7 @@ export function useSavedViews(
       me,
       onSave,
       onDelete,
+      onEdit,
       onShare,
       defaultViewId,
       onSetDefault,

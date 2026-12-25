@@ -1,8 +1,13 @@
 "use client";
 
+import { AppLink } from "@/components/navigation/AppLink";
+import { useProjectRole } from "@/hooks/use-project-role";
+import { settingsHref } from "@/lib/settings/href";
 import { StatusDisplayType } from "@/components/status/StatusDisplay";
+import { inStatusOrder } from "@/components/status/status-order";
 import { FloatingNote } from "@workspace/ui/components/floating-note";
 import {
+  ResponsivePickerFooter,
   ResponsivePickerItem,
   ResponsivePickerList,
 } from "@workspace/ui/components/responsive-picker";
@@ -39,15 +44,6 @@ const statusMenuItem = cn(
   "[&>span:first-of-type>span:first-child]:flex [&>span:first-of-type>span:first-child]:items-center [&>span:first-of-type>span:first-child]:justify-between [&>span:first-of-type>span:first-child]:gap-3",
   "[&>span:first-of-type>span:nth-child(2)]:whitespace-normal"
 );
-
-/**
- * Rows are ordered by pipeline position, so a menu always reads bottom-of-the
- * -pipeline to top no matter what order the statuses arrived in.
- */
-export const byPipelinePosition = (
-  a: StatusDisplayType,
-  b: StatusDisplayType
-) => a.percentage - b.percentage;
 
 const statusVars = (status: StatusDisplayType): CSSProperties =>
   ({
@@ -153,7 +149,7 @@ const useHoveredStatus = () => {
 };
 
 /**
- * The whole picker: one row per status in pipeline order, plus the note panel
+ * The whole picker: one row per status in the project's order, plus the note panel
  * for whichever row the pointer is over. Every menu that offers a status —
  * the rail dropdown, the table cell — is this list behind its own trigger.
  */
@@ -168,11 +164,11 @@ export const StatusMenuList = ({
   onPick?: (status: StatusDisplayType) => void;
 }) => {
   const isMobile = useIsMobile();
+  const project = useProjectRole();
+  // Creating, renaming and reordering statuses is an editor's.
+  const canManage = project?.can?.("editor") ?? false;
   const { hovered, anchor, menuProps, rowHandlers } = useHoveredStatus();
-  const ordered = useMemo(
-    () => [...statuses].sort(byPipelinePosition),
-    [statuses]
-  );
+  const ordered = useMemo(() => inStatusOrder(statuses), [statuses]);
 
   return (
     <>
@@ -196,6 +192,20 @@ export const StatusMenuList = ({
           );
         })}
       </ResponsivePickerList>
+      {canManage && (
+        <ResponsivePickerFooter className="p-2">
+          <AppLink
+            href={settingsHref({
+              section: "project",
+              projectId: project?.id,
+              group: "statuses",
+            })}
+            className="flex min-h-11 items-center rounded px-1.5 py-1 hover:bg-ink/4 hover:text-ink md:min-h-0"
+          >
+            Manage statuses
+          </AppLink>
+        </ResponsivePickerFooter>
+      )}
       {!isMobile && <StatusNote status={hovered} anchor={anchor} />}
     </>
   );

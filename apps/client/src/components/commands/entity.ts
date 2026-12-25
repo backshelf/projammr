@@ -34,7 +34,12 @@ const CONTROL_KEYS: {
     label: "Comment on the audio",
     keys: ["c"],
   },
-  { name: "upload", id: "upload-audio", label: "Upload audio", keys: ["a"] },
+  {
+    name: "upload",
+    id: "upload-audio",
+    label: "Upload a new version",
+    keys: ["a"],
+  },
   {
     name: "delete",
     id: "delete-track",

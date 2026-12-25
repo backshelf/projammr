@@ -1,6 +1,11 @@
 "use client";
 
-import type { BulkSelection } from "@/entities/api";
+import type {
+  BulkLabelChange,
+  BulkLabelled,
+  BulkPatched,
+  BulkSelection,
+} from "@/entities/api";
 import {
   bulkMoveEntities,
   bulkPatchEntities,
@@ -8,11 +13,17 @@ import {
   bulkSetEntityLabels,
   patchEntityField,
   removeEntity,
+  undoBulkChange,
 } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
-import type { CellValue } from "@/components/tables/generic-table-types";
+import type {
+  BulkWriteResult,
+  CellValue,
+  TableActionResult,
+} from "@/components/tables/generic-table-types";
 import type { TableEntityKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 
@@ -56,15 +67,39 @@ export function useEntityMutations(
     [kind, mutate, saveField]
   );
 
+  const undoOf = useCallback(
+    (undo: BulkPatched["undo"] | BulkLabelled["undo"]) =>
+      undo.length === 0
+        ? undefined
+        : async (): Promise<TableActionResult> => {
+            const { restored, changedSince, failed } = await mutate(
+              undoBulkChange(kind, projectId, undo)
+            );
+            if (failed) {
+              return { ok: false, message: "Some rows could not be put back" };
+            }
+            const back = `Put ${pluralizeCount(restored, kind)} back`;
+            if (changedSince === 0) return { ok: true, message: back };
+            const kept = `${pluralizeCount(changedSince, kind)} changed since, so left alone`;
+            return restored === 0
+              ? { ok: false, message: `Nothing put back: ${kept}` }
+              : { ok: true, message: `${back}. ${kept}` };
+          },
+    [kind, mutate, projectId]
+  );
+
   const onBulkPatch = useCallback(
-    async (selection: BulkSelection, patch: Record<string, unknown>) => {
+    async (
+      selection: BulkSelection,
+      patch: Record<string, unknown>
+    ): Promise<BulkWriteResult> => {
       const result = await mutate(
         bulkPatchEntities(kind, projectId, selection, patch)
       );
       if (isActionError(result)) return { ok: false };
-      return { ok: true, count: result.updated };
+      return { ok: true, count: result.updated, undo: undoOf(result.undo) };
     },
-    [kind, mutate, projectId]
+    [kind, mutate, projectId, undoOf]
   );
 
   const onBulkDelete = useCallback(
@@ -81,15 +116,15 @@ export function useEntityMutations(
   const onBulkSetLabels = useCallback(
     async (
       selection: BulkSelection,
-      labels: { add: number[]; remove: number[] }
-    ) => {
+      labels: BulkLabelChange
+    ): Promise<BulkWriteResult> => {
       const result = await mutate(
         bulkSetEntityLabels(kind, projectId, selection, labels)
       );
       if (isActionError(result)) return { ok: false };
-      return { ok: true, count: result.updated };
+      return { ok: true, count: result.updated, undo: undoOf(result.undo) };
     },
-    [kind, mutate, projectId]
+    [kind, mutate, projectId, undoOf]
   );
 
   const onBulkMove = useCallback(

@@ -4,6 +4,12 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { ArchivedCountNote } from "@/components/project/ProjectStats";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
+import {
+  Collapsible,
+  CollapsibleChevron,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@workspace/ui/components/collapsible";
 import { Input } from "@workspace/ui/components/input";
 import { NativeSelect } from "@workspace/ui/components/native-select";
 import {
@@ -22,6 +28,7 @@ export type HomeProjectItem = {
   image: string | null;
   trackCount: number;
   archivedTrackCount: number;
+  archived: boolean;
   activityAt: string;
   relativeActivity: string;
 };
@@ -33,6 +40,38 @@ function timeMs(value: string): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
+function ProjectRows({ projects }: { projects: readonly HomeProjectItem[] }) {
+  return (
+    <Rows className="border-b border-rule">
+      {projects.map((project) => (
+        <Row
+          key={project.id}
+          as={AppLink}
+          href={hrefFromParsedRoute({ kind: "project" }, project.id)}
+        >
+          <TrackCell size="lg" image={imageUrl(project.image, 256) || null}>
+            <RowMain>
+              <RowTitle title={project.name}>{project.name}</RowTitle>
+              <RowMeta>
+                {pluralizeCount(project.trackCount, "track")} ·{" "}
+                {project.relativeActivity}
+              </RowMeta>
+              <ArchivedCountNote
+                live={project.trackCount}
+                archived={project.archivedTrackCount}
+              />
+            </RowMain>
+          </TrackCell>
+        </Row>
+      ))}
+    </Rows>
+  );
+}
+
+/**
+ * The projects, searchable and sortable, with the archived ones folded below.
+ * A search reads both, and opens the fold on the archived ones it finds.
+ */
 export function HomeProjectListClient({
   projects,
 }: {
@@ -40,6 +79,7 @@ export function HomeProjectListClient({
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ProjectSort>("recent");
+  const [archivedOpen, setArchivedOpen] = useState(false);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -59,6 +99,10 @@ export function HomeProjectListClient({
     });
     return filtered;
   }, [projects, query, sort]);
+
+  const searching = query.trim().length > 0;
+  const live = visible.filter((project) => !project.archived);
+  const archived = visible.filter((project) => project.archived);
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,41 +125,37 @@ export function HomeProjectListClient({
             <option value="name">Name</option>
             <option value="tracks">Tracks</option>
           </NativeSelect>
-          {query.trim().length > 0 && (
+          {searching && (
             <span className="font-mono text-micro text-ink-soft tabular-nums">
               {visible.length} of {projects.length}
             </span>
           )}
         </div>
       )}
-      {visible.length === 0 ? (
-        <p className="border-t border-rule py-6 text-small text-ink-soft">
-          No projects match.
-        </p>
+      {live.length > 0 ? (
+        <ProjectRows projects={live} />
       ) : (
-        <Rows className="border-b border-rule">
-          {visible.map((project) => (
-            <Row
-              key={project.id}
-              as={AppLink}
-              href={hrefFromParsedRoute({ kind: "project" }, project.id)}
-            >
-              <TrackCell size="lg" image={imageUrl(project.image, 256) || null}>
-                <RowMain>
-                  <RowTitle title={project.name}>{project.name}</RowTitle>
-                  <RowMeta>
-                    {pluralizeCount(project.trackCount, "track")} ·{" "}
-                    {project.relativeActivity}
-                  </RowMeta>
-                  <ArchivedCountNote
-                    live={project.trackCount}
-                    archived={project.archivedTrackCount}
-                  />
-                </RowMain>
-              </TrackCell>
-            </Row>
-          ))}
-        </Rows>
+        (archived.length === 0 || !searching) && (
+          <p className="border-t border-rule py-6 text-small text-ink-soft">
+            {searching ? "No projects match." : "Every project is archived."}
+          </p>
+        )
+      )}
+      {archived.length > 0 && (
+        <Collapsible
+          open={searching || archivedOpen}
+          onOpenChange={setArchivedOpen}
+        >
+          <CollapsibleTrigger className="flex items-center gap-1.5 rounded-sm text-small text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring coarse:min-h-11">
+            <CollapsibleChevron />
+            {pluralizeCount(archived.length, "archived project")}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="pt-3">
+              <ProjectRows projects={archived} />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </div>
   );

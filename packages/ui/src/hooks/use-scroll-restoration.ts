@@ -9,12 +9,13 @@ import {
 } from "react";
 
 const STORAGE_KEY = "pj:scroll";
-/** Maximum number of entry/pane scroll offsets retained in memory and storage. */
-export const SCROLL_CACHE_MAX_ENTRIES = 50;
+/** Maximum number of entry/pane values retained in memory and storage. */
+export const SCROLL_CACHE_MAX_ENTRIES = 100;
 /** Minimum interval between `sessionStorage` flushes while scrolling. */
 const FLUSH_THROTTLE_MS = 250;
-/** How long a restore keeps waiting for streamed content to reach the offset. */
-const RETRY_MS = 1000;
+/** How long a restore keeps waiting for streamed content, or a list's further
+ *  pages, to reach the offset. */
+const RETRY_MS = 3000;
 
 type NavigationLike = {
   currentEntry?: { key?: string } | null;
@@ -166,6 +167,31 @@ function entryKey(): string {
   return key;
 }
 
+/** What a value about the entry, rather than a pane's offset, is kept under. */
+const noteKey = (entry: string, name: string) => `${entry}#${name}`;
+
+/**
+ * Keeps a number with the history entry the page is standing on, beside its
+ * scroll offsets: what a page needs to be as tall again when it is returned to.
+ */
+export function rememberForEntry(name: string, value: number): void {
+  writeOffset(noteKey(entryKey(), name), value);
+}
+
+/** The number last kept with this entry by {@link rememberForEntry}, or 0. */
+export function recallForEntry(name: string): number {
+  return readOffset(noteKey(entryKey(), name));
+}
+
+/** Starts `to` with everything kept for `from` that it has none of itself. */
+function carryEntry(from: string, to: string) {
+  for (const [key, value] of [...getCache()]) {
+    if (key !== from && !key.startsWith(`${from}#`)) continue;
+    const next = to + key.slice(from.length);
+    if (!getCache().has(next)) writeOffset(next, value);
+  }
+}
+
 /**
  * Re-applies `key` if a Next history write has dropped it. Only the fallback
  * path needs this; the Navigation API key survives every write.
@@ -272,6 +298,10 @@ function contentTargets(container: HTMLElement): Element[] {
  * flow-content children re-applies the target as the page grows, until it is
  * reached, the deadline passes, or the reader touches the page — a late
  * section must never move a page someone has started reading.
+ *
+ * A page that adds a history entry without leaving (opening a side panel)
+ * keeps its container, so the new entry starts from the old one's offsets and
+ * scrolling from there on is the new entry's.
  */
 export function useScrollRestoration(
   ref: RefObject<HTMLElement | null>,
@@ -288,8 +318,9 @@ export function useScrollRestoration(
     el.setAttribute("data-scroll-root", pane ?? "main");
 
     const entry = entryKey();
-    const key = pane ? `${entry}#${pane}` : entry;
-    const target = readOffset(key);
+    const path = window.location.pathname;
+    const keyOf = (at: string) => (pane ? noteKey(at, pane) : at);
+    const target = readOffset(keyOf(entry));
 
     let settled = target === 0;
     const apply = () => {
@@ -354,19 +385,41 @@ export function useScrollRestoration(
       });
     }
 
+    // The entry the container is showing. Without the Navigation API there is
+    // no telling a new entry from one whose stamp Next has dropped, so there it
+    // stays the one the page arrived on.
+    let standing = entry;
+    const nav = (window as unknown as { navigation?: NavigationLike })
+      .navigation;
+    const onEntryChange = () => {
+      const next = navigationKey();
+      // Another page's entry: this container is on its way out.
+      if (!next || next === standing || window.location.pathname !== path) {
+        return;
+      }
+      carryEntry(standing, next);
+      standing = next;
+    };
+    nav?.addEventListener?.("currententrychange", onEntryChange);
+
+    const save = () => {
+      onEntryChange();
+      writeOffset(keyOf(standing), el.scrollTop);
+    };
+
     let frame = 0;
     const onScroll = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         keepStamp(entry);
-        writeOffset(key, el.scrollTop);
+        save();
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
 
     const flushCurrent = () => {
-      writeOffset(key, el.scrollTop);
+      save();
       flushOffsets();
     };
     const onVisibilityChange = () => {
@@ -378,6 +431,7 @@ export function useScrollRestoration(
     return () => {
       el.removeAttribute("data-scroll-root");
       cancelAnimationFrame(frame);
+      nav?.removeEventListener?.("currententrychange", onEntryChange);
       el.removeEventListener("scroll", onScroll);
       window.removeEventListener("pagehide", flushCurrent);
       document.removeEventListener("visibilitychange", onVisibilityChange);

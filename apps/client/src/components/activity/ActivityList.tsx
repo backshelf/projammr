@@ -270,12 +270,15 @@ export function ActivityList({
   projectId,
   vocabularies = {},
   pageSize = DEFAULT_PAGE_SIZE,
+  filterable = true,
 }: {
   rows: Activity[];
   format?: Formatters;
   projectId?: number;
   vocabularies?: ActivityVocabularies;
   pageSize?: number;
+  /** Offers the kinds of activity as a filter; a short excerpt goes without. */
+  filterable?: boolean;
 }) {
   const contextFormat = useFormat();
   const format = formatProp ?? contextFormat;
@@ -308,7 +311,7 @@ export function ActivityList({
 
   return (
     <div className="flex flex-col gap-3">
-      {categories.length > 1 && (
+      {filterable && categories.length > 1 && (
         <div className="flex items-center gap-2">
           <NativeSelect
             value={activeFilter}

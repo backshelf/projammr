@@ -239,6 +239,7 @@ describe("SidebarSections", () => {
         params: { path: { scope: "user", id: "u1" } },
         body: {
           "layout.sidebarSections": [
+            { id: "pinned", shown: true, collapsed: false },
             { id: "collections", shown: true, collapsed: false },
             { id: "tracks", shown: true, collapsed: false },
             { id: "studio", shown: true, collapsed: false },

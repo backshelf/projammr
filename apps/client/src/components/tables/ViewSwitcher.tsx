@@ -2,6 +2,8 @@
 
 import { useCommandScope } from "@/components/commands/provider";
 import { VIEW_SCOPE, type ViewSurface } from "@/components/commands/views";
+import { useSetting, useUserSettingsWrite } from "@/lib/settings/provider";
+import { rememberLayout, type TablePlace } from "@/lib/table-layout";
 import { TABLE_PARAM } from "@/lib/table-params";
 import { LayoutBoard, LayoutList } from "@backshelf/icons";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
@@ -19,8 +21,21 @@ export type TableView = ViewSurface["current"];
  * While mounted it holds the `view` command scope, whose `b` key makes the
  * same switch to the other option. It renders only on pages that have a
  * board, so the key does nothing elsewhere.
+ *
+ * The choice is remembered for `place`'s next visit, as the table remembers
+ * its layout.
  */
-export function ViewSwitcher({ current }: { current: TableView }) {
+export function ViewSwitcher({
+  current,
+  projectId,
+  place,
+}: {
+  current: TableView;
+  projectId: number;
+  place: TablePlace;
+}) {
+  const layouts = useSetting("tables.lastLayouts");
+  const writeUserSettings = useUserSettingsWrite();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -34,12 +49,27 @@ export function ViewSwitcher({ current }: { current: TableView }) {
       // Always set, never delete: a deleted `view` would leave a bare URL,
       // which a fresh load would redirect. A switch is never bare.
       params.set(TABLE_PARAM.view, next);
+      writeUserSettings({
+        "tables.lastLayouts": rememberLayout(layouts, projectId, place, {
+          view: next,
+        }),
+        // The switch itself has happened; only the next visit would miss it.
+      }).catch(() => {});
       startTransition(() => {
         setOptimisticView(next);
         router.push(`${pathname}?${params.toString()}`, { scroll: false });
       });
     },
-    [router, pathname, searchParams, setOptimisticView]
+    [
+      router,
+      pathname,
+      searchParams,
+      setOptimisticView,
+      layouts,
+      writeUserSettings,
+      projectId,
+      place,
+    ]
   );
 
   const surface = useMemo<ViewSurface>(

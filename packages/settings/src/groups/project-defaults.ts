@@ -16,7 +16,7 @@ export const settings = [
     group: "project-defaults",
     label: "New track status",
     description:
-      "The status a new track gets when its creation names none. A status this project no longer has is skipped, and the track falls to the column default.",
+      "The status a new track gets when its creation names none. A status this project no longer has is skipped, and the track takes the first one in its list.",
     keywords: ["track", "status", "default", "new"],
     scopes: ["project"],
     schema: z.number().int().positive(),

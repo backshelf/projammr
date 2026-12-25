@@ -7,8 +7,21 @@ import type { CustomField } from "@workspace/api/api";
 import { cn } from "@workspace/ui/lib/utils";
 import { type FormEvent, useId, useState } from "react";
 
+/** A field "Set field…" offers: the key it is written under, and its kind. */
+export type BulkField = {
+  key: string;
+  name: string;
+  config: ReturnType<typeof kindForField>;
+};
+
+export const bulkFieldOf = (field: CustomField): BulkField => ({
+  key: customFieldKey(field),
+  name: field.name,
+  config: kindForField(field),
+});
+
 type UseBulkSetFieldFormOptions = {
-  fields: readonly CustomField[];
+  fields: readonly BulkField[];
   onApply: (key: string, value: FieldValue) => void | Promise<void>;
   onBeforeApply?: () => void;
   onAfterApply?: (reset: () => void) => void;
@@ -24,15 +37,13 @@ export function useBulkSetFieldForm({
   onBeforeApply,
   onAfterApply,
 }: UseBulkSetFieldFormOptions) {
-  const [fieldId, setFieldId] = useState<string>(() =>
-    String(fields[0]?.id ?? "")
-  );
+  const [fieldKey, setFieldKey] = useState(() => fields[0]?.key ?? "");
   const [raw, setRaw] = useState("");
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
-  const field = fields.find((f) => String(f.id) === fieldId) ?? fields[0];
-  const config = field && kindForField(field);
+  const field = fields.find((f) => f.key === fieldKey) ?? fields[0];
+  const config = field?.config;
   const kind = config && fieldKind(config.type);
   const DraftInput = kind?.DraftInput;
 
@@ -41,8 +52,8 @@ export function useBulkSetFieldForm({
     setError(null);
   };
 
-  const selectField = (nextFieldId: string) => {
-    setFieldId(nextFieldId);
+  const selectField = (nextFieldKey: string) => {
+    setFieldKey(nextFieldKey);
     setRaw("");
     setError(null);
   };
@@ -61,7 +72,7 @@ export function useBulkSetFieldForm({
       return;
     }
     onBeforeApply?.();
-    await onApply(customFieldKey(field), parsed.value);
+    await onApply(field.key, parsed.value);
     onAfterApply?.(reset);
   };
 
@@ -82,7 +93,7 @@ export function useBulkSetFieldForm({
 
 /**
  * Renders a field kind's `DraftInput` sized for a bulk form container, keyed
- * on `field.id` so switching fields or falling back to `fields[0]` remounts it.
+ * on `field.key` so switching fields or falling back to `fields[0]` remounts it.
  */
 export function BulkSetFieldDraftInput({
   id,
@@ -94,7 +105,7 @@ export function BulkSetFieldDraftInput({
   onChange,
 }: {
   id: string;
-  field: CustomField;
+  field: BulkField;
   config: FieldConfig;
   kind: FieldKind;
   raw: string;
@@ -107,7 +118,7 @@ export function BulkSetFieldDraftInput({
        picker takes the container's width, a box stays one. */
     <div className={kind.entry === "toggle" ? undefined : "*:w-full"}>
       <DraftInput
-        key={field.id}
+        key={field.key}
         id={`${id}-value`}
         raw={raw}
         config={config}

@@ -16,7 +16,8 @@ import { Suspense, use } from "react";
 import { todaySentence } from "./today-copy";
 
 /**
- * The project masthead's readout: the week strip, then one sentence on what
+ * The project masthead's readout: the week strip, once dit has recorded a save
+ * for it to count, then one sentence on what
  * landed in the project's new window, what is running and what has gone quiet.
  * Viewers see only the rendered music clauses; editors also see a jump link
  * when unassigned DAW sets are waiting in the inbox.
@@ -27,12 +28,15 @@ export function TodayReadout({
   initialHeatmap,
   canEdit = true,
   empty = false,
+  hasSaves = true,
 }: {
   projectId: number;
   today: Promise<ProjectToday | ActionError>;
   initialHeatmap?: InitialHeatmap;
   canEdit?: boolean;
   empty?: boolean;
+  /** Whether the project has ever had a save. */
+  hasSaves?: boolean;
 }) {
   if (empty) {
     return (
@@ -44,7 +48,9 @@ export function TodayReadout({
 
   return (
     <div className="flex flex-col gap-3">
-      <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />
+      {hasSaves && (
+        <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />
+      )}
       <Suspense fallback={<TodaySentenceFallback />}>
         <TodaySentence today={today} canEdit={canEdit} />
       </Suspense>

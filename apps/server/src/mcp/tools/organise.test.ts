@@ -543,6 +543,8 @@ describe("organising tools in tools/list", () => {
     "update_label",
     "archive_track",
     "unarchive_track",
+    "archive_collection",
+    "unarchive_collection",
     "add_tracks_to_collection",
     "remove_track_from_collection",
     "set_track_number",

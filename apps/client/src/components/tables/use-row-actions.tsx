@@ -1,5 +1,7 @@
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { usePins } from "@/components/pins/PinsProvider";
 import { rowActionTargetIds } from "@/components/tables/row-action-target";
+import { toastActionResult } from "@/lib/action-toast";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import type { RowData } from "@tanstack/react-table";
 import { useRouter } from "next/navigation";
@@ -7,6 +9,7 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 
 import type { DataTableContextValue } from "./data-table-context";
+import type { BulkWriteResult } from "./generic-table-types";
 import { rowIdOf } from "./row-id";
 import type { RowActionsConfig, RowActionsTarget } from "./RowActions";
 import { offeredActions, runTableAction } from "./table-actions";
@@ -25,7 +28,6 @@ export type RowActionsState<TData extends RowData, TChild = never> = Pick<
   | "setPeekId"
   | "setRenaming"
   | "selectedIds"
-  | "clearSelection"
   | "orderedStatuses"
   | "bulkCollections"
   | "bulkLabels"
@@ -44,6 +46,7 @@ export type RowActionsState<TData extends RowData, TChild = never> = Pick<
   | "rowActions"
   | "actions"
   | "data"
+  | "topLevelRows"
 >;
 
 /**
@@ -66,7 +69,6 @@ export function useRowActions<TData extends RowData, TChild = never>({
   setPeekId,
   setRenaming,
   selectedIds,
-  clearSelection,
   orderedStatuses,
   bulkCollections,
   bulkLabels,
@@ -85,9 +87,11 @@ export function useRowActions<TData extends RowData, TChild = never>({
   rowActions,
   actions,
   data,
+  topLevelRows,
 }: RowActionsState<TData, TChild>) {
   const router = useRouter();
   const copyText = useCopyText();
+  const pins = usePins();
   const { undoWindowMs } = useFeedbackPolicy();
 
   return useCallback(
@@ -103,18 +107,21 @@ export function useRowActions<TData extends RowData, TChild = never>({
       const many = ids.length > 1;
       const plural = many ? `${entityLabel}s` : entityLabel;
 
+      const report = (r: BulkWriteResult, message: string) =>
+        toastActionResult(
+          r.ok
+            ? { ok: true, message, undo: r.undo }
+            : { ok: false, message: `Could not update ${plural}` },
+          undoWindowMs
+        );
+
       const runBulk = async (
         patch: Record<string, unknown>,
         describe: (count: number) => string
       ) => {
         if (!onBulkPatch) return;
         const r = await onBulkPatch({ ids }, patch);
-        if (r.ok) {
-          toast.success(describe(r.count ?? ids.length));
-          if (many) clearSelection();
-        } else {
-          toast.error(`Could not update ${plural}`);
-        }
+        report(r, describe(r.count ?? ids.length));
       };
 
       const targetIds = new Set<number | undefined>(ids);
@@ -132,20 +139,34 @@ export function useRowActions<TData extends RowData, TChild = never>({
       const currentArtists = Array.isArray(rowArtists)
         ? rowArtists.filter((a): a is string => typeof a === "string")
         : [];
-      const rowIndex = !many
-        ? data.findIndex((candidate) => rowIdOf(candidate) === rowId)
-        : -1;
+      const rowIndex =
+        !many && reorder
+          ? topLevelRows.findIndex(
+              (candidate) => rowIdOf(candidate.original) === rowId
+            )
+          : -1;
       const rawTrackNumber = (row as { trackNumber?: number | null })
         .trackNumber;
-      const currentTrackNumber =
-        typeof rawTrackNumber === "number"
-          ? rawTrackNumber
-          : rowIndex >= 0
-            ? rowIndex + 1
-            : 1;
+      // The rows listed on either side are what "up" and "down" move past.
+      const moveTo = (index: number) => {
+        const over = topLevelRows[index];
+        const overId = over && rowIdOf(over.original);
+        const move = reorder?.onMove;
+        if (rowIndex < 0 || overId === undefined || !move) return undefined;
+        return () => void move(rowId, overId);
+      };
+
+      const subject = rowActions?.play?.(row);
 
       return {
-        playback: rowActions?.play?.(row),
+        playback: subject,
+        pin:
+          pins && subject && !many
+            ? {
+                pinned: pins.isPinned(subject),
+                onToggle: () => pins.togglePin(subject),
+              }
+            : undefined,
         statuses: orderedStatuses,
         collections: bulkCollections,
         priorityLevels: bulkPriorityLevels,
@@ -178,14 +199,9 @@ export function useRowActions<TData extends RowData, TChild = never>({
         onSetLabels:
           bulkLabels && bulkLabels.length > 0 && onBulkSetLabels
             ? (add: number[], remove: number[]) => {
-                void onBulkSetLabels({ ids }, { add, remove }).then((r) => {
-                  if (r.ok) {
-                    toast.success(`Updated ${plural}`);
-                    if (many) clearSelection();
-                  } else {
-                    toast.error(`Could not update ${plural}`);
-                  }
-                });
+                void onBulkSetLabels({ ids }, { add, remove }).then((r) =>
+                  report(r, `Updated ${plural}`)
+                );
               }
             : undefined,
         artists:
@@ -200,18 +216,12 @@ export function useRowActions<TData extends RowData, TChild = never>({
         reorder:
           !many && reorder
             ? {
-                trackNumber: currentTrackNumber,
+                trackNumber: rawTrackNumber ?? Math.max(rowIndex, 0) + 1,
                 total: data.length,
-                onMoveUp:
-                  currentTrackNumber > 1
-                    ? () => void reorder.onMove(rowId, currentTrackNumber - 1)
-                    : undefined,
-                onMoveDown:
-                  currentTrackNumber < data.length
-                    ? () => void reorder.onMove(rowId, currentTrackNumber + 1)
-                    : undefined,
+                onMoveUp: moveTo(rowIndex - 1),
+                onMoveDown: moveTo(rowIndex + 1),
                 onSetTrackNumber: (trackNumber: number) =>
-                  reorder.onMove(rowId, trackNumber),
+                  reorder.onSetPlace(rowId, trackNumber),
               }
             : undefined,
         onAddToCollection: onBulkAddToCollection
@@ -219,7 +229,6 @@ export function useRowActions<TData extends RowData, TChild = never>({
               const r = await onBulkAddToCollection(collectionId, ids);
               if (r.ok) {
                 toast.success(`Added ${r.count ?? ids.length} to collection`);
-                if (many) clearSelection();
               } else {
                 toast.error("Could not add to collection");
               }
@@ -248,13 +257,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
         onOpenPage:
           peek && !many ? () => router.push(peek.href(row)) : undefined,
         actions: offeredActions(actions, targetRows, async (action) => {
-          const ok = await runTableAction(
-            action,
-            { ids },
-            plural,
-            undoWindowMs
-          );
-          if (ok && many) clearSelection();
+          await runTableAction(action, { ids }, plural, undoWindowMs);
         }),
         onMove: moveToProject
           ? many
@@ -301,10 +304,10 @@ export function useRowActions<TData extends RowData, TChild = never>({
       handleCellSave,
       editableCells,
       reorder,
-      clearSelection,
       rowActions,
       actions,
       data,
+      topLevelRows,
       peek,
       moveToProject,
       setPeekId,
@@ -314,6 +317,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
       router,
       copyText,
       undoWindowMs,
+      pins,
     ]
   );
 }

@@ -87,7 +87,7 @@ describe("from-settings", () => {
     expect(confirmDeletes.collection).toBe(true);
   });
 
-  it("preserves stored ordering and appends newly added default items for dock, palette, sidebar, and page sections", () => {
+  it("preserves stored ordering and appends newly added default items, pins aside, for dock, palette, sidebar, and page sections", () => {
     const shell = shellFrom(
       stored({
         "layout.dockTabs": [{ id: "notes", shown: true }],
@@ -109,14 +109,21 @@ describe("from-settings", () => {
       "tracks",
       "search",
     ]);
-    expect(shell.paletteEmptyGroups).toEqual(["actions", "recent-tracks"]);
+    expect(shell.paletteEmptyGroups).toEqual([
+      "pinned",
+      "recent-tracks",
+      "collections",
+      "typed",
+      "actions",
+    ]);
     const trackSectionIds = shell.entityPageSections.track.map(({ id }) => id);
     expect(trackSectionIds.slice(0, 2)).toEqual(["lyrics", "overview"]);
     expect(trackSectionIds).toContain("relations");
     expect(shell.sidebarSections).toEqual([
+      { id: "pinned", shown: true, collapsed: false },
       { id: "tracks", shown: false, collapsed: true },
       ...SETTINGS["layout.sidebarSections"].default.filter(
-        ({ id }) => id !== "tracks"
+        ({ id }) => id !== "tracks" && id !== "pinned"
       ),
     ]);
   });

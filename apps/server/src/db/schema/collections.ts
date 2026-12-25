@@ -7,6 +7,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -57,6 +58,13 @@ export const collections = pgTable(
     releaseDate: date("release_date"),
 
     upc: varchar("upc", { length: 26 }),
+
+    /**
+     * When the collection was archived; null while it is live. An archived
+     * collection leaves the lists and keeps everything else, and its tracks
+     * stay as they were.
+     */
+    archivedAt: timestamp("archived_at"),
   },
   (t) => [
     index("collections_title_trgm").using("gin", t.title.op("gin_trgm_ops")),
@@ -74,11 +82,19 @@ export const collections = pgTable(
 export type Collection = typeof collections.$inferSelect;
 export type NewCollection = typeof collections.$inferInsert;
 
+/** Columns only the archive routes write, so neither create nor edit can set them. */
+const collectionArchiveIgnores = { archivedAt: true } as const;
+
 export const collectionSchema = createSelectSchema(collections)
   .omit({ notes: true })
   .extend({ notes: blockDocumentSchema.nullable() });
 export const newCollectionSchema = createInsertSchema(collections)
-  .omit({ ...baseSchemaIgnores, ...imageIgnores, notes: true })
+  .omit({
+    ...baseSchemaIgnores,
+    ...imageIgnores,
+    ...collectionArchiveIgnores,
+    notes: true,
+  })
   .extend({
     title: z.string().trim().min(1),
     notes: blockDocumentSchema.nullish(),
@@ -87,7 +103,13 @@ export const newCollectionSchema = createInsertSchema(collections)
     priorityId: z.number().int().optional(),
   });
 export const editCollectionSchema = createUpdateSchema(collections)
-  .omit({ ...baseSchemaIgnores, ...scopeIgnores, ...imageIgnores, notes: true })
+  .omit({
+    ...baseSchemaIgnores,
+    ...scopeIgnores,
+    ...imageIgnores,
+    ...collectionArchiveIgnores,
+    notes: true,
+  })
   .extend({
     title: z.string().trim().min(1).optional(),
     notes: blockDocumentSchema.nullish(),

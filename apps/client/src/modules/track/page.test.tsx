@@ -78,6 +78,9 @@ mock.module("@/actions/tracks", () => ({
 const { default: RightSideBlur } =
   await import("@/components/layout/RightSideBlur");
 const { SharingRail } = await import("@/components/sharing/SharingRail");
+const { PageSections } = await import("@/components/layout/PageSections");
+const { AttachmentList } =
+  await import("@/components/attachments/AttachmentList");
 const { default: TrackPage } = await import("./page");
 
 function findElement(
@@ -134,6 +137,31 @@ const sampleTrack = {
 afterEach(() => {
   cachedProject.mockReset();
   cachedTrack.mockReset();
+});
+
+describe("TrackPage attachments", () => {
+  it("leaves the track's versions out, since the masthead has them", async () => {
+    cachedProject.mockResolvedValueOnce({
+      id: 1,
+      name: "Demo",
+      role: "editor",
+    });
+    const stem = { id: 71, name: "bass stem.wav" };
+    cachedTrack.mockResolvedValueOnce({
+      ...sampleTrack,
+      audios: [{ id: 5, assetId: 70, version: 1 }],
+      attachments: [{ id: 70, name: "bounce.wav" }, stem],
+    });
+
+    const tree = await TrackPage({ projectId: 1, trackId: 10 });
+    const page = findElement(tree, (el) => el.type === PageSections);
+    const { sections } = page!.props as { sections: Record<string, ReactNode> };
+    const list = findElement(
+      sections.attachments,
+      (el) => el.type === AttachmentList
+    );
+    expect(list?.props).toMatchObject({ attachments: [stem] });
+  });
 });
 
 describe("TrackPage sharing rail placement", () => {

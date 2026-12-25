@@ -45,6 +45,29 @@ export type MovePreview = Pick<MoveReport, "droppedFields">;
 export type BulkSelection =
   { ids: number[]; all?: undefined } | Extract<ApiBulkSelection, { all: true }>;
 
+/** What a bulk patch answers: how many rows it wrote, and the patches that put
+ *  them back as they were, each with the values it expects to replace. */
+export type BulkPatched = {
+  updated: number;
+  undo: {
+    ids: number[];
+    patch: Record<string, unknown>;
+    expected: Record<string, unknown>;
+  }[];
+};
+
+/** Labels to add and take off by id; `names` adds labels made on the spot. */
+export type BulkLabelChange = {
+  add: number[];
+  remove: number[];
+  names?: string[];
+};
+
+export type BulkLabelled = {
+  updated: number;
+  undo: { ids: number[]; add: number[]; remove: number[] }[];
+};
+
 /**
  * The row ids a selection names outright, or `undefined` when it stands for
  * every row matching the filter and only the server can enumerate it.
@@ -99,8 +122,10 @@ export type TableEntityApi<
     api: ApiClient,
     projectId: number,
     selection: BulkSelection,
-    patch: BulkPatch
-  ) => Promise<{ updated: number } | ActionError>;
+    patch: BulkPatch,
+    /** Leaves alone every row that no longer holds these values. */
+    expected?: BulkPatch
+  ) => Promise<BulkPatched | ActionError>;
   bulkRemove: (
     api: ApiClient,
     projectId: number,
@@ -110,8 +135,8 @@ export type TableEntityApi<
     api: ApiClient,
     projectId: number,
     selection: BulkSelection,
-    labels: { add: number[]; remove: number[] }
-  ) => Promise<{ updated: number } | ActionError>;
+    labels: BulkLabelChange
+  ) => Promise<BulkLabelled | ActionError>;
   bulkMove: (
     api: ApiClient,
     projectId: number,

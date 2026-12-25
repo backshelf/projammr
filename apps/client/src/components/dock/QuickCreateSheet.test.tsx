@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
@@ -8,7 +8,38 @@ mock.module("@/components/dock/BottomSheet", () => ({
   SheetCancelRow: () => null,
 }));
 mock.module("@workspace/ui/components/sheet", () => ({
-  SheetClose: ({ children }: { children: ReactNode }) => children,
+  SheetClose: ({
+    children,
+    asChild,
+    onClick,
+  }: {
+    children: ReactNode;
+    asChild?: boolean;
+    onClick?: () => void;
+  }) => (asChild ? children : <button onClick={onClick}>{children}</button>),
+}));
+mock.module("next/navigation", () => ({
+  useParams: () => ({ projectId: "4", route: ["track", "12"] }),
+}));
+
+const openPicker = mock();
+const importProps = mock();
+let imports: { openPicker: () => void } | null = null;
+mock.module("@/components/audio-import/AudioImport", () => ({
+  AudioImportProvider: ({
+    children,
+    ...props
+  }: {
+    children: ReactNode;
+    projectId: number;
+  }) => {
+    importProps(props);
+    imports = { openPicker };
+    return children;
+  },
+}));
+mock.module("@/components/audio-import/audio-import-context", () => ({
+  useAudioImport: () => imports,
 }));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({ href, ...props }: React.ComponentProps<"a">) => (
@@ -16,11 +47,39 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+let params: { projectId?: string; route?: string[] } = {};
+mock.module("next/navigation", () => ({ useParams: () => params }));
+
 const { QuickCreateSheet } = await import("./QuickCreateSheet");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  params = {};
+});
 
 describe("QuickCreateSheet", () => {
+  it("starts a new track in the collection it was opened from", () => {
+    params = { projectId: "4", route: ["collection", "9"] };
+    render(<QuickCreateSheet projectId={4} canEdit />);
+
+    expect(
+      screen.getByRole("link", { name: "New Track" }).getAttribute("href")
+    ).toBe("/project/4/collection/9/track/new");
+  });
+
+  it("uploads audio from the sheet, offering it to the track whose page is open", () => {
+    params = { projectId: "4", route: ["track", "12"] };
+    render(<QuickCreateSheet projectId={4} canEdit />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Upload Audio" }));
+    expect(openPicker).toHaveBeenCalledTimes(1);
+    expect(importProps.mock.calls.at(-1)?.[0]).toMatchObject({
+      projectId: 4,
+      trackId: 12,
+      pageDrop: false,
+    });
+  });
+
   it("shows project creation links only to editors while keeping New Note for viewers", () => {
     const { rerender } = render(<QuickCreateSheet projectId={4} canEdit />);
     expect(

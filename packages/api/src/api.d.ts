@@ -262,6 +262,10 @@ export type Status =
   operations["getApiStatusesById"]["responses"][200]["content"]["application/json"];
 
 export type Label =
+  operations["postApiProjectsByIdLabels"]["responses"][201]["content"]["application/json"];
+
+/** A label as its project lists it: with how many rows of each kind carry it. */
+export type LabelUsage =
   operations["getApiProjectsByIdLabels"]["responses"][200]["content"]["application/json"][number];
 
 /** A priority level as a row carries it: its name, its colour and its place on the project's scale. */
@@ -321,6 +325,12 @@ export type CustomFieldEdit =
 
 export type Activity =
   operations["getApiProjectsByIdActivity"]["responses"][200]["content"]["application/json"][number];
+
+/** A track or collection the caller keeps at the top of their sidebar and palette. */
+export type Pin =
+  operations["getApiProjectsByIdPins"]["responses"][200]["content"]["application/json"][number];
+
+export type PinKind = Pin["kind"];
 
 export type SavedView =
   operations["getApiProjectsByIdSavedViews"]["responses"][200]["content"]["application/json"][number];
@@ -455,6 +465,10 @@ export type ProjectSave =
 /** Summary totals for a project: active tracks, archived tracks, active sessions, unassigned sets, and missing samples. */
 export type ProjectCounts =
   operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
+
+/** How far a project has got with its first steps: audio, a save from dit, and company. */
+export type ProjectSetup =
+  operations["getApiProjectsByIdSetup"]["responses"][200]["content"]["application/json"];
 
 /**
  * What a project's home page reads: the renders linked and saves made in the

@@ -165,6 +165,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
 
   const { rootProps, inputProps, open } = useFileDrop({
     onFiles: ([file]) => file && void handleUpload(file),
+    accept: IMAGE_ACCEPT,
     disabled: busy,
   });
 
@@ -207,7 +208,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
             <Pencil size={13} />
           </span>
         )}
-        <input {...inputProps} accept={IMAGE_ACCEPT} />
+        <input {...inputProps} />
       </div>
 
       <Button

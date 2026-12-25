@@ -18,8 +18,11 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { Input } from "@workspace/ui/components/input";
+import { Spinner } from "@workspace/ui/components/spinner";
+import { layoutQueryOf } from "@/lib/table-layout";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
+import { AppLink } from "@/components/navigation/AppLink";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { activeFilterCount } from "../cards/filter-sheet";
@@ -44,11 +47,14 @@ function TableSearch({
   onChange,
   className,
   touch,
+  busy,
   inputRef,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  /** Whether the rows for what is typed are still on their way. */
+  busy: boolean;
   /** Receives the input element on mount and `null` on unmount. */
   inputRef?: (input: HTMLInputElement | null) => void;
   /**
@@ -60,7 +66,13 @@ function TableSearch({
 }) {
   return (
     <div className={cn("relative", className)}>
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+      <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-ink-soft">
+        {busy ? (
+          <Spinner aria-label="Searching" />
+        ) : (
+          <SearchIcon className="size-4" />
+        )}
+      </span>
       <Input
         ref={inputRef}
         type="search"
@@ -73,6 +85,9 @@ function TableSearch({
     </div>
   );
 }
+
+/** Rows an embedded table holds before it points to the list that can filter them. */
+const WHOLE_LIST_MIN_ROWS = 20;
 
 /**
  * The table's two toolbars: a desktop row of search, filter, group, saved-view
@@ -100,7 +115,23 @@ export function Toolbar<TData extends RowData, TChild = never>({
     selectMode,
     setSelectMode,
     registerSearch,
+    defaultSort,
+    rowsStale,
+    totalRows,
+    wholeList,
   } = useDataTable<TData, TChild>();
+
+  // Kept through a search, which can leave only a few rows.
+  const wholeListLink = !ownsUrl &&
+    wholeList &&
+    (totalRows > WHOLE_LIST_MIN_ROWS || urlState.state.globalFilter !== "") && (
+      <AppLink
+        href={wholeList.href}
+        className="text-small text-ink-soft underline-offset-4 hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+      >
+        {wholeList.label}
+      </AppLink>
+    );
 
   const columnVisibility = table.state.columnVisibility;
   const groupingEnabled = (groupByOptions?.length ?? 0) > 0;
@@ -246,11 +277,15 @@ export function Toolbar<TData extends RowData, TChild = never>({
         </div>
       )}
 
-      <div className="relative z-10 hidden flex-wrap items-center gap-1.5 py-2 md:flex">
+      <div
+        data-slot="table-toolbar"
+        className="sticky top-0 z-10 hidden flex-wrap items-center gap-1.5 bg-paper py-2 md:flex"
+      >
         <TableSearch
           value={urlState.state.globalFilter}
           onChange={(value) => table.setGlobalFilter(value)}
           className="max-w-xs"
+          busy={rowsStale}
           inputRef={registerSearch}
         />
 
@@ -351,12 +386,10 @@ export function Toolbar<TData extends RowData, TChild = never>({
 
         {children}
 
-        {ownsUrl && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => urlState.applyViewQuery("")}
-          >
+        {wholeListLink}
+
+        {(ownsUrl || layoutQueryOf(urlState.viewQuery()) !== "") && (
+          <Button variant="ghost" size="sm" onClick={urlState.resetView}>
             <Restore className="h-4 w-4" />
             Reset view
           </Button>
@@ -367,6 +400,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             columns={orderedColumnControls}
             onMove={moveColumn}
             onResetWidths={() => table.resetColumnSizing()}
+            onSaveAsDefault={urlState.saveAsDefault}
           />
         </div>
       </div>
@@ -377,6 +411,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           onChange={(value) => table.setGlobalFilter(value)}
           className="flex-1"
           touch
+          busy={rowsStale}
         />
         <Button
           variant="outline"
@@ -412,6 +447,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             facets={facets}
             onFilterChange={urlState.setColumnFilter}
             sortColumns={sortableColumns}
+            defaultSort={defaultSort}
             groupByOptions={ownsUrl ? groupByOptions : undefined}
             activeGroupKey={activeGroupKey}
             onGroupChange={(id) => urlState.setGrouping(id ? [id] : [])}
@@ -424,6 +460,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           />
         )}
       </div>
+      {wholeListLink && <div className="pb-1 md:hidden">{wholeListLink}</div>}
     </>
   );
 }

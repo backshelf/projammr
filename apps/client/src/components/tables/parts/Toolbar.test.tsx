@@ -36,6 +36,7 @@ const savedViews: NonNullable<DataTableProps<Row>["savedViews"]> = {
   me: "user-1",
   onSave: mock(async () => true),
   onDelete: mock(async () => true),
+  onEdit: mock(async () => true),
   onShare: mock(async () => true),
   defaultViewId: null,
   onSetDefault: mock(async () => true),
@@ -73,13 +74,14 @@ describe("Toolbar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /columns/i }));
     await act(async () => {});
-    fireEvent.click(screen.getByRole("checkbox", { name: /genre/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /genre/i }));
     expect(screen.queryByRole("columnheader", { name: /genre/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /move title down/i }));
     expect(headers().findIndex((t) => /title/i.test(t ?? ""))).toBeGreaterThan(
       headers().findIndex((t) => /status/i.test(t ?? ""))
     );
+    expect(screen.getByRole("button", { name: "Drag Title" })).toBeTruthy();
   });
 
   it("hides URL-owned filter, group-by, views, and reset controls on embedded tables", () => {
@@ -95,6 +97,24 @@ describe("Toolbar", () => {
     expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
     expect(screen.queryByText("Reset view")).toBeNull();
     expect(screen.getByRole("button", { name: /columns/i })).toBeTruthy();
+  });
+
+  it("points a big embedded table to the list that can filter it, and leaves a short one alone", () => {
+    const wholeList = { label: "Filter in All rows", href: "/rows?set=3" };
+    const serverPage = { rowCount: 99, load: async () => ({}) as never };
+    const { unmount } = renderGrid(undefined, undefined, {
+      persistStateInUrl: false,
+      wholeList,
+      serverPage,
+    });
+    const [link] = screen.getAllByRole("link", { name: "Filter in All rows" });
+    expect(link!.getAttribute("href")).toBe("/rows?set=3");
+    unmount();
+
+    renderGrid(undefined, undefined, { persistStateInUrl: false, wholeList });
+    expect(
+      screen.queryByRole("link", { name: "Filter in All rows" })
+    ).toBeNull();
   });
 
   it("adds, displays, and clears inline filter pills behind Add filter", async () => {

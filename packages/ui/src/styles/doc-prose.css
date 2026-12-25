@@ -125,3 +125,32 @@
 .doc li::marker {
   color: var(--ink-faint);
 }
+
+/* --- Printing one document ------------------------------------------------
+   While a `[data-print-sheet]` is on the body, the printer gets that and not
+   the app around it, in the system's own page colours whatever the theme. The
+   app's shell is a fixed-height, clipped box, which would print one page. */
+@media print {
+  html:has([data-print-sheet]),
+  body:has(> [data-print-sheet]) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: Canvas !important;
+  }
+
+  body:has(> [data-print-sheet]) > :not([data-print-sheet]),
+  body:has(> [data-print-sheet])::before,
+  body:has(> [data-print-sheet])::after {
+    display: none !important;
+  }
+
+  [data-print-sheet] {
+    color-scheme: light;
+    --ink: CanvasText;
+    --ink-soft: CanvasText;
+    --art: CanvasText;
+    --paper: Canvas;
+    color: CanvasText;
+  }
+}

@@ -98,6 +98,8 @@ export function PlayAffordance({
           onClick={() => void toggle()}
           onContextMenu={(e) => {
             e.preventDefault();
+            // The row it sits in has a right-click menu of its own.
+            e.stopPropagation();
             setMenuOpen(true);
           }}
         >

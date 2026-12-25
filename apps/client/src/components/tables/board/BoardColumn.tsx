@@ -7,12 +7,14 @@ import { useDroppable } from "@dnd-kit/core";
 import { Button } from "@workspace/ui/components/button";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { StatusChip } from "@workspace/ui/components/status-chip";
+import { m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { memo, useCallback } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 
+import { AddCard } from "./AddCard";
 import { LoadMoreRetry } from "../parts/LoadMoreRetry";
 import { BoardCard } from "./BoardCard";
-import type { BoardCardData } from "./board-types";
+import type { BoardCardData, BoardCardMenu } from "./board-types";
 
 const SKELETON_ROWS = [
   { id: "skeleton-1", title: "w-3/4", subtitle: "w-1/2" },
@@ -43,6 +45,46 @@ function BoardCardSkeleton({
   );
 }
 
+/**
+ * The end of a column with more to come: it loads the next page as it scrolls
+ * into view, as the list does, and stays a button for where that cannot be
+ * watched.
+ */
+function LoadMore({
+  loading,
+  held,
+  onLoadMore,
+}: {
+  loading: boolean;
+  /** Cards already in the column; a new page that still leaves the end in
+   *  view is watched for afresh. */
+  held: number;
+  onLoadMore: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const end = ref.current;
+    if (!end || loading || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
+    });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [loading, held, onLoadMore]);
+
+  return (
+    <Button
+      ref={ref}
+      variant="ghost"
+      size="sm"
+      onClick={onLoadMore}
+      disabled={loading}
+    >
+      {loading ? "Loading…" : "Load more"}
+    </Button>
+  );
+}
+
 export const BoardColumn = memo(function BoardColumn({
   status,
   cards,
@@ -56,6 +98,8 @@ export const BoardColumn = memo(function BoardColumn({
   entityLabel,
   moveTargets,
   onMoveTo,
+  menuFor,
+  onAdd,
   canEdit = true,
   isMobile = false,
   coarsePointer = false,
@@ -84,6 +128,10 @@ export const BoardColumn = memo(function BoardColumn({
     sourceStatusId: number,
     targetStatusId: number
   ) => void;
+  /** The card's full row menu; without it the menu only opens and moves. */
+  menuFor?: (rowId: number) => BoardCardMenu | null;
+  /** Creates a row in this column. */
+  onAdd?: (statusId: number, title: string) => Promise<boolean>;
   canEdit?: boolean;
   isMobile?: boolean;
   coarsePointer?: boolean;
@@ -125,6 +173,10 @@ export const BoardColumn = memo(function BoardColumn({
       aria-labelledby={tabId}
       className={cn(
         "flex w-full shrink-0 snap-start flex-col gap-3 rounded-lg border border-rule bg-paper-sunk/40 p-3 motion-ink md:w-[min(18rem,78vw)]",
+        // Beside its neighbours a column is no taller than the window and
+        // scrolls on its own, so its name never leaves the top of it. On a
+        // phone, where one shows at a time, the tabs above name it.
+        "md:max-h-[max(24rem,calc(100dvh-var(--dock,0px)-7rem))]",
         // A live drop target answers in the room's light rather than in ink.
         isOver && "ring-2 ring-art",
         className
@@ -155,7 +207,20 @@ export const BoardColumn = memo(function BoardColumn({
           </span>
         )}
       </div>
-      <div className="flex flex-col gap-2">
+      {onAdd && entityLabel && canEdit && status.id !== 0 && (
+        <AddCard
+          statusId={status.id}
+          statusName={status.name}
+          entityLabel={entityLabel}
+          onAdd={onAdd}
+        />
+      )}
+      {/* The inset keeps a card's focus ring clear of the scroller's clip. */}
+      <m.div
+        layoutScroll
+        data-slot="board-column-cards"
+        className="flex flex-col gap-2 md:-m-1 md:min-h-0 md:overflow-y-auto md:overscroll-y-auto md:p-1"
+      >
         {isInitialLoading ? (
           <div aria-hidden="true" className="flex flex-col gap-2">
             {SKELETON_ROWS.map((row) => (
@@ -200,6 +265,7 @@ export const BoardColumn = memo(function BoardColumn({
                 onOpen={onOpen}
                 moveTargets={moveTargets}
                 onMoveTo={onMoveTo}
+                menuFor={menuFor}
                 canEdit={canEdit}
                 isMobile={isMobile}
                 coarsePointer={coarsePointer}
@@ -219,23 +285,20 @@ export const BoardColumn = memo(function BoardColumn({
             )}
           </>
         )}
-      </div>
-      {cards.length > 0 && error != null ? (
-        <div role="alert" className="flex justify-center text-micro">
-          <LoadMoreRetry onRetry={handleRetry} />
-        </div>
-      ) : (
-        hasMore && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleLoadMore}
-            disabled={loading}
-          >
-            {loading ? "Loading…" : "Load more"}
-          </Button>
-        )
-      )}
+        {cards.length > 0 && error != null ? (
+          <div role="alert" className="flex justify-center text-micro">
+            <LoadMoreRetry onRetry={handleRetry} />
+          </div>
+        ) : (
+          hasMore && (
+            <LoadMore
+              loading={loading}
+              held={cards.length}
+              onLoadMore={handleLoadMore}
+            />
+          )
+        )}
+      </m.div>
     </div>
   );
 });

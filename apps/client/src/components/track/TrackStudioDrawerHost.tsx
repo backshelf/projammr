@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { type ComponentProps, useCallback } from "react";
 import type { TrackStudioDrawer } from "./TrackStudioDrawer";
+import { useCloseStudio } from "./use-close-studio";
 
 const LazyTrackStudioDrawer = dynamic(
   () => import("./TrackStudioDrawer").then((mod) => mod.TrackStudioDrawer),
@@ -25,6 +26,7 @@ export function TrackStudioDrawerHost(
   const { write } = useParamWriter({ shallow: true });
 
   const open = Boolean(searchParams.get("studio"));
+  const { dismiss } = useCloseStudio(open);
   const requestedSessionId = Number(searchParams.get("session"));
   const activeSessionId =
     Number.isInteger(requestedSessionId) && requestedSessionId > 0
@@ -33,21 +35,14 @@ export function TrackStudioDrawerHost(
 
   const toggleStudio = useCallback(() => {
     if (open) {
-      write({
-        studio: null,
-        session: null,
-        branch: null,
-        from: null,
-        to: null,
-        checkpoints: null,
-      });
+      dismiss();
     } else {
       write({
         studio: "overview",
         session: activeSessionId != null ? String(activeSessionId) : null,
       });
     }
-  }, [open, write, activeSessionId]);
+  }, [open, write, dismiss, activeSessionId]);
 
   useEntityKey("studio", toggleStudio);
 

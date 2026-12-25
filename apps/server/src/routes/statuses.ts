@@ -86,11 +86,14 @@ app.patch(
 app.delete(
   "/:id",
   describeRaw(
-    "Delete a status. Global statuses cannot be deleted.",
+    "Delete a status. Its tracks and collections move to the project's first " +
+      "remaining status, so the last one is a 409. Global statuses cannot be " +
+      "deleted.",
     { status: 204, description: "Status deleted successfully" },
     400,
     403,
-    404
+    404,
+    409
   ),
   idParam(),
   async (c) => {

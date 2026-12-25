@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  Sliders,
-  Bookmark,
-  ChevronDown,
-  ChevronUp,
-  LayoutList,
-  StarFilled,
-} from "@backshelf/icons";
+import { Sliders, Bookmark, LayoutList, StarFilled } from "@backshelf/icons";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import type { SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
@@ -26,8 +19,15 @@ import {
   PopoverTrigger,
 } from "@workspace/ui/components/popover";
 
+import { filterViewQuery } from "@/lib/table-params";
+import type { SavedViewsConfig } from "./generic-table-types";
+import { SavedViewName } from "./SavedViewName";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+
 import { SavedViewRowExtras } from "./SavedViewRowExtras";
 import { SaveViewForm } from "./SaveViewForm";
+import { useActiveView } from "./use-active-view";
 
 export type ColumnControl = {
   id: string;
@@ -38,35 +38,30 @@ export type ColumnControl = {
   toggleVisibility: (visible: boolean) => void;
 };
 
-/**
- * `columns`, which list each group's together, as the runs the menu draws: the
- * ungrouped columns under no heading, then one run per group under its name.
- */
-function columnSections(columns: readonly ColumnControl[]) {
-  const sections: { group?: string; columns: ColumnControl[] }[] = [];
-  for (const column of columns) {
-    const last = sections.at(-1);
-    if (last && last.group === column.group) last.columns.push(column);
-    else sections.push({ group: column.group, columns: [column] });
-  }
-  return sections;
-}
+const ColumnList = dynamic(
+  () => import("./ColumnList").then((m) => m.ColumnList),
+  { ssr: false, loading: () => <div className="h-72" /> }
+);
 
 /**
- * Toolbar popover for column layout: show/hide each hideable column, nudge a
- * column left or right in the order, and reset all widths to their defaults.
+ * Toolbar popover for column layout: show/hide each hideable column, drag
+ * or nudge a column to another place in the order, and reset all widths to their defaults.
  * A grouped column (a custom field) is listed under its group's heading and
  * moves among its group only. Every change is written straight to table
- * state, which mirrors into the URL.
+ * state, which mirrors into the URL. The list takes the height the window has
+ * and fades where it goes on.
  */
 export function ColumnSettingsMenu({
   columns,
   onMove,
   onResetWidths,
+  onSaveAsDefault,
 }: {
   columns: ColumnControl[];
   onMove: (id: string, delta: number) => void;
   onResetWidths: () => void;
+  /** Makes the columns, sort and grouping the viewer's own default. */
+  onSaveAsDefault?: () => void;
 }) {
   return (
     <Popover>
@@ -76,62 +71,27 @@ export function ColumnSettingsMenu({
           Columns
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-2">
-        <div className="mb-1 flex items-center justify-between px-1">
+      <PopoverContent align="end" className="flex w-64 flex-col p-2">
+        <div className="mb-1 flex shrink-0 items-center justify-between px-1">
           <span className="text-small font-medium">Columns</span>
           <Button variant="ghost" size="sm" onClick={onResetWidths}>
             Reset widths
           </Button>
         </div>
-        <div className="max-h-72 overflow-y-auto">
-          {columnSections(columns).map((section) => (
-            <div
-              key={section.group ?? ""}
-              role="group"
-              aria-label={section.group}
-              className="space-y-0.5 not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-2"
-            >
-              {section.group && (
-                <div className="px-1 pb-0.5 text-micro text-ink-soft">
-                  {section.group}
-                </div>
-              )}
-              {section.columns.map((column, index) => (
-                <div
-                  key={column.id}
-                  className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-ink/4"
-                >
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-small">
-                    <input
-                      type="checkbox"
-                      checked={column.isVisible}
-                      onChange={(e) =>
-                        column.toggleVisibility(e.target.checked)
-                      }
-                    />
-                    <span className="truncate">{column.label}</span>
-                  </label>
-                  <button
-                    aria-label={`Move ${column.label} up`}
-                    disabled={index === 0}
-                    className="text-ink-soft hover:text-ink disabled:opacity-30"
-                    onClick={() => onMove(column.id, -1)}
-                  >
-                    <ChevronUp size={14} />
-                  </button>
-                  <button
-                    aria-label={`Move ${column.label} down`}
-                    disabled={index === section.columns.length - 1}
-                    className="text-ink-soft hover:text-ink disabled:opacity-30"
-                    onClick={() => onMove(column.id, 1)}
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
+        <div className="min-h-0 scroll-fade-y overflow-y-auto overscroll-contain">
+          <ColumnList columns={columns} onMove={onMove} />
         </div>
+        {onSaveAsDefault && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-1 w-full shrink-0 justify-start"
+            title="Use these columns, this sort and this grouping in every project, and for Reset view"
+            onClick={onSaveAsDefault}
+          >
+            Make this my default
+          </Button>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -190,36 +150,62 @@ export function GroupByMenu({
  * itself.
  */
 export function SavedViewsMenu({
-  views,
-  me,
+  savedViews,
+  query,
   onApply,
-  onSave,
-  onDelete,
-  onShare,
-  defaultViewId,
-  onSetDefault,
-  onClearDefault,
 }: {
-  views: SavedView[];
-  me: string;
+  savedViews: SavedViewsConfig;
+  /** The table as it now is, which is what a save stores. */
+  query: string;
   onApply: (query: string) => void;
-  onSave: (name: string) => Promise<boolean>;
-  onDelete: (viewId: number) => Promise<boolean>;
-  onShare: (viewId: number, shared: boolean) => Promise<boolean>;
-  defaultViewId: number | null;
-  onSetDefault: (viewId: number) => Promise<boolean>;
-  onClearDefault: (viewId: number) => Promise<boolean>;
 }) {
+  const {
+    views,
+    me,
+    onSave,
+    onDelete,
+    onEdit,
+    onShare,
+    defaultViewId,
+    onSetDefault,
+    onClearDefault,
+  } = savedViews;
+  const [open, setOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const active = useActiveView(views, query);
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
     onDelete(view.id)
   );
 
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setRenamingId(null);
+      }}
+    >
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={
+            active
+              ? `Views: ${active.view.name}${active.changed ? ", changed" : ""}`
+              : undefined
+          }
+        >
           <Bookmark className="h-4 w-4" />
-          Views
+          <span className="max-w-40 truncate">
+            {active?.view.name ?? "Views"}
+          </span>
+          {active?.changed && (
+            <span
+              aria-hidden
+              title="Changed since it was saved"
+              className="size-1.5 shrink-0 rounded-full bg-art"
+            />
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
@@ -241,17 +227,35 @@ export function SavedViewsMenu({
                   <span className="sr-only">Default view</span>
                 </span>
               )}
-              <button
-                type="button"
-                className="min-w-0 flex-1 truncate text-left text-small"
-                onClick={() => onApply(view.config.query)}
-              >
-                {view.name}
-              </button>
+              {view.id === renamingId ? (
+                <SavedViewName
+                  name={view.name}
+                  onSave={(name) => onEdit(view.id, { name })}
+                  onEnd={() => setRenamingId(null)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-current={view.id === active?.view.id || undefined}
+                  className="min-w-0 flex-1 truncate text-left text-small aria-current:font-semibold"
+                  onClick={() => {
+                    onApply(view.config.query);
+                    setOpen(false);
+                  }}
+                >
+                  {view.name}
+                </button>
+              )}
               <SavedViewRowExtras
                 view={view}
                 me={me}
                 iconSize={14}
+                onRename={setRenamingId}
+                onUpdate={
+                  filterViewQuery(view.config.query) === query
+                    ? undefined
+                    : (id) => void onEdit(id, { query })
+                }
                 onShare={onShare}
                 onRequestDelete={deletion.request}
                 isDefault={view.id === defaultViewId}
@@ -261,7 +265,17 @@ export function SavedViewsMenu({
             </div>
           ))}
         </div>
-        <SaveViewForm onSave={onSave} className="mt-2" />
+        {active?.changed && active.view.canDelete && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-2 w-full min-w-0 justify-start"
+            onClick={() => void onEdit(active.view.id, { query })}
+          >
+            <span className="truncate">Update “{active.view.name}”</span>
+          </Button>
+        )}
+        <SaveViewForm onSave={(name) => onSave(name, query)} className="mt-2" />
       </PopoverContent>
       <ConfirmDeleteDialog
         {...deletion.dialog}

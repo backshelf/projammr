@@ -670,8 +670,10 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
 - `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768` (exported), `useIsMobile()` via
   `useSyncExternalStore`, server snapshot `false`. `useReducedMotion` (motion a stylesheet can't reach, e.g.
   a canvas loop) is in `lib/motion.ts`.
-- `hooks/use-file-drop.ts` — `useFileDrop({onFiles, disabled})` → `{dragging, open, rootProps,
-inputProps}`; drives `DropZone`.
+- `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
+inputProps}`; drives `DropZone`. Give it `accept` rather than putting it on the input: a drop ignores the
+  input's own filter, so the hook checks each file (`lib/accept.ts` `matchesAccept`) and names the refused ones in a
+  toast (`refusedFilesMessage`).
 - `hooks/use-latest-ref.ts` — `useLatestRef<T>(value)`: a ref that always holds the most recently
   committed value, for callbacks (debounced saves, unmount cleanup) that outlive the render that made
   them.
@@ -684,7 +686,7 @@ inputProps}`; drives `DropZone`.
   state-preserving `history.pushState`/`popstate` fallback and link-click race guard. Wired into
   `SheetContent` (`dismissOnBack = modalScope`, so URL-driven `PeekPanel` opts out), `DialogContent`,
   and `CommandDialog`.
-- `hooks/use-scroll-restoration.ts` — `useScrollRestoration(ref, pane?, routeKey?)`: marks the container
+- `hooks/use-scroll-restoration.ts` — `rememberForEntry` / `recallForEntry` keep a number with the history entry beside the offsets (a list's loaded pages); an entry added on the same pathname starts from the one before. `useScrollRestoration(ref, pane?, routeKey?)`: marks the container
   `data-scroll-root`, saves its offset under the history entry it belongs to (`sessionStorage`, `pj:scroll`;
   the Navigation API's entry key, or a `__pjEntry` stamp in `history.state` re-applied with the same value
   whenever Next's history writes drop it), and puts it back in a layout effect on a traverse, reload, or
@@ -784,6 +786,10 @@ reconciliation.
   (`formattingToolbar/linkToolbar/filePanel/sideMenu/tableHandles={false}`), `slashMenu?: boolean`
   (`false` for a variant that mounts its own slash-menu controller), renders `EditorAccessoryBar` on mobile when focused, and `children` for variant-mounted
   suggestion-menu controllers.
+- `lyrics/toolbar.tsx` — `LyricsToolbar`: the line above a lyric while `LyricsContext` is present: Rhymes and Synonyms
+  buttons with their prefix keys (fine pointers only; `lyrics/open-lookup.ts` `openLookup` is shared with the accessory
+  bar) and the `syllables rhyme` heading of the gutter, whose words hide with `data-lyrics-syllables|rhymes="off"`.
+  `autoFocus` on any variant puts the caret after the last line on mount.
 - `accessory-bar.tsx` — `EditorAccessoryBar`: fixed mobile `role="toolbar"` portaled to `document.body` while the editor has focus, positioned above the soft keyboard (`useKeyboardInset`) or `var(--dock, 0px)`, offering `+ Section`, `Rhymes`, `Synonyms` (when `LyricsContext` is present), `Checklist`, `Bold`, `Italic`, `Undo`, and `Redo` without stealing `.ProseMirror` focus (`onMouseDown` `preventDefault`).
 - `lib/block-document.ts` (pure, server-safe) — `parseInitialValue(raw)`: accepts a block array or
   single-encoded JSON array string and falls back to an empty paragraph block for invalid or empty inputs;
@@ -1391,10 +1397,10 @@ in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` versio
 formatting survives; `syncVersion(root, { check })` takes the root as a parameter and returns the files that
 differed. `src/release.ts` holds the pure decisions (`parseReleaseVersion`, `hasUnreleasedSection`,
 `rewriteChangelog`) and a thin git shell (`release(root, version, date)`): it refuses a dirty tree, an existing tag
-or a changelog without `## [Unreleased]`, then commits exactly the files it changed and makes an annotated tag.
+or a changelog whose `## [Unreleased]` section is missing or empty, then commits exactly the files it changed and makes an annotated tag.
 It never pushes. `src/verify-tag.ts` is what `release.yml` runs on the pushed tag: `verifyTag(root, tag)` requires `v<x.y.z>` or
 `v<x.y.z-rc.N>` equal to the root version and a non-empty `## [version] - date` section in `CHANGELOG.md`
-(`changelogSection`, sharing `releaseHeadingPrefix` with `rewriteChangelog`); the script writes the section to the file
+(`changelogSection` in `release.ts`, the check `release` makes before it writes anything); the script writes the section to the file
 it is given and prints `version=…` and `prerelease=…` for the workflow's output file. Tests run against temporary fixture trees and a throwaway `git init`.
 
 ## packages/security-headers (`@workspace/security-headers`)
@@ -1427,6 +1433,10 @@ descending, then lossless), `"smallest"` (size ascending, then lossless) and `"l
 descending), each ending on the path as a plain string comparison. `isLosslessName` and `LOSSLESS_EXTENSIONS` name
 the formats that count as lossless. The server's `bounceGroups` (the
 duplicate audit) is its caller; the api image copies its source to `/app/packages/media`.
+
+**Block text** (`./block-text`): `inlineText`, `blockLines` and `readBlockLines(doc)` (`{ text, section }` per block, a
+`section` block or a `[Verse 1]` line counting as a section name). The server titles and exports notes with it, and the
+client copies and exports the text an open editor holds.
 
 ## packages/session-diff (`@workspace/session-diff`)
 
@@ -1468,6 +1478,9 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
   Also `TempoOptions` and `pluralizeCount(count, noun)`, the one owner every package imports it from
   (`@workspace/session-diff/format`). It lives here because this package cannot import `@workspace/ui` and the
   diff's own copy ("3 tracks") needs it; `@workspace/ui` and the apps import it from here too.
+- `src/csv.ts` — `csvFile(headings, rows)`: a CSV file's text for the client's table export and the server's project
+  export. It quotes, writes flags as Yes and No, starts with a byte order mark for Excel, and puts an apostrophe before
+  text a spreadsheet would run as a formula (plain numbers excepted). Here because both apps already import this package.
 - `src/ruler.ts` — `RulerConfig`, `RulerMark`, `tempoRuler(format)`: the tempo readout's ruler, the shape
   `RulerScale` draws.
 - `src/deep-diff.ts` — structured deep-diff types matching `dit-core`'s camelCase JSON (`DeepDiff`, `DeepTrackDiff`,
@@ -1619,8 +1632,8 @@ record's own order, for a `select`/`multiselect` control built from an enum rath
 `arrangedList(item)` is the zod shape for a list the viewer reorders and can hide entries from — items of
 `{ id, shown, ...item }`, refined so each of the app's own ids appears at most once. `allShown(ids)` builds such a
 list's default: every id, in order, all shown. `completeArrangedList(stored, defaults)` is the one rule for ids a
-stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row,
-so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
+stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row
+(`pinned` goes first instead, so a list stored before pins existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
 both run through it.
 
 **The Instance groups** (section instance, every key `INSTANCE_ONLY`). Each key but registration and the branding

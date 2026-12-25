@@ -43,12 +43,12 @@ afterEach(cleanup);
 
 function renderMeta({
   role = "editor" as MemberRole,
-  mainSessionId = 42,
+  typed = { key: false, bpm: false },
   ownKey = { tonic: null as string | null, scale: null as string | null },
   ownBpm = null as string | null,
 }: {
   role?: MemberRole;
-  mainSessionId?: number | null;
+  typed?: { key: boolean; bpm: boolean };
   ownKey?: { tonic: string | null; scale: string | null };
   ownBpm?: string | null;
 } = {}) {
@@ -56,13 +56,14 @@ function renderMeta({
     <MotionProvider>
       <ProjectProvider project={{ id: 1, name: "Studio", role }}>
         <DetectedMeta
+          trackId={7}
+          typed={typed}
           ownKey={ownKey}
           ownBpm={ownBpm}
           detectedKey={null}
           keyConfidence={null}
           detectedBpm={null}
           bpmConfidence={null}
-          mainSessionId={mainSessionId}
         />
       </ProjectProvider>
     </MotionProvider>
@@ -70,8 +71,10 @@ function renderMeta({
 }
 
 describe("DetectedMeta direct Key and BPM editing", () => {
-  it("picks and clears a key targeting mainSessionId, hiding Clear when unset", async () => {
-    const { unmount } = renderMeta();
+  it("picks and clears a key on the track itself, hiding Clear for a key its set gave it", async () => {
+    const { unmount } = renderMeta({
+      ownKey: { tonic: "A", scale: "Major" },
+    });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Edit key/ }));
@@ -81,14 +84,17 @@ describe("DetectedMeta direct Key and BPM editing", () => {
     await act(async () => {
       fireEvent.click(await screen.findByRole("option", { name: "C# Minor" }));
     });
-    expect(patchEntityFields).toHaveBeenCalledWith("session", 42, {
+    expect(patchEntityFields).toHaveBeenCalledWith("track", 7, {
       rootNote: "C#",
       scale: "Minor",
     });
 
     unmount();
     patchEntityFields.mockClear();
-    renderMeta({ ownKey: { tonic: "C#", scale: "Minor" } });
+    renderMeta({
+      ownKey: { tonic: "C#", scale: "Minor" },
+      typed: { key: true, bpm: false },
+    });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Edit key/ }));
@@ -96,13 +102,13 @@ describe("DetectedMeta direct Key and BPM editing", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Clear key" }));
     });
-    expect(patchEntityFields).toHaveBeenCalledWith("session", 42, {
+    expect(patchEntityFields).toHaveBeenCalledWith("track", 7, {
       rootNote: null,
       scale: null,
     });
   });
 
-  it("edits BPM numerically targeting mainSessionId", async () => {
+  it("edits BPM numerically on the track itself", async () => {
     renderMeta({ ownBpm: "120" });
 
     const bpmTrigger = screen.getByRole("button", { name: /Edit BPM/ });
@@ -115,14 +121,14 @@ describe("DetectedMeta direct Key and BPM editing", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save BPM" }));
     });
 
-    expect(patchEntityFields).toHaveBeenCalledWith("session", 42, {
+    expect(patchEntityFields).toHaveBeenCalledWith("track", 7, {
       tempo: "128",
     });
   });
 
-  it("renders read-only when mainSessionId is null", () => {
+  it("renders read-only for a viewer", () => {
     renderMeta({
-      mainSessionId: null,
+      role: "viewer",
       ownKey: { tonic: "A", scale: "Minor" },
       ownBpm: "110",
     });
@@ -150,7 +156,8 @@ describe("DetectedMeta direct Key and BPM editing", () => {
               keyConfidence={null}
               detectedBpm={118}
               bpmConfidence={0.05}
-              mainSessionId={42}
+              trackId={7}
+              typed={{ key: false, bpm: false }}
             />
           </ProjectProvider>
         </MotionProvider>
@@ -175,12 +182,18 @@ describe("DetectedMeta direct Key and BPM editing", () => {
             keyConfidence={0.9}
             detectedBpm={124}
             bpmConfidence={0.9}
-            mainSessionId={42}
+            trackId={7}
+            typed={{ key: false, bpm: false }}
           />
         </ProjectProvider>
       </MotionProvider>
     );
 
+    fireEvent.click(screen.getAllByRole("button", { name: "Adopt" })[0]!);
+    expect(patchEntityFields).toHaveBeenCalledWith("track", 7, {
+      rootNote: "A",
+      scale: "minor",
+    });
     const adoptButtons = screen.getAllByRole("button", { name: "Adopt" });
     expect(adoptButtons).toHaveLength(2);
     for (const button of adoptButtons) {

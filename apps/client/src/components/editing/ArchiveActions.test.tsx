@@ -12,6 +12,7 @@ import { CommandRegistry } from "@/components/commands/provider";
 import type { ActionContext } from "@/components/commands/types";
 import { DEFAULT_FEEDBACK } from "@/lib/policies/shell";
 
+mock.module("server-only", () => ({}));
 type ArchiveInput = {
   projectId: number;
   selection: { ids: number[] };
@@ -26,6 +27,13 @@ const unarchiveTracks = mock<ArchiveCommand>(async () => archiveResult);
 mock.module("@/entities/track/archive", () => ({
   archiveTracks,
   unarchiveTracks,
+}));
+
+const archiveCollections = mock<ArchiveCommand>(async () => archiveResult);
+const unarchiveCollections = mock<ArchiveCommand>(async () => archiveResult);
+mock.module("@/entities/collection/archive", () => ({
+  archiveCollections,
+  unarchiveCollections,
 }));
 
 const toastActionResult = mock();
@@ -65,9 +73,16 @@ mock.module("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
-const { TrackRailActions, UnarchiveAction } = await import("./TrackLifecycle");
+const { LifecycleRailActions, UnarchiveAction } =
+  await import("./ArchiveActions");
 
-const track = { projectId: 7, trackId: 42, title: "Demo" };
+const trackRef = {
+  kind: "track" as const,
+  projectId: 7,
+  id: 42,
+  title: "Demo",
+};
+const track = { ...trackRef, loss: "Goes with its 3 audio versions." };
 
 afterEach(() => {
   cleanup();
@@ -94,10 +109,10 @@ async function confirmDelete() {
   });
 }
 
-describe("TrackRailActions", () => {
+describe("LifecycleRailActions", () => {
   it("archives a live track, hides Archive when already archived, and unarchives via UnarchiveAction", async () => {
     const { rerender } = render(
-      <TrackRailActions {...track} archived={false} />
+      <LifecycleRailActions {...track} archived={false} />
     );
 
     await act(async () => {
@@ -115,10 +130,10 @@ describe("TrackRailActions", () => {
       DEFAULT_FEEDBACK.undoWindowMs
     );
 
-    rerender(<TrackRailActions {...track} archived />);
+    rerender(<LifecycleRailActions {...track} archived />);
     expect(screen.queryByRole("button", { name: "Archive track" })).toBeNull();
 
-    rerender(<UnarchiveAction {...track} />);
+    rerender(<UnarchiveAction {...trackRef} />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
     });
@@ -128,11 +143,42 @@ describe("TrackRailActions", () => {
     });
   });
 
+  it("archives and unarchives a collection as a collection", async () => {
+    const row = {
+      kind: "collection" as const,
+      projectId: 7,
+      id: 3,
+      title: "Shelved EP",
+    };
+    const { rerender } = render(
+      <LifecycleRailActions {...row} loss="Tracks stay." archived={false} />
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Archive collection" })
+      );
+    });
+    expect(archiveCollections.mock.calls[0]![0]).toMatchObject({
+      projectId: 7,
+      selection: { ids: [3] },
+      title: "Shelved EP",
+    });
+
+    rerender(<UnarchiveAction {...row} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+    });
+    expect(unarchiveCollections).toHaveBeenCalledTimes(1);
+    expect(archiveTracks).not.toHaveBeenCalled();
+  });
+
   it("confirms before deleting, then lands on the tracks list without refreshing the deleted page", async () => {
-    render(<TrackRailActions {...track} archived={false} />);
+    render(<LifecycleRailActions {...track} archived={false} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
     expect(await screen.findByText("Delete Demo?")).toBeTruthy();
+    expect(screen.getByText(track.loss)).toBeTruthy();
     expect(deletePaths).toHaveLength(0);
 
     const confirm = screen.getByRole("button", { name: "Delete" });
@@ -151,7 +197,7 @@ describe("TrackRailActions", () => {
 
   it("stays on the page with an error toast when the delete fails", async () => {
     deleteAnswer = "fail";
-    render(<TrackRailActions {...track} archived={false} />);
+    render(<LifecycleRailActions {...track} archived={false} />);
 
     await confirmDelete();
 
@@ -169,7 +215,7 @@ describe("the delete key", () => {
     return render(
       <CommandRegistry commands={ENTITY_COMMANDS} context={CONTEXT}>
         <EntitySurfaceProvider previousHref={null} nextHref={null}>
-          <TrackRailActions {...track} archived={false} />
+          <LifecycleRailActions {...track} archived={false} />
         </EntitySurfaceProvider>
       </CommandRegistry>
     );
@@ -205,7 +251,7 @@ describe("the delete key", () => {
   it("does nothing on a page without the entity provider", () => {
     render(
       <CommandRegistry commands={ENTITY_COMMANDS} context={CONTEXT}>
-        <TrackRailActions {...track} archived={false} />
+        <LifecycleRailActions {...track} archived={false} />
       </CommandRegistry>
     );
 

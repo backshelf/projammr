@@ -4,7 +4,7 @@ import type { AuthedEnv } from "../../auth.js";
 import {
   createLabel,
   deleteLabel,
-  getLabelsInProject,
+  getLabelsWithUsage,
   newLabelSchema,
   updateLabel,
   updateLabelSchema,
@@ -14,6 +14,7 @@ import {
   deletePriorityLevel,
   deletePriorityLevelQuerySchema,
   getPriorityLevels,
+  levelCountsSchema,
   newPriorityLevelSchema,
   priorityOrderSchema,
   reorderPriorityLevels,
@@ -21,6 +22,7 @@ import {
   updatePriorityLevel,
   updatePriorityLevelSchema,
 } from "../../db/queries/priority-levels.js";
+import { getPins } from "../../db/queries/pins.js";
 import {
   createSavedView,
   deleteSavedView,
@@ -32,7 +34,11 @@ import {
   savedViewWithOwnerSchema,
   updateSavedView,
 } from "../../db/queries/saved-views.js";
-import { getStatusesInProject } from "../../db/queries/statuses.js";
+import {
+  getStatusesInProject,
+  reorderStatuses,
+  statusOrderSchema,
+} from "../../db/queries/statuses.js";
 import {
   createRelationType,
   deleteRelationType,
@@ -44,6 +50,7 @@ import {
   reorderRelationTypes,
 } from "../../db/queries/track-relation-types.js";
 import { labelSchema } from "../../db/schema/labels.js";
+import { pinSchema } from "../../db/schema/pins.js";
 import { scaleLevelSchema } from "../../db/schema/priority-levels.js";
 import { statusSchema } from "../../db/schema/statuses.js";
 import { rankedRelationTypeSchema } from "../../db/schema/track-relation-types.js";
@@ -64,9 +71,10 @@ const { describe, describeRaw } = describer(entityTag(project));
 const app = new Hono<AuthedEnv>();
 
 const statusesSchema = z.array(statusSchema);
-const labelsSchema = z.array(labelSchema);
+const labelsSchema = z.array(labelSchema.extend({ counts: levelCountsSchema }));
 const scaleEntriesSchema = z.array(scaleEntrySchema);
 const relationTypeEntriesSchema = z.array(relationTypeEntrySchema);
+const pinsSchema = z.array(pinSchema);
 const savedViewsSchema = z.array(savedViewWithOwnerSchema);
 
 /** The caller a saved-view query acts for: whose views, at what rank. */
@@ -90,16 +98,35 @@ app.get(
     )
 );
 
+app.put(
+  "/:id/statuses/order",
+  describe(
+    "Put a project's statuses in order. `ids` names every one of them " +
+      "exactly once, first to last.",
+    { schema: statusesSchema, description: "Statuses reordered" },
+    400
+  ),
+  idParam(),
+  validator("json", statusOrderSchema),
+  async (c) =>
+    respond(
+      c,
+      statusesSchema,
+      await reorderStatuses(c.req.valid("param").id, c.req.valid("json").ids)
+    )
+);
+
 app.get(
   "/:id/labels",
   describe(
-    "Get the label vocabulary for a project",
+    "Get the label vocabulary for a project, each label with how many " +
+      "tracks, collections and sessions carry it",
     { schema: labelsSchema, description: "Labels fetched successfully" },
     400
   ),
   idParam(),
   async (c) =>
-    respond(c, labelsSchema, await getLabelsInProject(c.req.valid("param").id))
+    respond(c, labelsSchema, await getLabelsWithUsage(c.req.valid("param").id))
 );
 
 app.post(
@@ -479,6 +506,22 @@ app.delete(
     await deleteSavedView(id, viewId, savedViewActor(c));
     return c.body(null, 204);
   }
+);
+
+app.get(
+  "/:id/pins",
+  describe(
+    "The project's tracks and collections the caller has pinned, oldest pin first",
+    { schema: pinsSchema, description: "Pins fetched" },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      pinsSchema,
+      await getPins(c.get("user").id, c.req.valid("param").id)
+    )
 );
 
 app.route("/", customFieldRoutes);

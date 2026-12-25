@@ -32,12 +32,14 @@ import {
   collectionSummarySchema,
   createCollection,
   deleteCollection,
+  duplicateCollection,
   getCollection,
   getCollectionRow,
   getCollectionsPage,
   getCollectionSummaries,
   listCollectionSchema,
   selectCollectionIds,
+  setCollectionsArchived,
   updateCollection,
   updateCollectionStatus,
 } from "./queries.js";
@@ -80,6 +82,8 @@ export const collection = defineEntity({
   },
   priorityLevel: true,
   move: moveCollectionToProject,
+  archive: { set: setCollectionsArchived },
+  duplicate: duplicateCollection,
   attachments,
   commentSearchImagePath: collectionImagePathSql(
     collections.image,
@@ -117,8 +121,9 @@ export const collection = defineEntity({
       projectId,
       selection,
       patch: Partial<NewCollection>,
-      actorId
-    ) => bulkUpdateCollections(projectId, selection, patch, actorId),
+      actorId,
+      held
+    ) => bulkUpdateCollections(projectId, selection, patch, actorId, held),
     bulkDelete: bulkDeleteCollections,
     selectIds: selectCollectionIds,
   }),

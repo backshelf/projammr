@@ -15,6 +15,7 @@ import {
   type FieldWriteBag,
   resolveFieldWrites,
   setValues,
+  valuesFor,
 } from "../db/queries/custom-fields.js";
 import type { BulkSelection, Paginated } from "../db/queries/pagination.js";
 import type { CustomFieldKind } from "../db/schema/custom-fields.js";
@@ -24,6 +25,7 @@ import type {
   EntityList,
   EntityModule,
   EntityRow,
+  HeldValues,
 } from "./types.js";
 
 /**
@@ -246,6 +248,15 @@ function withCustomFields(
   };
 }
 
+/** Whether a row's custom values are the ones `fields` names, null for none. */
+const holdsFields = (
+  bag: Record<string, unknown> | undefined,
+  fields: Record<string, unknown>
+): boolean =>
+  Object.entries(fields).every(
+    ([key, value]) => (bag?.[key] ?? null) === value
+  );
+
 /**
  * A listing whose bulk patch may carry a `fields` bag. Selection, row locks,
  * column updates (plus `updatedAt` bump), and custom-field writes share one
@@ -259,10 +270,11 @@ function withFieldBulkWrites(
 ): EntityList {
   return {
     ...list,
-    bulkUpdate: async (projectId, selection, patch, actorId) => {
-      const { bag, columns } = splitFieldWrites(patch);
-      if (!bag || Object.keys(bag).length === 0) {
-        return list.bulkUpdate(projectId, selection, columns, actorId);
+    bulkUpdate: async (projectId, selection, patch, actorId, held) => {
+      const { bag = {}, columns } = splitFieldWrites(patch);
+      const hasFields = Object.keys(bag).length > 0;
+      if (!hasFields && !held?.fields) {
+        return list.bulkUpdate(projectId, selection, columns, actorId, held);
       }
 
       const hasColumns = Object.keys(columns).length > 0;
@@ -285,11 +297,18 @@ function withFieldBulkWrites(
             .where(
               and(
                 eq(module.projectColumn, projectId),
-                inArray(module.table.id, ids)
+                inArray(module.table.id, ids),
+                held?.where
               )
             )
             .for("update")) as EntityRow[];
-          const lockedIds = beforeRows.map((row) => row.id);
+          let lockedIds = beforeRows.map((row) => row.id);
+          if (held?.fields) {
+            const bags = await valuesFor(kind, lockedIds, tx);
+            lockedIds = lockedIds.filter((id) =>
+              holdsFields(bags.get(id), held.fields!)
+            );
+          }
           if (lockedIds.length === 0) {
             return {
               beforeById: new Map<number, EntityRow>(),
@@ -357,7 +376,8 @@ type ListSpec<Query, Row, Summary, Patch> = {
     projectId: number,
     selection: BulkSelection,
     patch: Patch,
-    actorId: string
+    actorId: string,
+    held?: HeldValues
   ): Promise<{ updated: number }>;
   bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
   selectIds(
@@ -374,7 +394,7 @@ export function defineList<Query, Row, Summary, Patch>(
   return {
     ...spec,
     page: (projectId, query) => spec.page(projectId, query as Query),
-    bulkUpdate: (projectId, selection, patch, actorId) =>
-      spec.bulkUpdate(projectId, selection, patch as Patch, actorId),
+    bulkUpdate: (projectId, selection, patch, actorId, held) =>
+      spec.bulkUpdate(projectId, selection, patch as Patch, actorId, held),
   };
 }

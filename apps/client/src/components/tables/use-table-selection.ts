@@ -1,6 +1,6 @@
 "use client";
 
-import { byPipelinePosition } from "@/components/status/components/StatusMenu";
+import { inStatusOrder } from "@/components/status/status-order";
 import type { BulkSelection } from "@/entities/api";
 import type { RowData } from "@tanstack/react-table";
 import { type RefObject, useCallback, useMemo, useState } from "react";
@@ -28,6 +28,7 @@ type BulkBarProps<TData extends RowData, TChild = never> = Pick<
   | "bulkFields"
   | "onBulkPatch"
   | "onBulkAddToCollection"
+  | "onBulkNewCollection"
   | "onBulkSetLabels"
   | "onBulkMove"
   | "onBulkDelete"
@@ -198,8 +199,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   // every row's menu.
   const bulkStatuses = bulk?.bulkStatuses;
   const orderedStatuses = useMemo(
-    () =>
-      bulkStatuses ? [...bulkStatuses].sort(byPipelinePosition) : undefined,
+    () => (bulkStatuses ? inStatusOrder(bulkStatuses) : undefined),
     [bulkStatuses]
   );
   const bulkCollections = bulk?.bulkCollections;
@@ -210,6 +210,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   const onBulkAddToCollection = canEdit
     ? bulk?.onBulkAddToCollection
     : undefined;
+  const onBulkNewCollection = canEdit ? bulk?.onBulkNewCollection : undefined;
   const onBulkSetLabels = canEdit ? bulk?.onBulkSetLabels : undefined;
   const onBulkMove = canEdit ? bulk?.onBulkMove : undefined;
   const onBulkDelete = canEdit ? bulk?.onBulkDelete : undefined;
@@ -229,6 +230,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
       bulkFields,
       onBulkPatch,
       onBulkAddToCollection,
+      onBulkNewCollection,
       onBulkSetLabels,
       onBulkMove,
       onBulkDelete,
@@ -245,6 +247,7 @@ export function useTableSelection<TData extends RowData, TChild = never>({
       bulkFields,
       onBulkPatch,
       onBulkAddToCollection,
+      onBulkNewCollection,
       onBulkSetLabels,
       onBulkMove,
       onBulkDelete,

@@ -19,6 +19,7 @@ export async function HomeProjectList({ projects }: { projects: MyProject[] }) {
       id: project.id,
       name: project.name,
       image: project.image ?? null,
+      archived: project.archivedAt !== null,
       trackCount: project.trackCount,
       archivedTrackCount: project.archivedTrackCount,
       activityAt,

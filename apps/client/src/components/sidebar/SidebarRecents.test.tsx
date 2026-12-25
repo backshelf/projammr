@@ -20,7 +20,14 @@ mock.module("next/link", () => ({
   },
   useLinkStatus: () => ({ pending: false }),
 }));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: ({ title }: { title?: string }) => (
+    <button type="button">{`Play ${title}`}</button>
+  ),
+}));
+const clientApi = await import("@/lib/client-api");
 mock.module("@/lib/client-api", () => ({
+  ...clientApi,
   clientGetCollectionTrackSummaries: mock(),
 }));
 
@@ -54,8 +61,9 @@ function Shell({
 
 const track = (id: number, archived = false) => ({
   id,
-  label: `Track ${id}`,
-  href: `/t/${id}`,
+  title: `Track ${id}`,
+  artwork: null,
+  lastSaveAt: null,
   archivedAt: archived ? "2026-09-01T00:00:00.000Z" : null,
 });
 const tracks = [track(1), track(2, true), track(3), track(4)];
@@ -71,6 +79,7 @@ describe("SidebarRecents", () => {
     const list = (
       <SidebarRecentTracks
         tracks={tracks}
+        projectId={7}
         hrefAll="/t"
         allLabel="Show all tracks"
       />

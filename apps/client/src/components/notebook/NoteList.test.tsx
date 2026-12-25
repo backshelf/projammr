@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 const push = mock();
 let pathname = "/notes";
 let summaries: NoteSummary[] = [];
+let noteLines = new Map<number, string>();
 
 mock.module("next/navigation", () => ({
   usePathname: () => pathname,
@@ -15,6 +16,9 @@ mock.module("next/navigation", () => ({
 }));
 mock.module("@/components/notebook/NotebookShell", () => ({
   useNotebook: () => ({ summaries }),
+}));
+mock.module("@/lib/notes-client", () => ({
+  searchNoteLines: async () => noteLines,
 }));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({ children, ...props }: React.ComponentProps<"a">) => (
@@ -59,12 +63,29 @@ const NOTES = [note(1, { pinned: true }), note(2), note(3, { pinned: true })];
 
 beforeEach(() => {
   pathname = "/notes";
+  noteLines = new Map();
   summaries = [...NOTES, note(4)];
 });
 
 afterEach(() => {
   cleanup();
   push.mockClear();
+});
+
+describe("NoteList filter", () => {
+  it("finds a word past a note's opening lines and shows the line holding it", async () => {
+    noteLines = new Map([[2, "under my umbrella tonight"]]);
+    renderList();
+    fireEvent.change(screen.getByLabelText("Filter notes"), {
+      target: { value: "umbrella" },
+    });
+    // Not yet read, so not yet "nothing".
+    expect(screen.queryByText("Nothing matches your search.")).toBeNull();
+
+    expect((await screen.findByText("umbrella")).tagName).toBe("MARK");
+    expect(screen.getByText("Note 2")).toBeTruthy();
+    expect(screen.queryByText("Note 1")).toBeNull();
+  });
 });
 
 describe("NoteList keys", () => {
@@ -135,7 +156,7 @@ describe("NoteList keys", () => {
     expect(screen.getByRole("textbox", { name: "Filter notes" })).toBeTruthy();
   });
 
-  it("keeps a persistent polite live region mounted and announces empty search results", () => {
+  it("keeps a persistent polite live region mounted and announces empty search results", async () => {
     renderList();
 
     const status = screen.getByRole("status");
@@ -146,6 +167,7 @@ describe("NoteList keys", () => {
     fireEvent.change(filter, { target: { value: "zzz" } });
 
     expect(screen.getByRole("status")).toBe(status);
+    await screen.findByText("Nothing matches your search.");
     expect(status.textContent).toBe("Nothing matches your search.");
   });
 });

@@ -14,6 +14,7 @@ import type {
   SettingsWriteQueue,
   SettingsWriteTarget,
 } from "@/lib/settings/write-queue";
+import { dropOverruledLayouts, type LastLayouts } from "@/lib/table-layout";
 import type { WrittenSettings } from "@workspace/api/api";
 import {
   isActionError,
@@ -22,6 +23,7 @@ import {
 import type { SettingKey } from "@workspace/settings";
 import {
   createContext,
+  useCallback,
   use,
   useLayoutEffect,
   useMemo,
@@ -227,7 +229,21 @@ export function HubRowsProvider({
 
   // Taken here once rather than in every row, so a write going pending
   // re-renders this provider and not the whole list.
-  const { write } = useSettingsWrite();
+  const { write: writeSettings } = useSettingsWrite();
+  const write = useCallback<typeof writeSettings>(
+    (scope, id, patch) =>
+      writeSettings(
+        scope,
+        id,
+        scope === "user"
+          ? dropOverruledLayouts(
+              patch,
+              (store.row("tables.lastLayouts")?.effective ?? {}) as LastLayouts
+            )
+          : patch
+      ),
+    [writeSettings, store]
+  );
   const refresh = useSettingsRefresh();
 
   const hub = useMemo<Hub>(

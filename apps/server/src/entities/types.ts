@@ -64,6 +64,17 @@ export type AttachmentJoin = {
 export type EntityRow = { id: number };
 
 /**
+ * Values a bulk write needs its rows to hold still. They are read by the write
+ * itself, `where` in the statement that locks the rows and `fields` under that
+ * lock, so a change cannot land between the look and the write.
+ */
+export type HeldValues = {
+  where: SQL | undefined;
+  /** Custom field values by `cf_<id>`, null for one the row must not hold. */
+  fields?: Record<string, unknown>;
+};
+
+/**
  * The project-scoped listing of one entity kind: the paginated page, the
  * summary list and the bulk writes the table's select-all drives. Absent on
  * the project module, which is what those listings are scoped to.
@@ -98,7 +109,8 @@ export interface EntityList {
     projectId: number,
     selection: BulkSelection,
     patch: unknown,
-    actorId: string
+    actorId: string,
+    held?: HeldValues
   ): Promise<{ updated: number }>;
   bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
   /** The ids a selection resolves to, ordered by id. Ids outside `projectId` are excluded silently. */
@@ -173,17 +185,30 @@ export interface EntityModule extends CommentTarget {
    */
   move?(id: number, projectId: number, actorId: string): Promise<EntityRow>;
   /**
-   * Set on the entity a caller can archive (`track`). `set` archives or
+   * Set on the entities a caller can archive (`track` with its sessions,
+   * `collection` on its own). `set` archives or
    * unarchives the given rows, touching only those not already in the target
    * state, and answers the ids that changed with the number of sessions that
    * follow them. The bulk archive routes build on it.
    */
   archive?: {
+    /** Whether a row's sessions leave the lists with it. */
+    withSessions?: boolean;
     set(
       ids: number[],
       archived: boolean
     ): Promise<{ ids: number[]; sessionCount: number }>;
   };
+
+  /**
+   * Set on the entities a caller can copy within their project (`track`,
+   * `collection`). Writes a live copy of the row's own details, labels and
+   * custom field values, called `title` or after the original, and answers its
+   * id. What identifies the original's release (its codes and release date)
+   * and what was made for it (audio, sessions, attachments, comments) is not
+   * copied.
+   */
+  duplicate?(id: number, tx: Tx, title?: string): Promise<EntityRow>;
 
   /**
    * Set when an image can be pinned to this entity as its cover. `set` writes

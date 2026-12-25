@@ -4,7 +4,6 @@ import { z } from "zod";
 import { db, type Tx } from "../../db/index.js";
 import {
   assertStatusUsable,
-  isStatusUsable,
   notInProject,
 } from "../../db/queries/authorization.js";
 import { linkLabelsInProject } from "../../db/queries/labels.js";
@@ -13,6 +12,7 @@ import {
   assertLevelsInProject,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
+import { defaultStatusId } from "../../db/queries/statuses.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import { lockTrackVersions } from "../../db/queries/track-audios.js";
 import { activity } from "../../db/schema/activity.js";
@@ -171,11 +171,9 @@ export async function assignSession(
   await assertLevelsInProject([trackInput.priorityId], projectId);
 
   const { defaults } = await projectPolicy(projectId);
-  const defaultStatus =
-    trackInput.statusId === undefined &&
-    (await isStatusUsable(defaults.trackStatusId, projectId))
-      ? { statusId: defaults.trackStatusId }
-      : {};
+  const statusId =
+    trackInput.statusId ??
+    (await defaultStatusId(projectId, defaults.trackStatusId));
 
   return db.transaction(async (tx) => {
     const [before] = await tx
@@ -199,9 +197,7 @@ export async function assignSession(
             title: trackInput.title,
             artists: trackInput.artists ?? defaults.artists,
             explicit: trackInput.explicit ?? defaults.explicit,
-            ...(trackInput.statusId !== undefined
-              ? { statusId: trackInput.statusId }
-              : defaultStatus),
+            statusId,
             ...(trackInput.priorityId !== undefined
               ? { priorityId: trackInput.priorityId }
               : {}),

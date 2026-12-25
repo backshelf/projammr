@@ -1,5 +1,7 @@
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import {
+  recallForEntry,
+  rememberForEntry,
   resetScrollRestorationCache,
   SCROLL_CACHE_MAX_ENTRIES,
 } from "@workspace/ui/hooks/use-scroll-restoration";
@@ -194,6 +196,53 @@ describe("useScrollRestoration", () => {
 
     entry.key = "k1";
     expect(mount().scrollTop).toBe(500);
+  });
+
+  it("carries the offset to an entry added without leaving the page, and keeps it there", async () => {
+    const entries = { key: "list" };
+    const listeners = new Set<() => void>();
+    stubGlobal("navigation", {
+      get currentEntry() {
+        return entries;
+      },
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
+    });
+    // happy-dom starts on about:blank, where history writes are ignored.
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setURL(url: string): void };
+    };
+    const start = window.location.href;
+    const standOn = (key: string, url: string) => {
+      happyDOM.setURL(`http://localhost${url}`);
+      entries.key = key;
+      for (const listener of [...listeners]) listener();
+    };
+    standOn("list", "/tracks");
+
+    const list = await scrollTo(mount(), 400);
+    rememberForEntry("pages", 3);
+    standOn("panel", "/tracks?peek=5");
+    // The page it goes on to is not the list's to write to.
+    standOn("track", "/track/5");
+    list.dispatchEvent(new Event("scroll"));
+    await frame();
+    cleanup();
+    expect(mount().scrollTop).toBe(0);
+    cleanup();
+
+    standOn("panel", "/tracks?peek=5");
+    expect(recallForEntry("pages")).toBe(3);
+    const back = mount();
+    expect(back.scrollTop).toBe(400);
+    await scrollTo(back, 600);
+    cleanup();
+
+    standOn("list", "/tracks");
+    expect(mount().scrollTop).toBe(400);
+    happyDOM.setURL(start);
   });
 
   it("observes real flow content children instead of a decorative aria-hidden wash child", async () => {

@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as clientApi from "@/lib/client-api";
 import { ENTITY_COMMANDS } from "@/components/commands/entity";
 import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
@@ -54,6 +54,7 @@ mock.module("next/navigation", () => ({
     },
     push: routerPush,
     refresh: routerRefresh,
+    back: () => window.history.back(),
   }),
   usePathname: () => "/project/5/track/10",
   useSearchParams: () => createSearchParams(),
@@ -74,6 +75,7 @@ mock.module("@/components/navigation/AppLink", () => ({
 const openDeepLinkMock = mock();
 mock.module("@/components/deep-link/DeepLinkProvider", () => ({
   useOpenDeepLink: () => openDeepLinkMock,
+  useNeedsDit: () => () => {},
 }));
 
 mock.module("@/components/session/OpenInDawButton", () => ({
@@ -409,6 +411,30 @@ mock.module("@/lib/client-api", () => ({
   getSessionDeepDiff: getSessionDeepDiffMock,
 }));
 
+const commentsMock = mock(async () => [
+  {
+    id: 77,
+    parentId: null,
+    content: "printing them tonight",
+    targetType: "session",
+    targetId: 812,
+    positionMs: null,
+    createdAt: "2026-09-14T10:00:00.000Z",
+    resolvedAt: null,
+    replies: [],
+    user: { id: "u2", name: "Ada" },
+    viewerCan: { amend: false, resolve: false },
+  },
+]);
+mock.module("@/actions/comments", () => ({
+  createComment: mock(),
+  deleteComment: mock(),
+  getCommentsForTarget: commentsMock,
+  reopenComment: mock(),
+  resolveComment: mock(),
+  updateComment: mock(),
+}));
+
 const realCommitLog = await import("@workspace/ui/lib/commit-log");
 const buildCommitsSpy = mock(realCommitLog.buildCommits);
 mock.module("@workspace/ui/lib/commit-log", () => ({
@@ -632,6 +658,22 @@ describe("TrackStudioDrawer", () => {
     );
   });
 
+  it("shows the set's comments and takes the reader to the one asked for", async () => {
+    const scrolled = spyOn(Element.prototype, "scrollIntoView");
+    try {
+      renderDrawer({ search: "studio=overview&session=812&setComment=77" });
+
+      const comment = await screen.findByText("printing them tonight");
+      expect(commentsMock).toHaveBeenCalledWith("session", 812);
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect((scrolled.mock.contexts[0] as Element).contains(comment)).toBe(
+        true
+      );
+    } finally {
+      scrolled.mockRestore();
+    }
+  });
+
   it("does not duplicate saves/commits fetches when switching overview -> history or opening history directly", async () => {
     const { rerender } = renderDrawer({
       search: "studio=overview&session=812",
@@ -675,7 +717,9 @@ describe("TrackStudioDrawer", () => {
       {
         saveId: 90,
         sessionId: 812,
+        sessionName: "Coast Road.als",
         savedAt: "2026-09-14T10:00:00.000Z",
+        newer: null,
         commit: {
           id: 41,
           message: "added strings",
@@ -2200,6 +2244,12 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
+  it("counts the rail's saves as the lists do, leaving commits to the history tab", () => {
+    render(<TrackStudioRailBlock studio={STUDIO_PROP} />, { wrapper: Wrapper });
+    expect(screen.getByText(/^1 set · 3 saves · saved /)).toBeTruthy();
+    expect(screen.queryByText(/commit/)).toBeNull();
+  });
+
   it("truncates eyebrow trackTitle, bounds session SelectTrigger, and enables horizontal scroll on the tab bar", async () => {
     const secondSession: Session = {
       ...BASE_SESSION_ROW,
@@ -2217,7 +2267,9 @@ describe("TrackStudioDrawer", () => {
     const eyebrowLabel = await screen.findByText("STUDIO / DAW");
     expect(eyebrowLabel.className).toContain("shrink-0");
 
-    const eyebrowTrackTitle = screen.getByText("· Nightfall");
+    const eyebrowTrackTitle = screen.getByRole("button", {
+      name: "Nightfall",
+    });
     expect(eyebrowTrackTitle.className).toContain("min-w-0");
     expect(eyebrowTrackTitle.className).toContain("truncate");
 

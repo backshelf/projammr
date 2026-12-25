@@ -7,6 +7,7 @@ import {
   provenanceLine,
 } from "@/components/attachments/AssetProvenance";
 import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
+import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { imageUrl } from "@/lib/utils";
@@ -47,11 +48,14 @@ export const AppAttachment = ({
   attachTo,
   parentId,
   trackId,
+  version,
 }: {
   asset: AttachedAsset;
   attachTo: "project" | "collection" | "track" | "session";
   parentId: number;
   trackId?: number | null;
+  /** The version of the track this file is, when it is one. */
+  version?: number;
 }) => {
   const canEdit = useProjectRole()?.can("editor") ?? false;
   const format = useFormat();
@@ -78,8 +82,14 @@ export const AppAttachment = ({
     setAddingAudio(true);
     try {
       const result = await linkTrackAudios(audioTrackId, [asset.id]);
-      if (isActionError(result)) toast.error(result.error);
-      else toast.success("Added as track audio");
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      const added = result.audios.find((audio) => audio.assetId === asset.id);
+      toast.success(
+        added ? `Added as v${added.version}` : "Added as a version"
+      );
     } finally {
       setAddingAudio(false);
     }
@@ -149,7 +159,14 @@ export const AppAttachment = ({
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className={cn(TILE_NAME, busy && "shimmer")}>{asset.name}</p>
+        <p className={cn(TILE_NAME, busy && "shimmer")}>
+          {version !== undefined && (
+            <>
+              <VersionBadge version={version} />{" "}
+            </>
+          )}
+          {asset.name}
+        </p>
         <div className="flex items-center gap-2">
           <ProvenanceGlyph asset={asset} />
           <p
@@ -176,13 +193,13 @@ export const AppAttachment = ({
         onMenuOpenChange={handleMenuOpenChange}
         onOverlayOpenChange={setOverlayOpen}
         audioExtraItems={
-          canEdit && audioTrackId != null ? (
+          canEdit && audioTrackId != null && version === undefined ? (
             <DropdownMenuItem
               disabled={addingAudio}
               onSelect={handleAddAsTrackAudio}
             >
               <MusicPlus />
-              Add as track audio
+              Add as version
             </DropdownMenuItem>
           ) : null
         }
@@ -204,7 +221,11 @@ export const AppAttachment = ({
         <ConfirmDeleteDialog
           {...deletion.dialog}
           title={`Delete ${asset.name}?`}
-          description="The file comes off everything it is attached to, and any track version made from it goes too."
+          description={
+            version === undefined
+              ? "The file comes off everything it is attached to. If it is a version of a track, the version goes too, with its comments."
+              : `This is v${version} of the track. The version goes too, with its comments, and the file comes off everything it is attached to.`
+          }
           confirmLabel="Delete file"
         />
       )}

@@ -12,13 +12,14 @@ export type PaletteStatus = {
   percentage: number;
 };
 
-type PaletteCollectionItem = {
+export type PaletteCollectionItem = {
   id: number;
   title: string;
   trackCount: number;
   releaseDate?: string | null;
   status?: PaletteStatus | null;
   artwork?: Artwork | null;
+  archived?: boolean;
 };
 
 export type PaletteTrackItem = {
@@ -97,6 +98,7 @@ export const SEARCH_SCOPES = [
   { id: "tracks", label: "Tracks" },
   { id: "studio", label: "Studio" },
   { id: "notes", label: "Notes & Comments" },
+  { id: "files", label: "Files" },
   { id: "commands", label: "Commands & Settings" },
 ] as const;
 
@@ -112,8 +114,6 @@ const STUDIO_TYPES: readonly SearchResultType[] = [
   "plugin",
   "sample",
 ];
-
-const NOTES_SERVER_TYPES: readonly SearchResultType[] = ["comment", "asset"];
 
 const STUDIO_TYPE_ORDER: Record<string, number> = {
   session: 0,
@@ -149,7 +149,9 @@ export function scopeServerTypes(
     case "studio":
       return STUDIO_TYPES;
     case "notes":
-      return NOTES_SERVER_TYPES;
+      return ["comment"];
+    case "files":
+      return ["asset"];
     case "commands":
       return [];
   }
@@ -224,6 +226,7 @@ export function searchLocalIndex(
         [
           { text: col.title, weight: 1.0, strong: true },
           { text: col.releaseDate?.slice(0, 4), weight: 0.4 },
+          { text: col.status?.name, weight: 0.45 },
         ],
         trimmed
       );
@@ -238,7 +241,7 @@ export function searchLocalIndex(
         status: col.status ?? null,
         trackCount: col.trackCount,
         image: col.artwork ?? null,
-        archived: false,
+        archived: Boolean(col.archived),
         score: score / 25,
       });
     }
@@ -251,6 +254,7 @@ export function searchLocalIndex(
           { text: track.title, weight: 1.0, strong: true },
           { text: artistsStr, weight: 0.85, strong: true },
           { text: track.collectionTitle, weight: 0.55 },
+          { text: track.status?.name, weight: 0.45 },
           { text: track.musicalKey, weight: 0.45 },
           { text: track.bpm ? `${track.bpm} bpm` : null, weight: 0.45 },
         ],
@@ -361,6 +365,31 @@ export function searchLocalIndex(
   projects.sort((a, b) => b.score - a.score);
 
   return { projectResults, notes, projects };
+}
+
+/** A note found by a search, and the line of it that answers when one was read. */
+export type NoteHit = LocalSearchHit<PaletteNoteItem> & { line?: string };
+
+/**
+ * The notes the local index found, each with the line the server matched in
+ * its full text, and then the notes only that full text answers.
+ */
+export function withNoteLines(
+  local: readonly LocalSearchHit<PaletteNoteItem>[],
+  notes: readonly PaletteNoteItem[],
+  lines: ReadonlyMap<number, string> | null
+): NoteHit[] {
+  if (!lines) return [...local];
+  const found = new Set(local.map(({ item }) => item.id));
+  return [
+    ...local.map((hit) => {
+      const line = lines.get(hit.item.id);
+      return line === hit.item.title ? hit : { ...hit, line };
+    }),
+    ...notes
+      .filter((note) => lines.has(note.id) && !found.has(note.id))
+      .map((item) => ({ item, score: 0, line: lines.get(item.id) })),
+  ];
 }
 
 /**

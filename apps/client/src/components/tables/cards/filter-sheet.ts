@@ -1,5 +1,11 @@
 import { columnLabel, type LabelledColumn } from "../column-label";
 import type { FilterColumnConfig } from "../generic-table-types";
+import {
+  type DefaultSort,
+  shownSort,
+  type SortedColumn,
+  toggleShownSort,
+} from "../shown-sort";
 import type { ColumnFilterState } from "../use-table-url-state";
 
 /**
@@ -16,10 +22,7 @@ export function activeFilterCount(
 }
 
 /** The slice of a TanStack leaf column the sheet's Sort section needs. */
-export type SortableColumn = LabelledColumn & {
-  getIsSorted: () => false | "asc" | "desc";
-  toggleSorting: () => void;
-};
+export type SortableColumn = LabelledColumn & SortedColumn;
 
 export type SortRow = {
   id: string;
@@ -34,11 +37,15 @@ export type SortRow = {
  * direction, and a toggle that delegates to the column itself rather than
  * reimplementing TanStack's own asc/desc/none cycle.
  */
-export function sortRowsFrom(columns: SortableColumn[]): SortRow[] {
+export function sortRowsFrom(
+  columns: SortableColumn[],
+  defaultSort?: DefaultSort
+): SortRow[] {
+  const sorted = columns.some((column) => column.getIsSorted() !== false);
   return columns.map((column) => ({
     id: column.id,
     label: columnLabel(column),
-    direction: column.getIsSorted(),
-    toggle: () => column.toggleSorting(),
+    direction: shownSort(column, sorted, defaultSort),
+    toggle: () => toggleShownSort(column, defaultSort),
   }));
 }

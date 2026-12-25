@@ -12,6 +12,7 @@ import { OrderedListControl } from "./ordered-list";
 import { PaletteAliasesControl } from "./palette-aliases";
 import { ProjectPickerControl } from "./project-picker";
 import { TableDefaultViewsControl } from "./table-default-views";
+import { TableLayoutsControl } from "./table-layouts";
 
 // The table controls list a kind's columns through `entityTable(kind)`, which
 // brings every entity table and its actions with it: loaded when a Tables row
@@ -57,5 +58,6 @@ export const CUSTOM_CONTROLS: Readonly<Record<string, CustomSettingControl>> = {
   "table-columns": TableColumnsControl,
   "table-default-views": TableDefaultViewsControl,
   "table-grouping": TableGroupingControl,
+  "table-layouts": TableLayoutsControl,
   "table-sort": TableSortControl,
 };

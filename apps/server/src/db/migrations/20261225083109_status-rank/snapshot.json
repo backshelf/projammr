@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "67cfdc67-f7d8-4fc2-a5a1-1ea2e3a790cb",
+  "prevIds": [
+    "9f73c1e3-b7f4-4786-8b25-1f090710ad92"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "statuses",
+        "rank"
+      ],
+      "writes": [
+        "s|col|public.statuses.rank",
+        "n|col|public.statuses.rank",
+        "e|col|public.statuses.rank"
+      ],
+      "reads": [
+        "n|tbl|public.statuses",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "statuses",
+        "name": "rank",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

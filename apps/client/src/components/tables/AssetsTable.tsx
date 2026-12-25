@@ -61,6 +61,37 @@ function attachmentHref(attachment: AssetAttachment, projectId: number) {
   }
 }
 
+const ATTACHED_KIND: Record<AssetAttachment["kind"], string> = {
+  project: "project",
+  collection: "collection",
+  track: "track",
+  session: "set",
+};
+
+/** What a file hangs off, by name and kind: a track and its set often share a name. */
+function AttachedTo({
+  attachment,
+  projectId,
+}: {
+  attachment: AssetAttachment;
+  projectId: number;
+}) {
+  return (
+    <span className="flex max-w-56 min-w-0 items-baseline gap-1.5 text-small">
+      <AppLink
+        href={attachmentHref(attachment, projectId)}
+        title={attachment.title}
+        className="min-w-0 truncate text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+      >
+        {attachment.title}
+      </AppLink>
+      <span className="shrink-0 text-micro text-ink-soft">
+        {ATTACHED_KIND[attachment.kind]}
+      </span>
+    </span>
+  );
+}
+
 function getColumns(projectId: number) {
   return columnHelper.columns([
     columnHelper.display({
@@ -121,17 +152,11 @@ function getColumns(projectId: number) {
           return (
             <OverflowChipList
               items={attachments}
-              maxVisible={2}
               getKey={(attachment) => `${attachment.kind}-${attachment.id}`}
               overflowLabel="attachments"
-              listClassName="gap-x-2"
+              listClassName="gap-x-3"
               renderItem={(attachment) => (
-                <AppLink
-                  href={attachmentHref(attachment, projectId)}
-                  className="max-w-36 truncate text-small text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-                >
-                  {attachment.title}
-                </AppLink>
+                <AttachedTo attachment={attachment} projectId={projectId} />
               )}
             />
           );
@@ -268,19 +293,17 @@ function AssetsMobileCards({ projectId }: { projectId: number }) {
                   ) : (
                     <OverflowChipList
                       items={asset.attachments}
-                      maxVisible={2}
                       getKey={(attachment) =>
                         `${attachment.kind}-${attachment.id}`
                       }
                       overflowLabel="attachments"
-                      listClassName="gap-x-2"
+                      className="w-auto min-w-40 flex-1"
+                      listClassName="gap-x-3"
                       renderItem={(attachment) => (
-                        <AppLink
-                          href={attachmentHref(attachment, projectId)}
-                          className="max-w-44 truncate text-small text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-                        >
-                          {attachment.title}
-                        </AppLink>
+                        <AttachedTo
+                          attachment={attachment}
+                          projectId={projectId}
+                        />
                       )}
                     />
                   )}

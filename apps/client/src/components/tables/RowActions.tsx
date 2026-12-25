@@ -14,6 +14,7 @@ import {
   PanelRightOpen,
   LibraryPlus,
   Pencil,
+  PinFilled,
   Play as PlayIcon,
   TrackNext,
   PlaylistAdd,
@@ -39,6 +40,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import { CommandKeys } from "@/components/hotkeys/CommandKeys";
 import {
   type PlaybackSubject,
   usePlayback,
@@ -94,6 +96,8 @@ export type RowActionsConfig = {
     onSetTrackNumber: (trackNumber: number) => Promise<boolean>;
   };
   onAddToCollection?: (collectionId: number) => void;
+  /** Pins the row to the viewer's own sidebar and palette, or takes it off. */
+  pin?: { pinned: boolean; onToggle: () => void };
   /** Open the row in the side panel with its title editor active. */
   onRename?: () => void;
   onCopyLink?: () => void;
@@ -197,6 +201,23 @@ function PlaybackMenuItems({
   );
 }
 
+/** A submenu's label with its key before the arrow the trigger ends in. */
+function SubTriggerLabel({
+  keysOf,
+  children,
+}: {
+  keysOf: string | undefined;
+  children: ReactNode;
+}) {
+  if (keysOf === undefined) return children;
+  return (
+    <span className="flex flex-1 items-center">
+      {children}
+      <CommandKeys id={keysOf} />
+    </span>
+  );
+}
+
 /**
  * The action list, rendered with whichever primitives are hosting it. Every
  * surface offers the same operations so the right-click menu, the `⋯` overflow
@@ -207,10 +228,13 @@ export function ActionItems({
   target,
   primitives,
   collectionSub,
+  keys = false,
 }: {
   config: RowActionsConfig;
   target: RowActionsTarget;
   primitives: ActionPrimitives;
+  /** Shows each action's row-cursor key, on a table that answers to them. */
+  keys?: boolean;
   /** Holds the "Add to collection" submenu's open state, when the host does. */
   collectionSub?: ControlledSub;
 }) {
@@ -234,7 +258,7 @@ export function ActionItems({
     onMove,
     onDelete,
   } = config;
-  const { actions } = config;
+  const { actions, pin } = config;
 
   // A bulk target has no single row to play, open, rename or link to.
   const single = target.count === 1;
@@ -256,6 +280,7 @@ export function ActionItems({
     hasPriority ||
     hasReorder ||
     hasCollections ||
+    (pin && single) ||
     (onRename && single) ||
     (onCopyLink && single) ||
     (onDownload && single) ||
@@ -269,23 +294,27 @@ export function ActionItems({
         <PlaybackMenuItems playback={playback} Item={Item} />
       )}
       {hasPlayback && hasMiddle && <Separator />}
-      {onOpen && single && (
-        <Item onSelect={() => onOpen()}>
-          <PanelRightOpen />
-          Open
-        </Item>
-      )}
       {onOpenPage && single && (
         <Item onSelect={() => onOpenPage()}>
           <ArrowUpRight />
-          Open page
+          Open
+          {keys && <CommandKeys id="open-row" />}
+        </Item>
+      )}
+      {onOpen && single && (
+        <Item onSelect={() => onOpen()}>
+          <PanelRightOpen />
+          Open in side panel
+          {keys && <CommandKeys id="peek-row" />}
         </Item>
       )}
       {hasStatus && onSetStatus && statuses && (
         <Sub>
           <SubTrigger>
             <CircleDashed />
-            Set status
+            <SubTriggerLabel keysOf={keys ? "set-row-status" : undefined}>
+              Set status
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent>
             {statuses.map((status) => (
@@ -300,7 +329,9 @@ export function ActionItems({
         <Sub>
           <SubTrigger>
             <Flag />
-            Set priority
+            <SubTriggerLabel keysOf={keys ? "set-row-priority" : undefined}>
+              Set priority
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent>
             {priorityLevels.map((level) => (
@@ -330,7 +361,11 @@ export function ActionItems({
         >
           <SubTrigger>
             <LibraryPlus />
-            Add to collection
+            <SubTriggerLabel
+              keysOf={keys ? "add-row-to-collection" : undefined}
+            >
+              Add to collection
+            </SubTriggerLabel>
           </SubTrigger>
           <SubContent className="max-h-72 overflow-y-auto">
             {collections.map((collection) => (
@@ -344,10 +379,17 @@ export function ActionItems({
           </SubContent>
         </Sub>
       )}
+      {pin && single && (
+        <Item onSelect={() => pin.onToggle()}>
+          <PinFilled />
+          {pin.pinned ? "Unpin" : "Pin"}
+        </Item>
+      )}
       {onRename && single && (
         <Item onSelect={() => onRename()}>
           <Pencil />
           Rename
+          {keys && <CommandKeys id="rename-row" />}
         </Item>
       )}
       {onCopyLink && single && (
@@ -366,6 +408,9 @@ export function ActionItems({
         <Item key={id} onSelect={() => void onSelect()}>
           {ActionIcon && <ActionIcon />}
           {label}
+          {keys && single && id === "archive" && (
+            <CommandKeys id="archive-row" />
+          )}
         </Item>
       ))}
       {(hasPlayback || hasMiddle) && hasBottom && <Separator />}
@@ -389,14 +434,17 @@ export function ActionItems({
 export function RowContextMenuItems({
   config,
   target,
+  keys,
 }: {
   config: RowActionsConfig;
   target: RowActionsTarget;
+  keys?: boolean;
 }) {
   return (
     <ActionItems
       config={config}
       target={target}
+      keys={keys}
       primitives={{
         Item: ContextMenuItem,
         Separator: ContextMenuSeparator,
@@ -436,7 +484,8 @@ export function RowActionsBar({
   // Delete is reachable only from the `⋯` menu and the right-click menu: it is
   // the one irreversible action here, and it should not sit under a cursor that
   // is already moving across hover targets.
-  const { statuses, onSetStatus, onCopyLink, onOpen } = config;
+  // The side panel has its own button beside the row's title.
+  const { statuses, onSetStatus, onCopyLink } = config;
 
   // The menu is held here so a request can open it; a click opens and closes
   // it exactly as an uncontrolled menu does.
@@ -482,18 +531,6 @@ export function RowActionsBar({
           </DropdownMenu>
         )}
 
-        {onOpen && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Open ${entityLabel}`}
-            onClick={onOpen}
-          >
-            <PanelRightOpen />
-          </Button>
-        )}
-
         {onCopyLink && (
           <Button
             type="button"
@@ -531,6 +568,7 @@ export function RowActionsBar({
           <ActionItems
             config={config}
             target={target}
+            keys
             collectionSub={{
               open: collectionOpen,
               onOpenChange: setCollectionOpen,

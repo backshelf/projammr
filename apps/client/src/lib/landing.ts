@@ -14,8 +14,8 @@ function isMember(
 /**
  * Where `/` sends a signed-in member, following `navigation.landing`: their
  * last project, a project they chose, the projects list, or the notebook. A
- * cookie or a chosen project that no longer names one of `projects` — left
- * or deleted — is treated exactly as having none, never redirected to and
+ * cookie or a chosen project that no longer names one of `projects` — left,
+ * deleted or archived — is treated exactly as having none, never redirected to and
  * never cleared here: a Server Component cannot write cookies, and the
  * projects list is always a safe landing. The one-project shortcut (skip the
  * list when there is only one project to show) applies to `last-project`

@@ -12,6 +12,7 @@ describe("ProjectRailCounts", () => {
     const counts: ProjectCounts = {
       activeTracks: 5,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 0,
       unassignedSets: 0,
       missingSamples: 0,
@@ -38,6 +39,7 @@ describe("ProjectRailCounts", () => {
       countsPromise: Promise.resolve({
         activeTracks: 5,
         archivedTracks: 0,
+        archivedCollections: 0,
         activeSessions: 0,
         unassignedSets: 0,
         missingSamples: 0,

@@ -1,6 +1,8 @@
 "use client";
 
+import type { BulkLabelChange } from "@/entities/api";
 import { fieldWriteBody } from "@/fields/custom-field";
+import { toastActionResult } from "@/lib/action-toast";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { RowData } from "@tanstack/react-table";
@@ -15,14 +17,19 @@ import {
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
 import { AnimatePresence } from "@workspace/ui/lib/motion";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { BulkActionsBar } from "../BulkActionsBar";
 import { useDataTable } from "../data-table-context";
-import type { FilterColumnConfig } from "../generic-table-types";
+import type {
+  BulkWriteResult,
+  FilterColumnConfig,
+} from "../generic-table-types";
+import { NameDialog } from "../NameDialog";
 import { rowIdOf } from "../row-id";
 import { offeredActions, runTableAction } from "../table-actions";
+import { bulkFieldOf } from "../use-bulk-set-field-form";
 
 /**
  * Human-readable summary of the active filter and scope targeted by an
@@ -66,6 +73,13 @@ export function describeBulkScope({
   return "entire view";
 }
 
+/** The columns "Set field…" offers beside the custom fields, where a table can
+ *  edit them. Status, priority and labels have menus of their own. */
+const BULK_COLUMNS = [
+  { key: "artists", name: "Artists" },
+  { key: "releaseDate", name: "Release date" },
+];
+
 type PendingBulkMutation = {
   actionLabel: string;
   run: () => Promise<void>;
@@ -98,6 +112,8 @@ export function Selection(): ReactNode {
     urlState,
     onBulkPatch,
     onBulkAddToCollection,
+    onBulkNewCollection,
+    editableCells,
     onBulkSetLabels,
     onBulkMove,
     moveToProject,
@@ -111,6 +127,17 @@ export function Selection(): ReactNode {
   const [pendingMutation, setPendingMutation] =
     useState<PendingBulkMutation | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [naming, setNaming] = useState<"collection" | "label" | null>(null);
+  const fields = useMemo(
+    () => [
+      ...BULK_COLUMNS.flatMap(({ key, name }) => {
+        const config = editableCells?.[key];
+        return config ? [{ key, name, config }] : [];
+      }),
+      ...(bulkFields ?? []).map(bulkFieldOf),
+    ],
+    [editableCells, bulkFields]
+  );
 
   // Drop any queued cross-page confirmation if selectAllMatching was reset
   // (for example after a filter change).
@@ -145,6 +172,49 @@ export function Selection(): ReactNode {
         scopeParams,
       })
     : undefined;
+
+  const report = (result: BulkWriteResult, what: string) =>
+    toastActionResult(
+      result.ok
+        ? {
+            ok: true,
+            message: `Updated ${pluralizeCount(result.count ?? selectedCount, entityLabel)}`,
+            undo: result.undo,
+          }
+        : { ok: false, message: `Bulk ${what} change failed` },
+      undoWindowMs
+    );
+
+  const patchSelection = async (
+    patch: Record<string, unknown>,
+    what: string
+  ) => {
+    if (onBulkPatch) report(await onBulkPatch(bulkSelection, patch), what);
+  };
+
+  const labelSelection = async (change: BulkLabelChange) => {
+    if (onBulkSetLabels)
+      report(await onBulkSetLabels(bulkSelection, change), "label");
+  };
+
+  const createNamed = async (name: string) => {
+    if (naming === "label") {
+      setNaming(null);
+      await runOrConfirm(`Add label ${name}`, () =>
+        labelSelection({ add: [], remove: [], names: [name] })
+      );
+      return;
+    }
+    const result = await onBulkNewCollection?.(name, selectedIds);
+    if (!result?.ok) return;
+    setNaming(null);
+    if (result.open) {
+      toast.success(
+        `Made "${name}" with ${pluralizeCount(selectedIds.length, entityLabel)}`,
+        { action: { label: "Open", onClick: result.open } }
+      );
+    }
+  };
 
   const runOrConfirm = (
     actionLabel: string,
@@ -195,29 +265,16 @@ export function Selection(): ReactNode {
             labels={bulkLabels}
             priorityLevels={bulkPriorityLevels}
             onSetStatus={
-              onBulkPatch
-                ? (statusId) => {
-                    const statusName = orderedStatuses?.find(
-                      (s) => s.id === statusId
-                    )?.name;
-                    return runOrConfirm(
-                      statusName ? `Set status to ${statusName}` : "Set status",
-                      async () => {
-                        const r = await onBulkPatch(bulkSelection, {
-                          statusId,
-                        });
-                        if (r.ok) {
-                          toast.success(
-                            `Updated ${r.count ?? selectedCount} ${entityLabel}s`
-                          );
-                          clearSelection();
-                        } else {
-                          toast.error("Bulk status change failed");
-                        }
-                      }
-                    );
-                  }
-                : undefined
+              onBulkPatch &&
+              ((statusId) => {
+                const name = orderedStatuses?.find(
+                  (s) => s.id === statusId
+                )?.name;
+                return runOrConfirm(
+                  name ? `Set status to ${name}` : "Set status",
+                  () => patchSelection({ statusId }, "status")
+                );
+              })
             }
             onAddToCollection={
               onBulkAddToCollection && !selectAllMatching
@@ -230,108 +287,69 @@ export function Selection(): ReactNode {
                       toast.success(
                         `Added ${r.count ?? selectedIds.length} to collection`
                       );
-                      clearSelection();
                     } else {
                       toast.error("Bulk add to collection failed");
                     }
                   }
                 : undefined
             }
+            onNewCollection={
+              onBulkNewCollection && !selectAllMatching
+                ? () => setNaming("collection")
+                : undefined
+            }
             onSetLabels={
-              onBulkSetLabels
-                ? (add, remove) => {
-                    const addedNames = add
-                      .map((id) => bulkLabels?.find((l) => l.id === id)?.name)
-                      .filter(Boolean);
-                    const removedNames = remove
-                      .map((id) => bulkLabels?.find((l) => l.id === id)?.name)
-                      .filter(Boolean);
-                    const actionLabel =
-                      addedNames.length > 0
-                        ? `Add label ${addedNames.join(", ")}`
-                        : removedNames.length > 0
-                          ? `Remove label ${removedNames.join(", ")}`
-                          : "Update labels";
-                    return runOrConfirm(actionLabel, async () => {
-                      const r = await onBulkSetLabels(bulkSelection, {
-                        add,
-                        remove,
-                      });
-                      if (r.ok) {
-                        toast.success(
-                          `Updated ${r.count ?? selectedCount} ${entityLabel}s`
-                        );
-                        clearSelection();
-                      } else {
-                        toast.error("Bulk label change failed");
-                      }
-                    });
-                  }
-                : undefined
+              onBulkSetLabels &&
+              ((add, remove) => {
+                const namesOf = (ids: number[]) =>
+                  ids
+                    .map((id) => bulkLabels?.find((l) => l.id === id)?.name)
+                    .filter(Boolean)
+                    .join(", ");
+                const added = namesOf(add);
+                const removed = namesOf(remove);
+                return runOrConfirm(
+                  added
+                    ? `Add label ${added}`
+                    : removed
+                      ? `Remove label ${removed}`
+                      : "Update labels",
+                  () => labelSelection({ add, remove })
+                );
+              })
             }
+            onNewLabel={onBulkSetLabels && (() => setNaming("label"))}
             onSetPriority={
-              onBulkPatch
-                ? (priorityId) => {
-                    const levelName = bulkPriorityLevels?.find(
-                      (l) => l.id === priorityId
-                    )?.name;
-                    return runOrConfirm(
-                      levelName
-                        ? `Set priority to ${levelName}`
-                        : "Set priority",
-                      async () => {
-                        const r = await onBulkPatch(bulkSelection, {
-                          priorityId,
-                        });
-                        if (r.ok) {
-                          toast.success(
-                            `Updated ${r.count ?? selectedCount} ${entityLabel}s`
-                          );
-                          clearSelection();
-                        } else {
-                          toast.error("Bulk priority change failed");
-                        }
-                      }
-                    );
-                  }
-                : undefined
+              onBulkPatch &&
+              ((priorityId) => {
+                const name = bulkPriorityLevels?.find(
+                  (l) => l.id === priorityId
+                )?.name;
+                return runOrConfirm(
+                  name ? `Set priority to ${name}` : "Set priority",
+                  () => patchSelection({ priorityId }, "priority")
+                );
+              })
             }
-            fields={bulkFields}
+            fields={fields}
             onSetField={
-              onBulkPatch
-                ? (key, value) => {
-                    const fieldName = bulkFields?.find(
-                      (f) => `cf_${f.id}` === key
-                    )?.name;
-                    return runOrConfirm(
-                      fieldName ? `Update ${fieldName}` : "Update field",
-                      async () => {
-                        const r = await onBulkPatch(
-                          bulkSelection,
-                          fieldWriteBody(key, value)
-                        );
-                        if (r.ok) {
-                          toast.success(
-                            `Updated ${r.count ?? selectedCount} ${entityLabel}s`
-                          );
-                          clearSelection();
-                        } else {
-                          toast.error("Bulk field change failed");
-                        }
-                      }
-                    );
-                  }
-                : undefined
+              onBulkPatch &&
+              ((key, value) => {
+                const name = fields.find((f) => f.key === key)?.name;
+                return runOrConfirm(
+                  name ? `Update ${name}` : "Update field",
+                  () => patchSelection(fieldWriteBody(key, value), "field")
+                );
+              })
             }
             actions={offeredActions(actions, selectedRows, (action) =>
               runOrConfirm(action.label, async () => {
-                const ok = await runTableAction(
+                await runTableAction(
                   action,
                   bulkSelection,
                   `${entityLabel}s`,
                   undoWindowMs
                 );
-                if (ok) clearSelection();
               })
             )}
             onMove={
@@ -363,6 +381,20 @@ export function Selection(): ReactNode {
           />
         )}
       </AnimatePresence>
+
+      <NameDialog
+        open={naming !== null}
+        onOpenChange={(open) => {
+          if (!open) setNaming(null);
+        }}
+        title={
+          naming === "label"
+            ? `New label for ${pluralizeCount(selectedCount, entityLabel)}`
+            : `New collection of ${pluralizeCount(selectedCount, entityLabel)}`
+        }
+        submitLabel={naming === "label" ? "Create and add" : "Create"}
+        onSubmit={createNamed}
+      />
 
       <AlertDialog
         open={pendingMutation !== null}

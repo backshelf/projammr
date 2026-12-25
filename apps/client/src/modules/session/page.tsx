@@ -1,4 +1,5 @@
 import { cn } from "@workspace/ui/lib/utils";
+import { STUDIO_RETURN_PARAM } from "@/lib/studio-return";
 import { roleSatisfies } from "@/lib/roles";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
@@ -75,6 +76,7 @@ import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
 import { Link } from "@backshelf/icons";
+import { SET_COMMENT_PARAM } from "@/lib/set-comment";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -154,8 +156,11 @@ export default async function SessionPage({
     const qs = new URLSearchParams({
       studio: "overview",
       session: String(sessionId),
+      [STUDIO_RETURN_PARAM]: "1",
     });
     if (requestedBranch) qs.set("branch", requestedBranch);
+    const comment = searchParam(searchParams[SET_COMMENT_PARAM]);
+    if (comment) qs.set(SET_COMMENT_PARAM, comment);
     redirect(`${targetTrackHref}?${qs.toString()}`);
   }
 
@@ -459,6 +464,7 @@ export default async function SessionPage({
                       attachTo={"session"}
                       parentId={sessionId}
                       trackId={session.trackId}
+                      trackVersions={session.trackVersions}
                     />
                   </section>
                 </EmptySection>
@@ -584,7 +590,7 @@ export default async function SessionPage({
                 <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
               </div>
               <div>
-                <RailLabel>UPDATED</RailLabel>
+                <RailLabel>DETAILS EDITED</RailLabel>
                 <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
               </div>
             </RailBlock>
