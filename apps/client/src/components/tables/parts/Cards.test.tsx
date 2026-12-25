@@ -56,7 +56,12 @@ const hierarchy: Pick<DataTableProps<Row>, "cards" | "subRows"> = {
     childCard: (child: Kid) => ({
       id: child.id,
       title: child.title,
-      status: { id: 3, name: "Mixing", percentage: 60, colourHex: "#336699" },
+      status: {
+        id: 3,
+        name: "Mixing",
+        percentage: 60,
+        colourHex: "var(--ink-soft)",
+      },
     }),
     childNoun: "take",
   },

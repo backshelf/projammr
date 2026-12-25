@@ -132,7 +132,7 @@ describe("RowCard long-press", () => {
                   id: 3,
                   name: "Mixing",
                   percentage: 60,
-                  colourHex: "#336699",
+                  colourHex: "var(--ink-soft)",
                 },
                 play: { kind: "track", id: 5, title: "Intro" },
               },

@@ -750,9 +750,6 @@ export default function NowPlaying() {
                   "flex min-w-0 items-center gap-1.5 truncate text-ink"
                 )}
               >
-                <span aria-hidden className={"text-art"}>
-                  +
-                </span>
                 <span className={"min-w-0 truncate"}>{heading}</span>
                 {viewSuffix && (
                   <span

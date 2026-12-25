@@ -272,7 +272,7 @@ export default function Description({
       <button
         type="button"
         onClick={enterEdit}
-        className="cursor-pointer rounded-sm text-micro text-ink-soft transition-opacity hover:text-ink focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden fine:opacity-0 fine:group-hover/doc:opacity-100 fine:focus-visible:opacity-100"
+        className="relative cursor-pointer rounded-sm text-micro text-ink-soft transition-opacity hover:text-ink focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden fine:opacity-0 fine:group-hover/doc:opacity-100 fine:focus-visible:opacity-100 coarse:after:absolute coarse:after:-inset-3.5"
       >
         Edit
       </button>

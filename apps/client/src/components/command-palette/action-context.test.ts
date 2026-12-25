@@ -40,8 +40,10 @@ mock.module("@/entities/mutations", () => ({
 const toastError = mock();
 mock.module("sonner", () => ({ toast: { error: toastError } }));
 
-const { PREFIX_COMMANDS, labAuditionOn, resultHref } =
+const { matchActions, PREFIX_COMMANDS, labAuditionOn, resultHref } =
   await import("./action-context");
+const { INSTALL_COMMAND_ID, PALETTE_COMMANDS } =
+  await import("@/components/commands/palette");
 const { getTrackLabels } = await import("@/actions/tracks");
 
 const CURRENT_TRACK = { asset: { id: 1 } } as ActionContext["currentTrack"];
@@ -69,6 +71,7 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     duration: 0,
     coarsePointer: false,
     setShortcutsOpen: () => {},
+    setInstallOpen: () => {},
     palette: {} as ActionContext["palette"],
     nowPlaying: {} as ActionContext["nowPlaying"],
     openLab: () => {},
@@ -749,4 +752,15 @@ describe("theme command", () => {
     command.run(localRow("sepia"), ctx);
     expect(set).toEqual(["dark"]);
   });
+});
+
+describe("matchActions", () => {
+  it.each(["install", "home screen"])(
+    "answers %s with how to install the app",
+    (query) => {
+      expect(matchActions(PALETTE_COMMANDS, query)[0]?.id).toBe(
+        INSTALL_COMMAND_ID
+      );
+    }
+  );
 });

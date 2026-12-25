@@ -350,6 +350,15 @@ describe("CommentList replies, editing, and deep-link registration", () => {
     );
   });
 
+  it("gives a comment's actions touch-sized targets both ways", () => {
+    renderList([row({ id: 1 })], stubBackend({}), mock());
+    const actions = screen.getByRole("button", {
+      name: "Reply",
+    }).parentElement!;
+    expect(actions.className).toContain("[&_button]:coarse:min-h-11");
+    expect(actions.className).toContain("[&_button]:coarse:min-w-11");
+  });
+
   it("prevents duplicate reply submissions while a reply request is in flight", async () => {
     let resolveCreate!: (value: unknown) => void;
     const createMock = mock(

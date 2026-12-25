@@ -5,6 +5,8 @@ import {
   SHEET_ROW,
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
+import { INSTALL_COMMAND_ID } from "@/components/commands/palette";
+import { useCommands, useRunCommand } from "@/components/commands/provider";
 import { AppLink } from "@/components/navigation/AppLink";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { signOut } from "@/lib/sign-out";
@@ -28,6 +30,8 @@ export function AccountSheet({
   user: { name: string; email: string; image?: string | null };
 }) {
   const { theme, setTheme } = useTheme();
+  const install = useCommands().find(({ id }) => id === INSTALL_COMMAND_ID);
+  const run = useRunCommand();
 
   return (
     <BottomSheet
@@ -82,6 +86,11 @@ export function AccountSheet({
           <span className={"sr-only"}> (opens in a new tab)</span>
         </a>
       </SheetClose>
+      {install?.available && (
+        <SheetClose className={SHEET_ROW} onClick={() => run(install.id)}>
+          {install.label}
+        </SheetClose>
+      )}
       <div className={cn(SHEET_ROW, "justify-between")}>
         <span>Theme</span>
         <span className={"flex items-center gap-2"}>

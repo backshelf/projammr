@@ -307,7 +307,7 @@ const COMMENT_ACTIONS = cn(
   "[&_button]:cursor-pointer [&_button]:border-none [&_button]:bg-transparent",
   "[&_button]:p-0 [&_button]:text-inherit",
   "[&_button:hover]:text-ink",
-  "[&_button]:coarse:flex [&_button]:coarse:min-h-11 [&_button]:coarse:items-center"
+  "[&_button]:coarse:flex [&_button]:coarse:min-h-11 [&_button]:coarse:min-w-11 [&_button]:coarse:items-center"
 );
 
 /** Copies a comment's own address. */
