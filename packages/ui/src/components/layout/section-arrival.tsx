@@ -13,14 +13,14 @@ import { useEffect, useRef, type ReactNode } from "react";
 /** How far a section that is waiting sits below where it comes to rest. */
 const RISE = 12;
 
-/** Referentially stable resting styles so React re-renders never overwrite
- *  imperative waiting or arrival styles on the section element. */
-const REST_STYLE = { opacity: 1, transform: "none" } as const;
-
 /** How much of the section has to be in the canvas before it arrives, and how
  *  far short of the bottom edge that counts: it arrives as the reader reaches
  *  it, not the moment its first pixel clears the fold. */
 const REACHED = { amount: 0.15, margin: "0px 0px -10% 0px" } as const;
+
+/** Stable resting style so re-renders never overwrite imperatively managed
+ *  arrival styles while a below-the-fold section is waiting or animating. */
+const REST_STYLE = { opacity: 1, transform: "none" } as const;
 
 /**
  * A section that arrives as the reader reaches it. A section inside the

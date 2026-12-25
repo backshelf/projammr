@@ -240,6 +240,16 @@ export type ScriptState = {
   path: string | null;
 };
 
+/** Summary of a paused merge or rebase conflict on a tracked repo, shown on {@link RepoRow}. */
+export type PausedConflict = {
+  mode: MergeMode;
+  set: string;
+  targetBranch: string;
+  sourceBranch: string;
+  resolved: number;
+  total: number;
+};
+
 /** A failed project bind recorded for a tracked repo so the panel can offer one-click retry or another project. */
 export type FailedBind = {
   project: string;
@@ -259,6 +269,8 @@ export type RepoRow = {
   lastActiveAt: number | null;
   /** The repo's page on the instance, for `open_web`; null until a push has bound it. */
   webPath: string | null;
+  /** Summary of a paused conflict in this repo waiting for track version choices; null when idle. */
+  pausedConflict: PausedConflict | null;
   /** True when the repo is bound to a hub repo on the currently signed-in instance. */
   bound: boolean;
   /** Set when the last attempt to bind this repo to a hub project failed. */
@@ -679,6 +691,10 @@ export type Commands = {
   start_merge: { args: { branch: string }; result: void };
   /** Starts rebasing the open set's current branch onto `branch`. */
   start_rebase: { args: { branch: string }; result: void };
+  /** Opens a repo's paused conflict in the panel on demand (e.g. from the Repos screen). */
+  open_merge_conflict: { args: { repo: string }; result: void };
+  /** Leaves an explicitly opened paused conflict screen without aborting the conflict. */
+  close_merge_conflict: { args: undefined; result: void };
   /** Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase. */
   pick_merge_conflict: {
     args: { key: string; pick: TrackPick };
