@@ -17,6 +17,7 @@ mock.module("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
+let role = "editor";
 const cachedEffectiveSettings = mock();
 const cachedSavedViews = mock(async () => []);
 const getProjectCounts = mock<
@@ -58,7 +59,7 @@ mock.module("@/lib/server-data", () => ({
   cachedLabels: mock(async () => []),
   cachedMe: mock(async () => ({ id: "u1" })),
   cachedPriorityLevels: mock(async () => []),
-  cachedProject: mock(async () => ({ id: 1, name: "P", role: "editor" })),
+  cachedProject: mock(async () => ({ id: 1, name: "P", role })),
   cachedRelationTypes: mock(async () => []),
   cachedSavedViews,
   cachedStatuses: mock(async () => []),
@@ -194,6 +195,41 @@ describe("EntityList defaultViewTarget", () => {
     ).children.props.children[0];
     const actionClassName = pageHead?.props?.action?.props?.className ?? "";
     expect(actionClassName.split(/\s+/)).toContain("flex-wrap");
+  });
+});
+
+describe("the New button", () => {
+  const linksTo = (node: unknown, href: string): boolean => {
+    if (Array.isArray(node)) return node.some((child) => linksTo(child, href));
+    if (typeof node !== "object" || node === null) return false;
+    const { props } = node as { props?: Record<string, unknown> };
+    if (!props) return false;
+    return (
+      props.href === href ||
+      linksTo(props.children, href) ||
+      linksTo(props.action, href)
+    );
+  };
+
+  it("is there for an editor and not for a viewer", async () => {
+    cachedEffectiveSettings.mockResolvedValue(effectiveSettings({}, "v1"));
+    const offers = async (kind: "track" | "collection") =>
+      linksTo(
+        await EntityList({
+          kind,
+          projectId: 7,
+          query: { view: "board" },
+          searchParams: { view: "board" },
+        }),
+        `/project/7/${kind}/new`
+      );
+    for (const kind of ["track", "collection"] as const) {
+      role = "editor";
+      expect(await offers(kind)).toBe(true);
+      role = "viewer";
+      expect(await offers(kind)).toBe(false);
+    }
+    role = "editor";
   });
 });
 
