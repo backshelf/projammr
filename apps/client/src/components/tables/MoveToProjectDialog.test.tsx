@@ -92,4 +92,113 @@ describe("MoveToProjectDialog", () => {
     expect(onOpenChange).toHaveBeenCalled();
     expect(onOpenChange.mock.calls[0]?.[0]).toBe(false);
   });
+
+  it("renders InlineLoadError on ActionError and recovers on Try again", async () => {
+    clientGetMyProjectsMock
+      .mockResolvedValueOnce({ error: "Could not fetch projects." } as never)
+      .mockResolvedValueOnce([
+        { id: 1, name: "Current Project", role: "owner" },
+        { id: 2, name: "Target Project", role: "editor" },
+      ]);
+
+    render(
+      <MotionProvider>
+        <MoveToProjectDialog
+          open={true}
+          onOpenChange={() => {}}
+          entityKind="track"
+          entityLabel="track"
+          currentProjectId={1}
+          target={{ id: 10, name: "Kick" }}
+          onMoved={() => {}}
+        />
+      </MotionProvider>
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not fetch projects.");
+    expect(screen.getByText("Could not load projects")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+    expect(screen.getByText("Choose a project")).toBeTruthy();
+    expect(clientGetMyProjectsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears stale error immediately on reopen and shows Loading projects… while refetching", async () => {
+    let resolveSecond!: (
+      value: { id: number; name: string; role: string }[]
+    ) => void;
+    clientGetMyProjectsMock
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    const view = render(
+      <MotionProvider>
+        <MoveToProjectDialog
+          open={true}
+          onOpenChange={() => {}}
+          entityKind="track"
+          entityLabel="track"
+          currentProjectId={1}
+          target={{ id: 10, name: "Kick" }}
+          onMoved={() => {}}
+        />
+      </MotionProvider>
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Network down");
+
+    view.rerender(
+      <MotionProvider>
+        <MoveToProjectDialog
+          open={false}
+          onOpenChange={() => {}}
+          entityKind="track"
+          entityLabel="track"
+          currentProjectId={1}
+          target={{ id: 10, name: "Kick" }}
+          onMoved={() => {}}
+        />
+      </MotionProvider>
+    );
+
+    view.rerender(
+      <MotionProvider>
+        <MoveToProjectDialog
+          open={true}
+          onOpenChange={() => {}}
+          entityKind="track"
+          entityLabel="track"
+          currentProjectId={1}
+          target={{ id: 10, name: "Kick" }}
+          onMoved={() => {}}
+        />
+      </MotionProvider>
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Loading projects…")).toBeTruthy();
+
+    await act(async () => {
+      resolveSecond([
+        { id: 1, name: "Current Project", role: "owner" },
+        { id: 2, name: "Target Project", role: "editor" },
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Choose a project")).toBeTruthy();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

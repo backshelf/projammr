@@ -81,6 +81,7 @@ import {
   CommentSectionFallback,
   InventorySectionFallback,
   ProjectBodyFallback,
+  TodayReadoutFallback,
   WorkHeatmapFallback,
 } from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
@@ -203,7 +204,7 @@ export default async function ProjectPage({
           </Suspense>
         }
       >
-        <Suspense fallback={null}>
+        <Suspense fallback={<TodayReadoutFallback />}>
           <ProjectMastheadReadout
             projectId={projectId}
             today={todayPromise}
@@ -305,11 +306,12 @@ function ProjectBylineFallback() {
 }
 
 /**
- * Awaits `todayPromise` once so conditional upper-flow sections (`new`,
- * `unassigned-sets`, `quiet`) resolve atomically with `overview` and
- * `collections`, preventing populated upper sections from shifting painted
- * tables downward and empty sections from reserving dead space. Slower lower
- * sections keep their own nested `Suspense` boundaries.
+ * Awaits `todayPromise` and `isEmptyPromise` (plus `getMyMachines()` for empty
+ * editable projects) so `ProjectQuickstartSection` and conditional upper-flow
+ * sections (`new`, `unassigned-sets`, `quiet`) resolve atomically with
+ * `overview` and `collections`, preventing populated upper sections from
+ * shifting painted tables downward and empty sections from reserving dead
+ * space. Slower lower sections keep their own nested `Suspense` boundaries.
  */
 async function ProjectHomeBody({
   project,
@@ -357,17 +359,22 @@ async function ProjectHomeBody({
     query: { from: number; to: number; tz: string };
   } | null>;
 }) {
-  await todayPromise;
+  const [, isEmpty] = await Promise.all([todayPromise, isEmptyPromise]);
+  const machinesResult = isEmpty && canEdit ? await getMyMachines() : null;
+  const machines =
+    machinesResult && !isActionError(machinesResult)
+      ? machinesResult.machines
+      : [];
 
   return (
     <SectionFold>
-      <Suspense fallback={null}>
+      {isEmpty && (
         <ProjectQuickstartSection
           projectId={projectId}
           canEdit={canEdit}
-          isEmptyPromise={isEmptyPromise}
+          machines={machines}
         />
-      </Suspense>
+      )}
       <PageSections
         order={order}
         sections={{
@@ -556,23 +563,18 @@ async function ProjectMastheadReadout({
   );
 }
 
-async function ProjectQuickstartSection({
+function ProjectQuickstartSection({
   projectId,
   canEdit,
-  isEmptyPromise,
+  machines,
 }: {
   projectId: number;
   canEdit: boolean;
-  isEmptyPromise: Promise<boolean>;
+  machines: Exclude<
+    Awaited<ReturnType<typeof getMyMachines>>,
+    import("@workspace/api/lib/action-result").ActionError
+  >["machines"];
 }) {
-  if (!(await isEmptyPromise)) return null;
-
-  const machinesResult = canEdit ? await getMyMachines() : null;
-  const machines =
-    machinesResult && !isActionError(machinesResult)
-      ? machinesResult.machines
-      : [];
-
   return (
     <Arrive>
       <ProjectQuickstart

@@ -22,6 +22,7 @@ import {
   DitWorkerPool,
   materialiseInWorker,
   PackVerifyError,
+  verifyPackBatchInWorker,
   verifyPackRecordInWorker,
 } from "./dit-worker-client.js";
 
@@ -245,6 +246,124 @@ describe("dit worker operations", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(PackVerifyError);
       expect((error as PackVerifyError).code).toBe("hash_mismatch");
+    }
+  });
+
+  it("verifies pack batches in order and stops at the first invalid record with preceding frames preserved", async () => {
+    expect(await verifyPackBatchInWorker([], 64 * 1024)).toEqual({
+      frames: [],
+    });
+
+    const a = objectRecord("batch-a", ObjectKind.Blob);
+    const b = objectRecord("batch-b", ObjectKind.Tree);
+    const c = objectRecord("batch-c", ObjectKind.Commit);
+
+    const allOk = await verifyPackBatchInWorker(
+      [
+        { hash: a.hash, objectKind: a.kind, frame: Uint8Array.from(a.frame) },
+        { hash: b.hash, objectKind: b.kind, frame: Uint8Array.from(b.frame) },
+        { hash: c.hash, objectKind: c.kind, frame: Uint8Array.from(c.frame) },
+      ],
+      64 * 1024
+    );
+    expect(allOk.failure).toBeUndefined();
+    expect(allOk.frames).toHaveLength(3);
+    expect(Buffer.from(allOk.frames[0]!).equals(Buffer.from(a.frame))).toBe(
+      true
+    );
+    expect(Buffer.from(allOk.frames[1]!).equals(Buffer.from(b.frame))).toBe(
+      true
+    );
+    expect(Buffer.from(allOk.frames[2]!).equals(Buffer.from(c.frame))).toBe(
+      true
+    );
+
+    // Failure at index 1 must return frame 0 and stop before index 2.
+    const partial = await verifyPackBatchInWorker(
+      [
+        { hash: a.hash, objectKind: a.kind, frame: Uint8Array.from(a.frame) },
+        {
+          hash: "00".repeat(32),
+          objectKind: b.kind,
+          frame: Uint8Array.from(b.frame),
+        },
+        {
+          hash: c.hash,
+          objectKind: c.kind,
+          frame: new Uint8Array([1, 2, 3, 4]),
+        },
+      ],
+      64 * 1024
+    );
+    expect(partial.failure).toEqual({ index: 1, code: "hash_mismatch" });
+    expect(partial.frames).toHaveLength(1);
+    expect(Buffer.from(partial.frames[0]!).equals(Buffer.from(a.frame))).toBe(
+      true
+    );
+
+    // Failure at index 0 returns no frames.
+    const firstBad = await verifyPackBatchInWorker(
+      [
+        {
+          hash: a.hash,
+          objectKind: a.kind,
+          frame: new Uint8Array([9, 9, 9]),
+        },
+        { hash: b.hash, objectKind: b.kind, frame: Uint8Array.from(b.frame) },
+      ],
+      64 * 1024
+    );
+    expect(firstBad.failure).toEqual({ index: 0, code: "not_one_frame" });
+    expect(firstBad.frames).toEqual([]);
+  });
+
+  it("executes concurrent verifyPackBatch jobs across multiple worker slots", async () => {
+    const barrierWorker = join(tempDir, "barrier-worker.ts");
+    await writeFile(
+      barrierWorker,
+      `
+      const workerSelf = globalThis as unknown as Worker;
+      workerSelf.addEventListener("message", (event: MessageEvent) => {
+        const req = event.data as {
+          id: number;
+          kind: string;
+          items: Array<{ frame: ArrayBuffer }>;
+        };
+        const frames = req.items.map((item) => item.frame);
+        setTimeout(() => {
+          workerSelf.postMessage(
+            { id: req.id, ok: true, kind: "verifyPackBatch", frames },
+            frames
+          );
+        }, 40);
+      });
+      `
+    );
+
+    const pool = new DitWorkerPool({
+      maxWorkers: 2,
+      idleTimeoutMs: 0,
+      workerPath: barrierWorker,
+    });
+    try {
+      expect(pool.concurrency).toBe(2);
+      const [first, second] = await Promise.all([
+        pool.verifyPackBatch(
+          [
+            { hash: "a", objectKind: 1, frame: new Uint8Array([1]) },
+            { hash: "b", objectKind: 1, frame: new Uint8Array([2]) },
+          ],
+          1024
+        ),
+        pool.verifyPackBatch(
+          [{ hash: "c", objectKind: 1, frame: new Uint8Array([3]) }],
+          1024
+        ),
+      ]);
+      expect(first.frames.map((f) => [...f])).toEqual([[1], [2]]);
+      expect(second.frames.map((f) => [...f])).toEqual([[3]]);
+    } finally {
+      pool.close();
     }
   });
 });

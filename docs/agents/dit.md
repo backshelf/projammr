@@ -97,7 +97,7 @@ imports live in `dit-daemon` (enforced by `dit-daemon/tests/boundary.rs`).
 - `daemon/`: `ProjammrHooks` implementing `dit_daemon::DaemonHooks`, `ProjammrEvent`, `beat.rs` (presence heartbeat),
   `renders/` (whole-home bounce watcher, ledger, scoring, upload driver, rejections), and `backfill/` (hub-binding
   backfill proposal, storage check, driver, and state).
-- `cli/`: Projammr subcommands (`adopt`, `link-track`, `push --project`, `comments`, `cover`, `renders`, hub-binding
+- `cli/`: Projammr subcommands (`adopt`, `link-track`, `push`, `comments`, `cover`, `renders`, hub-binding
   `backfill`), plus `is_projammr_command` / `handle` for `apps/desktop`'s IPC router. The menu bar readout (`bar.rs`)
   lives in `apps/desktop/src-tauri/src/bar.rs`, and `apps/desktop/src-tauri/build.rs` bundles both `dit` (installed from
   `backshelf/dit` at the pinned tag in root `Cargo.toml`, or `DIT_CLI_BIN`) and `dit-projammr` (built from root `Cargo.toml`) sidecars.

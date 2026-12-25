@@ -11,7 +11,12 @@ import {
 } from "@workspace/session-diff/skyline";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState, type CSSProperties } from "react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 
 /** A bar's height: a floor so an empty track still stands, up to the full drawing. */
 const BAR_FLOOR_PX = 4;
@@ -46,6 +51,13 @@ function columnsOf(bars: SkylineBar[]) {
   const column = (index: number) =>
     index + (busAt >= 0 && index >= busAt ? 1 : 0);
   return { count: bars.length + (busAt >= 0 ? 1 : 0), column };
+}
+
+/** Short accessible name for an interactive skyline bar. */
+function barAriaLabel(bar: SkylineBar): string {
+  return bar.mark
+    ? `${bar.name}, ${MARK_WORD[bar.mark]}`
+    : `${bar.name}, unchanged`;
 }
 
 /** What a screen reader hears in place of the drawing. */
@@ -99,11 +111,13 @@ export function SetSkyline({
   className,
 }: {
   structure: StructureDiff;
-  /** Whether to show the inline tapped-track readout bar on phone/coarse inputs. */
+  /** Whether to render interactive track buttons and the inline readout bar on phone/coarse inputs. */
   readout?: boolean;
   className?: string;
 }) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const barsRef = useRef(new Map<number, HTMLButtonElement>());
   const { bars, spans } = skylineOf(structure);
   if (bars.length === 0) return null;
 
@@ -122,6 +136,42 @@ export function SetSkyline({
     selectedIndex !== null
       ? (bars.find((bar) => bar.index === selectedIndex) ?? null)
       : null;
+  const activeFocusIndex =
+    focusedIndex !== null && bars.some((bar) => bar.index === focusedIndex)
+      ? focusedIndex
+      : bars[0]!.index;
+
+  const onBarKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    pos: number
+  ) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    let nextPos: number;
+    switch (event.key) {
+      case "ArrowRight":
+        nextPos = Math.min(pos + 1, bars.length - 1);
+        break;
+      case "ArrowLeft":
+        nextPos = Math.max(pos - 1, 0);
+        break;
+      case "Home":
+        nextPos = 0;
+        break;
+      case "End":
+        nextPos = bars.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextBar = bars[nextPos]!;
+    setFocusedIndex(nextBar.index);
+    const nextEl = barsRef.current.get(nextBar.index);
+    if (nextEl) {
+      nextEl.focus();
+      nextEl.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    }
+  };
 
   return (
     <div
@@ -137,7 +187,7 @@ export function SetSkyline({
       }
     >
       <div
-        role="img"
+        role={readout ? "group" : "img"}
         aria-label={summaryOf(bars)}
         className="phone:overflow-x-auto coarse:overflow-x-auto"
       >
@@ -146,42 +196,76 @@ export function SetSkyline({
             className="grid h-10 items-end phone:h-11 phone:overflow-y-clip coarse:h-11 coarse:overflow-y-clip"
             style={grid}
           >
-            {bars.map((bar) => (
-              <i
-                key={bar.index}
-                data-diff-bar={bar.index}
-                data-mark={bar.mark ?? undefined}
-                data-selected={
-                  readout && selectedIndex === bar.index ? "" : undefined
-                }
-                title={
-                  bar.mark ? `${bar.name} · ${MARK_WORD[bar.mark]}` : bar.name
-                }
-                onClick={
-                  readout ? () => setSelectedIndex(bar.index) : undefined
-                }
-                className={cn(
-                  "skyline__bar relative block w-[clamp(1px,calc(100%-2px),8px)] justify-self-center motion-reveal",
-                  "phone:w-3.5 phone:cursor-pointer phone:before:absolute phone:before:-inset-x-1 phone:before:bottom-0 phone:before:h-11 phone:before:content-['']",
-                  "coarse:w-4 coarse:cursor-pointer coarse:before:absolute coarse:before:-inset-x-1 coarse:before:bottom-0 coarse:before:h-11 coarse:before:content-['']",
-                  "data-selected:ring-1 data-selected:ring-art data-selected:ring-offset-1 data-selected:ring-offset-paper",
-                  bar.mark === "removed"
-                    ? "border border-dashed border-ink-faint"
-                    : "bg-[var(--track,var(--ink-faint))] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ink)_10%,transparent)]",
-                  "group-data-hot/save-diff:opacity-35 data-hot:opacity-100!",
-                  !bar.mark && "group-data-[mode=changes]/save-diff:opacity-25",
-                  "group-data-[linked]/save-diff:cursor-pointer"
-                )}
-                style={
-                  {
-                    "--i": bar.index,
-                    "--track": bar.color,
-                    gridColumn: columns.column(bar.index) + 1,
-                    height: `${BAR_FLOOR_PX + bar.level * BAR_RISE_PX}px`,
-                  } as CSSProperties
-                }
-              />
-            ))}
+            {bars.map((bar, pos) => {
+              const title = bar.mark
+                ? `${bar.name} · ${MARK_WORD[bar.mark]}`
+                : bar.name;
+              const barClassName = cn(
+                "skyline__bar relative block w-[clamp(1px,calc(100%-2px),8px)] justify-self-center motion-reveal",
+                "phone:w-3.5 phone:cursor-pointer phone:before:absolute phone:before:-inset-x-1 phone:before:bottom-0 phone:before:h-11 phone:before:content-['']",
+                "coarse:w-4 coarse:cursor-pointer coarse:before:absolute coarse:before:-inset-x-1 coarse:before:bottom-0 coarse:before:h-11 coarse:before:content-['']",
+                "data-selected:ring-1 data-selected:ring-art data-selected:ring-offset-1 data-selected:ring-offset-paper",
+                readout &&
+                  "appearance-none bg-transparent p-0 outline-none focus-visible:focus-ring",
+                bar.mark === "removed"
+                  ? "border border-dashed border-ink-faint"
+                  : cn(
+                      readout && "border-0",
+                      "bg-[var(--track,var(--ink-faint))] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ink)_10%,transparent)]"
+                    ),
+                "group-data-hot/save-diff:opacity-35 data-hot:opacity-100!",
+                !bar.mark && "group-data-[mode=changes]/save-diff:opacity-25",
+                "group-data-[linked]/save-diff:cursor-pointer"
+              );
+              const barStyle = {
+                "--i": bar.index,
+                "--track": bar.color,
+                gridColumn: columns.column(bar.index) + 1,
+                height: `${BAR_FLOOR_PX + bar.level * BAR_RISE_PX}px`,
+              } as CSSProperties;
+
+              if (!readout) {
+                return (
+                  <i
+                    key={bar.index}
+                    data-diff-bar={bar.index}
+                    data-mark={bar.mark ?? undefined}
+                    title={title}
+                    className={barClassName}
+                    style={barStyle}
+                  />
+                );
+              }
+
+              return (
+                <button
+                  key={bar.index}
+                  ref={(node) => {
+                    if (node) {
+                      barsRef.current.set(bar.index, node);
+                    } else {
+                      barsRef.current.delete(bar.index);
+                    }
+                  }}
+                  type="button"
+                  data-diff-bar={bar.index}
+                  data-mark={bar.mark ?? undefined}
+                  data-selected={selectedIndex === bar.index ? "" : undefined}
+                  title={title}
+                  aria-label={barAriaLabel(bar)}
+                  aria-pressed={selectedIndex === bar.index}
+                  tabIndex={activeFocusIndex === bar.index ? 0 : -1}
+                  onFocus={() => setFocusedIndex(bar.index)}
+                  onKeyDown={(event) => onBarKeyDown(event, pos)}
+                  onClick={() => {
+                    setSelectedIndex(bar.index);
+                    setFocusedIndex(bar.index);
+                  }}
+                  className={barClassName}
+                  style={barStyle}
+                />
+              );
+            })}
           </div>
           <i aria-hidden className="block border-t border-rule-strong" />
           <div className="mt-1 grid h-[5px] items-start" style={grid}>
@@ -245,6 +329,8 @@ export function SetSkyline({
       {readout && (
         <div
           data-skyline-readout=""
+          aria-live="polite"
+          aria-atomic="true"
           className="mt-2 hidden items-center justify-between gap-2 rounded-md border border-rule bg-paper-sunk px-3 py-1.5 text-small phone:flex coarse:flex"
         >
           {activeBar ? (
@@ -282,7 +368,7 @@ export function SetSkyline({
             </>
           ) : (
             <span className="text-micro text-ink-soft">
-              Tap a track to inspect
+              Select a track to inspect
             </span>
           )}
         </div>

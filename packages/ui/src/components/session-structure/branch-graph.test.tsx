@@ -444,7 +444,7 @@ describe("BranchGraph", () => {
     }
   });
 
-  it("reflows commit rows to two lines on phones and aligns SVG lane dots to the 64px phone row centers", () => {
+  it("locks phone commit rows to two non-wrapping lines, aligns SVG lane dots to 64px centers, and floors commit list width", () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query.includes("768"),
@@ -464,6 +464,18 @@ describe("BranchGraph", () => {
           onCompare={() => {}}
         />
       );
+      const scrollContainer = screen.getByRole("group", {
+        name: "Branch commit graph",
+      });
+      expect(scrollContainer.className).toContain("overflow-x-auto");
+
+      const flexWrapper = scrollContainer.firstElementChild as HTMLElement;
+      expect(flexWrapper.className).toContain("min-w-full");
+
+      const list = container.querySelector<HTMLUListElement>("ul")!;
+      expect(list.className).toContain("min-w-[15rem]");
+      expect(list.className).toContain("flex-1");
+
       const rows = [...container.querySelectorAll<HTMLLIElement>("ul > li")];
       expect(rows).toHaveLength(COMMITS.length);
       for (const row of rows) {
@@ -476,15 +488,138 @@ describe("BranchGraph", () => {
       const firstBtn = container.querySelector<HTMLButtonElement>(
         `[data-commit="${C_ALT_2.id}"]`
       )!;
-      expect(firstBtn.className).toContain("phone:flex-wrap");
+      expect(firstBtn.className).not.toContain("phone:flex-wrap");
+      expect(firstBtn.className).toContain("overflow-hidden");
+      expect(firstBtn.className).toContain("phone:flex-col");
+
       const message = [...firstBtn.querySelectorAll("span")].find(
         (el) => el.textContent === C_ALT_2.message
       )!;
-      expect(message.className).toContain("phone:order-1");
-      expect(message.className).toContain("phone:basis-full");
+      expect(message.className).toContain("truncate");
+      expect(message.className).toContain("phone:w-full");
+
+      const metaStrip = firstBtn.children[1] as HTMLElement;
+      expect(metaStrip.className).toContain("phone:flex");
+      expect(metaStrip.className).toContain("phone:flex-nowrap");
+
+      const branchBadge = firstBtn.querySelector<HTMLElement>(
+        '[data-branch-label="alt-mix"]'
+      )!;
+      expect(branchBadge.className).toContain("phone:min-w-0");
+      expect(branchBadge.className).toContain("phone:truncate");
+
+      const forkBtn = container.querySelector<HTMLButtonElement>(
+        `[data-commit="${C_ALT_1.id}"]`
+      )!;
+      const forkLabel = [...forkBtn.querySelectorAll("span")].find(
+        (el) => el.children.length === 0 && el.textContent === "from main"
+      )!;
+      expect(forkLabel.className).toContain("phone:min-w-0");
+      expect(forkLabel.className).toContain("phone:truncate");
+
+      const markedBtn = container.querySelector<HTMLButtonElement>(
+        `[data-commit="${C_MAIN_2.id}"]`
+      )!;
+      const marker = [...markedBtn.querySelectorAll("span")].find(
+        (el) => el.textContent === "To"
+      )!;
+      expect(marker.className).toContain("shrink-0");
+      expect(marker.className).toContain("whitespace-nowrap");
+
+      const timeGroup = markedBtn.querySelector("time")!.parentElement!;
+      expect(timeGroup.className).toContain("shrink-0");
+      expect(timeGroup.className).toContain("whitespace-nowrap");
 
       const firstCircle = svg.querySelector("g > circle")!;
       expect(firstCircle.getAttribute("cy")).toBe("32");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
+
+  it("preserves commit list width floor and accessible metadata on 6+ lane graphs with long branch names and active markers", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("768"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const root = makeCommit(100, "initial-mix", "main", 1, 0, 1000, null);
+      const longBranch = "experimental-analog-synth-bus-arrangement-v3";
+      const laneNames = [
+        "main",
+        longBranch,
+        "vocal-comp-take-2",
+        "drum-room-mics",
+        "ambient-outro-pad",
+        "mastering-chain-b",
+        "radio-edit-cut",
+      ];
+      const extraCommits = laneNames
+        .slice(1)
+        .map((name, idx) =>
+          makeCommit(
+            101 + idx,
+            `commit-on-${name}`,
+            name,
+            idx + 2,
+            idx + 1,
+            1001 + idx,
+            root.hash
+          )
+        );
+      const manyBranches: SessionBranch[] = laneNames.map((name, idx) => ({
+        id: idx + 1,
+        name,
+        headCommitHash: idx === 0 ? root.hash : extraCommits[idx - 1]!.hash,
+        isCurrent: idx === 0,
+        lastCommitAt: iso(idx),
+        lastSaveAt: iso(idx),
+        commitCount: 1,
+        saveCount: 1,
+      }));
+
+      const { container } = render(
+        <BranchGraph
+          commits={[...extraCommits.slice().reverse(), root]}
+          branches={manyBranches}
+          activeBranch="main"
+          format={format}
+          asOf={asOf}
+          onCompare={() => {}}
+        />
+      );
+
+      const svg = container.querySelector("svg")!;
+      // 7 lanes => 12*2 + 6*18 = 132px SVG width alongside the 15rem commit list floor.
+      expect(Number(svg.getAttribute("width"))).toBe(132);
+
+      const list = container.querySelector<HTMLUListElement>("ul")!;
+      expect(list.className).toContain("min-w-[15rem]");
+
+      const longBtn =
+        container.querySelector<HTMLButtonElement>(`[data-commit="101"]`)!;
+      fireEvent.click(longBtn);
+
+      const compareFrom = [...longBtn.querySelectorAll("span")].find(
+        (el) => el.textContent === "Compare from"
+      )!;
+      expect(compareFrom.className).toContain("shrink-0");
+      expect(compareFrom.className).toContain("whitespace-nowrap");
+
+      const badge = longBtn.querySelector<HTMLElement>(
+        `[data-branch-label="${longBranch}"]`
+      )!;
+      expect(badge.className).toContain("phone:truncate");
+
+      // Full untruncated metadata remains available via aria-label.
+      const ariaLabel = longBtn.getAttribute("aria-label") ?? "";
+      expect(ariaLabel).toContain(`branch ${longBranch}`);
+      expect(ariaLabel).toContain("forked from main");
+      expect(ariaLabel).toContain(`head of ${longBranch}`);
+      expect(ariaLabel).toContain("selected to compare");
     } finally {
       window.matchMedia = orig;
     }

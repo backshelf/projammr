@@ -379,7 +379,7 @@ export function BranchGraph({
         className="relative overflow-x-auto"
       >
         <div
-          className="relative flex min-w-0"
+          className="relative flex min-w-full"
           style={{ minHeight: `${graphHeight}px` }}
         >
           <svg
@@ -473,13 +473,17 @@ export function BranchGraph({
             })}
           </svg>
 
-          <ul className="min-w-0 flex-1">
+          <ul className="min-w-[15rem] flex-1">
             {visibleNodes.map((node) => {
               const isAnchored = anchor?.id === node.id;
               const end = markedEndOf(node);
               const isTabStop = focusedNode.id === node.id;
               const label =
                 node.kind === "checkpoint" ? "checkpoint" : node.message;
+              const hasBranchMeta =
+                node.headBranches.length > 0 ||
+                Boolean(node.forkedFromBranch) ||
+                Boolean(node.mergeParentHash);
 
               return (
                 <li
@@ -506,56 +510,62 @@ export function BranchGraph({
                     onClick={() => selectForCompare(node)}
                     onFocus={() => setActiveId(node.id)}
                     className={cn(
-                      "flex h-full w-full min-w-0 items-center justify-between gap-3 rounded-sm px-2 text-left motion-ink outline-none",
-                      "phone:flex-wrap phone:content-center phone:items-center phone:justify-start phone:gap-x-1.5 phone:gap-y-1 phone:py-1.5",
+                      "flex h-full w-full min-w-0 items-center gap-2 overflow-hidden rounded-sm px-2 text-left motion-ink outline-none",
+                      "phone:flex-col phone:items-stretch phone:justify-center phone:gap-1 phone:py-1.5",
                       "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
                       "focus-visible:ring-2 focus-visible:ring-art focus-visible:ring-inset",
                       (isAnchored || end != null) &&
                         "bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]"
                     )}
                   >
-                    <span className="flex min-w-0 items-baseline gap-2 phone:contents">
-                      {node.headBranches.map((branchName) => (
-                        <span
-                          key={branchName}
-                          data-branch-label={branchName}
-                          className={cn(
-                            "shrink-0 rounded-sm border px-1.5 py-px text-micro phone:order-2",
-                            activeBranch === branchName
-                              ? "border-art/50 bg-art/10 text-ink"
-                              : "border-rule bg-paper-sunk text-ink-soft"
+                    <span
+                      className={cn(
+                        "order-2 min-w-0 truncate phone:order-none phone:w-full",
+                        node.kind === "checkpoint"
+                          ? "text-micro text-ink-faint"
+                          : "text-small text-ink"
+                      )}
+                    >
+                      {label}
+                    </span>
+
+                    <span className="contents phone:flex phone:min-w-0 phone:flex-nowrap phone:items-center phone:gap-1.5">
+                      {hasBranchMeta && (
+                        <span className="contents phone:flex phone:min-w-0 phone:shrink phone:items-center phone:gap-1.5 phone:overflow-hidden">
+                          {node.headBranches.map((branchName) => (
+                            <span
+                              key={branchName}
+                              data-branch-label={branchName}
+                              className={cn(
+                                "order-1 shrink-0 rounded-sm border px-1.5 py-px text-micro phone:order-none phone:min-w-0 phone:shrink phone:truncate",
+                                activeBranch === branchName
+                                  ? "border-art/50 bg-art/10 text-ink"
+                                  : "border-rule bg-paper-sunk text-ink-soft"
+                              )}
+                            >
+                              {branchName}
+                            </span>
+                          ))}
+                          {node.forkedFromBranch && (
+                            <span className="order-3 shrink-0 text-micro text-ink-faint phone:order-none phone:min-w-0 phone:shrink phone:truncate">
+                              from {node.forkedFromBranch}
+                            </span>
                           )}
-                        >
-                          {branchName}
-                        </span>
-                      ))}
-                      <span
-                        className={cn(
-                          "min-w-0 truncate phone:order-1 phone:basis-full",
-                          node.kind === "checkpoint"
-                            ? "text-micro text-ink-faint"
-                            : "text-small text-ink"
-                        )}
-                      >
-                        {label}
-                      </span>
-                      {node.forkedFromBranch && (
-                        <span className="shrink-0 text-micro text-ink-faint phone:order-3">
-                          from {node.forkedFromBranch}
+                          {node.mergeParentHash && (
+                            <span className="order-3 shrink-0 text-micro text-ink-faint phone:order-none phone:min-w-0 phone:shrink phone:truncate">
+                              {node.mergedFromBranch
+                                ? `merged ${node.mergedFromBranch}`
+                                : "merge"}
+                            </span>
+                          )}
                         </span>
                       )}
-                      {node.mergeParentHash && (
-                        <span className="shrink-0 text-micro text-ink-faint phone:order-3">
-                          {node.mergedFromBranch
-                            ? `merged ${node.mergedFromBranch}`
-                            : "merge"}
-                        </span>
-                      )}
+
                       {isAnchored ? (
                         <span
                           className={cn(
                             LABEL,
-                            "shrink-0 text-art phone:order-4"
+                            "order-4 shrink-0 whitespace-nowrap text-art phone:order-none"
                           )}
                         >
                           Compare from
@@ -564,24 +574,24 @@ export function BranchGraph({
                         <span
                           className={cn(
                             LABEL,
-                            "shrink-0 text-art phone:order-4"
+                            "order-4 shrink-0 whitespace-nowrap text-art phone:order-none"
                           )}
                         >
                           {end === "from" ? "From" : "To"}
                         </span>
                       ) : null}
-                    </span>
 
-                    <span className="flex shrink-0 items-baseline gap-2 text-micro text-ink-soft tabular-nums phone:order-5 phone:ml-auto">
-                      <span className="text-ink-faint">{node.shortId}</span>
-                      <time
-                        dateTime={node.committedAt}
-                        title={formats.dateTime(node.committedAt)}
-                      >
-                        {effectiveAsOf
-                          ? formats.relative(node.committedAt, effectiveAsOf)
-                          : formats.date(node.committedAt)}
-                      </time>
+                      <span className="order-5 ml-auto flex shrink-0 items-baseline gap-2 pl-1 text-micro whitespace-nowrap text-ink-soft tabular-nums phone:order-none phone:pl-0">
+                        <span className="text-ink-faint">{node.shortId}</span>
+                        <time
+                          dateTime={node.committedAt}
+                          title={formats.dateTime(node.committedAt)}
+                        >
+                          {effectiveAsOf
+                            ? formats.relative(node.committedAt, effectiveAsOf)
+                            : formats.date(node.committedAt)}
+                        </time>
+                      </span>
                     </span>
                   </button>
                 </li>

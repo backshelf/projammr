@@ -35,8 +35,10 @@ afterEach(cleanup);
 
 /** The closing message, which must be a live region so it is announced. */
 const settled = async () => {
-  const message = await screen.findByText(/You can close this tab/);
+  const message = await screen.findByText(/return to your projects/);
   expect(message.getAttribute("role")).toBe("status");
+  const backLink = screen.getByRole("link", { name: "Back to projects" });
+  expect(backLink.getAttribute("href")).toBe("/projects");
   return message.textContent;
 };
 
@@ -60,7 +62,9 @@ describe("DeviceApproval with a code from the link", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(await settled()).toBe("dit is signed in. You can close this tab.");
+    expect(await settled()).toBe(
+      "dit is signed in. You can return to your projects or close this tab."
+    );
     expect(approve).toHaveBeenCalledWith({ userCode: "ABCD1234" });
     expect(deny).not.toHaveBeenCalled();
   });
@@ -78,7 +82,9 @@ describe("DeviceApproval with a code from the link", () => {
   it("goes straight to the settled state for a code already approved or denied", async () => {
     lookUp.mockResolvedValue({ data: { ...pending, status: "approved" } });
     const { unmount } = render(<DeviceApproval initialCode="ABCD1234" />);
-    expect(await settled()).toBe("dit is signed in. You can close this tab.");
+    expect(await settled()).toBe(
+      "dit is signed in. You can return to your projects or close this tab."
+    );
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     unmount();
 
@@ -131,7 +137,9 @@ describe("DeviceApproval with a code from the link", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(await settled()).toBe("dit is signed in. You can close this tab.");
+    expect(await settled()).toBe(
+      "dit is signed in. You can return to your projects or close this tab."
+    );
     expect(lookUp).toHaveBeenCalledTimes(2);
   });
 

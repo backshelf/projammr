@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  isValidElement,
+  Suspense,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ActionError, ProjectCounts } from "@workspace/api/api";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
@@ -69,6 +74,11 @@ mock.module("@/actions/sessions", () => ({
 
 mock.module("@/actions/members", () => ({
   getProjectMembers: mock(async () => []),
+}));
+
+const getMyMachines = mock(async () => ({ machines: [] }));
+mock.module("@/actions/machines", () => ({
+  getMyMachines,
 }));
 
 mock.module("@/lib/policies/server", () => ({
@@ -179,6 +189,11 @@ beforeEach(() => {
   getSessionsPageForProject.mockClear();
   getCollectionsPageForProject.mockClear();
   getProjectPlugins.mockClear();
+  getMyMachines.mockClear();
+  cachedCollectionSummaries.mockImplementation(async () => [
+    { id: 1, title: "Side A", trackCount: 2 },
+    { id: 2, title: "Side B", trackCount: 3 },
+  ]);
   pluginInventoryProps.length = 0;
 });
 
@@ -334,5 +349,94 @@ describe("ProjectPage summary counts", () => {
     expect(studioHtml).toContain("0 DAW sets");
     expect(studioHtml).toContain('href="/project/7/repos"');
     expect(studioHtml).toContain("Repositories");
+  });
+
+  it("reserves TodayReadoutFallback on ProjectMastheadReadout and omits ProjectQuickstartSection on populated projects", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 4,
+      archivedTracks: 0,
+      activeSessions: 2,
+    });
+
+    const tree = await ProjectPage({ projectId: 7 });
+
+    const suspenseBoundaries: ReactElement<{
+      fallback?: ReactNode;
+      children?: ReactNode;
+    }>[] = [];
+    const visitSuspense = (value: unknown) => {
+      if (value == null || typeof value !== "object") return;
+      if (Array.isArray(value)) {
+        for (const item of value) visitSuspense(item);
+        return;
+      }
+      if (isValidElement(value)) {
+        if (value.type === Suspense) {
+          suspenseBoundaries.push(
+            value as ReactElement<{
+              fallback?: ReactNode;
+              children?: ReactNode;
+            }>
+          );
+        }
+        const props = value.props as Record<string, unknown>;
+        for (const propValue of Object.values(props)) visitSuspense(propValue);
+      }
+    };
+    visitSuspense(tree);
+
+    const readoutBoundary = suspenseBoundaries.find(
+      (boundary) =>
+        findElementsByName(boundary.props.children, "ProjectMastheadReadout")
+          .length > 0
+    );
+    expect(readoutBoundary).toBeDefined();
+    expect(
+      findElementsByName(
+        readoutBoundary?.props.fallback,
+        "TodayReadoutFallback"
+      )
+    ).toHaveLength(1);
+
+    const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+    const homeBodyEl = await resolveAsyncElement(homeBody!);
+    expect(
+      findElementsByName(homeBodyEl, "ProjectQuickstartSection")
+    ).toHaveLength(0);
+    expect(getMyMachines).not.toHaveBeenCalled();
+  });
+
+  it("resolves ProjectQuickstartSection atomically inside ProjectHomeBody without a nested Suspense on empty projects", async () => {
+    cachedCollectionSummaries.mockResolvedValue([]);
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 0,
+      archivedTracks: 0,
+      activeSessions: 0,
+    });
+
+    const tree = await ProjectPage({ projectId: 7 });
+    const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
+    const homeBodyEl = (await resolveAsyncElement(homeBody!)) as ReactElement<{
+      children?: ReactNode[];
+    }>;
+
+    expect(getMyMachines).toHaveBeenCalledTimes(1);
+    const quickstartSections = findElementsByName(
+      homeBodyEl,
+      "ProjectQuickstartSection"
+    );
+    expect(quickstartSections).toHaveLength(1);
+
+    // Ensure ProjectQuickstartSection is a direct child of SectionFold, not wrapped in Suspense.
+    const foldChildren = Array.isArray(homeBodyEl.props.children)
+      ? homeBodyEl.props.children
+      : [homeBodyEl.props.children];
+    const quickstartDirectChild = foldChildren.find(
+      (child) =>
+        isValidElement(child) &&
+        typeof child.type === "function" &&
+        child.type.name === "ProjectQuickstartSection"
+    );
+    expect(quickstartDirectChild).toBeDefined();
   });
 });
