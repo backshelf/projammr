@@ -53,6 +53,7 @@ const collection: CollectionSummary = {
   image: null,
   projectId: 7,
   statusId: null,
+  archivedAt: null,
   releaseDate: null,
   updatedAt: "2026-01-01T00:00:00.000Z",
   trackCount: 1,

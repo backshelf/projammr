@@ -34,8 +34,8 @@ export const DELETION_LOSS: Record<
   },
   collection: (count) =>
     count === 1
-      ? "Its tracks stay in the project. Its artwork, notes, comments, attachments and share links are deleted. This cannot be undone."
-      : "Their tracks stay in the project. Their artwork, notes, comments, attachments and share links are deleted. This cannot be undone.",
+      ? "Its tracks stay in the project. Its artwork, notes, comments, attachments and share links are deleted. This cannot be undone. To keep the collection but clear it from your lists, archive it instead."
+      : "Their tracks stay in the project. Their artwork, notes, comments, attachments and share links are deleted. This cannot be undone. To keep the collections but clear them from your lists, archive them instead.",
   session: (count) =>
     count === 1
       ? "Its save history, notes, comments and attachments are deleted. Its track stays, and so does the set on your computer. This cannot be undone."

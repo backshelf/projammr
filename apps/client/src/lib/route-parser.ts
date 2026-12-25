@@ -37,6 +37,11 @@ type CollectionAll = {
   kind: "collection-all";
 };
 
+/** The project's archived collections, which every other collection list leaves out. */
+type CollectionArchived = {
+  kind: "collection-archived";
+};
+
 type Session = {
   kind: "session";
   sessionId: number;
@@ -96,6 +101,7 @@ export type ParsedRoute =
   | Collection
   | CollectionNew
   | CollectionAll
+  | CollectionArchived
   | Session
   | SessionNew
   | SessionAll

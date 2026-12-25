@@ -1,4 +1,6 @@
+import type { BulkSelection } from "@/entities/api";
 import { TABLE_ENTITY_APIS } from "@/entities/table-api";
+import type { EntityTableScope } from "@/entities/table-types";
 import {
   customFieldFilters,
   declaredFilters,
@@ -12,13 +14,15 @@ import type { ActionError, CollectionsPageQuery } from "@workspace/api/api";
 /**
  * The `/collections/paginated` query for one view: every filter the route
  * declares and every custom field filter, dropped of `page` (which
- * {@link collectionApi.page} adds beside it). Collection tables have no scope,
- * so it takes the view alone.
+ * {@link collectionApi.page} adds beside it). A table scoped to the archived
+ * collections asks for those; every other lists the live ones.
  */
 export function pageQueryOf(
-  view: TableSearchParams
+  view: TableSearchParams,
+  scope?: EntityTableScope["collection"]
 ): Omit<CollectionsPageQuery, "page"> {
   return {
+    archived: scope?.archived ?? view.archived,
     q: view.q,
     sort: view.sort,
     groupBy: view.group,
@@ -28,6 +32,29 @@ export function pageQueryOf(
 }
 
 export const collectionApi = TABLE_ENTITY_APIS.collections;
+
+/**
+ * Archives (or unarchives) a selection of collections, answering only those
+ * that changed. Their tracks are left as they are.
+ */
+export async function requestCollectionsArchived(
+  api: ApiClient,
+  projectId: number,
+  selection: BulkSelection,
+  archived: boolean
+): Promise<{ ids: number[]; sessionCount: number } | ActionError> {
+  const body = { projectId: Number(projectId), selection };
+  const res = archived
+    ? await api.POST("/api/collections/bulk/archive", { body })
+    : await api.POST("/api/collections/bulk/unarchive", { body });
+
+  return toActionResult(
+    res,
+    archived
+      ? "Failed to archive collections"
+      : "Failed to unarchive collections"
+  );
+}
 
 /**
  * Adds tracks to a collection. The bulk endpoint covers the single case, so

@@ -261,9 +261,9 @@ which the report-only CSP would report on every load), and rules sending `/sw.js
 ## The custom sub-router
 
 `src/lib/route-parser.ts` `parseRoute(segments): ParsedRoute`, kinds:
-`project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | session |
+`project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | collection-archived | session |
 session-new | session-all | session-history | plugins | samples | repos | repo | not-found`. URL shapes under `/project/:projectId`:
-`/collection/:id|new|all`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
+`/collection/:id|new|all|archived`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
 `/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`. A project's
 settings are the settings hub's (`/settings/project/:id`): the `[...route]` page redirects `settings[/<pane>]` there
 before it parses anything (`page.test.ts` beside it), so no route kind covers them. Reverse: `routeSegments(route)` (round-tripped in
@@ -300,6 +300,7 @@ declaring it there, not by editing a shared matcher:
 | `entities/collection/routes.ts` | `collection`      | `collection/:collectionId`                                               | collection / row  |
 |                                 | `collection-new`  | `collection/new`                                                         | collection / row  |
 |                                 | `collection-all`  | `collection/all`                                                         | collection / list |
+|                                 | `collection-all`  | `collection/archived`                                                    | collection / list |
 | `entities/track/routes.ts`      | `track`           | `[collection/:collectionId/]track/:trackId`                              | track / row       |
 |                                 | `track-new`       | `[collection/:collectionId/]track/new`                                   | track / row       |
 |                                 | `track-all`       | `track/all`                                                              | track / list      |
@@ -419,14 +420,16 @@ when `run` throws. A multi-row success
 clears the selection. A list page's config (`ENTITY_LISTS`, `modules/entity-list/lists.ts`) is keyed by
 kind alone, one page per kind.
 
-The archive commands are `archiveTracks` and `unarchiveTracks` (`entities/track/archive.ts`), each
+The archive commands are `archiveTracks` and `unarchiveTracks` (`entities/track/archive.ts`) and
+`archiveCollections` and `unarchiveCollections` (`entities/collection/archive.ts`), all built by `archiveCommands`
+(`entities/archive.ts`) from a noun and a request. Each is
 `({ projectId, selection, title?, router }) => Promise<TableActionResult>`; every surface (table action, track
 page, palette) calls them and hands the result to `toastActionResult`. `router` is a `MutationRouter`
 (`lib/mutation.ts`, what `applyMutation` needs): the request runs as a `defineMutation` invalidating `"route"`,
-and the result's `undo` reuses it. The request is `requestTracksArchived` (`entities/track/api.ts`), which
-answers only the tracks that changed (`{ ids, sessionCount }`); `undo` calls the opposite command with exactly
+and the result's `undo` reuses it. The request (`requestTracksArchived` in `entities/track/api.ts`,
+`requestCollectionsArchived` in `entities/collection/api.ts`) answers only the rows that changed (`{ ids, sessionCount }`); `undo` calls the opposite command with exactly
 those ids, and a result where nothing changed ("No tracks to archive" / "No tracks to unarchive") has no `undo`.
-`title` names the track only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
+`title` names the row only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
 the one "Archived" `StatusChip` flag, in `ExplicitMark`'s colour.
 
 The track table declares Archive (offered on a live row) and Unarchive (on an archived one) as `actions` through
@@ -435,6 +438,14 @@ The track table declares Archive (offered on a live row) and Unarchive (on an ar
 resolved by `archivedScopeOf` (`entities/track/api.ts`) for both `pageQueryOf` and the board's `fetchPage`: the
 scope's value, else `"include"` when the table is scoped to a collection (archived tracks keep their place there,
 flagged; the collection page's first-page fetch sends the same), else absent, which the route reads as live only.
+
+The collection table declares the same pair through `collectionTableActions`, and `EntityTableScope["collection"].archived`
+is its scope. Archiving a collection leaves its tracks live. `lib/archived.ts`'s `withoutArchived` takes archived
+rows out of a summary list (the sidebar, the pickers, the project page's counts, the projects a landing or a share can
+pick) and `namingArchived` flags them in one that keeps them. A project is archived by its owner from the Danger zone
+(`project/ArchiveProjectButton.tsx`, the `setProjectArchived` action): `cachedShellData()` leaves it out of the
+switcher unless it is the current one, `HomeProjectListClient` folds it under "N archived projects", and its own page
+carries `ArchivedProjectNote`.
 
 The track and session tables end their data columns with "Last save" (`lastSaveAt`) and "Saves" (`saveCount`),
 both server sort keys, so the column id is the key sent. They come from two factories in
@@ -592,7 +603,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   `EntityBoard` (given the whole `query` as its `filters`) in place of the table; a kind without one ignores
   the param and renders its table.
   `scope` is `"live"` by default or `"archived"`. A kind is archivable when its config sets `archived:
-{ route, count }` (only `trackList` does): `route` is its archived list page, and `count(projectId)` a
+{ route, count }` (`trackList` and `collectionList` do): `route` is its archived list page, and `count(projectId)` a
   one-row page with `archived: "only"` that resolves to its `rowCount` (0 on an action error). The archived
   scope passes `"only"` as `loadPage`'s third argument (kinds without the axis ignore it) and as the table's
   `scope.archived`, so later pages keep it; it renders the list view only, with no switcher or "New" button,
@@ -1620,7 +1631,7 @@ names a view: any of `VIEW_QUERY_PARAMS`, `view`, `archived`, or a `cf_` filter,
 resolution — a default saved view's query if one is set and still resolves, else the kind's per-scope
 settings (columns, sort, grouping, view mode) — narrowed by `defaultViewQuery` to always carry `view=`
 (`BUILT_IN_VIEW_QUERY` = `view=list` when nothing overrides it), so a redirect target is never itself
-redirected. All four route modules (`track-all`, `track-archived`, `collection-all`, `session-all`) pass
+redirected. All five route modules (`track-all`, `track-archived`, `collection-all`, `collection-archived`, `session-all`) pass
 their raw `searchParams` through for this. The archived scope drops `archived` from the redirect (its scope
 is the route, not a param); the live scope carries the tracks table's `archived` setting when set.
 No client action is allowed to produce a bare URL either, so a later load of the same page is never
@@ -2132,7 +2143,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   registers `rename` (the viewer can edit and is not already editing), `AudioCommentPanel` registers `comment`
   while an audio version is selected (opens its comments popover with the audio's composer focused through the
   popup's `initialFocus`, or focuses the composer when the popover is already open), `TrackAudioSection` registers
-  `upload` (opens the manage dialog) and `TrackRailActions` registers `delete` (`deletion.request()`, so the delete
+  `upload` (opens the manage dialog) and `LifecycleRailActions` registers `delete` (`deletion.request()`, so the delete
   gate's confirm applies). `commands/entity-surface.tsx`'s `EntitySurfaceProvider` is the one push, rendered by
   `modules/track/page.tsx` around the page with the hrefs the server page computed from `runningOrder` (null at the
   ends and when the track sits in no collection), pushed while the page is mounted, track pages only.

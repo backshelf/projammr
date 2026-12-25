@@ -48,17 +48,21 @@ export type ArchivedListCopy = {
 
 /** The strings of a kind's archived list page, from the kind's nouns. */
 export function archivedListCopy(
-  module: Pick<EntityModule, "nouns">,
+  module: Pick<EntityModule, "nouns" | "kind">,
   count?: number
 ): ArchivedListCopy {
   const { singular, plural } = module.nouns;
+  const hiddenFrom =
+    module.kind === "track"
+      ? "from Tracks and Sessions"
+      : `from ${singular} lists; their tracks are not archived`;
   return {
     title: `Archived ${plural}`,
     crumb: "Archived",
     lede:
       count === undefined
-        ? "Hidden from Tracks and Sessions"
-        : `${pluralizeCount(count, `archived ${singular}`)} · hidden from Tracks and Sessions`,
+        ? `Hidden ${hiddenFrom}`
+        : `${pluralizeCount(count, `archived ${singular}`)} · hidden ${hiddenFrom}`,
     empty: "Nothing archived yet",
   };
 }

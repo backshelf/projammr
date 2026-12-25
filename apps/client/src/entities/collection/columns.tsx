@@ -1,5 +1,6 @@
 "use client";
 
+import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   idColumn,
@@ -51,6 +52,7 @@ export function collectionColumns(
       title: (row) => row.title,
       href: (row) => collectionHref(row, projectId),
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
+      trailing: (row) => row.archivedAt !== null && <ArchivedFlag />,
     }),
     priorityColumn(columnHelper),
     columnHelper.accessor((row) => row.status?.rank ?? null, {

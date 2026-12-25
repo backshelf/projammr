@@ -23,6 +23,10 @@ import { TrackCommentSection } from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { LyricsProvider } from "@/components/editing/LyricsProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
+import {
+  LifecycleRailActions,
+  UnarchiveAction,
+} from "@/components/editing/ArchiveActions";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
@@ -61,10 +65,6 @@ import { TrackArtists } from "@/components/track/TrackArtists";
 import { TrackCollections } from "@/components/track/TrackCollections";
 import { TrackExplicitToggle } from "@/components/track/TrackExplicitToggle";
 import { TrackLabelsSection } from "@/components/track/TrackLabelsSection";
-import {
-  TrackRailActions,
-  UnarchiveAction,
-} from "@/components/track/TrackLifecycle";
 import { TrackLyrics } from "@/components/track/TrackLyrics";
 import { TrackLyricsEditor } from "@/components/track/TrackLyricsEditor";
 import { TrackPrioritySection } from "@/components/track/TrackPrioritySection";
@@ -140,7 +140,12 @@ export default async function TrackPage({
 
   const canEdit = roleSatisfies(project.role, "editor");
   const archived = track.archivedAt !== null;
-  const trackRef = { projectId, trackId, title: track.title };
+  const trackRef = {
+    kind: "track" as const,
+    projectId,
+    id: trackId,
+    title: track.title,
+  };
 
   const createdAt = new Date(track.createdAt);
   const updatedAt = new Date(track.updatedAt);
@@ -495,7 +500,7 @@ export default async function TrackPage({
                 </RailBlock>
                 {canEdit && (
                   <RailBlock>
-                    <TrackRailActions
+                    <LifecycleRailActions
                       {...trackRef}
                       archived={archived}
                       loss={DELETION_LOSS.track(1, {
@@ -541,7 +546,9 @@ export default async function TrackPage({
                 COLLECTIONS
               </RailLabel>
               <TrackCollections
-                {...trackRef}
+                projectId={projectId}
+                trackId={trackId}
+                title={track.title}
                 collections={(track.collections ?? []).map(({ id, title }) => ({
                   id,
                   title,

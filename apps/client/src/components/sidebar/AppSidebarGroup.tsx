@@ -12,6 +12,7 @@ import {
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
 import { useCurrentRoute } from "@/hooks/use-current-route";
+import { withoutArchived } from "@/lib/archived";
 import { distinctArtwork } from "@/lib/art";
 import { browserApi } from "@/lib/browser-api";
 import { roleSatisfies } from "@/lib/roles";
@@ -316,7 +317,7 @@ export function AppSidebarGroup({
               />
             ) : (
               <SidebarCollections
-                collections={collections}
+                collections={withoutArchived(collections)}
                 projectId={projectId}
                 projectImage={projectImage}
               />

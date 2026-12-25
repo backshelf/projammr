@@ -75,6 +75,14 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: Archive },
   },
   {
+    id: "go-to-archived-collections",
+    label: "Archived collections",
+    group: "Go to",
+    when: inProject,
+    run: goTo({ kind: "collection-archived" }),
+    palette: { icon: Archive },
+  },
+  {
     id: "go-to-samples",
     label: "Samples",
     group: "Go to",

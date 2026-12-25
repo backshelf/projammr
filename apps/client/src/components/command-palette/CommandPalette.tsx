@@ -199,7 +199,9 @@ export function CommandPalette({
   const recentCollections = useMemo(
     () =>
       projectId !== undefined
-        ? (listedRecents?.collections ?? []).slice(0, 4)
+        ? (listedRecents?.collections ?? [])
+            .filter((collection) => !collection.archived)
+            .slice(0, 4)
         : [],
     [projectId, listedRecents]
   );

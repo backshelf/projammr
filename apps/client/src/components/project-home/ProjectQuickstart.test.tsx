@@ -101,6 +101,7 @@ describe("isProjectEmpty", () => {
     counts: {
       activeTracks: 0,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 0,
     },
   };

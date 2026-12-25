@@ -11,6 +11,7 @@ import { TrackForm } from "@/components/forms/TrackForm";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { loaded, loadedInProject } from "@/lib/loaded";
+import { namingArchived } from "@/lib/archived";
 import { roleSatisfies } from "@/lib/roles";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
@@ -68,7 +69,13 @@ export default async function NewTrack({
         projectId={projectId}
         projectName={project.name}
         collectionId={collectionId}
-        collections={isActionError(collections) ? [] : collections}
+        collections={
+          isActionError(collections)
+            ? []
+            : namingArchived(collections).filter(
+                (c) => c.archivedAt === null || c.id === collectionId
+              )
+        }
         statusesProm={statuses}
         initialTitle={initialTitle}
         customFields={customFields}

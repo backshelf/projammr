@@ -27,7 +27,11 @@ import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
-import { DeleteEntityAction } from "@/components/editing/DeleteEntityAction";
+import {
+  LifecycleRailActions,
+  UnarchiveAction,
+} from "@/components/editing/ArchiveActions";
+import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
@@ -178,6 +182,14 @@ export default async function CollectionPage({
 
   const canEdit = roleSatisfies(project.role, "editor");
 
+  const archived = collection.archivedAt !== null;
+  const collectionRef = {
+    kind: "collection" as const,
+    projectId,
+    id: collectionId,
+    title: collection.title,
+  };
+
   const createdAtDate = new Date(collection.createdAt);
   const updatedAtDate = new Date(collection.updatedAt);
 
@@ -269,6 +281,8 @@ export default async function CollectionPage({
               owner={{ kind: "collection", id: collectionId }}
               projectId={projectId}
             />
+            {archived && <ArchivedFlag />}
+            {archived && canEdit && <UnarchiveAction {...collectionRef} />}
           </>
         }
       >
@@ -484,11 +498,9 @@ export default async function CollectionPage({
             </RailBlock>
             {canEdit && (
               <RailBlock>
-                <DeleteEntityAction
-                  kind="collection"
-                  projectId={projectId}
-                  id={collectionId}
-                  title={collection.title}
+                <LifecycleRailActions
+                  {...collectionRef}
+                  archived={archived}
                   loss={DELETION_LOSS.collection(1)}
                 />
               </RailBlock>

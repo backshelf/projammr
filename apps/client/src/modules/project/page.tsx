@@ -69,6 +69,8 @@ import {
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { WorkHeatmap } from "@/components/work-heatmap/WorkHeatmap";
+import { ArchivedProjectNote } from "@/components/project/ArchiveProjectButton";
+import { withoutArchived } from "@/lib/archived";
 import { hasSaves, yearHeatmapQuery } from "@/lib/heatmap-range";
 import type { TableSearchParams } from "@/lib/table-params";
 import { cachedFormatters } from "@/lib/formatters";
@@ -119,9 +121,12 @@ export default async function ProjectPage({
   // The byline, the collections table and the members rail all fetch behind
   // their own boundaries, so the masthead paints without waiting on them.
   const statusesPromise = cachedStatuses(projectId);
-  // The rail counts every collection in the project, which the paginated table
-  // feed deliberately does not.
-  const collectionsPromise = cachedCollectionSummaries(projectId);
+  // The rail counts every live collection in the project, which the paginated
+  // table feed deliberately does not.
+  const allCollectionsPromise = cachedCollectionSummaries(projectId);
+  const collectionsPromise = allCollectionsPromise.then((collections) =>
+    isActionError(collections) ? collections : withoutArchived(collections)
+  );
   const labelsPromise = cachedLabels(projectId);
   const collectionsPagePromise =
     view === "board"
@@ -130,9 +135,10 @@ export default async function ProjectPage({
           pageSize: settings.values["tables.rowsPerLoad"],
         });
   const countsPromise = getProjectCounts(projectId);
-  const isEmptyPromise = Promise.all([collectionsPromise, countsPromise]).then(
-    ([collections, counts]) => isProjectEmpty({ collections, counts })
-  );
+  const isEmptyPromise = Promise.all([
+    allCollectionsPromise,
+    countsPromise,
+  ]).then(([collections, counts]) => isProjectEmpty({ collections, counts }));
   // One read feeds the readout, the NEW block, GONE QUIET and the sidebar.
   const todayPromise = cachedProjectToday(projectId);
   // One year-window heatmap read feeds both the masthead WeekStrip and the
@@ -196,12 +202,21 @@ export default async function ProjectPage({
           />
         }
         byline={
-          <Suspense fallback={<ProjectBylineFallback />}>
-            <ProjectBylineSection
-              collectionsPromise={collectionsPromise}
-              countsPromise={countsPromise}
-            />
-          </Suspense>
+          <>
+            <Suspense fallback={<ProjectBylineFallback />}>
+              <ProjectBylineSection
+                collectionsPromise={collectionsPromise}
+                countsPromise={countsPromise}
+              />
+            </Suspense>
+            {project.archivedAt !== null && (
+              <ArchivedProjectNote
+                projectId={projectId}
+                projectName={project.name}
+                canUnarchive={project.role === "owner"}
+              />
+            )}
+          </>
         }
       >
         <Suspense fallback={<TodayReadoutFallback />}>

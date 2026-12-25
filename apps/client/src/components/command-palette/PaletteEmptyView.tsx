@@ -212,7 +212,7 @@ export function PaletteEmptyView({
             status: col.status ?? null,
             trackCount: col.trackCount,
             image: col.artwork ?? null,
-            archived: false,
+            archived: Boolean(col.archived),
             score: 1,
           };
           const val = searchResultKey(result);

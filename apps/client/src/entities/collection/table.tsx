@@ -15,6 +15,7 @@ import type { NewRowConfig } from "@/components/tables/DraftRow";
 import type {
   EditableCellConfig,
   FilterColumnConfig,
+  TableAction,
 } from "@/components/tables/generic-table-types";
 import type { SubRowsConfig } from "@/components/tables/generic-table-types";
 import { draftFieldsFrom } from "@/components/tables/new-row";
@@ -28,6 +29,11 @@ import {
   collectionHref,
 } from "@/entities/collection/columns";
 import { collectionApi, pageQueryOf } from "@/entities/collection/api";
+import type { BulkSelection } from "@/entities/api";
+import {
+  archiveCollections,
+  unarchiveCollections,
+} from "@/entities/collection/archive";
 import { createEntity } from "@/entities/mutations";
 import type {
   EntityTableChild,
@@ -37,12 +43,15 @@ import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
 import { browserApi } from "@/lib/browser-api";
 import { useSetting } from "@/lib/settings/provider";
+import type { MutationRouter } from "@/lib/mutation";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
+import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
 import type { ListCollection } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { Formatted } from "@workspace/ui/components/format-provider";
 import { rowPlay, rowPlayAlways } from "@workspace/ui/components/table";
+import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 
@@ -104,6 +113,43 @@ function collectionToPeekRow(row: ListCollection): PeekRow {
   };
 }
 
+/**
+ * Archive on a live collection, Unarchive on an archived one. A run of exactly
+ * one id names that collection (from `rows`) in its toast.
+ */
+export function collectionTableActions(
+  projectId: number,
+  rows: ListCollection[],
+  router: MutationRouter
+): TableAction<ListCollection>[] {
+  const inputOf = (selection: BulkSelection) => ({
+    projectId,
+    selection,
+    title:
+      selection.all || selection.ids.length !== 1
+        ? undefined
+        : rows.find((row) => row.id === selection.ids[0])?.title,
+    router,
+  });
+
+  return [
+    {
+      id: "archive",
+      label: "Archive",
+      icon: ArchiveIcon,
+      offered: (row) => row.archivedAt === null,
+      run: (selection) => archiveCollections(inputOf(selection)),
+    },
+    {
+      id: "unarchive",
+      label: "Unarchive",
+      icon: ArchiveOff,
+      offered: (row) => row.archivedAt !== null,
+      run: (selection) => unarchiveCollections(inputOf(selection)),
+    },
+  ];
+}
+
 export const collectionTable = {
   kind: "collection",
   identityField: "title",
@@ -111,9 +157,13 @@ export const collectionTable = {
   toPeekRow: collectionToPeekRow,
   pageQuery: pageQueryOf,
   board: {
-    fetchPage: async (projectId, { page, pageSize, status, filters }) => {
+    fetchPage: async (
+      projectId,
+      { page, pageSize, status, filters },
+      scope
+    ) => {
       const result = await collectionApi.page(browserApi, projectId, {
-        ...pageQueryOf(filters),
+        ...pageQueryOf(filters, scope),
         page,
         pageSize,
         status,
@@ -127,6 +177,7 @@ export const collectionTable = {
       subtitle: pluralizeCount(row.tracks?.length ?? 0, "track"),
       image: row.image,
       priority: row.priority,
+      archived: row.archivedAt !== null,
     }),
   },
   useParts: ({
@@ -135,8 +186,14 @@ export const collectionTable = {
     statuses,
     priorityLevels,
     customFields,
+    rows,
   }) => {
     const mutate = useMutate();
+    const router = useRouter();
+    const actions = useMemo(
+      () => collectionTableActions(projectId, rows, router),
+      [projectId, rows, router]
+    );
     const columns = useMemo(
       () => collectionColumns(projectId, projectLabels, customFields),
       [projectId, projectLabels, customFields]
@@ -337,6 +394,7 @@ export const collectionTable = {
       subRows,
       cards,
       initiallyHiddenColumns,
+      actions,
     };
   },
 } satisfies EntityTableDefinition<"collection">;

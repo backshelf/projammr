@@ -34,4 +34,16 @@ export const collectionRoutes = {
       />
     ),
   }),
+  "collection-archived": routeModule<"collection-archived">({
+    title: "Archived collections",
+    Page: ({ route, searchParams }) => (
+      <EntityList
+        kind="collection"
+        scope="archived"
+        projectId={route.projectId}
+        query={parseTableQuery(searchParams)}
+        searchParams={searchParams}
+      />
+    ),
+  }),
 };

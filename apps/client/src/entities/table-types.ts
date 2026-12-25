@@ -6,6 +6,7 @@ import type { useEntityMutations } from "@/hooks/use-entity-mutations";
 import type { TableSearchParams } from "@/lib/table-params";
 import type { RowData } from "@tanstack/react-table";
 import type {
+  CollectionsPageQuery,
   CustomField,
   Facets,
   GetCollection,
@@ -64,7 +65,10 @@ export type EntityTableScope = {
     /** The caller's machines, for a row's Open in DAW. */
     machines: Machine[];
   };
-  collection: Record<string, never>;
+  collection: {
+    /** Which archived collections the table asks for; the live ones alone when absent. */
+    archived?: CollectionsPageQuery["archived"];
+  };
 };
 
 /** Everything a definition's `useParts` may read to build its table parts. */
