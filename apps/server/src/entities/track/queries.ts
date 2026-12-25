@@ -285,6 +285,8 @@ export const listTrackSchema = withFieldValues(
     hasLyrics: z.boolean(),
     /** How many audio versions are linked to the track. */
     audioCount: z.number(),
+    /** The newest version's number, null with no audio. */
+    latestVersion: z.number().nullable(),
   })
 );
 
@@ -1350,6 +1352,7 @@ export async function getTracksPage(
             .select({
               trackId: trackAudios.trackId,
               audioCount: count(),
+              latestVersion: max(trackAudios.version),
               lastAudioAt: max(trackAudios.createdAt),
             })
             .from(trackAudios)
@@ -1407,6 +1410,7 @@ export async function getTracksPage(
       hasNotes: tracksWithNotes.has(row.id),
       hasLyrics: tracksWithLyrics.has(row.id),
       audioCount: audioStats.get(row.id)?.audioCount ?? 0,
+      latestVersion: audioStats.get(row.id)?.latestVersion ?? null,
       ...deriveTrackMusicMeta(row, row.sessions),
       detectedKey: primaryAudio?.musicalKey ?? null,
       detectedBpm: primaryAudio?.bpm ?? null,

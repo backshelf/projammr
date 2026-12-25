@@ -33,6 +33,7 @@ import {
   MyProject,
   PlayableTrackAudio,
   ProjectFeed,
+  ProjectToday,
   ProjectSave,
   Repo,
   Session,
@@ -88,6 +89,35 @@ export const clientGetProjectFeed = (
   query: FeedQuery
 ): Promise<ProjectFeed | ActionError> =>
   projectFeed(browserApi, projectId, query);
+
+/** Every track with audio added since `since`, its newest version each. */
+export const clientGetNewVersions = async (
+  projectId: number,
+  since: string
+): Promise<ProjectToday["renders"] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/new-versions", {
+    params: {
+      path: { id: String(projectId) },
+      query: { since: Date.parse(since) },
+    },
+  });
+
+  return toActionResult(res, "Failed to load new versions");
+};
+
+/** Notes that the viewer has had the project home, as read at `readAt`, in
+ *  front of them. Nothing on the page waits on it, so a failure is let go. */
+export const clientRecordVisit = async (
+  projectId: number,
+  readAt: string
+): Promise<void> => {
+  await browserApi
+    .PUT("/api/me/visits/{projectId}", {
+      params: { path: { projectId } },
+      body: { readAt: Date.parse(readAt) },
+    })
+    .catch(() => undefined);
+};
 
 /** One file by id, or null once it is gone. */
 export const clientGetAsset = async (

@@ -102,7 +102,7 @@ Projammr-specific components (see `DESIGN.md` for the language they implement):
 - **`table.tsx`** — `Table variant="entity"` (the `entityTable` class set: sticky Departure-caps `th`,
   hairline rows, flat 4% ink-over-paper hover, dead below the layout breakpoint via horizontal scroll
   rather than reflow), `TableScroll` (`tabIndex={0}`, `role="region"`, `aria-label="Scrollable table"` when no `aria-labelledby`, focus ring for keyboard horizontal scrolling), `PinnedCell`/`PinnedHead`/`PINNED_CELL` (`data-slot="pinned"`),
-  `TrackCell` (thumb + title, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
+  `TrackCell` (thumb + title, a hairlined tile with `placeholder` initials where there is no image, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
   thumb alone, which the client uses to name it for a view transition),
   `RowPlay`/`rowPlay` (hover/focus-revealed, `fine:`-gated so a coarse pointer keeps it visible),
   `Meter` (0–100 progress bar, `fill` overrides the artwork accent, `showValue` prints the rounded
@@ -1633,7 +1633,7 @@ record's own order, for a `select`/`multiselect` control built from an enum rath
 `{ id, shown, ...item }`, refined so each of the app's own ids appears at most once. `allShown(ids)` builds such a
 list's default: every id, in order, all shown. `completeArrangedList(stored, defaults)` is the one rule for ids a
 stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row
-(`pinned` goes first instead, so a list stored before pins existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
+(`pinned` and `continue` go first instead, so a list stored before they existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
 both run through it.
 
 **The Instance groups** (section instance, every key `INSTANCE_ONLY`). Each key but registration and the branding

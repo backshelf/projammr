@@ -144,7 +144,7 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
 (app)/project/[projectId]/page.tsx
                                   projectRoutes.project.Page({route:{kind:"project"}, searchParams}) — forwards
                                   searchParams, so `?view=board` works on the project root. The page is the today
-                                  page: `TodayReadout` in the masthead, then `NEW`, `UNASSIGNED DAW SETS`
+                                  page: `TodayReadout` in the masthead, then `NEW` beside `CONTINUE`, `ACTIVITY`, `UNASSIGNED DAW SETS`
                                   (`UnassignedSetsSection`), `GONE QUIET`, `JOBS`, and `DESCRIPTION` ahead of the remaining sections (`components/project-home/`).
 (app)/project/[projectId]/[...route]/page.tsx
                                   CUSTOM ROUTER: parseRoute(segments) → routeModuleFor(kind) → entry.Page({route,
@@ -500,7 +500,7 @@ component; every consumer (the cell editor, the draft row, paste, peek and card 
 `types.ts`, `scalar.ts` and `custom-field.ts` hold no components and are safe anywhere. A module a server
 component reads from must not import the registry either: that is why the custom field columns live in
 `tables/custom-field-columns.tsx` rather than `tables/columns.tsx` (whose `TABLE_THUMB_WIDTH` a server component
-imports), and why the activity feed words a custom value in the client `CustomFieldChange`.
+imports), and why the activity feed is worded in the client (`activity/wording.ts`).
 
 The contract is `FieldKind` in `src/fields/types.ts`:
 
@@ -582,7 +582,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   tables, summaries) either awaited in `<Suspense>`-wrapped async subcomponents or handed to client components
   that `use()` them. The project page starts `getProjectToday` (`GET /api/projects/{id}/today`) once and hands
   the one promise to `TodayReadout` (a client component that `use()`s it under its own `Suspense`, beside an
-  always-mounted `WeekStrip`), `NewSection` and `QuietSection` (async RSCs, each in `Suspense fallback={null}`);
+  always-mounted `WeekStrip`, whose caption `use()`s it too), `NewSection`, `ContinueSection` and `QuietSection` (async RSCs);
   `RecentActivitySection` reads its own eight rows and `JobsSection` reads the jobs stream.
   `CommentSection`, `ActivityFeed`, `SharingRail`, `PluginInventory` are async RSCs behind `Suspense`.
   Page anatomy: DESIGN.md Layout, Entity page anatomy (`CANVAS` grid → `Masthead className={MASTHEAD_AREA}` + `BODY` + `RightSideBlur`).
@@ -593,7 +593,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   `SectionFold`, laid out by `PageSections` from the shell policy's list for the page (`projectHomeSections`,
   `entityPageSections.collection|track|session`, read through `cachedPolicies()`): the page hands every section by
   id, the list picks the order and which show. By default `<AddLine label="Add to this track" />`
-  (…project/collection/session, the `add` entry) goes after `CommentSection` and before `ActivityFeed`; the line
+  (…project/collection/session, the `add` entry) goes after `CommentSection` and before `ActivityFeed` (on a project's home, whose activity is near the top, it closes the list); the line
   gathers the empty sections in document order wherever they stand. An empty section with an add renders nothing in place and joins
   the line: `add` is the noun the line offers (`"Session"`, shown as `+ Session`) and reveals the content in
   place with focus inside; `addControl` is a caller-supplied `SectionAdd`/`SectionAction` (dialog-driven adds:
@@ -609,7 +609,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   `ActivityFeed`, `SharingRail`, `TrackLyrics`, and the project page's byline counts, plugin inventory and
   work heatmap.
   `ActivityFeed` renders a
-  `CollapsibleSection` collapsed by default. On the track page `CommentSection` takes a `hint` line
+  `CollapsibleSection` collapsed by default (`defaultOpen` on a project's home). On the track page `CommentSection` takes a `hint` line
   distinguishing track comments from version comments; `AudioCommentPanel`'s pill text is
   `versionCommentsLabel(count, version)` (`track-audio/audio-ui.ts`, "3 comments on v2"), which is also its
   accessible name. The WORK heatmap (`getProjectHeatmap`) and the profile
@@ -1297,13 +1297,10 @@ panel, the share page). A root row with `canResolve` gets a `Resolve`/`Reopen` b
 the share page, with no policies provider, it always asks. `AudioCommentSection` starts a new comment pinned to the
 playhead when the shell policy's `audioCommentPinned` holds and its audio is the one loaded. A resolved thread's author
 names go to `text-ink-soft` (replies take it from a `parentResolved` prop) and the root row gains a `<span>` chip
-on `compose-ui.tsx`'s `STAMP_SHAPE`, `Resolved · <resolver or "Unknown"> · <relative time>`. `ActivityFeed` (RSC) owns the read (`getProjectActivity` with `limit` default 15, folding to `null` on error or no rows) and the
-`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`). The rows are `ActivityList.tsx`: create/update/delete/comment/resolve/reopen rows with before→after diffs, hiding `notes`/`description`/timestamps, through the pure row-text helpers `headline`/`detail`. `ActivityList`'s
-`ACTION_VERB` is an exhaustive `Record` over the generated action enum, so a new server action fails the client
-typecheck until it has a verb. A `statusId` or `priorityId` change prints the status or level name from the
-`vocabularies` prop (`ActivityVocabularies`), which both callers read through `activity-vocabularies.ts`
-`loadActivityVocabularies(projectId)` in parallel with the activity; an id the vocabulary no longer has prints as
-the id. Its rows are `Chronology.tsx`'s `Chronology`/`ChronologyEntry` (the hairline list, one event a line, a
+on `compose-ui.tsx`'s `STAMP_SHAPE`, `Resolved · <resolver or "Unknown"> · <relative time>`. `ActivityFeed` (RSC) reads the first page (`getProjectFeed` over `lib/shared-reads.ts` `projectFeed`, `limit` default 15, folding to `null` on error or no entries) and owns the
+`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`). The list is `ActivityList.tsx` (client): it opens on that page, asks for older ones and for one kind (`clientGetProjectFeed`, so the filter reads the whole history, never what is loaded), and puts a refresh's entries on top of what the reader had loaded. A `work` entry reads "Low Tide: 16 saves, new version v9 from Priya". A change is a sentence, and **no id, field name or raw value ever reaches the page**:
+`wording.ts` `WORDING` is the whole list of fields with words, each giving a `Clause` (`before`/`after` around the entity's name when it is all that was done, `line` under "updated …" when it is one of several); a field missing from it is left out, so give a new column an entry there if people should read about it. Ids resolve through the feed's `names` and the `vocabularies` prop (`ActivityVocabularies`, from `activity-vocabularies.ts` `loadActivityVocabularies(projectId)`); one deleted since gets plain words ("a track since deleted", "changed the status of"). `rootNote` and `scale` read as one key, and a tracklist prints only what it gained, lost or that it moved, titles behind "Show the tracks".
+A comment's time links through `lib/comment-href.ts` `commentHref`, shared with the palette and the home's new comments. Its rows are `Chronology.tsx`'s `Chronology`/`ChronologyEntry` (the hairline list, one event a line, a
 relative `<time>` at the right with the full date in its title), which the settings hub's "Recent changes" shares.
 
 **Tables** — TanStack Table **v9** (`useTable({features…}, s => s)`, `createColumnHelper`, `<table.FlexRender/>`,
@@ -1599,7 +1596,7 @@ peek.titleField, title)` — the grid cell and the panel header read the same ro
 `PeekPanel` also calls when the peeked row changes or the panel closes. The panel leaves empty fields out; a
 `PeekField` with an `edit` (release date, ISRC, ISWC, UPC) is an `InlinePropertyEditor` saved through
 `fieldEdit.onSave` (`handleCellSave` in the grid), and the empty ones wait behind one "Add details". `PeekActivity`
-is the panel's only request: the row's four latest activity entries, comments among them, asked for 250ms after it
+is the panel's only request: the row's four latest activity entries (`ActivityList excerpt`), comments among them, asked for 250ms after it
 opens. `RowDeleteContext`/`useRequestRowDelete()`
 (`row-delete.ts`) so any cell can open the shared confirm dialog; `moveToProject` (`MoveToProjectDialog` over
 `move-targets.ts` `movableTargets` + the `moveEntity` mutation through `useMutate()`, then
@@ -1727,7 +1724,7 @@ empty draft as `null`); the create forms (`customFieldSpecs` / `customFieldDefau
 into the create body's bag; the collection page's "New track" dialog passes none); the palette's `set <field>
 <value>` (`command-palette/set-field.ts`: the page entity's title or one of its custom fields, a name in quotes
 reaching a custom field that shares the title's name, the value parsed by the field's kind, a select's options
-and a box's two states offered as rows); and the activity feed (`CustomFieldChange`, a client row because it
+and a box's two states offered as rows); and the activity feed (`activity/wording.ts`, client-only because it
 reads values through the field kinds, naming a `cf_<id>` change by its field from `loadActivityVocabularies`).
 
 How the table's capabilities meet, for anyone cutting into it:
@@ -2493,7 +2490,7 @@ default. `shell.ts` holds two more. `ShellPolicy`/`DEFAULT_SHELL` lays the shell
 `sidebarCollectionOrder: "release"|"title"|"edited"`, `dockTabs` (`DOCK_TABS` ids, in order), `paletteResultCap`,
 `paletteAliases` (word → prefix command id), `paletteEmptyGroups` (`PALETTE_EMPTY_GROUPS`),
 `projectHomeSections` and `entityPageSections.{collection,track,session}` (`PageSection<Id> = { id, shown }` lists
-over `PROJECT_HOME_SECTIONS`, `COLLECTION_PAGE_SECTIONS`, `TRACK_PAGE_SECTIONS`, `SESSION_PAGE_SECTIONS`; `PROJECT_HOME_HIDDEN_SECTIONS` folds `plugins`, `samples`, and `heatmap` to `shown: false` by default while adding `unassigned-sets` and dropping `recent-activity`, `COLLECTION_PAGE_SECTIONS` drops `repositories`, and `TRACK_PAGE_SECTIONS` drops `sessions` and `repositories`, rendered by `components/layout/PageSections.tsx` through `shownSections(list)` — listed order, hidden ones out, each id once),
+over `PROJECT_HOME_SECTIONS`, `COLLECTION_PAGE_SECTIONS`, `TRACK_PAGE_SECTIONS`, `SESSION_PAGE_SECTIONS`; `PROJECT_HOME_HIDDEN_SECTIONS` folds `plugins`, `samples`, and `heatmap` to `shown: false` by default while adding `unassigned-sets` and dropping `recent-activity`, `COLLECTION_PAGE_SECTIONS` drops `repositories`, and `TRACK_PAGE_SECTIONS` drops `sessions` and `repositories`, rendered by `components/layout/PageSections.tsx` through `shownSections(list)` — listed order, hidden ones out, each id once; its `paired` ids share a two-column row where the list puts them next to each other, `new`, `continue` and `activity` on a project's home),
 `inventoryDefaults` (`plugins: { origin, stock }`, `samples: { show, library, stock }`), `afterCreate: "open"|"stay"|
 "add-another"`, `audioCommentPinned` and `commandBar` (`{ enabled, position: "bottom"|"top", mode: "always"|"pending" }`
 over the `commands` group's `COMMAND_BAR_POSITIONS` and `COMMAND_BAR_MODES`; default off, desktop only). `FeedbackPolicy`/`DEFAULT_FEEDBACK` is how the app answers back: `haptics`,
@@ -3250,17 +3247,19 @@ longest clause when it repeats `current`; filters on its own params `wc/wl/wd/wd
 caption `{n} days in the last 3 months · last save {when}` via `streaks().since`). Both ledes phrase the last
 save through `@workspace/ui/lib/day-label` `lastSaveLabel(since)` (`today`/`yesterday`/`{n} days ago`).
 
-**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): `TodayReadout.tsx` (client; the
-`WeekStrip` above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for renders, saves
-and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` +
-`week-strip.ts` (`weekStripCaption`; the trailing seven days as a strip, fetched in the viewer's zone), `NewSection.tsx` (async RSC: collapses repeated renders for the same track via `render-groups.ts` `groupTodayRenders` into one `RenderRow` carrying the newest playable and version range label, then hands the saves through `saveEntries` into
+**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): everything new is counted from the viewer's last visit (`today.since`, `newSinceLabel`), or on a first one the project's `todayNewHours`. `RecordVisit.tsx` tells the server which read has been looked at (`PUT /me/visits/:projectId` with `today.readAt`) once the page has been visible for five seconds; reading never clears anything by itself.
+`TodayReadout.tsx` (client; the `WeekStrip` above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for versions, comments, saves
+and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` (the trailing seven days cut from the page's one year read, a "last save" that opens the set it was made in, and the year itself behind "Past year"),
+`NewSection.tsx` (async RSC: `NewVersions.tsx`, a `RenderRow` per track with its versions and who added them, "Show all N" reading `clientGetNewVersions`; `NewComments.tsx`, other people's, each opening on its version and moment; and the saves through `saveEntries` into
 `NewSaves.tsx`, a client leaf that folds raw DAW saves behind a `"N DAW saves across M sets"` collapsible wrapping `SaveTimeline` in `useFormat()`'s zone against the server
 render's own clock (`asOf`), so the server's HTML and hydration group the same days),
+`ContinueSection.tsx` + `ContinueRow.tsx` (`today.recentWork`: the title opens the track or loose set, "saved 2 days ago" the set that was saved),
+`TracksSection.tsx` + `TrackRow.tsx` (ten live tracks, those in no collection first, then a link to them all),
 `UnassignedSetsSection.tsx` + `UnassignedSetsList.tsx` + `unassigned-helpers.ts` (editor-only inbox above `Gone quiet`: suggests existing track matches via `suggestTrackMatch` + `"Match"` chip for `Link to track`, offers `+ New track` prefilled with `cleanSetTitle` + `Open`/`Undo`, and `Ignore` writing `inboxDismissedAt` + `Undo`),
 `RenderRow.tsx` (one playable render row) + `playable.ts` (`renderToPlayable`, the player's track for exactly
 the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 (async RSC: the quiet tracks, oldest first, with a trailing link to the sorted track list) + `quiet-copy.ts`
-(the since and more labels; the threshold is `project-conventions.quietAfterDays`, read by the RSC, and the "since yesterday" wording of `TodayReadout`/`NewSection` follows `project-conventions.todayNewHours` through `today-copy.ts` `newWindowLabel`), and `JobsSection.tsx` (client; running and queued jobs from the jobs
+(the since and more labels; the threshold is `project-conventions.quietAfterDays`, read by the RSC), and `JobsSection.tsx` (client; running and queued jobs from the jobs
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.
 
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →

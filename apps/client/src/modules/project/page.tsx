@@ -29,6 +29,9 @@ import {
   isProjectEmpty,
   ProjectQuickstart,
 } from "@/components/project-home/ProjectQuickstart";
+import { ContinueSection } from "@/components/project-home/ContinueSection";
+import { RecordVisit } from "@/components/project-home/RecordVisit";
+import { TracksSection } from "@/components/project-home/TracksSection";
 import { QuietSection } from "@/components/project-home/QuietSection";
 import { TodayReadout } from "@/components/project-home/TodayReadout";
 import type { InitialHeatmap } from "@/components/project-home/WeekStrip";
@@ -84,9 +87,9 @@ import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { settingsHref } from "@/lib/settings/href";
 import { PageSections } from "@/components/layout/PageSections";
 import {
-  ActivityFeedFallback,
   CommentSectionFallback,
   InventorySectionFallback,
+  OpenActivityFallback,
   ProjectBodyFallback,
   TodayReadoutFallback,
   WorkHeatmapFallback,
@@ -194,7 +197,13 @@ export default async function ProjectPage({
     <AudioImportProvider projectId={projectId}>
       <ArtProvider
         artwork={project.artwork}
-        className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
+        className={cn(
+          CANVAS,
+          "h-full w-full max-w-full overflow-y-auto",
+          // What is new is what a phone is opened for, so the details, which
+          // stand between the masthead and the body on other pages, follow it.
+          "phone:grid-rows-[max-content_1fr_max-content] phone:[grid-template-areas:'head'_'body'_'rail']"
+        )}
       >
         <Masthead
           className={MASTHEAD_AREA}
@@ -240,7 +249,7 @@ export default async function ProjectPage({
               >
                 <AppLink href={settingsHref({ section: "project", projectId })}>
                   <Settings data-icon="inline-start" />
-                  Project settings
+                  <span className="phone:sr-only">Project settings</span>
                 </AppLink>
               </Button>
             </>
@@ -402,7 +411,7 @@ async function ProjectHomeBody({
     query: { from: number; to: number; tz: string };
   } | null>;
 }) {
-  const [, isEmpty] = await Promise.all([todayPromise, isEmptyPromise]);
+  const [today, isEmpty] = await Promise.all([todayPromise, isEmptyPromise]);
   const machinesResult = isEmpty && canEdit ? await getMyMachines() : null;
   const machines =
     machinesResult && !isActionError(machinesResult)
@@ -418,11 +427,22 @@ async function ProjectHomeBody({
           machines={machines}
         />
       )}
+      {!isActionError(today) && (
+        <RecordVisit projectId={projectId} readAt={today.readAt} />
+      )}
       <PageSections
         order={order}
+        paired={["new", "continue", "activity"]}
         sections={{
           new: (
             <NewSection
+              projectId={projectId}
+              today={todayPromise}
+              canEdit={canEdit}
+            />
+          ),
+          continue: (
+            <ContinueSection
               projectId={projectId}
               today={todayPromise}
               canEdit={canEdit}
@@ -486,6 +506,18 @@ async function ProjectHomeBody({
                 statusesPromise={statusesPromise}
                 labelsPromise={labelsPromise}
               />
+            </Suspense>
+          ),
+          tracks: (
+            <Suspense
+              fallback={
+                <section>
+                  <SectionHead>TRACKS</SectionHead>
+                  <TableSkeleton />
+                </section>
+              }
+            >
+              <TracksSection projectId={projectId} canEdit={canEdit} />
             </Suspense>
           ),
           plugins: (
@@ -576,12 +608,24 @@ async function ProjectHomeBody({
           ),
           add: <AddLine label={"Add to this project"} />,
           activity: (
-            <Suspense fallback={<ActivityFeedFallback />}>
-              <ActivityFeed projectId={projectId} />
+            <Suspense fallback={<OpenActivityFallback />}>
+              <ActivityFeed projectId={projectId} limit={8} defaultOpen />
             </Suspense>
           ),
         }}
       />
+      <p className="text-micro text-ink-soft">
+        <AppLink
+          href={settingsHref({
+            section: "personal",
+            group: "pages",
+            key: "pages.projectHomeSections",
+          })}
+          className="underline-offset-4 motion-ink hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+        >
+          Customise this page
+        </AppLink>
+      </p>
     </SectionFold>
   );
 }
@@ -612,7 +656,12 @@ async function ProjectMastheadReadout({
       />
       {/* An empty project's quickstart has its own. */}
       {!empty && (
-        <ImportAudioButton variant="outline" size="sm" className="mt-4" />
+        <ImportAudioButton
+          variant="outline"
+          size="sm"
+          // On a phone it is in the dock's + sheet.
+          className="mt-4 phone:hidden"
+        />
       )}
     </>
   );

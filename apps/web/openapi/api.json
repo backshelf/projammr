@@ -4173,6 +4173,12 @@
                               "null"
                             ]
                           },
+                          "version": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "entityType": {
                             "type": "string",
                             "enum": [
@@ -4195,6 +4201,7 @@
                           "createdAt",
                           "excerpt",
                           "author",
+                          "version",
                           "entityType",
                           "entityId",
                           "entityName"
@@ -6004,11 +6011,18 @@
                                   "number",
                                   "null"
                                 ]
+                              },
+                              "version": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "excerpt",
-                              "positionMs"
+                              "positionMs",
+                              "version"
                             ],
                             "additionalProperties": false
                           },
@@ -6299,11 +6313,18 @@
                                           "number",
                                           "null"
                                         ]
+                                      },
+                                      "version": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
                                       }
                                     },
                                     "required": [
                                       "excerpt",
-                                      "positionMs"
+                                      "positionMs",
+                                      "version"
                                     ],
                                     "additionalProperties": false
                                   },
@@ -39005,6 +39026,12 @@
                           "audioCount": {
                             "type": "number"
                           },
+                          "latestVersion": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "fields": {
                             "type": "object",
                             "propertyNames": {
@@ -39059,6 +39086,7 @@
                           "hasNotes",
                           "hasLyrics",
                           "audioCount",
+                          "latestVersion",
                           "fields"
                         ],
                         "additionalProperties": false
@@ -52586,19 +52614,21 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "continue",
+                                  "activity",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
                                   "overview",
                                   "collections",
+                                  "tracks",
                                   "plugins",
                                   "samples",
                                   "heatmap",
                                   "links",
                                   "attachments",
                                   "comments",
-                                  "add",
-                                  "activity"
+                                  "add"
                                 ]
                               },
                               "shown": {
@@ -66799,19 +66829,21 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "continue",
+                                  "activity",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
                                   "overview",
                                   "collections",
+                                  "tracks",
                                   "plugins",
                                   "samples",
                                   "heatmap",
                                   "links",
                                   "attachments",
                                   "comments",
-                                  "add",
-                                  "activity"
+                                  "add"
                                 ]
                               },
                               "shown": {
@@ -66884,19 +66916,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -66919,19 +66953,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -66954,19 +66990,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -94690,19 +94728,21 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "continue",
+                                  "activity",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
                                   "overview",
                                   "collections",
+                                  "tracks",
                                   "plugins",
                                   "samples",
                                   "heatmap",
                                   "links",
                                   "attachments",
                                   "comments",
-                                  "add",
-                                  "activity"
+                                  "add"
                                 ]
                               },
                               "shown": {
@@ -94775,19 +94815,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -94810,19 +94852,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -94845,19 +94889,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -109745,19 +109791,21 @@
                           "type": "string",
                           "enum": [
                             "new",
+                            "continue",
+                            "activity",
                             "unassigned-sets",
                             "quiet",
                             "jobs",
                             "overview",
                             "collections",
+                            "tracks",
                             "plugins",
                             "samples",
                             "heatmap",
                             "links",
                             "attachments",
                             "comments",
-                            "add",
-                            "activity"
+                            "add"
                           ]
                         },
                         "shown": {
@@ -126701,19 +126749,21 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "continue",
+                                  "activity",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
                                   "overview",
                                   "collections",
+                                  "tracks",
                                   "plugins",
                                   "samples",
                                   "heatmap",
                                   "links",
                                   "attachments",
                                   "comments",
-                                  "add",
-                                  "activity"
+                                  "add"
                                 ]
                               },
                               "shown": {
@@ -126786,19 +126836,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -126821,19 +126873,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {
@@ -126856,19 +126910,21 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "continue",
+                                      "activity",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
                                       "overview",
                                       "collections",
+                                      "tracks",
                                       "plugins",
                                       "samples",
                                       "heatmap",
                                       "links",
                                       "attachments",
                                       "comments",
-                                      "add",
-                                      "activity"
+                                      "add"
                                     ]
                                   },
                                   "shown": {

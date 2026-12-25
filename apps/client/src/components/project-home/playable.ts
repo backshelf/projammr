@@ -4,7 +4,8 @@ import {
 } from "@/components/music-player/types";
 import type { ProjectToday } from "@workspace/api/api";
 
-/** One linked track-audio version, as the project's today read reports it. */
+/** A track's newest new version, with every number it gained, as the project's
+ *  today read reports it. */
 export type TodayRender = ProjectToday["renders"][number];
 
 /**

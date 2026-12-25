@@ -117,9 +117,15 @@ const cachedCollectionSummaries = mock(async () => [
 ]);
 
 const cachedProjectToday = mock(async () => ({
+  readAt: "2026-06-10T12:00:00.000Z",
+  since: "2026-06-08T12:00:00.000Z",
+  sinceLastVisit: true,
   renders: [],
   saves: [],
-  counts: { renders: 0, saves: 0 },
+  comments: [],
+  recentWork: [],
+  lastSave: null,
+  counts: { renders: 0, renderedTracks: 0, saves: 0, comments: 0 },
   quiet: { tracks: [], total: 0 },
   unassignedSets: { sessions: [], total: 1 },
   missingSamples: 0,

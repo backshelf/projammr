@@ -23,9 +23,15 @@ afterEach(cleanup);
 
 function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
   return {
-    counts: { renders: 2, saves: 1 },
+    readAt: "2026-06-10T12:00:00.000Z",
+    since: "2026-06-08T12:00:00.000Z",
+    sinceLastVisit: true,
+    counts: { renders: 2, renderedTracks: 1, saves: 1, comments: 0 },
     renders: [],
     saves: [],
+    comments: [],
+    recentWork: [],
+    lastSave: null,
     quiet: { tracks: [], total: 0 },
     unassignedSets: { sessions: [], total: 0 },
     missingSamples: 0,
@@ -34,7 +40,7 @@ function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
 }
 
 const EMPTY_TODAY: ProjectToday = makeToday({
-  counts: { renders: 0, saves: 0 },
+  counts: { renders: 0, renderedTracks: 0, saves: 0, comments: 0 },
 });
 
 describe("TodayReadout", () => {
@@ -79,7 +85,9 @@ describe("TodayReadout", () => {
     expect(
       container.querySelector('[data-slot="today-sentence-fallback"]')
     ).toBeNull();
-    expect(screen.getByText(/2 renders/i)).not.toBeNull();
+    expect(
+      screen.getByText("2 new versions and 1 save since your last visit")
+    ).not.toBeNull();
   });
 
   it("handles an ActionError result cleanly after suspending", async () => {
@@ -127,7 +135,9 @@ describe("TodayReadout", () => {
 
     expect(screen.getByTestId("week-strip")).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByText("nothing new since yesterday")).toBeTruthy();
+      expect(
+        screen.getByText("nothing new since your last visit")
+      ).toBeTruthy();
     });
     expect(
       screen.queryByText("Ready for your first session or audio version")
