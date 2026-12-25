@@ -1,32 +1,11 @@
 "use client";
 
-import {
-  AssetProvenancePopover,
-  useMenuDetails,
-} from "@/components/attachments/AssetProvenance";
-import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
-import { usePlayerActions } from "@/components/music-player/player-hooks";
+import { AssetActionsMenu } from "@/components/attachments/AssetActionsMenu";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
-import {
-  DotsVertical,
-  Download as DownloadIcon,
-  InfoCircle,
-  PlayFilled,
-  Trash,
-} from "@backshelf/icons";
+import { Trash } from "@backshelf/icons";
 import type { AssetWithContext } from "@workspace/api/api";
-import { isAudioFileName } from "@workspace/api/lib/upload";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu";
-import { IconButton } from "@workspace/ui/components/icon-button";
+import { DropdownMenuItem } from "@workspace/ui/components/dropdown-menu";
 import { rowPlay, rowPlayAlways } from "@workspace/ui/components/table";
-import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
 
 import { useSetting } from "@/lib/settings/provider";
 import { useRequestRowDelete } from "./row-delete";
@@ -43,101 +22,29 @@ export function AssetRowActions({
   asset: AssetWithContext;
   projectId: number;
 }) {
-  const { playNow, playNext, enqueue } = usePlayerActions();
   const requestDelete = useRequestRowDelete();
   const hoverPlay = useSetting("tables.hoverPlay");
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [downloadOpen, setDownloadOpen] = useState(false);
-  const {
-    detailsOpen,
-    setDetailsOpen,
-    chooseDetails,
-    onMenuOpenChangeComplete,
-  } = useMenuDetails();
 
-  const isAudio = isAudioFileName(asset.name);
   const playable: MusicPlayerTrack[] = [
     { asset, ownerType: "project", ownerId: projectId, projectId },
   ];
 
   return (
-    <DropdownMenu
-      open={menuOpen}
-      onOpenChange={setMenuOpen}
-      onOpenChangeComplete={onMenuOpenChangeComplete}
-    >
-      <div
-        className={cn(
-          "group/play flex items-center",
-          hoverPlay === "always" ? rowPlayAlways : rowPlay
-        )}
-        data-active={menuOpen || detailsOpen || undefined}
-      >
-        {isAudio && (
-          <IconButton
-            variant="play"
-            aria-label={`Play ${asset.name}`}
-            onClick={() => playNow(playable)}
+    <AssetActionsMenu
+      asset={asset}
+      playable={playable}
+      playClassName={hoverPlay === "always" ? rowPlayAlways : rowPlay}
+      destructiveItem={
+        requestDelete ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => requestDelete([asset.id], `"${asset.name}"`)}
           >
-            <PlayFilled />
-          </IconButton>
-        )}
-        <AssetProvenancePopover
-          asset={asset}
-          open={detailsOpen}
-          onOpenChange={setDetailsOpen}
-        >
-          <DropdownMenuTrigger asChild>
-            <IconButton aria-label={`Options for ${asset.name}`}>
-              <DotsVertical />
-            </IconButton>
-          </DropdownMenuTrigger>
-        </AssetProvenancePopover>
-      </div>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-          <DownloadIcon />
-          Download
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={chooseDetails}>
-          <InfoCircle />
-          Details
-        </DropdownMenuItem>
-        {isAudio && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => playNow(playable)}>
-              Play
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => playNext(playable)}>
-              Play next
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => enqueue(playable)}>
-              Add to queue
-            </DropdownMenuItem>
-          </>
-        )}
-        {requestDelete && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => requestDelete([asset.id], `"${asset.name}"`)}
-            >
-              <Trash />
-              Delete file
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-      <DownloadAssetDialog
-        assetId={asset.id}
-        assetPath={asset.assetPath}
-        fileName={asset.name}
-        allowConvert={isAudio}
-        open={downloadOpen}
-        onOpenChange={setDownloadOpen}
-      />
-    </DropdownMenu>
+            <Trash />
+            Delete file
+          </DropdownMenuItem>
+        ) : null
+      }
+    />
   );
 }

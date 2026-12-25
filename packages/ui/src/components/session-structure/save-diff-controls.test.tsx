@@ -1,5 +1,11 @@
 import type { SaveMeta, SessionTrack } from "@workspace/api/api";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { changedTrackCount, diffSave } from "@workspace/session-diff";
 import type { ReactNode } from "react";
@@ -276,7 +282,7 @@ describe("SaveDiffControls", () => {
     expect(skyline.className).toContain("coarse:[--skyline-col:24px]");
     expect(skyline.style.getPropertyValue("--skyline-cols")).toBe("60");
 
-    const scroller = skyline.querySelector<HTMLElement>('[role="img"]')!;
+    const scroller = skyline.querySelector<HTMLElement>('[role="group"]')!;
     expect(scroller.className).toContain("phone:overflow-x-auto");
     expect(scroller.className).toContain("coarse:overflow-x-auto");
 
@@ -284,17 +290,109 @@ describe("SaveDiffControls", () => {
       "[data-skyline-readout]"
     )!;
     expect(readout.className).toContain("phone:flex");
-    expect(readout.textContent).toContain("Tap a track to inspect");
+    expect(readout.getAttribute("aria-live")).toBe("polite");
+    expect(readout.textContent).toContain("Select a track to inspect");
 
     fireEvent.click(bar(container, 2));
     expect(bar(container, 2).hasAttribute("data-selected")).toBe(true);
+    expect(bar(container, 2).getAttribute("aria-pressed")).toBe("true");
     expect(readout.textContent).toContain("Track 3");
     expect(readout.textContent).toContain("changed");
 
     fireEvent.click(bar(container, 0));
     expect(bar(container, 0).hasAttribute("data-selected")).toBe(true);
+    expect(bar(container, 0).getAttribute("aria-pressed")).toBe("true");
     expect(bar(container, 2).hasAttribute("data-selected")).toBe(false);
+    expect(bar(container, 2).getAttribute("aria-pressed")).toBe("false");
     expect(readout.textContent).toContain("Track 1");
     expect(readout.textContent).toContain("unchanged");
+  });
+
+  it("exposes skyline bars as roving-tabindex buttons with arrow-key navigation, focus highlighting, and activation reveal", () => {
+    const { container } = renderCard(undefined, undefined, "changes");
+    const skylineGroup = container.querySelector<HTMLElement>(
+      '.skyline [role="group"]'
+    )!;
+    expect(skylineGroup).toBeTruthy();
+    expect(skylineGroup.getAttribute("aria-label")).toContain("13 tracks");
+
+    const buttons = [
+      ...skylineGroup.querySelectorAll<HTMLButtonElement>(
+        "button[data-diff-bar]"
+      ),
+    ];
+    expect(buttons).toHaveLength(13);
+    for (const button of buttons) {
+      expect(button.type).toBe("button");
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+    }
+
+    // Roving tabindex: only the first bar starts at tabIndex 0.
+    expect(buttons.filter((b) => b.tabIndex === 0)).toEqual([buttons[0]!]);
+    expect(buttons.slice(1).every((b) => b.tabIndex === -1)).toBe(true);
+
+    // Accessible labels carry track name and change state.
+    expect(bar(container, 1).getAttribute("aria-label")).toBe(
+      "Hit 0, unchanged"
+    );
+    expect(bar(container, LEAD).getAttribute("aria-label")).toBe(
+      "Lead, changed"
+    );
+    expect(bar(container, PAD).getAttribute("aria-label")).toBe("Pad, added");
+
+    // Focus lights the paired row and ArrowRight/ArrowLeft/Home/End move focus + roving tabIndex.
+    act(() => buttons[0]!.focus());
+    expect(document.activeElement).toBe(buttons[0]!);
+    expect(row(container, 0).hasAttribute("data-hot")).toBe(true);
+
+    fireEvent.keyDown(buttons[0]!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(buttons[1]!);
+    expect(buttons[0]!.tabIndex).toBe(-1);
+    expect(buttons[1]!.tabIndex).toBe(0);
+    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
+    expect(row(container, 0).hasAttribute("data-hot")).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      inline: "nearest",
+      block: "nearest",
+    });
+
+    fireEvent.keyDown(buttons[1]!, { key: "End" });
+    expect(document.activeElement).toBe(buttons[12]!);
+    expect(buttons[12]!.tabIndex).toBe(0);
+    expect(row(container, PAD).hasAttribute("data-hot")).toBe(true);
+
+    // Modifier keys do not hijack browser shortcuts.
+    fireEvent.keyDown(buttons[12]!, { key: "ArrowLeft", metaKey: true });
+    expect(document.activeElement).toBe(buttons[12]!);
+
+    fireEvent.keyDown(buttons[12]!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(buttons[11]!);
+    expect(row(container, LEAD).hasAttribute("data-hot")).toBe(true);
+
+    fireEvent.keyDown(buttons[11]!, { key: "Home" });
+    expect(document.activeElement).toBe(buttons[0]!);
+    expect(row(container, 0).hasAttribute("data-hot")).toBe(true);
+
+    // Blurring away from the skyline clears temporary focus highlight when nothing is stepped.
+    fireEvent.blur(buttons[0]!, { relatedTarget: null });
+    expect(wrapper(container).hasAttribute("data-hot")).toBe(false);
+
+    // Activating the native button (as Enter/Space does) reveals an unchanged collapsed track.
+    const drums = row(container, 1).closest("details")!;
+    expect(drums.open).toBe(false);
+    expect(wrapper(container).dataset.mode).toBe("changes");
+    fireEvent.click(buttons[1]!);
+    expect(buttons[1]!.getAttribute("aria-pressed")).toBe("true");
+    expect(wrapper(container).dataset.mode).toBe("whole");
+    expect(drums.open).toBe(true);
+    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
+
+    // Focusing another bar previews it, and blurring restores the revealed/stepped track.
+    act(() => buttons[12]!.focus());
+    expect(row(container, PAD).hasAttribute("data-hot")).toBe(true);
+    expect(row(container, 1).hasAttribute("data-hot")).toBe(false);
+    fireEvent.blur(buttons[12]!, { relatedTarget: null });
+    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
+    expect(row(container, PAD).hasAttribute("data-hot")).toBe(false);
   });
 });

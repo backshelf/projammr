@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, eq, getColumns, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
@@ -194,7 +194,7 @@ function entityLabelRows(
   entityId: number
 ): Promise<Label[]> {
   return exec
-    .select(getTableColumns(labels))
+    .select(getColumns(labels))
     .from(entityLabels)
     .innerJoin(labels, eq(entityLabels.labelId, labels.id))
     .where(
@@ -312,7 +312,7 @@ export async function getEntityLabelsBatch(
 
   for (const batch of chunk(entityIds, idChunkSize(1))) {
     const rows = await exec
-      .select({ entityId: entityLabels.entityId, ...getTableColumns(labels) })
+      .select({ entityId: entityLabels.entityId, ...getColumns(labels) })
       .from(entityLabels)
       .innerJoin(labels, eq(entityLabels.labelId, labels.id))
       .where(

@@ -26,6 +26,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  useEffect,
   useMemo,
   useRef,
   useId,
@@ -204,7 +205,6 @@ export function CommitRuler({
     setAnchor(null);
   }
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [brush, setBrush] = useState<[number, number] | null>(null);
   const [announced, setAnnounced] = useState("");
 
   const nodesRef = useRef(new Map<string, HTMLButtonElement>());
@@ -213,9 +213,34 @@ export function CommitRuler({
     else nodesRef.current.delete(key);
   };
   const trackRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ x: number; pct: number; moved: boolean } | null>(
-    null
-  );
+  const brushRef = useRef<HTMLElement>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const brushRafRef = useRef<number | null>(null);
+  const dragRef = useRef<{
+    x: number;
+    pct: number;
+    endPct: number;
+    moved: boolean;
+  } | null>(null);
+
+  const cancelBrushFrame = () => {
+    if (brushRafRef.current !== null) {
+      cancelAnimationFrame(brushRafRef.current);
+      brushRafRef.current = null;
+    }
+  };
+
+  const clearBrush = () => {
+    cancelBrushFrame();
+    const el = brushRef.current;
+    if (el) {
+      el.style.display = "none";
+      el.style.left = "";
+      el.style.width = "";
+    }
+  };
+
+  useEffect(() => cancelBrushFrame, []);
 
   // One tab stop: the state last focused, else the newest.
   const active = moves.find((state) => state.key === activeKey) ?? moves.at(-1);
@@ -261,8 +286,10 @@ export function CommitRuler({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
+      dragRef.current = null;
+      rectRef.current = null;
+      clearBrush();
       setAnchor(null);
-      setBrush(null);
       setAnnounced("Compare cleared");
       onClear();
       return;
@@ -300,8 +327,7 @@ export function CommitRuler({
     }
   };
 
-  const xPct = (clientX: number): number => {
-    const box = trackRef.current?.getBoundingClientRect();
+  const xPctFromRect = (clientX: number, box: DOMRect | null): number => {
     if (!box || box.width === 0) return 0;
     return Math.max(0, Math.min(100, ((clientX - box.left) / box.width) * 100));
   };
@@ -309,9 +335,14 @@ export function CommitRuler({
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = event.pointerType;
     if (event.button !== 0) return;
+    cancelBrushFrame();
+    const box = trackRef.current?.getBoundingClientRect() ?? null;
+    rectRef.current = box;
+    const pct = xPctFromRect(event.clientX, box);
     dragRef.current = {
       x: event.clientX,
-      pct: xPct(event.clientX),
+      pct,
+      endPct: pct,
       moved: false,
     };
   };
@@ -325,17 +356,30 @@ export function CommitRuler({
       // Captured only once it is a drag, so a plain press still clicks the mark under it.
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    setBrush([press.pct, xPct(event.clientX)]);
+    press.endPct = xPctFromRect(event.clientX, rectRef.current);
+    if (brushRafRef.current === null) {
+      brushRafRef.current = requestAnimationFrame(() => {
+        brushRafRef.current = null;
+        const current = dragRef.current;
+        const el = brushRef.current;
+        if (!current?.moved || !el) return;
+        el.style.display = "block";
+        el.style.left = `${Math.min(current.pct, current.endPct)}%`;
+        el.style.width = `${Math.abs(current.endPct - current.pct)}%`;
+      });
+    }
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const press = dragRef.current;
+    const box = rectRef.current;
     dragRef.current = null;
+    rectRef.current = null;
+    clearBrush();
     if (!press?.moved) return;
     event.currentTarget.releasePointerCapture(event.pointerId);
-    const end = xPct(event.clientX);
-    setBrush(null);
-    const width = trackRef.current?.getBoundingClientRect().width || 1;
+    const end = xPctFromRect(event.clientX, box);
+    const width = box?.width || 1;
     const pad = (MARK_REACH_PX / width) * 100;
     const result = compareOfBrush(states, config, press.pct, end, pad);
     if (result) {
@@ -390,7 +434,8 @@ export function CommitRuler({
             onPointerUp={onPointerUp}
             onPointerCancel={() => {
               dragRef.current = null;
-              setBrush(null);
+              rectRef.current = null;
+              clearBrush();
             }}
             className={cn(
               "relative touch-pan-y select-none",
@@ -423,16 +468,13 @@ export function CommitRuler({
                 ))}
               </div>
             ))}
-            {brush && (
-              <i
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 bg-art/15"
-                style={{
-                  left: `${Math.min(brush[0], brush[1])}%`,
-                  width: `${Math.abs(brush[1] - brush[0])}%`,
-                }}
-              />
-            )}
+            <i
+              ref={brushRef}
+              aria-hidden
+              data-slot="commit-ruler-brush"
+              className="pointer-events-none absolute inset-y-0 bg-art/15"
+              style={{ display: "none" }}
+            />
           </div>
           <div aria-hidden className="relative h-5 border-t border-rule-strong">
             {config.stops.map((stop, i) => (

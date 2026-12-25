@@ -3,7 +3,7 @@ import {
   INVITE_ROLES,
   type InviteRole,
 } from "@workspace/settings/groups/project-sharing";
-import { and, count, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, count, eq, getColumns, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -304,7 +304,7 @@ export const updateMemberRoleSchema = z.object({
 
 export async function getProjectMembers(projectId: number) {
   return db
-    .select({ ...getTableColumns(members), user: publicUserColumns })
+    .select({ ...getColumns(members), user: publicUserColumns })
     .from(members)
     .leftJoin(users, eq(members.userId, users.id))
     .where(eq(members.projectId, projectId));

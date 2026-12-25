@@ -45,6 +45,7 @@ export const TABLE_COMMANDS = defineCommands(TABLE_SCOPE, [
     group: "Table",
     keys: ["j"],
     countable: true,
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveCursor(1, ctx.count),
   },
   {
@@ -53,6 +54,7 @@ export const TABLE_COMMANDS = defineCommands(TABLE_SCOPE, [
     group: "Table",
     keys: ["k"],
     countable: true,
+    allowRepeat: true,
     run: (ctx) => ctx.surface.moveCursor(-1, ctx.count),
   },
   {

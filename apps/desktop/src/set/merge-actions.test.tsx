@@ -58,6 +58,19 @@ describe("MergeActions", () => {
     expect(screen.queryByRole("button", { name: "Rebase" })).toBeNull();
   });
 
+  test("exposes a named group wrapping Merge and Rebase buttons", () => {
+    mockApp(signedIn({ live: false }));
+    renderScreen(
+      <MergeActions open={open} branches={twoBranches} live={false} />
+    );
+
+    const group = screen.getByRole("group", {
+      name: "Branch merge and rebase",
+    });
+    expect(within(group).getByRole("button", { name: "Merge" })).toBeTruthy();
+    expect(within(group).getByRole("button", { name: "Rebase" })).toBeTruthy();
+  });
+
   test("triggers start_merge via keyboard navigation and start_rebase via click", async () => {
     const calls = mockApp(signedIn({ live: false }));
     renderScreen(
