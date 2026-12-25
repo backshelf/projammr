@@ -22,7 +22,9 @@ mock.module("@/components/audio-import/AudioImport", () => ({
 }));
 
 let wanted = true;
-const write = mock(async (_patch: Record<string, unknown>) => ({}));
+const write = mock<(patch: Record<string, unknown>) => Promise<object>>(
+  async () => ({})
+);
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => wanted,
   useUserSettingsWrite: () => write,
