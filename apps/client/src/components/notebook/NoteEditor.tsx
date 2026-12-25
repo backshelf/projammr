@@ -21,6 +21,7 @@ import {
   type NoteWork,
   type NoteWorkListener,
 } from "@/components/notebook/note-work";
+import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import { useNotebook } from "@/components/notebook/NotebookShell";
 import { NoteConflict } from "@/components/notebook/NoteConflict";
 import type { Draft, SaveState } from "@/components/notebook/save-queue";
@@ -292,6 +293,7 @@ function NoteEditorSession({
   const router = useRouter();
   const [openedAt] = useState(usePathname());
   const notebook = useNotebook();
+  const currentProjectId = useCurrentProjectId();
   const { resolvedTheme } = useTheme();
   const newNoteMode = useSetting("editor.newNoteMode");
   const copyText = useCopyText();
@@ -935,7 +937,7 @@ function NoteEditorSession({
           open={linking}
           onOpenChange={setLinking}
           noteId={noteId}
-          currentProjectId={notebook?.currentProjectId ?? null}
+          currentProjectId={currentProjectId}
         />
       )}
       <ConfirmDeleteDialog
