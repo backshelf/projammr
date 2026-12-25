@@ -491,4 +491,58 @@ describe("UnassignedSetsList", () => {
     });
     expect(routerRefresh).toHaveBeenCalledTimes(2);
   });
+
+  it("toasts a rejected link, create or ignore and brings the row back", async () => {
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+      wrapper: Wrapper,
+    });
+    const offline = async () => {
+      throw new Error("Network offline");
+    };
+    const expectRowRestored = (times: number) => {
+      expect(toastErrorMock).toHaveBeenCalledTimes(times);
+      expect(toastErrorMock).toHaveBeenLastCalledWith(
+        'Failed to update "want_you_gone_v3.als"'
+      );
+      expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+    };
+
+    browserPostMock.mockImplementationOnce(offline);
+    fireEvent.click(screen.getByRole("button", { name: "Link to track" }));
+    const [track] = await screen.findAllByRole("option");
+    await act(async () => {
+      fireEvent.click(track!);
+    });
+    expectRowRestored(1);
+
+    browserPostMock.mockImplementationOnce(offline);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "New track" }));
+    });
+    expectRowRestored(2);
+
+    browserPatchMock.mockImplementationOnce(offline);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Ignore/ }));
+    });
+    expectRowRestored(3);
+  });
+
+  it("toasts a rejected Undo of a created track", async () => {
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+      wrapper: Wrapper,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "New track" }));
+    });
+
+    browserPostMock.mockImplementationOnce(async () => {
+      throw new Error("Network offline");
+    });
+    await act(async () => {
+      toastSuccessCalls.at(-1)!.options!.cancel!.onClick();
+    });
+    expect(toastErrorMock).toHaveBeenCalledWith("Failed to undo");
+    expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+  });
 });

@@ -345,6 +345,9 @@ function CommentItem({
   // A reply is settled along with the thread it sits under.
   const settled = resolved || parentResolved;
 
+  // A rejection that escapes a transition reaches the nearest error boundary and
+  // takes the thread, with any unsent draft, down with it, so every write below
+  // catches its own.
   const handleToggleResolved = () => {
     const toggle = resolved ? backend.reopen : backend.resolve;
     if (!toggle || toggling) return;
@@ -366,6 +369,10 @@ function CommentItem({
           return;
         }
         refresh();
+      } catch {
+        toast.error(
+          resolved ? "Failed to reopen comment" : "Failed to resolve comment"
+        );
       } finally {
         setToggling(false);
       }
@@ -391,6 +398,9 @@ function CommentItem({
           return;
         }
         refresh();
+      } catch {
+        toast.error("Failed to save comment");
+        setEditing(true);
       } finally {
         setSaving(false);
       }
@@ -405,12 +415,16 @@ function CommentItem({
   const handleDelete = () => {
     startTransition(async () => {
       dispatchOptimistic({ type: "delete", id: comment.id });
-      const result = await backend.remove(comment.id);
-      if (isActionError(result)) {
-        toast.error(result.error);
-        return;
+      try {
+        const result = await backend.remove(comment.id);
+        if (isActionError(result)) {
+          toast.error(result.error);
+          return;
+        }
+        refresh();
+      } catch {
+        toast.error("Failed to delete comment");
       }
-      refresh();
     });
   };
   const deletion = useDeleteGate("comment", handleDelete);
@@ -455,6 +469,8 @@ function CommentItem({
         setReplying(false);
         setReplyContent("");
         refresh();
+      } catch {
+        toast.error("Failed to post reply");
       } finally {
         replySubmittingRef.current = false;
         setReplySubmitting(false);

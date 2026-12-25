@@ -295,4 +295,83 @@ describe("LabelsCell", () => {
       toastSpy.mockRestore();
     }
   });
+
+  for (const first of ["create", "toggle"] as const) {
+    it(`keeps both labels when a ${first} is still saving as the other is made`, async () => {
+      const mutations = await import("@/entities/mutations");
+      const { spyOn } = await import("bun:test");
+      // eslint-disable-next-line no-restricted-syntax -- a label's own colourHex, not a class name
+      const created = { id: 50, name: "Fresh", colourHex: "#aa3355" } as Label;
+      const requests: Array<{ labelIds?: number[]; names?: string[] }> = [];
+      const pending: Array<() => void> = [];
+      // Replaces the whole set on every write, as the server does.
+      let stored: Label[] = [];
+      const spy = spyOn(mutations, "setEntityLabels").mockImplementation(
+        (_kind, _id, input) =>
+          ({
+            invalidates: ["route-coalesced"],
+            run: () =>
+              new Promise<Label[]>((resolve) => {
+                requests.push(input);
+                pending.push(() => {
+                  stored = [...LABELS, created].filter(
+                    (label) =>
+                      input.labelIds?.includes(label.id) ||
+                      input.names?.includes(label.name)
+                  );
+                  resolve(stored);
+                });
+              }),
+          }) as never
+      );
+
+      try {
+        render(
+          <ProjectProvider project={{ id: 3, name: "Project", role: "editor" }}>
+            <LabelsCell
+              entityType={"track"}
+              entityId={9}
+              labels={[]}
+              projectLabels={LABELS}
+            />
+          </ProjectProvider>
+        );
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Edit labels" }));
+        });
+
+        const steps = {
+          toggle: async () => {
+            await act(async () => {
+              fireEvent.click(screen.getByRole("option", { name: "Single" }));
+            });
+          },
+          create: async () => {
+            const input = screen.getByLabelText("Filter or create labels");
+            await act(async () => {
+              fireEvent.change(input, { target: { value: "Fresh" } });
+            });
+            await act(async () => {
+              fireEvent.keyDown(input, { key: "Enter" });
+            });
+          },
+        };
+        await steps[first]();
+        await steps[first === "create" ? "toggle" : "create"]();
+
+        // Only one write is out at a time.
+        expect(requests).toHaveLength(1);
+        await act(async () => pending[0]!());
+        expect(requests).toHaveLength(2);
+        expect(screen.getAllByText("Single").length).toBeGreaterThanOrEqual(2);
+        await act(async () => pending[1]!());
+
+        expect(stored.map((label) => label.name)).toEqual(["Single", "Fresh"]);
+        expect(screen.getByText("Fresh")).toBeTruthy();
+        expect(screen.getAllByText("Single").length).toBeGreaterThanOrEqual(2);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
 });

@@ -166,9 +166,10 @@ describe("CommentList resolve control", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Nope"));
+    // The optimistic row reverts when the transition ends, after the toast.
+    const button = await screen.findByRole("button", { name: "Resolve" });
     expect(onChange).not.toHaveBeenCalled();
-    const button = screen.getByRole("button", { name: "Resolve" });
-    expect(button.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
     expect(screen.queryByText(/^Resolved/)).toBeNull();
   });
 });
@@ -623,5 +624,90 @@ describe("CommentList optimistic transitions and rollback", () => {
       screen.queryByText("Optimistic reply", { selector: "p" })
     ).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  const offline = () =>
+    mock(async () => {
+      throw new Error("Network offline");
+    }) as never;
+
+  it("toasts a rejected resolve or reopen and keeps the thread on screen", async () => {
+    const backend = stubBackend({ resolve: offline(), reopen: offline() });
+    const { unmount } = renderList([row({ id: 1 })], backend);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    });
+    expect(toastError).toHaveBeenCalledWith("Failed to resolve comment");
+    expect(
+      screen.getByRole("button", { name: "Resolve" }).hasAttribute("disabled")
+    ).toBe(false);
+    unmount();
+
+    renderList([settled()], backend);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    });
+    expect(toastError).toHaveBeenCalledWith("Failed to reopen comment");
+    expect(screen.getByText("body 1")).toBeTruthy();
+  });
+
+  it("toasts a rejected save and hands the edited draft back", async () => {
+    renderList(
+      [row({ id: 1, viewerCan: { amend: true, resolve: false } })],
+      stubBackend({ update: offline() })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit comment" }), {
+      target: { value: "Long rewrite" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Failed to save comment");
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "Edit comment",
+        }) as HTMLTextAreaElement
+      ).value
+    ).toBe("Long rewrite");
+  });
+
+  it("toasts a rejected delete and brings the comment back", async () => {
+    render(
+      <PoliciesProvider policies={noConfirmPolicies}>
+        <CommentBackendProvider backend={stubBackend({ remove: offline() })}>
+          <CommentList
+            comments={[
+              row({ id: 1, viewerCan: { amend: true, resolve: false } }),
+            ]}
+          />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Failed to delete comment");
+    expect(screen.getByText("body 1")).toBeTruthy();
+  });
+
+  it("toasts a rejected reply and keeps the typed draft", async () => {
+    renderList([row({ id: 1 })], stubBackend({ create: offline() }));
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    fireEvent.change(screen.getByPlaceholderText(/Write a reply/), {
+      target: { value: "Thoughtful reply" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Reply" }).at(-1)!);
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Failed to post reply");
+    expect(
+      (screen.getByPlaceholderText(/Write a reply/) as HTMLTextAreaElement)
+        .value
+    ).toBe("Thoughtful reply");
   });
 });

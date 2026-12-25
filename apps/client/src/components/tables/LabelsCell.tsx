@@ -31,6 +31,9 @@ import { OverflowChipList } from "./OverflowChipList";
 // One identity for the absent case, so the memos below actually memoise.
 const NO_LABELS: Label[] = [];
 
+/** One write of an entity's labels: the full set it should hold, plus names to create into it. */
+type LabelWrite = { labels: Label[]; names: string[] };
+
 function LabelBadge({
   label,
   href,
@@ -84,7 +87,7 @@ export function LabelsCell({
   const creatingRef = useRef(false);
   const inFlightRef = useRef<Promise<void> | null>(null);
   const desiredLabelsRef = useRef<Label[] | null>(null);
-  const pendingNextRef = useRef<Label[] | null>(null);
+  const pendingNextRef = useRef<LabelWrite | null>(null);
 
   const rowLabels = labels ?? NO_LABELS;
   const vocabulary = projectLabels ?? NO_LABELS;
@@ -118,15 +121,21 @@ export function LabelsCell({
     (l) => l.name.toLowerCase() === draft.trim().toLowerCase()
   );
 
-  function flushToggles(initial: Label[]): Promise<void> {
+  /**
+   * Runs one label write at a time. Each replaces the whole set, so a write that
+   * overlapped another would drop what the other added; whatever is asked for
+   * meanwhile waits in `pendingNextRef` and goes out as the next one.
+   */
+  function flushWrites(initial: LabelWrite): Promise<void> {
     const run = (async () => {
-      let target: Label[] | null = initial;
+      let target: LabelWrite | null = initial;
       try {
         while (target) {
-          const currentTarget = target;
+          const current: LabelWrite = target;
           const result = await mutate(
             setEntityLabels(entityType, entityId, {
-              labelIds: currentTarget.map((l) => l.id),
+              labelIds: current.labels.map((l) => l.id),
+              ...(current.names.length > 0 ? { names: current.names } : {}),
             })
           );
           if (isActionError(result)) {
@@ -134,9 +143,24 @@ export function LabelsCell({
             toast.error(`Failed to update labels: ${result.error}`);
             return;
           }
-          setCommittedLabels(Array.isArray(result) ? result : currentTarget);
+          const saved = Array.isArray(result) ? result : current.labels;
+          setCommittedLabels(saved);
           target = pendingNextRef.current;
           pendingNextRef.current = null;
+          if (target && current.names.length > 0) {
+            // Whatever queued up behind a create was chosen before the created
+            // label had an id, so it is added to that set here.
+            const known = new Set(
+              [...current.labels, ...target.labels].map((l) => l.id)
+            );
+            const labels = [
+              ...target.labels,
+              ...saved.filter((l) => !known.has(l.id)),
+            ];
+            target = { ...target, labels };
+            desiredLabelsRef.current = labels;
+            startTransition(() => setOptimisticLabels(labels));
+          }
         }
       } catch {
         pendingNextRef.current = null;
@@ -161,12 +185,14 @@ export function LabelsCell({
       nextLabels = [...base, found];
     }
     desiredLabelsRef.current = nextLabels;
-    if (inFlightRef.current) {
-      pendingNextRef.current = nextLabels;
-    }
+    const write: LabelWrite = {
+      labels: nextLabels,
+      names: pendingNextRef.current?.names ?? [],
+    };
+    if (inFlightRef.current) pendingNextRef.current = write;
     startTransition(async () => {
       setOptimisticLabels(nextLabels);
-      await (inFlightRef.current ?? flushToggles(nextLabels));
+      await (inFlightRef.current ?? flushWrites(write));
     });
   }
 
@@ -174,28 +200,16 @@ export function LabelsCell({
     if (creatingRef.current) return;
     const name = draft.trim();
     if (!name) return;
-    const base = desiredLabelsRef.current ?? optimisticLabels;
+    const labels = desiredLabelsRef.current ?? optimisticLabels;
+    const write: LabelWrite = { labels, names: [name] };
+    desiredLabelsRef.current = labels;
     creatingRef.current = true;
     setCreating(true);
     setDraft("");
-    try {
-      const result = await mutate(
-        setEntityLabels(entityType, entityId, {
-          labelIds: base.map((l) => l.id),
-          names: [name],
-        })
-      );
-      if (isActionError(result)) {
-        toast.error(`Failed to update labels: ${result.error}`);
-      } else if (Array.isArray(result)) {
-        setCommittedLabels(result);
-      }
-    } catch {
-      toast.error("Failed to update labels");
-    } finally {
-      creatingRef.current = false;
-      setCreating(false);
-    }
+    if (inFlightRef.current) pendingNextRef.current = write;
+    await (inFlightRef.current ?? flushWrites(write));
+    creatingRef.current = false;
+    setCreating(false);
   }
 
   return (

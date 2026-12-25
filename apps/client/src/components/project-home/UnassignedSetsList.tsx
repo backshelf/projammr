@@ -12,7 +12,11 @@ import { clientGetTrackSummaries } from "@/lib/client-api";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { EyeOff, Link as LinkIcon, Plus } from "@backshelf/icons";
-import type { ProjectToday, TrackSummary } from "@workspace/api/api";
+import type {
+  ActionError,
+  ProjectToday,
+  TrackSummary,
+} from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -228,16 +232,34 @@ export function UnassignedSetsList({
     }
   }, [projectId, tracks, loadingTracks]);
 
-  const handleLinkToTrack = useCallback(
-    (item: UnassignedSetItem, track: TrackSummary) => {
+  /**
+   * Hides a row while `write` runs. The row comes back when the write fails, and
+   * a rejection is toasted here: escaping the transition, it would replace the
+   * page with the nearest error boundary.
+   */
+  const actOnRow = useCallback(
+    (
+      item: UnassignedSetItem,
+      write: () => Promise<ActionError | undefined>
+    ) => {
       startTransition(async () => {
         updateHiddenIds({ type: "hide", id: item.id });
+        const failure = await write().catch(() => ({
+          error: `Failed to update "${item.name}"`,
+        }));
+        if (!failure) return;
+        updateHiddenIds({ type: "show", id: item.id });
+        toast.error(failure.error);
+      });
+    },
+    [updateHiddenIds]
+  );
+
+  const handleLinkToTrack = useCallback(
+    (item: UnassignedSetItem, track: TrackSummary) => {
+      actOnRow(item, async () => {
         const res = await mutate(assignSession(item.id, { trackId: track.id }));
-        if (isActionError(res)) {
-          updateHiddenIds({ type: "show", id: item.id });
-          toast.error(res.error);
-          return;
-        }
+        if (isActionError(res)) return res;
         toastActionResult(
           {
             ok: true,
@@ -260,22 +282,17 @@ export function UnassignedSetsList({
         );
       });
     },
-    [feedback.undoWindowMs, mutate, updateHiddenIds]
+    [actOnRow, feedback.undoWindowMs, mutate, updateHiddenIds]
   );
 
   const handleCreateTrack = useCallback(
     (item: UnassignedSetItem) => {
-      startTransition(async () => {
-        updateHiddenIds({ type: "hide", id: item.id });
+      actOnRow(item, async () => {
         const title = cleanSetTitle(item.name);
         const res = await mutate(
           assignSession(item.id, { createTrack: { title } })
         );
-        if (isActionError(res)) {
-          updateHiddenIds({ type: "show", id: item.id });
-          toast.error(res.error);
-          return;
-        }
+        if (isActionError(res)) return res;
 
         const created = res.track;
         setTracks(null);
@@ -295,20 +312,24 @@ export function UnassignedSetsList({
             onClick: () => {
               startTransition(async () => {
                 updateHiddenIds({ type: "show", id: item.id });
-                const undone = await mutate(
-                  unassignSession(item.id, created.id)
-                );
-                if (isActionError(undone)) {
-                  toast.error(undone.error);
-                  return;
-                }
-                if (undone.trackRemoved) {
-                  setTracks(null);
-                  toast.success(`Reverted "${created.title}"`);
-                } else {
-                  toast.success(
-                    `Unlinked "${item.name}" — kept "${created.title}" because it has changes`
+                try {
+                  const undone = await mutate(
+                    unassignSession(item.id, created.id)
                   );
+                  if (isActionError(undone)) {
+                    toast.error(undone.error);
+                    return;
+                  }
+                  if (undone.trackRemoved) {
+                    setTracks(null);
+                    toast.success(`Reverted "${created.title}"`);
+                  } else {
+                    toast.success(
+                      `Unlinked "${item.name}" — kept "${created.title}" because it has changes`
+                    );
+                  }
+                } catch {
+                  toast.error("Failed to undo");
                 }
               });
             },
@@ -316,23 +337,25 @@ export function UnassignedSetsList({
         });
       });
     },
-    [feedback.undoWindowMs, mutate, projectId, router, updateHiddenIds]
+    [
+      actOnRow,
+      feedback.undoWindowMs,
+      mutate,
+      projectId,
+      router,
+      updateHiddenIds,
+    ]
   );
 
   const handleIgnore = useCallback(
     (item: UnassignedSetItem) => {
-      startTransition(async () => {
-        updateHiddenIds({ type: "hide", id: item.id });
+      actOnRow(item, async () => {
         const res = await mutate(
           patchEntityFields("session", item.id, {
             inboxDismissedAt: new Date().toISOString(),
           })
         );
-        if (isActionError(res)) {
-          updateHiddenIds({ type: "show", id: item.id });
-          toast.error(res.error);
-          return;
-        }
+        if (isActionError(res)) return res;
         toastActionResult(
           {
             ok: true,
@@ -359,7 +382,7 @@ export function UnassignedSetsList({
         );
       });
     },
-    [feedback.undoWindowMs, mutate, updateHiddenIds]
+    [actOnRow, feedback.undoWindowMs, mutate, updateHiddenIds]
   );
 
   const visibleSessions = sessions.filter((item) => !hiddenIds.has(item.id));
