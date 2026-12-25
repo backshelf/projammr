@@ -3307,7 +3307,7 @@ client caller passes `link={AppLink}`, since the default is a plain `<a>`). Cont
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
-with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a client component: the missing first, with where in Live to locate them and "Copy list of missing files", then the first ten of the rest and "Show n more"; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
+with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a client component: the missing first, with where in Live to locate them and "Copy list of missing files", then the first ten of the rest and "Show n more"; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed" linking to the repo page, "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
 `defaults` the shell policy's samples-page defaults its links are written against). Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
 `@workspace/ui/lib/sample-path`), a `status: "missing"` sample carries the `−` glyph, the struck name and the word
 "missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (from each sample's embedded `otherSessions`;
@@ -3716,13 +3716,16 @@ is not the URL's project (the API gates a repo on its own project, not the URL's
 project crumb, the lede `LastPushLine` (`components/repo/LastPush.tsx`: "Last push 2h ago from studio-mac"; `lib/repo-copy.ts`'s
 `lastPushWhen` and `ownMachineHref`: the machine's name is a `MachineLink` to its row in Settings → Devices when the repo's
 `lastPushMachine.userId` is the signed-in user's, plain text for anyone else's or for a viewer with no session;
-"Nothing pushed yet." when `lastPushAt` is null; `lastPushLine` is the same line as text for `ProjectRepos`) and `RepoPushSamples` in the action slot. Body: a SETS section,
-one `Row` per set (session name linking to the session) with its branches nested, `main` first, each showing the tip
+"Nothing pushed yet." when `lastPushAt` is null; `lastPushLine` is the same line as text for `ProjectRepos`) and `RepoPushSamples` in the action slot. Titles drop the trailing " Project" (`repoTitle`). Body: a SETS section, headed by
+`unstoredNote` while `unstoredSamples.count` > 0 ("Sets only: 12 samples are not stored here, so downloads and restores leave them out."),
+one `Row` per set (session name linking to the session, its track or "No track linked" beneath) with its branches nested, `main` first, each showing the tip
 commit's message and time since and a "Download set" anchor to `/api/commits/:id/set` (same-origin through the proxy, no
 blob round trip); a branch with no tip says "No commits yet". A repo with no sets shows the head alone.
 `RepoPushSamples` (`components/repo/`) is a labelled `Switch` over the repo's effective `pushSamples`, optimistic like
 `MainToggle`: an editor's flip calls the `setRepoPushSamples` server action (`PATCH /repos/:id`, through `written()` so the
 route re-renders in its response) and a failure toasts and rolls back; a viewer sees it read-only (disabled, the setting
 visible), and when the instance forces it (`pushSamplesForced`) it is on and locked with "On for every repository on
-this instance." beneath. A STORAGE section under the head reads `storageLine` (`lib/repo-copy.ts`): "Sets 12 MB · Samples
+this instance." beneath; otherwise the line beneath says what it does, that it uses storage, and `uploadEstimate`. The
+repositories page (`modules/project/repos.tsx`) carries the same note over the list with `PushSamplesEverywhere` (`PATCH
+/projects/:id/repos`) for an editor, and "N DAW sets are not in dit" only while there are any. A STORAGE section under the head reads `storageLine` (`lib/repo-copy.ts`): "Sets 12 MB · Samples
 1.1 GB" plus "1.2 GB saved by sharing" when `sharedBytes` > 0, in the head's action slot. The SETS head's action is **Download repository**, an anchor to `/api/repos/:id/archive` (every set's `main` tip, held samples, a manifest), shown once a set has a `main` tip.

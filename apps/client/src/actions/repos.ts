@@ -23,6 +23,19 @@ export async function getProjectRepos(
   return toActionResult(res, "Failed to read the project's repositories");
 }
 
+/** Switches push-samples for every repository of the project at once. */
+export async function setProjectPushSamples(
+  projectId: number,
+  pushSamples: boolean
+): Promise<Repo[] | ActionError> {
+  const res = await serverApi.PATCH("/api/projects/{id}/repos", {
+    params: { path: { id: String(projectId) } },
+    body: { pushSamples },
+  });
+
+  return written(toActionResult(res, "Failed to update the repositories"));
+}
+
 export async function setRepoPushSamples(
   repoId: number,
   pushSamples: boolean

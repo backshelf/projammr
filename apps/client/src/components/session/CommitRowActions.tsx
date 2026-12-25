@@ -23,7 +23,11 @@ import {
   ditCheckoutCommand,
   type LogCommit,
 } from "@workspace/ui/lib/commit-log";
-import { offersSamplesZip, samplesIncluded } from "@/lib/sample-state";
+import {
+  offersSamplesZip,
+  samplesIncluded,
+  samplesLeftOut,
+} from "@/lib/sample-state";
 import {
   useNeedsDit,
   useOpenDeepLink,
@@ -74,6 +78,7 @@ export function CommitRowActions({
   const copy = useCopyText();
   const openLink = useOpenDeepLink();
   const needsDit = useNeedsDit();
+  const leftOut = samplesLeftOut(commit.samplesHeld, commit.samplesReferenced);
 
   return (
     <>
@@ -107,7 +112,10 @@ export function CommitRowActions({
               href={`/api/commits/${commit.id}/set`}
               fallbackFilename={`commit-${commit.shortId}.als`}
             >
-              Download set
+              <span>
+                Download set
+                {leftOut && <ItemHint>{leftOut}</ItemHint>}
+              </span>
             </ApiDownloadLink>
           </DropdownMenuItem>
           {offersSamplesZip(commit.samplesHeld) && (
@@ -143,6 +151,7 @@ export function CommitRowActions({
                     ? `Restores on ${restoreOn}`
                     : RESTORE_UNAVAILABLE}
                 </ItemHint>
+                {leftOut && <ItemHint>{leftOut}</ItemHint>}
               </span>
             </DropdownMenuItem>
           )}

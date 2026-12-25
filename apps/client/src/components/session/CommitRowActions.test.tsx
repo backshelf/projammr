@@ -98,6 +98,26 @@ describe("CommitRowActions", () => {
     expect(getAccessibleName(link)).toContain("12 of 15 samples included");
   });
 
+  it("says on Download set and Restore how many samples would not come along", async () => {
+    const { unmount } = renderCommit(
+      true,
+      { samplesReferenced: 3, samplesHeld: 1 },
+      "studio"
+    );
+    openMenu();
+    for (const name of [/Download set/, /Restore on this computer/]) {
+      expect((await menuItem(name)).textContent).toContain(
+        "2 of its samples are not stored here"
+      );
+    }
+    unmount();
+
+    renderCommit(true, { samplesReferenced: 2, samplesHeld: 2 }, "studio");
+    openMenu();
+    await menuItem(/Download set/);
+    expect(screen.queryByText(/not stored here/)).toBeNull();
+  });
+
   it("links set download and compare while preserving existing history query params", async () => {
     renderCommit(true, {}, null, `${HISTORY}?commits=500`);
     expect(

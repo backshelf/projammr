@@ -10,7 +10,7 @@ export type DawIdentity = {
 };
 
 /** Whether the set was added by hand, so no file or save ever stands behind it. */
-const isManualSet = ({ daw }: Pick<DawIdentity, "daw">): boolean =>
+export const isManualSet = ({ daw }: Pick<DawIdentity, "daw">): boolean =>
   daw === "manual";
 
 /** Whether a set is only what a person typed: added by hand, and never taken up

@@ -4,6 +4,7 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { useCopied } from "@/hooks/use-copied";
 import { samplesPageHref, type SamplesDefaults } from "@/lib/samples-graph";
 import { sampleDownloadHref, sampleState } from "@/lib/sample-state";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import type { Session } from "@workspace/api/api";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import {
@@ -95,10 +96,23 @@ export function SessionSamples({
                 </RowTitle>
                 {folder && <RowMeta>{folder}</RowMeta>}
               </RowMain>
-              {state != null && (
-                <span className="shrink-0 text-micro text-ink-soft">
-                  {state}
-                </span>
+              {state === "not pushed" && session.repoId != null ? (
+                <AppLink
+                  href={hrefFromParsedRoute(
+                    { kind: "repo", repoId: session.repoId },
+                    session.projectId
+                  )}
+                  className="shrink-0 rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:focus-ring coarse:inline-flex coarse:min-h-11 coarse:items-center"
+                >
+                  not pushed
+                  <span className="sr-only"> (see the repository)</span>
+                </AppLink>
+              ) : (
+                state != null && (
+                  <span className="shrink-0 text-micro text-ink-soft">
+                    {state}
+                  </span>
+                )
               )}
               {state === "on the hub" && download && (
                 <a

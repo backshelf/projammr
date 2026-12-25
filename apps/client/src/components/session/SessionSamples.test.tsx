@@ -185,7 +185,9 @@ describe("SessionSamples", () => {
       within(rowOf("Invented Kick 01.wav")).getByText("on the hub")
     ).toBeTruthy();
     expect(
-      within(rowOf("Invented Vocal Chop.wav")).getByText("not pushed")
+      within(rowOf("Invented Vocal Chop.wav")).getByRole("link", {
+        name: "not pushed (see the repository)",
+      })
     ).toBeTruthy();
     expect(
       within(rowOf("Invented Library Snare.wav")).getByText(

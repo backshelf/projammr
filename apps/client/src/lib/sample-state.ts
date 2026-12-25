@@ -41,5 +41,14 @@ export function samplesIncluded(held: number, referenced: number): string {
   return `${held} of ${referenced} ${referenced === 1 ? "sample" : "samples"} included`;
 }
 
+/** Said where a set leaves the hub alone, of samples it uses that would not come with it; null when all would. */
+export const samplesLeftOut = (
+  held: number,
+  referenced: number
+): string | null =>
+  referenced > held
+    ? `${referenced - held} of its samples ${referenced - held === 1 ? "is" : "are"} not stored here`
+    : null;
+
 /** Download with samples is offered only when the hub holds at least one. */
 export const offersSamplesZip = (held: number): boolean => held > 0;
