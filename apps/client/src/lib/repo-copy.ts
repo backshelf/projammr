@@ -110,7 +110,7 @@ export function combinedUnstored(
  * samples are not stored here", without the "Sets only" once some samples are.
  * Null when the hub holds every one.
  */
-export function unstoredLine({
+function unstoredLine({
   storage,
   unstoredSamples: { count },
 }: Pick<Repo, "storage" | "unstoredSamples">): string | null {
