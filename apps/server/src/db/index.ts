@@ -14,6 +14,11 @@ import { relations } from "./relations.js";
  * after a push has grown the table by thousands of rows, until autovacuum
  * next analyses it: linking a commit's 33,000 objects then scans `objects`
  * once per link. A fresh plan costs microseconds a check.
+ *
+ * And every connection's clock is UTC, whatever zone the database was set up
+ * in. The columns are `timestamp`s read as UTC, and one the database fills
+ * itself (`defaultNow`) takes the connection's local time, so elsewhere a row
+ * would be dated hours from the rows the server dates.
  */
 export const db = drizzle({
   connection: {
@@ -22,7 +27,7 @@ export const db = drizzle({
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     statement_timeout: 30_000,
-    options: "-c plan_cache_mode=force_custom_plan",
+    options: "-c plan_cache_mode=force_custom_plan -c timezone=UTC",
   },
   relations,
 });
