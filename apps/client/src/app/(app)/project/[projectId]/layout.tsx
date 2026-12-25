@@ -47,6 +47,7 @@ export default async function ProjectLayout({ params, children }: Props) {
           <SettingsFormatProvider
             prefs={format.prefs}
             zone={format.zone}
+            browserLocale={format.browserLocale}
             renderedAt={format.renderedAt}
           >
             <JobsRole projectId={project.id} role={project.role} />

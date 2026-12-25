@@ -23,6 +23,7 @@ describe("SettingsFormatProvider", () => {
         <SettingsFormatProvider
           prefs={DEFAULT_FORMAT_PREFS}
           zone={"UTC"}
+          browserLocale={"en-GB"}
           renderedAt={0}
         >
           <Probe id="outside" />
@@ -30,6 +31,7 @@ describe("SettingsFormatProvider", () => {
             <SettingsFormatProvider
               prefs={DEFAULT_FORMAT_PREFS}
               zone={"UTC"}
+              browserLocale={"en-GB"}
               renderedAt={0}
             >
               <Probe id="inside" />

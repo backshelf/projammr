@@ -160,6 +160,20 @@ export function zonedParts(instant: DateInput, timeZone: string): ZonedParts {
   return read as ZonedParts;
 }
 
+/** How far ahead of UTC `timeZone` is at `instant`, as "UTC+5:30". */
+export function zoneOffset(timeZone: string, instant: DateInput): string {
+  const { year, month, day, hour, minute, second } = zonedParts(
+    instant,
+    timeZone
+  );
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  const ahead = Math.round((wall - toDate(instant).getTime()) / 60_000);
+  if (ahead === 0) return "UTC";
+  const minutes = Math.abs(ahead) % 60;
+  const hours = Math.trunc(Math.abs(ahead) / 60);
+  return `UTC${ahead < 0 ? "−" : "+"}${hours}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
+}
+
 const calendarDayIn = (value: DateInput, timeZone: string) => {
   const { year, month, day } = zonedParts(value, timeZone);
   if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) {

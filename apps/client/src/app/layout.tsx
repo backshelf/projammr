@@ -207,6 +207,7 @@ export default async function RootLayout({
                     <SettingsFormatProvider
                       prefs={format.prefs}
                       zone={format.zone}
+                      browserLocale={format.browserLocale}
                       renderedAt={format.renderedAt}
                     >
                       <SettingsToaster />
