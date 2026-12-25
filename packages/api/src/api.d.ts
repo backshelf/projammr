@@ -332,6 +332,16 @@ export type Pin =
 
 export type PinKind = Pin["kind"];
 
+/** Comment threads waiting on someone, a page of them. */
+export type FeedbackPage =
+  operations["getApiProjectsByIdFeedback"]["responses"][200]["content"]["application/json"];
+
+export type FeedbackThread = FeedbackPage["threads"][number];
+
+/** How much feedback in a project is open, and how much the caller has not seen. */
+export type FeedbackSummary =
+  operations["getApiProjectsByIdFeedbackSummary"]["responses"][200]["content"]["application/json"];
+
 export type SavedView =
   operations["getApiProjectsByIdSavedViews"]["responses"][200]["content"]["application/json"][number];
 

@@ -128,6 +128,8 @@ const aboutName = sql<string>`coalesce(${tracks.title}, ${collections.title}, ${
 export const feedbackThreadSchema = commentSchema
   .pick({
     id: true,
+    targetType: true,
+    targetId: true,
     content: true,
     createdAt: true,
     positionMs: true,
@@ -200,6 +202,8 @@ export async function getFeedback(
   const rows = await db
     .select({
       id: comments.id,
+      targetType: comments.targetType,
+      targetId: comments.targetId,
       content: comments.content,
       createdAt: comments.createdAt,
       positionMs: comments.positionMs,
@@ -258,6 +262,8 @@ export async function getFeedback(
       const unread = thread.filter((comment) => comment.unread);
       return {
         id: row.id,
+        targetType: row.targetType,
+        targetId: row.targetId,
         content: row.content,
         createdAt: row.createdAt,
         positionMs: row.positionMs,

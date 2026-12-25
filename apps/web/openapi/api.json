@@ -9187,6 +9187,21 @@
                             "minimum": -2147483648,
                             "maximum": 2147483647
                           },
+                          "targetType": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "collection",
+                              "track",
+                              "session",
+                              "track_audio"
+                            ]
+                          },
+                          "targetId": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
                           "content": {
                             "type": "string"
                           },
@@ -9331,6 +9346,8 @@
                         },
                         "required": [
                           "id",
+                          "targetType",
+                          "targetId",
                           "content",
                           "createdAt",
                           "positionMs",
@@ -51694,6 +51711,7 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "feedback",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
@@ -65907,6 +65925,7 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "feedback",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
@@ -65992,6 +66011,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -66027,6 +66047,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -66062,6 +66083,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -93798,6 +93820,7 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "feedback",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
@@ -93883,6 +93906,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -93918,6 +93942,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -93953,6 +93978,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -108853,6 +108879,7 @@
                           "type": "string",
                           "enum": [
                             "new",
+                            "feedback",
                             "unassigned-sets",
                             "quiet",
                             "jobs",
@@ -125809,6 +125836,7 @@
                                 "type": "string",
                                 "enum": [
                                   "new",
+                                  "feedback",
                                   "unassigned-sets",
                                   "quiet",
                                   "jobs",
@@ -125894,6 +125922,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -125929,6 +125958,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
@@ -125964,6 +125994,7 @@
                                     "type": "string",
                                     "enum": [
                                       "new",
+                                      "feedback",
                                       "unassigned-sets",
                                       "quiet",
                                       "jobs",
