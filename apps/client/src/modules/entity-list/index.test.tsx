@@ -24,6 +24,7 @@ const getProjectCounts = mock<
 >(async () => ({
   activeTracks: 0,
   archivedTracks: 0,
+  archivedCollections: 0,
   activeSessions: 0,
 }));
 const getTracksPageForProject = mock(async () => ({
@@ -33,9 +34,16 @@ const getTracksPageForProject = mock(async () => ({
   pageSize: 50,
 }));
 
+const getCollectionSummaries = mock(async () => [
+  { id: 1, title: "Night EP", archivedAt: null },
+  { id: 2, title: "Old LP", archivedAt: "2026-09-01T00:00:00Z" },
+  { id: 3, title: "Older LP", archivedAt: "2026-08-01T00:00:00Z" },
+]);
+
 const realProjects = await import("@/actions/projects");
 mock.module("@/actions/projects", () => ({
   ...realProjects,
+  getCollectionSummaries,
   getProjectCounts,
 }));
 const realTracks = await import("@/actions/tracks");
@@ -69,13 +77,14 @@ beforeEach(() => {
   getProjectCounts.mockResolvedValue({
     activeTracks: 0,
     archivedTracks: 0,
+    archivedCollections: 0,
     activeSessions: 0,
   });
   getTracksPageForProject.mockClear();
 });
 
 describe("EntityList defaultViewTarget", () => {
-  it("only appends tables.archived for kinds that declare config.archived (avoiding spurious 307s on collections/sessions)", async () => {
+  it("only appends tables.archived for tracks, the kind it is a setting of (avoiding spurious 307s on collections/sessions)", async () => {
     cachedEffectiveSettings.mockResolvedValue(
       effectiveSettings({ "tables.archived": "include" }, "v1")
     );
@@ -193,6 +202,7 @@ describe("list size", () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 10,
       archivedTracks: 4,
+      archivedCollections: 0,
       activeSessions: 6,
     });
     expect(await ENTITY_LISTS.track.total(7)).toBe(10);
@@ -210,11 +220,35 @@ describe("list size", () => {
   });
 });
 
+describe("collectionList.total", () => {
+  it("counts the archived scope the list is in", async () => {
+    const { total } = ENTITY_LISTS.collection;
+    expect(await total(7)).toBe(1);
+    expect(await total(7, "only")).toBe(2);
+    expect(await total(7, "include")).toBe(3);
+  });
+});
+
+describe("collectionList.archived", () => {
+  it("has its own page and counts archived collections", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 10,
+      archivedTracks: 4,
+      archivedCollections: 2,
+      activeSessions: 6,
+    });
+    const { archived } = ENTITY_LISTS.collection;
+    expect(archived!.route).toEqual({ kind: "collection-archived" });
+    expect(await archived!.count(7)).toBe(2);
+  });
+});
+
 describe("trackList.archived.count", () => {
   it("reads archivedTracks from getProjectCounts without calling getTracksPageForProject", async () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 10,
       archivedTracks: 4,
+      archivedCollections: 0,
       activeSessions: 6,
     });
 

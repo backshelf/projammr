@@ -140,7 +140,10 @@ export const cachedShellData = cache(async () => {
 
   return {
     user: sessionUser(session),
-    projects,
+    // The switcher leaves archived projects out, save the one being read.
+    projects: projects.filter(
+      (project) => !project.archivedAt || project.id === currentProjectId
+    ),
     currentProject: projects.find((project) => project.id === currentProjectId),
   };
 });

@@ -388,6 +388,40 @@ describe("collections", () => {
     expect(afterSingle[t3]).toBe(1);
   });
 
+  it("sets the whole running order, and refuses another project's track", async () => {
+    requireProject();
+    const collectionId = await mkCollection("Ordered Collection");
+    const a = await mkTrack("Order A");
+    const b = await mkTrack("Order B");
+    const added = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/bulk`,
+      { method: "POST", body: JSON.stringify({ trackIds: [a, b] }) }
+    );
+    expect(await added.json()).toEqual({ added: 2 });
+
+    const res = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/order`,
+      { method: "PUT", body: JSON.stringify({ trackIds: [b, a] }) }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      count: 2,
+      tracks: [
+        { trackId: b, trackNumber: 1 },
+        { trackId: a, trackNumber: 2 },
+      ],
+    });
+
+    const foreign = await request(
+      "owner",
+      `/collections/${collectionId}/tracks/order`,
+      { method: "PUT", body: JSON.stringify({ trackIds: [999_999_999] }) }
+    );
+    expect(foreign.status).toBe(404);
+  });
+
   it("keeps an archived track listed, numbered and counted in its collection", async () => {
     requireProject();
     const collectionId = await mkCollection("Archived Member Collection");
@@ -435,6 +469,126 @@ describe("collections", () => {
       await request("owner", `/collections/${collectionId}/status`)
     ).json();
     expect(status).toMatchObject({ trackCount: 2, completeTrackCount: 1 });
+  });
+
+  it("archives and unarchives collections, leaving their tracks live", async () => {
+    requireProject();
+    const shelved = await mkCollection("Shelved EP");
+    const live = await mkCollection("Live EP");
+    const trackId = await mkTrack("Shelved song");
+    await request("owner", `/collections/${shelved}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ trackId }),
+    });
+
+    const change = async (verb: string, selection: object) => {
+      const res = await request("editor", `/collections/bulk/${verb}`, {
+        method: "POST",
+        body: JSON.stringify({ projectId: suite.projectId, selection }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const listed = async (query = "") => {
+      const res = await request(
+        "viewer",
+        `/projects/${suite.projectId}/collections/paginated?pageSize=100${query}`
+      );
+      return ((await res.json()).rows as { id: number }[]).map((r) => r.id);
+    };
+
+    expect(await change("archive", { ids: [shelved] })).toEqual({
+      ids: [shelved],
+      sessionCount: 0,
+    });
+    // Archiving again changes nothing, and says so.
+    expect((await change("archive", { ids: [shelved] })).ids).toEqual([]);
+
+    expect(await listed()).toContain(live);
+    expect(await listed()).not.toContain(shelved);
+    expect(await listed("&archived=only")).toEqual([shelved]);
+    expect(await listed("&archived=include")).toContain(shelved);
+    expect(
+      (await (await request("viewer", `/tracks/${trackId}`)).json()).archivedAt
+    ).toBeNull();
+
+    const found = await (
+      await request(
+        "viewer",
+        `/projects/${suite.projectId}/search?q=Shelved%20EP&types=collection`
+      )
+    ).json();
+    expect(
+      found.find((hit: { id: number }) => hit.id === shelved)
+    ).toMatchObject({ archived: true });
+
+    // Neither create nor edit can set the column.
+    await request("owner", `/collections/${live}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archivedAt: new Date().toISOString() }),
+    });
+    expect(await listed()).toContain(live);
+
+    expect(
+      (await change("unarchive", { all: true, archived: "only" })).ids
+    ).toEqual([shelved]);
+    expect(await listed()).toContain(shelved);
+
+    const refused = await request("viewer", "/collections/bulk/archive", {
+      method: "POST",
+      body: JSON.stringify({
+        projectId: suite.projectId,
+        selection: { ids: [live] },
+      }),
+    });
+    expect(refused.status).toBe(403);
+  });
+
+  it("duplicates a collection with its tracks in order, but not its codes or date", async () => {
+    requireProject();
+    const id = await mkCollection("Deluxe source");
+    const first = await mkTrack("Opener");
+    const second = await mkTrack("Closer");
+    const json = (method: string, body: object) => ({
+      method,
+      body: JSON.stringify(body),
+    });
+    await request(
+      "owner",
+      `/collections/${id}/tracks/bulk`,
+      json("POST", { trackIds: [second, first] })
+    );
+    await request(
+      "owner",
+      `/collections/${id}`,
+      json("PATCH", { upc: "036000291452", releaseDate: "2026-01-02" })
+    );
+
+    const res = await request(
+      "editor",
+      `/collections/${id}/duplicate`,
+      json("POST", {})
+    );
+    expect(res.status).toBe(201);
+    const copy = await res.json();
+    expect(copy).toMatchObject({
+      title: "Deluxe source (copy)",
+      upc: null,
+      releaseDate: null,
+      projectId: suite.projectId,
+    });
+
+    const order = async (collectionId: number) =>
+      (
+        (await (
+          await request("viewer", `/collections/${collectionId}/tracks`)
+        ).json()) as { id: number; trackNumber: number | null }[]
+      ).map((t) => [t.id, t.trackNumber]);
+    expect(await order(copy.id)).toEqual([
+      [second, 1],
+      [first, 2],
+    ]);
+    expect(await order(copy.id)).toEqual(await order(id));
   });
 
   it("gates collection endpoints by role", async () => {
@@ -503,6 +657,18 @@ describe("collections", () => {
       { trackNumber: 2 }
     );
     await expectAccess(
+      "PUT",
+      `/collections/${collectionId}/tracks/order`,
+      { viewer: 403, editor: 200 },
+      { trackIds: [trackId] }
+    );
+    await expectAccess(
+      "DELETE",
+      `/collections/${collectionId}/tracks/bulk`,
+      { viewer: 403, editor: 200 },
+      { trackIds: [999_999_999] }
+    );
+    await expectAccess(
       "DELETE",
       `/collections/${collectionId}/tracks/${trackId}`,
       {
@@ -558,6 +724,9 @@ describe("collection create under the project's defaults", () => {
       { defaults: { collectionStatusId: 2_000_000_000 } },
       () => createCollection({ title: "Missing Default Collection" })
     );
-    expect(fallback.statusId).toBe(1);
+    const [first] = (await (
+      await request("owner", `/projects/${suite.projectId}/statuses`)
+    ).json()) as { id: number }[];
+    expect(fallback.statusId).toBe(first!.id);
   });
 });

@@ -202,6 +202,7 @@ describe("ProjectPage summary counts", () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 11,
       archivedTracks: 3,
+      archivedCollections: 0,
       activeSessions: 5,
     });
 
@@ -313,6 +314,7 @@ describe("ProjectPage summary counts", () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 4,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 2,
     });
 
@@ -355,6 +357,7 @@ describe("ProjectPage summary counts", () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 4,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 2,
     });
 
@@ -411,6 +414,7 @@ describe("ProjectPage summary counts", () => {
     getProjectCounts.mockResolvedValue({
       activeTracks: 0,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 0,
     });
 

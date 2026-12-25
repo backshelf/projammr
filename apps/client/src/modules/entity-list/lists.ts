@@ -11,6 +11,7 @@ import { pageQueryOf as collectionPageQueryOf } from "@/entities/collection/api"
 import { pageQueryOf as sessionPageQueryOf } from "@/entities/session/api";
 import type { EntityTableScope } from "@/entities/table-types";
 import { pageQueryOf as trackPageQueryOf } from "@/entities/track/api";
+import { namingArchived, withoutArchived } from "@/lib/archived";
 import type { ParsedRoute } from "@/lib/route-parser";
 import { defaultLayoutQuery } from "@/lib/table-layout";
 import type { TableSearchParams } from "@/lib/table-params";
@@ -79,21 +80,31 @@ export type EntityListConfig<K extends TableEntityKind> = {
 const collectionList: EntityListConfig<"collection"> = {
   kind: "collection",
   ledeOpening: "Every release and grouping in",
-  loadPage: (projectId, query, _archived, pageSize) =>
+  loadPage: (projectId, query, archived, pageSize) =>
     getCollectionsPageForProject(projectId, {
-      ...collectionPageQueryOf(query),
+      ...collectionPageQueryOf(query, { archived }),
       page: 1,
       pageSize,
     }),
-  total: async (projectId) => {
+  total: async (projectId, archived) => {
     const collections = await getCollectionSummaries(projectId);
-    return isActionError(collections) ? undefined : collections.length;
+    if (isActionError(collections)) return undefined;
+    const live = withoutArchived(collections).length;
+    if (archived === "only") return collections.length - live;
+    return archived === "include" ? collections.length : live;
   },
   loadScope: async () => ({}),
   defaultQuery: (values) => ({
     query: defaultLayoutQuery("collection", values),
     view: values["tables.collectionView"],
   }),
+  archived: {
+    route: { kind: "collection-archived" },
+    count: async (projectId) => {
+      const counts = await getProjectCounts(projectId);
+      return isActionError(counts) ? 0 : counts.archivedCollections;
+    },
+  },
 };
 
 const sessionList: EntityListConfig<"session"> = {
@@ -116,11 +127,7 @@ const sessionList: EntityListConfig<"session"> = {
       getMachines(),
     ]);
     return {
-      tracks: isActionError(tracks)
-        ? []
-        : tracks.map((t) =>
-            t.archivedAt ? { ...t, title: `${t.title} (archived)` } : t
-          ),
+      tracks: isActionError(tracks) ? [] : namingArchived(tracks),
       daws: isActionError(daws) ? [] : daws,
       machines,
     };
@@ -154,7 +161,11 @@ const trackList: EntityListConfig<"track"> = {
   },
   loadScope: async (projectId) => {
     const collections = await getCollectionSummaries(projectId);
-    return { collections: isActionError(collections) ? [] : collections };
+    return {
+      collections: isActionError(collections)
+        ? []
+        : namingArchived(collections),
+    };
   },
   defaultQuery: (values) => ({
     query: defaultLayoutQuery("track", values),

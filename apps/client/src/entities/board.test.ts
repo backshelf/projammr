@@ -94,7 +94,8 @@ describe("board fetchPage via browserApi", () => {
 
     const result = await collectionTable.board.fetchPage(
       3,
-      query({ q: "ep", label: 4, artist: "Ana" })
+      query({ q: "ep", label: 4, artist: "Ana" }),
+      {}
     );
     expect(result).toEqual({
       error: "Failed to load collections",

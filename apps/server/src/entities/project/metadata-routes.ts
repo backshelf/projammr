@@ -4,7 +4,7 @@ import type { AuthedEnv } from "../../auth.js";
 import {
   createLabel,
   deleteLabel,
-  getLabelsInProject,
+  getLabelsWithUsage,
   newLabelSchema,
   updateLabel,
   updateLabelSchema,
@@ -14,6 +14,7 @@ import {
   deletePriorityLevel,
   deletePriorityLevelQuerySchema,
   getPriorityLevels,
+  levelCountsSchema,
   newPriorityLevelSchema,
   priorityOrderSchema,
   reorderPriorityLevels,
@@ -33,7 +34,11 @@ import {
   savedViewWithOwnerSchema,
   updateSavedView,
 } from "../../db/queries/saved-views.js";
-import { getStatusesInProject } from "../../db/queries/statuses.js";
+import {
+  getStatusesInProject,
+  reorderStatuses,
+  statusOrderSchema,
+} from "../../db/queries/statuses.js";
 import {
   createRelationType,
   deleteRelationType,
@@ -66,7 +71,7 @@ const { describe, describeRaw } = describer(entityTag(project));
 const app = new Hono<AuthedEnv>();
 
 const statusesSchema = z.array(statusSchema);
-const labelsSchema = z.array(labelSchema);
+const labelsSchema = z.array(labelSchema.extend({ counts: levelCountsSchema }));
 const scaleEntriesSchema = z.array(scaleEntrySchema);
 const relationTypeEntriesSchema = z.array(relationTypeEntrySchema);
 const pinsSchema = z.array(pinSchema);
@@ -93,16 +98,35 @@ app.get(
     )
 );
 
+app.put(
+  "/:id/statuses/order",
+  describe(
+    "Put a project's statuses in order. `ids` names every one of them " +
+      "exactly once, first to last.",
+    { schema: statusesSchema, description: "Statuses reordered" },
+    400
+  ),
+  idParam(),
+  validator("json", statusOrderSchema),
+  async (c) =>
+    respond(
+      c,
+      statusesSchema,
+      await reorderStatuses(c.req.valid("param").id, c.req.valid("json").ids)
+    )
+);
+
 app.get(
   "/:id/labels",
   describe(
-    "Get the label vocabulary for a project",
+    "Get the label vocabulary for a project, each label with how many " +
+      "tracks, collections and sessions carry it",
     { schema: labelsSchema, description: "Labels fetched successfully" },
     400
   ),
   idParam(),
   async (c) =>
-    respond(c, labelsSchema, await getLabelsInProject(c.req.valid("param").id))
+    respond(c, labelsSchema, await getLabelsWithUsage(c.req.valid("param").id))
 );
 
 app.post(

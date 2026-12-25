@@ -116,7 +116,8 @@ export function CommandPaletteMount() {
       ...recents,
       tracks: recentTracks(
         recents.tracks.filter(
-          ({ id }) => !pins?.isPinned({ kind: "track", id })
+          ({ id, archivedAt }) =>
+            archivedAt !== null || !pins?.isPinned({ kind: "track", id })
         ),
         shell
       ).map(toTrackItem),

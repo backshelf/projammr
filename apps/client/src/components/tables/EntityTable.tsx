@@ -201,7 +201,10 @@ function PageEntityTable<K extends TableEntityKind>({
       urlState={urlState}
       hotkeys="page"
     >
-      <EntityTableLayout<K> />
+      <EntityTableLayout<K>
+        entityLabel={props.entityLabel}
+        serverPage={props.serverPage}
+      />
     </DataTable>
   );
 }
@@ -232,17 +235,27 @@ function EmbeddedEntityTable<K extends TableEntityKind>({
       {...props}
       localState={localState}
     >
-      <EntityTableLayout<K> />
+      <EntityTableLayout<K>
+        entityLabel={props.entityLabel}
+        serverPage={props.serverPage}
+      />
     </DataTable>
   );
 }
 
 /** The parts every entity table renders, in the order they render. */
-function EntityTableLayout<K extends TableEntityKind>() {
+function EntityTableLayout<K extends TableEntityKind>({
+  entityLabel,
+  serverPage,
+}: Pick<EntityTableRootProps<K>, "entityLabel" | "serverPage">) {
   return (
     <>
       <DataTable.Toolbar<EntityTableRow[K], EntityTableChild[K]>>
         <DataTable.SavedViews<EntityTableRow[K], EntityTableChild[K]> />
+        <DataTable.ExportCsv<EntityTableRow[K], EntityTableChild[K]>
+          name={`${entityLabel}s`}
+          load={serverPage?.load}
+        />
       </DataTable.Toolbar>
 
       <DataTable.Cards<EntityTableRow[K], EntityTableChild[K]> />

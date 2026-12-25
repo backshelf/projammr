@@ -5,7 +5,7 @@ import type { MoveTarget } from "@/components/tables/data-table-context";
 import type { EntityTableRootProps } from "@/components/tables/entity-table-props";
 import { useRowActions } from "@/components/tables/use-row-actions";
 import { useTableDelete } from "@/components/tables/use-table-delete";
-import { byPipelinePosition } from "@/components/status/components/StatusMenu";
+import { inStatusOrder } from "@/components/status/status-order";
 import type { EntityTableRow } from "@/entities/table-types";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
@@ -23,6 +23,8 @@ const MoveToProjectDialog = dynamic(
 
 const NONE_SELECTED: number[] = [];
 const NO_SELECTION = () => {};
+/** A board has no list order to move a card up or down. */
+const NO_ROWS: never[] = [];
 
 /** An action that reads the board again once it, or its undo, has run: either
  *  can take a card off the board or put one on it. */
@@ -90,8 +92,7 @@ export function useBoardCards<K extends TableEntityKind>({
     [table.actions, refresh]
   );
   const statuses = useMemo(
-    () =>
-      table.bulkStatuses && [...table.bulkStatuses].sort(byPipelinePosition),
+    () => table.bulkStatuses && inStatusOrder(table.bulkStatuses),
     [table.bulkStatuses]
   );
 
@@ -134,6 +135,7 @@ export function useBoardCards<K extends TableEntityKind>({
       : table.rowActions && { ...table.rowActions, onDelete: undefined },
     actions: canEdit ? actions : undefined,
     data: table.data,
+    topLevelRows: NO_ROWS,
   });
 
   // Built per card as its menu opens, so the board never re-renders for it.
@@ -154,6 +156,7 @@ export function useBoardCards<K extends TableEntityKind>({
         <ConfirmDeleteDialog
           {...deletion.dialog}
           title={`Delete ${deletion.pendingDelete?.label ?? entityLabel}?`}
+          {...table.deleteCopy?.(1)}
         />
         {moveToProject && moveTarget && "row" in moveTarget && (
           <MoveToProjectDialog

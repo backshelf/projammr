@@ -46,6 +46,7 @@ export type RowActionsState<TData extends RowData, TChild = never> = Pick<
   | "rowActions"
   | "actions"
   | "data"
+  | "topLevelRows"
 >;
 
 /**
@@ -86,6 +87,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
   rowActions,
   actions,
   data,
+  topLevelRows,
 }: RowActionsState<TData, TChild>) {
   const router = useRouter();
   const copyText = useCopyText();
@@ -137,17 +139,22 @@ export function useRowActions<TData extends RowData, TChild = never>({
       const currentArtists = Array.isArray(rowArtists)
         ? rowArtists.filter((a): a is string => typeof a === "string")
         : [];
-      const rowIndex = !many
-        ? data.findIndex((candidate) => rowIdOf(candidate) === rowId)
-        : -1;
+      const rowIndex =
+        !many && reorder
+          ? topLevelRows.findIndex(
+              (candidate) => rowIdOf(candidate.original) === rowId
+            )
+          : -1;
       const rawTrackNumber = (row as { trackNumber?: number | null })
         .trackNumber;
-      const currentTrackNumber =
-        typeof rawTrackNumber === "number"
-          ? rawTrackNumber
-          : rowIndex >= 0
-            ? rowIndex + 1
-            : 1;
+      // The rows listed on either side are what "up" and "down" move past.
+      const moveTo = (index: number) => {
+        const over = topLevelRows[index];
+        const overId = over && rowIdOf(over.original);
+        const move = reorder?.onMove;
+        if (rowIndex < 0 || overId === undefined || !move) return undefined;
+        return () => void move(rowId, overId);
+      };
 
       const subject = rowActions?.play?.(row);
 
@@ -209,18 +216,12 @@ export function useRowActions<TData extends RowData, TChild = never>({
         reorder:
           !many && reorder
             ? {
-                trackNumber: currentTrackNumber,
+                trackNumber: rawTrackNumber ?? Math.max(rowIndex, 0) + 1,
                 total: data.length,
-                onMoveUp:
-                  currentTrackNumber > 1
-                    ? () => void reorder.onMove(rowId, currentTrackNumber - 1)
-                    : undefined,
-                onMoveDown:
-                  currentTrackNumber < data.length
-                    ? () => void reorder.onMove(rowId, currentTrackNumber + 1)
-                    : undefined,
+                onMoveUp: moveTo(rowIndex - 1),
+                onMoveDown: moveTo(rowIndex + 1),
                 onSetTrackNumber: (trackNumber: number) =>
-                  reorder.onMove(rowId, trackNumber),
+                  reorder.onSetPlace(rowId, trackNumber),
               }
             : undefined,
         onAddToCollection: onBulkAddToCollection
@@ -306,6 +307,7 @@ export function useRowActions<TData extends RowData, TChild = never>({
       rowActions,
       actions,
       data,
+      topLevelRows,
       peek,
       moveToProject,
       setPeekId,

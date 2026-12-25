@@ -26,7 +26,7 @@ import {
   withArtwork,
 } from "../../db/queries/artwork.js";
 import { recordActivityDiffs } from "../../db/queries/activity.js";
-import { isStatusUsable } from "../../db/queries/authorization.js";
+import { defaultStatusId } from "../../db/queries/statuses.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -34,6 +34,7 @@ import {
   valuesFor,
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
+import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
@@ -583,7 +584,7 @@ export type TrackCreate = Omit<DefaultableLevel<NewTrack>, "artists"> & {
 /**
  * Creates a track, filling what the body leaves out from the project's
  * defaults: artists, the explicit flag, a status the project can use (one it
- * no longer has falls to the column default) and the project's default
+ * no longer has falls to its first status) and the project's default
  * priority level, and the default labels it still has, linked in the same
  * transaction as the row.
  */
@@ -592,11 +593,14 @@ export async function createTrack(
   existingTx?: Tx
 ): Promise<Track> {
   const { defaults } = await projectPolicy(track.projectId);
-  const defaultStatus =
-    track.statusId === undefined &&
-    (await isStatusUsable(defaults.trackStatusId, track.projectId))
-      ? { statusId: defaults.trackStatusId }
-      : {};
+  const statusId =
+    track.statusId === undefined
+      ? await defaultStatusId(
+          track.projectId,
+          defaults.trackStatusId,
+          existingTx
+        )
+      : track.statusId;
 
   const run = async (tx: Tx) => {
     const [result] = await tx
@@ -607,7 +611,7 @@ export async function createTrack(
             ...track,
             artists: track.artists ?? defaults.artists,
             explicit: track.explicit ?? defaults.explicit,
-            ...defaultStatus,
+            statusId,
           },
           tx
         )
@@ -627,6 +631,38 @@ export async function createTrack(
   };
 
   return existingTx ? run(existingTx) : db.transaction(run);
+}
+
+/** Copies a track: see `EntityModule.duplicate`. */
+export async function duplicateTrack(
+  id: number,
+  tx: Tx,
+  title?: string
+): Promise<Track> {
+  const [original] = await tx.select().from(tracks).where(eq(tracks.id, id));
+  if (!original) throw new HTTPException(404, { message: "Track not found" });
+
+  const { projectId } = original;
+  const [copy] = await tx
+    .insert(tracks)
+    .values({
+      projectId,
+      title: title ?? (await copyTitle(tx, tracks, projectId, original.title)),
+      artists: original.artists,
+      priorityId: original.priorityId,
+      statusId: original.statusId,
+      notes: original.notes,
+      image: original.image,
+      explicit: original.explicit,
+      tempo: original.tempo,
+      rootNote: original.rootNote,
+      scale: original.scale,
+    })
+    .returning();
+  if (!copy) throw new Error("Failed to copy track");
+
+  await copyLabelsAndFields(tx, "track", projectId, id, copy.id);
+  return copy;
 }
 
 /*
@@ -673,7 +709,7 @@ const trackSortColumns = {
   releaseDate: tracks.releaseDate,
   explicit: tracks.explicit,
   tracks: sessions.tracksCount,
-  status: statuses.percentage,
+  status: statuses.rank,
   lufs: primaryAudioLufs,
   lastSaveAt: trackLastSaveAt,
   saveCount: trackSaveCount,
@@ -712,7 +748,7 @@ const trackSortJoins: Partial<
 const trackGroupKeys: Record<string, GroupKey> = {
   status: {
     keyColumn: tracks.statusId,
-    orderColumn: statuses.percentage,
+    orderColumn: statuses.rank,
     labelColumn: statuses.name,
     joins: [statusJoin],
     noneLabel: "No status",

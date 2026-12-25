@@ -11,6 +11,7 @@ import {
   draftTracks,
 } from "@/components/audio-import/group-files";
 import { useMutate } from "@/hooks/use-mutate";
+import { namingArchived } from "@/lib/archived";
 import { clientGetTrackSummaries } from "@/lib/client-api";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { Check, X } from "@backshelf/icons";
@@ -34,6 +35,18 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+
+/** What an import can go in: the live rows, and the one it was opened from even
+ *  when that is archived, named so. */
+const offered = <
+  Row extends { id: number; title: string; archivedAt: string | null },
+>(
+  rows: readonly Row[],
+  openedFrom: number | undefined
+) =>
+  namingArchived(rows).filter(
+    (row) => row.archivedAt === null || row.id === openedFrom
+  );
 
 type Draft = AudioTrackDraft & {
   id: number;
@@ -91,17 +104,19 @@ export function AudioImportDialog({
   useEffect(() => {
     let current = true;
     void getCollectionSummaries(projectId).then((result) => {
-      if (current && !isActionError(result)) setCollections(result);
+      if (current && !isActionError(result))
+        setCollections(offered(result, initialCollectionId));
     });
     if (files.length === 1) {
       void clientGetTrackSummaries(projectId).then((result) => {
-        if (current && !isActionError(result)) setTracks(result);
+        if (current && !isActionError(result))
+          setTracks(offered(result, initialTrackId));
       });
     }
     return () => {
       current = false;
     };
-  }, [projectId, files]);
+  }, [projectId, files, initialCollectionId, initialTrackId]);
 
   const patch = (id: number, changes: Partial<Draft>) =>
     setDrafts((prev) =>

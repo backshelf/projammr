@@ -1,4 +1,5 @@
 import { Input } from "@workspace/ui/components/input";
+import { cn } from "@workspace/ui/lib/utils";
 import type { ComponentProps } from "react";
 import { z } from "zod";
 
@@ -45,7 +46,8 @@ export function ColourInput({
         onChange={(e) => onChange(e.target.value)}
         // eslint-disable-next-line no-restricted-syntax -- a colour input only accepts a hex value, and an empty one shows as black anyway
         value={value || "#101010"}
-        className="w-9 shrink-0 p-0.5"
+        // The browser always shows some colour; fade it while none is chosen.
+        className={cn("w-9 shrink-0 p-0.5", !value && "opacity-40")}
       />
     </div>
   );

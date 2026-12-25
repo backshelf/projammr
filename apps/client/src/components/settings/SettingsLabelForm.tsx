@@ -26,6 +26,8 @@ type SettingsLabelFormProps = {
   projectId: number;
   mode: "create" | "edit";
   label?: Label;
+  /** The colour a new label starts from. */
+  colour?: string;
   onDone: () => void;
 };
 
@@ -34,6 +36,7 @@ export default function SettingsLabelForm({
   projectId,
   mode,
   label,
+  colour = "",
   onDone,
 }: SettingsLabelFormProps) {
   const id = useId();
@@ -41,7 +44,7 @@ export default function SettingsLabelForm({
     resolver: zodResolver(labelSchema),
     defaultValues: {
       name: label?.name ?? "",
-      colourHex: label?.colourHex ?? "",
+      colourHex: label?.colourHex ?? colour,
     },
   });
 

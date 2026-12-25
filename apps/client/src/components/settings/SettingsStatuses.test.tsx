@@ -14,8 +14,11 @@ import type { Status } from "@workspace/api/api";
 type Written = Promise<{ ok: true }>;
 const deleteStatus = mock<(id: number) => Written>(async () => ({ ok: true }));
 const createStatus = mock<
-  (data: { name: string; projectId: number }) => Written
+  (data: { name: string; projectId: number; colourHex?: string }) => Written
 >(async () => ({ ok: true }));
+const reorderStatuses = mock<(projectId: number, ids: number[]) => Written>(
+  async () => ({ ok: true })
+);
 const updateStatus = mock<(id: number, data: { name?: string }) => Written>(
   async () => ({ ok: true })
 );
@@ -24,6 +27,7 @@ mock.module("@/actions/statuses", () => ({
   createStatus,
   updateStatus,
   deleteStatus,
+  reorderStatuses,
 }));
 
 let mayEdit = true;
@@ -42,23 +46,24 @@ const status = (
   id: number,
   name: string,
   percentage: number,
-  projectId: number | null = 7
+  rank: number
 ): Status => ({
   id,
   name,
   description: "",
   percentage,
+  rank,
   // eslint-disable-next-line no-restricted-syntax -- a status's colour is a hex value in the payload
   colourHex: "#94A3B8",
-  projectId,
+  projectId: 7,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
 const statuses = [
-  status(3, "Mixing", 70),
-  status(1, "To Do", 0, null),
-  status(2, "Sketch", 10),
+  status(3, "Mixing", 70, 1),
+  status(1, "To Do", 0, 0),
+  status(2, "Sketch", 10, 2),
 ];
 
 const renderPane = async () => {
@@ -72,26 +77,44 @@ afterEach(() => {
   deleteStatus.mockClear();
   createStatus.mockClear();
   updateStatus.mockClear();
+  reorderStatuses.mockClear();
   mayEdit = true;
 });
 
 describe("SettingsStatuses", () => {
-  it("lists statuses by completion, lowest first", async () => {
+  it("lists statuses in the project's own order, whatever their completion", async () => {
     await renderPane();
 
     const names = within(screen.getByRole("list"))
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(names[0]).toContain("TO DO");
-    expect(names[1]).toContain("SKETCH");
-    expect(names[2]).toContain("MIXING");
+    expect(names[1]).toContain("MIXING");
+    expect(names[2]).toContain("SKETCH");
   });
 
-  it("has no delete button on a shared status", async () => {
+  it("moves a status, sending the whole order", async () => {
     await renderPane();
 
-    expect(screen.getByRole("button", { name: "Edit To Do" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete To Do" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Move Sketch up" }));
+    });
+
+    expect(reorderStatuses).toHaveBeenCalledWith(7, [1, 2, 3]);
+    expect(
+      screen.getByRole("button", { name: "Move To Do up" })
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("keeps the only status a project has", async () => {
+    await act(async () => {
+      render(
+        <SettingsStatuses projectId={7} statuses={statuses.slice(0, 1)} />
+      );
+    });
+
+    expect(screen.getByRole("button", { name: "Edit Mixing" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete Mixing" })).toBeNull();
   });
 
   it("shows a viewer the statuses and nothing to change them with", async () => {
@@ -111,6 +134,7 @@ describe("SettingsStatuses", () => {
 
     const confirm = await screen.findByRole("alertdialog");
     expect(within(confirm).getByText("Delete “Mixing”?")).toBeTruthy();
+    expect(within(confirm).getByText(/moves to “To Do”/)).toBeTruthy();
     expect(deleteStatus).not.toHaveBeenCalled();
 
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
@@ -202,6 +226,26 @@ describe("SettingsStatuses", () => {
       name: "Bounced",
       projectId: 7,
     });
+    // The colour the form shows is the one it saves.
+    expect(createStatus.mock.calls[0]?.[0].colourHex).toMatch(/^#\w{6}$/);
     expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("creates a status whose colour was cleared, leaving the colour to the server", async () => {
+    await renderPane();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add status" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Bounced" },
+    });
+    fireEvent.change(screen.getByLabelText("Hex colour"), {
+      target: { value: "" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+
+    expect(createStatus).toHaveBeenCalledTimes(1);
+    expect(createStatus.mock.calls[0]?.[0]).not.toHaveProperty("colourHex");
   });
 });

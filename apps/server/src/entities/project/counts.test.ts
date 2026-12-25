@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import pg from "pg";
 import { describe, expect, it, spyOn } from "bun:test";
 import { db } from "../../db/index.js";
+import { withDefaultLevel } from "../../db/queries/priority-levels.js";
+import { collections } from "../../db/schema/collections.js";
 import { tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 import { getSessionsPage, sessionQuerySchema } from "../session/queries.js";
@@ -64,6 +66,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
         expect(body).toEqual({
           activeTracks: expect.any(Number),
           archivedTracks: expect.any(Number),
+          archivedCollections: expect.any(Number),
           activeSessions: expect.any(Number),
         });
       }
@@ -84,6 +87,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
     expect(emptyCounts).toEqual({
       activeTracks: 0,
       archivedTracks: 0,
+      archivedCollections: 0,
       activeSessions: 0,
     });
 
@@ -134,6 +138,18 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
     await createTrackIn(other.id, other.owner, "Other Active");
     await createSessionIn(other.id, other.owner, { name: "Other Session" });
 
+    const [shelved] = await db
+      .insert(collections)
+      .values(
+        await withDefaultLevel({
+          projectId: target.id,
+          title: "Shelved EP",
+          archivedAt: new Date(),
+        })
+      )
+      .returning({ id: collections.id });
+    expect(shelved).toBeDefined();
+
     const [
       helperCounts,
       routeRes,
@@ -163,12 +179,14 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
     const expected = {
       activeTracks: activeTracksPage.rowCount,
       archivedTracks: archivedTracksPage.rowCount,
+      archivedCollections: 1,
       activeSessions: activeSessionsPage.rowCount,
     };
 
     expect(expected).toEqual({
       activeTracks: 2,
       archivedTracks: 1,
+      archivedCollections: 1,
       activeSessions: 2,
     });
     expect(helperCounts).toEqual(expected);
@@ -197,6 +215,7 @@ describe("GET /projects/:id/counts and getProjectCounts", () => {
       expect(counts).toEqual({
         activeTracks: 1,
         archivedTracks: 0,
+        archivedCollections: 0,
         activeSessions: 1,
       });
 

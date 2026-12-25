@@ -7,7 +7,7 @@ import { and, count, eq, getColumns, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { db } from "../index.js";
+import { db, type Tx } from "../index.js";
 import { publicUserColumns, publicUserSchema, users } from "../schema/auth.js";
 import { rawMemberRoleEnum } from "../schema/enums.js";
 import { members, memberSchema } from "../schema/projects.js";
@@ -377,19 +377,29 @@ export function assertInProject(
 }
 
 /**
- * A status is usable by a project when it is the project's own or a seeded
- * global one, which every project shares.
+ * A status is usable by a project when it is the project's own. A seeded
+ * global one serves only a project with none of its own. A caller inside a
+ * transaction passes it: waiting there for a second connection can starve the
+ * pool.
  */
 export async function isStatusUsable(
   statusId: number,
-  projectId: number
+  projectId: number,
+  exec: typeof db | Tx = db
 ): Promise<boolean> {
-  const [row] = await db
+  const [row] = await exec
     .select({ projectId: statuses.projectId })
     .from(statuses)
     .where(eq(statuses.id, statusId));
+  if (!row) return false;
+  if (row.projectId !== null) return row.projectId === projectId;
 
-  return row != null && (row.projectId == null || row.projectId === projectId);
+  const [own] = await exec
+    .select({ id: statuses.id })
+    .from(statuses)
+    .where(eq(statuses.projectId, projectId))
+    .limit(1);
+  return !own;
 }
 
 /** {@link isStatusUsable} as a gate: a status the project cannot use is a 404. */

@@ -102,6 +102,65 @@ async function chooseMenuItem(index: number, name: string) {
   });
 }
 
+describe("useRowActions Move up and Move down", () => {
+  const reorderWith = (
+    onMove: Mock<(a: number, b: number) => Promise<boolean>>
+  ) =>
+    ({
+      columnId: "trackNumber",
+      onMove,
+      onSetPlace: mock(async () => true),
+    }) as const;
+  const menuNames = async (index: number) => {
+    await act(async () => {
+      fireEvent.keyDown(barButton("More actions for row", index), {
+        key: "ArrowDown",
+      });
+    });
+    return screen.getAllByRole("menuitem").map((item) => item.textContent);
+  };
+  const titles = () =>
+    screen
+      .getAllByRole("row")
+      .map((row) => /One|Two|Three/.exec(row.textContent)?.[0])
+      .filter(Boolean);
+
+  it("moves an unnumbered row past the one listed beside it, and shows it at once", async () => {
+    const onMove = mock(async () => true);
+    renderActions({ reorder: reorderWith(onMove), persistStateInUrl: false });
+
+    await chooseMenuItem(1, "Move down");
+
+    expect(onMove).toHaveBeenCalledWith(11, 12);
+    expect(titles()).toEqual(["One", "Three", "Two"]);
+  });
+
+  it("puts the rows back when the move is not saved", async () => {
+    renderActions({
+      reorder: reorderWith(mock(async () => false)),
+      persistStateInUrl: false,
+    });
+
+    await chooseMenuItem(1, "Move up");
+
+    expect(titles()).toEqual(["One", "Two", "Three"]);
+  });
+
+  it("offers neither while the table is sorted by something else", async () => {
+    renderActions({
+      reorder: reorderWith(mock(async () => true)),
+      persistStateInUrl: false,
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Title" }));
+    });
+    const names = await menuNames(1);
+    expect(names).not.toContain("Move up");
+    expect(names).not.toContain("Move down");
+  });
+});
+
 describe("useRowActions targets & single-row actions", () => {
   it("routes status changes to onCellSave for unselected or lone-selected rows without clearing selection", async () => {
     const { onBulkPatch, onCellSave } = renderActions();

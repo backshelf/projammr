@@ -77,7 +77,7 @@ export default async function EntityList<K extends TableEntityKind>({
   projectId: number;
   query?: TableSearchParams;
   /** Which of the kind's rows the page lists: its live rows by default, or its
-   *  archived ones (tracks only). */
+   *  archived ones (tracks and collections only). */
   scope?: ListScope;
   /** The route's raw search params, for the bare-URL redirect below —
    *  `query` alone has already lost `cols`/`order`/`w`. */
@@ -280,7 +280,7 @@ export async function linkedLayoutQuery<K extends TableEntityKind>(
  * columns/sort/grouping settings; `view=` is always added.
  * `undefined` when the kind has no route to redirect to for this scope
  * (never true for the live scope; the archived scope only ever reaches this
- * for track, the only archivable kind). On the live scope, the tracks
+ * for an archivable kind). On the live scope, the tracks
  * table's default archived visibility rides along too — the archived scope
  * itself is fixed by the route, not by a setting, so it never does.
  */
@@ -332,7 +332,7 @@ export async function defaultViewTarget<K extends TableEntityKind>(
   const params = new URLSearchParams(defaultViewQuery(query, resolvedView));
   if (
     scope === "live" &&
-    config.archived != null &&
+    kind === "track" &&
     values["tables.archived"] !== "hide"
   ) {
     params.set(TABLE_PARAM.archived, values["tables.archived"]);

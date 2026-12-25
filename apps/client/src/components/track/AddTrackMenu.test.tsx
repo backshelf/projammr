@@ -45,28 +45,37 @@ const mixing: Status = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   name: "Mixing",
   percentage: 40,
+  rank: 0,
   description: null,
   // eslint-disable-next-line no-restricted-syntax -- a status's own colourHex, not a class name
   colourHex: "#336699",
   projectId: null,
 };
 
-async function openNewTrackDialog() {
+async function openMenu(trigger?: "icon" | "add-line") {
   await act(async () => {
     render(
       <AddTrackMenu
+        trigger={trigger}
         projectId={1}
+        projectName="Night Bus"
         collectionId={4}
         statusesPromise={Promise.resolve([mixing])}
         customFields={[customField(2, "Energy", "number")]}
       />
     );
   });
-  const trigger = screen.getByRole("button", { name: "New track" });
-  await act(async () => {
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
-    fireEvent.click(trigger);
+  const button = screen.getByRole("button", {
+    name: trigger === "add-line" ? "Add Track" : "Add track",
   });
+  await act(async () => {
+    fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+    fireEvent.click(button);
+  });
+}
+
+async function openNewTrackDialog() {
+  await openMenu();
   await act(async () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "New track" }));
   });
@@ -76,14 +85,8 @@ describe("AddTrackMenu", () => {
   it("lists the project's track fields in the new-track dialog and sends their values", async () => {
     await openNewTrackDialog();
 
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Title (required)"), {
       target: { value: "Neon Rain" },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByText("— none —"));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("option", { name: /Mixing/ }));
     });
     fireEvent.change(screen.getByLabelText("Energy"), {
       target: { value: "7" },
@@ -95,6 +98,14 @@ describe("AddTrackMenu", () => {
     expect(createTrack).toHaveBeenCalledWith(
       expect.objectContaining({ collectionId: 4, fields: { cf_2: 7 } })
     );
+  });
+
+  it("offers a track the project already has from the add line too", async () => {
+    await openMenu("add-line");
+
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent)
+    ).toEqual(["New track", "Existing track"]);
   });
 
   it("closes the modal on Cancel instead of calling router.back()", async () => {

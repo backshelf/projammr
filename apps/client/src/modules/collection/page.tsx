@@ -29,6 +29,12 @@ import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
+import {
+  LifecycleRailActions,
+  UnarchiveAction,
+} from "@/components/editing/ArchiveActions";
+import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
@@ -70,6 +76,7 @@ import {
 import { createBreadcrumbs } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { releasePhrase } from "@/lib/release";
+import { isReleaseCode, releaseCodeWarning } from "@/lib/release-codes";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -184,6 +191,14 @@ export default async function CollectionPage({
 
   const canEdit = roleSatisfies(project.role, "editor");
 
+  const archived = collection.archivedAt !== null;
+  const collectionRef = {
+    kind: "collection" as const,
+    projectId,
+    id: collectionId,
+    title: collection.title,
+  };
+
   const createdAtDate = new Date(collection.createdAt);
   const updatedAtDate = new Date(collection.updatedAt);
 
@@ -237,7 +252,7 @@ export default async function CollectionPage({
             <Breadcrumbs crumbs={createBreadcrumbs(project, { collection })} />
           }
           barcode={
-            collection.upc
+            isReleaseCode("upc", collection.upc)
               ? { value: collection.upc, kind: "UPC" }
               : {
                   value: `COL-${String(collection.id).padStart(4, "0")}`,
@@ -276,6 +291,8 @@ export default async function CollectionPage({
                 owner={{ kind: "collection", id: collectionId }}
                 projectId={projectId}
               />
+              {archived && <ArchivedFlag />}
+              {archived && canEdit && <UnarchiveAction {...collectionRef} />}
               <PinButton
                 kind="collection"
                 id={collectionId}
@@ -327,7 +344,18 @@ export default async function CollectionPage({
                         ? false
                         : totalStatus.trackCount === 0
                     }
-                    add={canEdit ? "Track" : undefined}
+                    addControl={
+                      canEdit ? (
+                        <AddTrackMenu
+                          trigger="add-line"
+                          projectId={projectId}
+                          projectName={project.name}
+                          collectionId={collectionId}
+                          statusesPromise={statusesPromise}
+                          customFields={trackCustomFields}
+                        />
+                      ) : undefined
+                    }
                   >
                     <section>
                       <SectionHead
@@ -340,6 +368,7 @@ export default async function CollectionPage({
                             />
                             <AddTrackMenu
                               projectId={projectId}
+                              projectName={project.name}
                               collectionId={collectionId}
                               statusesPromise={statusesPromise}
                               customFields={trackCustomFields}
@@ -455,7 +484,8 @@ export default async function CollectionPage({
                   entityType="collection"
                   entityId={collectionId}
                   fieldName="upc"
-                  placeholder="e.g. 123456789012"
+                  placeholder="e.g. 036000291452"
+                  hint={releaseCodeWarning("upc", collection.upc)}
                 />
               </RailBlock>
               <CustomFieldsBlock
@@ -487,6 +517,15 @@ export default async function CollectionPage({
                   <MetadataItem>{format.dateTime(updatedAtDate)}</MetadataItem>
                 </div>
               </RailBlock>
+              {canEdit && (
+                <RailBlock>
+                  <LifecycleRailActions
+                    {...collectionRef}
+                    archived={archived}
+                    loss={DELETION_LOSS.collection(1)}
+                  />
+                </RailBlock>
+              )}
             </>
           }
         >

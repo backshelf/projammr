@@ -66,7 +66,7 @@ describe("SessionForm", () => {
   it("creates without a main field in the payload", async () => {
     await renderSessionForm();
 
-    fireEvent.change(screen.getByLabelText("Title"), {
+    fireEvent.change(screen.getByLabelText("Title (required)"), {
       target: { value: "ydkyb FINAL FINAL" },
     });
     await submit();

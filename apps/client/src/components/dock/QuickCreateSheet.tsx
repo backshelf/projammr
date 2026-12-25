@@ -51,7 +51,15 @@ export function QuickCreateSheet({
         route?.kind === "collection" ? route.collectionId : undefined
       }
     >
-      <CreateSheet projectId={projectId} canEdit />
+      <CreateSheet
+        projectId={projectId}
+        canEdit
+        // A new track made from inside a collection starts with it chosen; the
+        // form offers to change it or leave it out.
+        collectionId={
+          route && "collectionId" in route ? route.collectionId : undefined
+        }
+      />
     </AudioImportProvider>
   );
 }
@@ -59,9 +67,11 @@ export function QuickCreateSheet({
 function CreateSheet({
   projectId,
   canEdit,
+  collectionId,
 }: {
   projectId: number | null;
   canEdit: boolean;
+  collectionId?: number;
 }) {
   const audioImport = useAudioImport();
   return (
@@ -89,7 +99,10 @@ function CreateSheet({
           )}
           <SheetClose asChild nativeButton={false}>
             <AppLink
-              href={hrefFromParsedRoute({ kind: "track-new" }, projectId)}
+              href={hrefFromParsedRoute(
+                { kind: "track-new", collectionId },
+                projectId
+              )}
               className={SHEET_ROW}
             >
               <Music className={"size-5 shrink-0 text-ink-soft"} />

@@ -158,7 +158,7 @@ export function RowCardList({
   loadMore: () => Promise<void>;
   retryLoad: () => Promise<void>;
   reorder?: {
-    onMove: (rowId: number, trackNumber: number) => Promise<boolean>;
+    onMove?: (rowId: number, overId: number) => Promise<boolean>;
   };
   scrollToIndex: RefObject<((index: number) => void) | null>;
 }) {
@@ -172,7 +172,7 @@ export function RowCardList({
 
   const sourceRows = useMemo(() => sections[0]?.rows ?? [], [sections]);
   const canReorder = Boolean(
-    reorder && !grouped && !selection && sourceRows.length > 0
+    reorder?.onMove && !grouped && !selection && sourceRows.length > 0
   );
   const isReordering = canReorder && reorderMode;
 
@@ -271,7 +271,7 @@ export function RowCardList({
         </div>
       ) : null}
 
-      {isReordering && reorder ? (
+      {isReordering && reorder?.onMove ? (
         <SortableRowCardList
           rows={sourceRows}
           entityLabel={entityLabel}

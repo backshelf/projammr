@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
 import { deleteSharelinksForProject } from "../../db/queries/polymorphic-cleanup.js";
 import { seedPriorityLevels } from "../../db/queries/priority-levels.js";
+import { seedStatuses } from "../../db/queries/statuses.js";
 import { seedRelationTypes } from "../../db/queries/track-relation-types.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
@@ -45,6 +46,7 @@ import {
 import { saves } from "../../db/schema/saves.js";
 import { sessions, sessionSchema } from "../../db/schema/sessions.js";
 import { tracks } from "../../db/schema/tracks.js";
+import { collectionArchivedScope } from "../collection/queries.js";
 import { sessionArchivedOf, sessionArchivedScope } from "../session/queries.js";
 import {
   getQuietTracks,
@@ -106,17 +108,25 @@ const unassignedSetSchema = sessionSchema
 export const projectCountsSchema = z.object({
   activeTracks: z.number().int().nonnegative(),
   archivedTracks: z.number().int().nonnegative(),
+  archivedCollections: z.number().int().nonnegative(),
   activeSessions: z.number().int().nonnegative(),
 });
 
 /**
- * Summary totals for a project: active tracks, archived tracks, and active
- * sessions. Uses the same archived-scope predicates as the paginated listings
- * in two lightweight `COUNT(*)` queries.
+ * Summary totals for a project: active tracks, archived tracks and
+ * collections, and active sessions. Uses the same archived-scope predicates as
+ * the paginated listings in two lightweight `COUNT(*)` queries; the archived
+ * collections are a subquery of the first.
  */
 export async function getProjectCounts(
   projectId: number
 ): Promise<z.infer<typeof projectCountsSchema>> {
+  const archivedCollections = db
+    .select({ n: count() })
+    .from(collections)
+    .where(
+      and(eq(collections.projectId, projectId), collectionArchivedScope("only"))
+    );
   const [[trackCounts], [sessionCounts]] = await Promise.all([
     db
       .select({
@@ -128,6 +138,9 @@ export async function getProjectCounts(
           sql<number>`count(*) filter (where ${trackArchivedScope("only")})`.mapWith(
             Number
           ),
+        archivedCollections: sql<number>`(${archivedCollections})`.mapWith(
+          Number
+        ),
       })
       .from(tracks)
       .where(eq(tracks.projectId, projectId)),
@@ -145,6 +158,7 @@ export async function getProjectCounts(
   return {
     activeTracks: trackCounts?.activeTracks ?? 0,
     archivedTracks: trackCounts?.archivedTracks ?? 0,
+    archivedCollections: trackCounts?.archivedCollections ?? 0,
     activeSessions: sessionCounts?.activeSessions ?? 0,
   };
 }
@@ -252,7 +266,7 @@ export async function getProjectToday(
 
 /**
  * Creates a project with its first membership, its starting priority scale
- * and its starting relation types. A project with no owner is unreachable —
+ * its starting statuses and its starting relation types. A project with no owner is unreachable —
  * nobody can see it, nobody can delete it, and it resolves to no member for
  * authorization — and one with no scale has no level to give its first track,
  * so the inserts share a transaction.
@@ -276,6 +290,7 @@ export async function createProject(
         .insert(members)
         .values({ userId: ownerId, projectId: result.id, role: "owner" });
       await seedPriorityLevels(tx, result.id);
+      await seedStatuses(tx, result.id);
       await seedRelationTypes(tx, result.id);
 
       return result;
@@ -396,6 +411,31 @@ export async function updateProject(
   if (!result) throw new HTTPException(404, { message: "Project not found" });
 
   return result;
+}
+
+/**
+ * Archives (or unarchives) a project. `changed` is false when it was already
+ * in that state, and then nothing is written.
+ */
+export async function setProjectArchived(
+  projectId: number,
+  archived: boolean
+): Promise<{ project: Project; changed: boolean }> {
+  const [written] = await db
+    .update(projects)
+    .set({ archivedAt: archived ? new Date() : null })
+    .where(
+      and(
+        eq(projects.id, projectId),
+        archived ? isNull(projects.archivedAt) : isNotNull(projects.archivedAt)
+      )
+    )
+    .returning();
+  if (written) return { project: written, changed: true };
+
+  const project = await getProjectRow(projectId);
+  if (!project) throw new HTTPException(404, { message: "Project not found" });
+  return { project, changed: false };
 }
 
 /** The bare project row — for diffing before an update. */

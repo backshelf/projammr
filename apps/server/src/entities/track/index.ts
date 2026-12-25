@@ -28,6 +28,7 @@ import {
   bulkUpdateTracks,
   createTrack,
   deleteTrack,
+  duplicateTrack,
   getTrack,
   getTrackRow,
   getTracksPage,
@@ -123,7 +124,8 @@ export const track = defineEntity({
   priorityLevel: true,
   relationFilter: true,
   move: moveTrackToProject,
-  archive: { set: setTracksArchived },
+  archive: { set: setTracksArchived, withSessions: true },
+  duplicate: duplicateTrack,
   attachments,
   assetSources: [attachments, audios],
   commentSearchImagePath: trackImagePathSql(

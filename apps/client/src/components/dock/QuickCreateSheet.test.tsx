@@ -47,12 +47,28 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+let params: { projectId?: string; route?: string[] } = {};
+mock.module("next/navigation", () => ({ useParams: () => params }));
+
 const { QuickCreateSheet } = await import("./QuickCreateSheet");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  params = {};
+});
 
 describe("QuickCreateSheet", () => {
+  it("starts a new track in the collection it was opened from", () => {
+    params = { projectId: "4", route: ["collection", "9"] };
+    render(<QuickCreateSheet projectId={4} canEdit />);
+
+    expect(
+      screen.getByRole("link", { name: "New Track" }).getAttribute("href")
+    ).toBe("/project/4/collection/9/track/new");
+  });
+
   it("uploads audio from the sheet, offering it to the track whose page is open", () => {
+    params = { projectId: "4", route: ["track", "12"] };
     render(<QuickCreateSheet projectId={4} canEdit />);
 
     fireEvent.click(screen.getByRole("button", { name: "Upload Audio" }));

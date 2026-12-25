@@ -191,7 +191,7 @@ export const searchResultSchema = z.object({
   /** True when any session reports this sample missing from disk. */
   missing: z.boolean().optional(),
   image: artworkSchema.nullable(),
-  /** True for an archived track and for a session, commit, or comment of one. */
+  /** True for an archived track or collection, and for a session, commit, or comment of one. */
   archived: z.boolean(),
   score: z.number(),
 });
@@ -773,6 +773,7 @@ async function searchCollections(
           releaseDate: collections.releaseDate,
           notesText: collections.notesText,
           updatedAt: collections.updatedAt,
+          archivedAt: collections.archivedAt,
           projectId: collections.projectId,
           statusName: statuses.name,
           statusColour: statuses.colourHex,
@@ -809,7 +810,11 @@ async function searchCollections(
             )`
           )
         )
-        .orderBy(desc(collectionMatchScore(q)), desc(collections.updatedAt))
+        .orderBy(
+          sql`${collections.archivedAt} is not null`,
+          desc(collectionMatchScore(q)),
+          desc(collections.updatedAt)
+        )
         .limit(limit * SQL_LIMIT_HEADROOM),
     existingTx
   );
@@ -875,7 +880,7 @@ async function searchCollections(
             : null,
         trackCount: row.trackCount,
         image: row.image,
-        archived: false,
+        archived: row.archivedAt != null,
         score,
       };
     })
@@ -1486,6 +1491,7 @@ type CommentSearchRow = {
   projectImage: SearchResult["image"];
   simContent: number;
   trackArchivedAt: Date | null;
+  collectionArchivedAt: Date | null;
   sessionArchived: boolean;
 } & Record<string, unknown>;
 
@@ -1515,6 +1521,7 @@ export async function searchComments(
     projectImage: artworkJsonFromPath(projectImagePathSql(projects.image)),
     simContent: columnSimilaritySql(comments.content, q),
     trackArchivedAt: tracks.archivedAt,
+    collectionArchivedAt: collections.archivedAt,
     sessionArchived,
   };
   for (const m of parents) {
@@ -1628,7 +1635,9 @@ export async function searchComments(
           archived =
             row.targetType === "track"
               ? row.trackArchivedAt != null
-              : row.targetType === "session" && row.sessionArchived;
+              : row.targetType === "collection"
+                ? row.collectionArchivedAt != null
+                : row.targetType === "session" && row.sessionArchived;
         }
 
         const score =
@@ -1788,6 +1797,10 @@ export async function searchProject(
   return selected.sort(liveThenGroupThenScore).slice(0, limit);
 }
 
+/** Whether a row, or the joined project it is in, is archived. */
+const archivedWithProject = (archivedAt: PgColumn) =>
+  sql<boolean>`(${archivedAt} is not null or ${projects.archivedAt} is not null)`;
+
 /** The most titles {@link searchTitlesElsewhere} answers, of each kind. */
 const ELSEWHERE_LIMIT = 5;
 
@@ -1795,7 +1808,8 @@ const ELSEWHERE_LIMIT = 5;
  * Collections and tracks whose title holds `q`, in every project the user
  * belongs to but `exceptProjectId`: what a search of one project should say it
  * did not look at. `subtitle` is the project's name. Titles only, and never by
- * trigram, so a hit is always one the caller can see the reason for.
+ * trigram, so a hit is always one the caller can see the reason for. What is
+ * archived, or in an archived project, comes last and says so.
  */
 export async function searchTitlesElsewhere(
   userId: string,
@@ -1818,6 +1832,7 @@ export async function searchTitlesElsewhere(
         projectId: collections.projectId,
         projectName: projects.name,
         updatedAt: collections.updatedAt,
+        archived: archivedWithProject(collections.archivedAt),
         image: artworkJsonFromPath(
           collectionImagePathSql(collections.image, collections.projectId)
         ),
@@ -1832,6 +1847,7 @@ export async function searchTitlesElsewhere(
         )
       )
       .orderBy(
+        archivedWithProject(collections.archivedAt),
         desc(columnSimilaritySql(collections.title, q)),
         desc(collections.updatedAt)
       )
@@ -1843,7 +1859,7 @@ export async function searchTitlesElsewhere(
         projectId: tracks.projectId,
         projectName: projects.name,
         updatedAt: tracks.updatedAt,
-        archivedAt: tracks.archivedAt,
+        archived: archivedWithProject(tracks.archivedAt),
         image: artworkJsonFromPath(
           trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
         ),
@@ -1855,7 +1871,7 @@ export async function searchTitlesElsewhere(
         and(within(tracks.projectId), columnsFilterQuery([tracks.title], q))
       )
       .orderBy(
-        sql`${tracks.archivedAt} is not null`,
+        archivedWithProject(tracks.archivedAt),
         desc(columnSimilaritySql(tracks.title, q)),
         desc(tracks.updatedAt)
       )
@@ -1864,8 +1880,7 @@ export async function searchTitlesElsewhere(
 
   const hit = (
     type: "collection" | "track",
-    row: (typeof collectionRows)[number],
-    archived: boolean
+    row: (typeof collectionRows)[number]
   ): SearchResult => ({
     type,
     id: row.id,
@@ -1874,12 +1889,12 @@ export async function searchTitlesElsewhere(
     projectId: row.projectId,
     matchedField: "title",
     image: row.image,
-    archived,
+    archived: row.archived,
     score: textMatchBoost(row.title, q) + recencyBonus(row.updatedAt),
   });
 
   return [
-    ...collectionRows.map((row) => hit("collection", row, false)),
-    ...trackRows.map((row) => hit("track", row, row.archivedAt != null)),
+    ...collectionRows.map((row) => hit("collection", row)),
+    ...trackRows.map((row) => hit("track", row)),
   ].sort(liveThenScore);
 }

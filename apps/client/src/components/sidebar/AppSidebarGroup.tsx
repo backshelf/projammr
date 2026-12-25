@@ -15,6 +15,7 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
+import { withoutArchived } from "@/lib/archived";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { samplesPageHref } from "@/lib/samples-graph";
 import {
@@ -106,8 +107,8 @@ export function AppSidebarGroup() {
   } = state;
   const pinned = pinnedItems(
     pins?.pins ?? [],
-    isActionError(allTracks) ? [] : allTracks,
-    isActionError(collections) ? [] : collections
+    isActionError(allTracks) ? [] : withoutArchived(allTracks),
+    isActionError(collections) ? [] : withoutArchived(collections)
   );
 
   return (
@@ -152,7 +153,7 @@ export function AppSidebarGroup() {
               />
             ) : (
               <SidebarCollections
-                collections={collections}
+                collections={withoutArchived(collections)}
                 projectId={projectId}
                 projectImage={projectImage}
               />

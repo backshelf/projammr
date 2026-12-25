@@ -34,7 +34,11 @@ export function recentTracks<T extends { archivedAt: string | null }>(
 export type PinnedItem<Track = TrackSummary, Collection = CollectionSummary> =
   { kind: "track"; row: Track } | { kind: "collection"; row: Collection };
 
-/** The pins that point at something in these lists, in the order they were pinned. */
+/**
+ * The pins that point at something in these lists, in the order they were
+ * pinned. Callers leave archived rows out of the lists: a pin on one stays,
+ * unlisted, until the row is unarchived.
+ */
 export function pinnedItems<
   Track extends { id: number },
   Collection extends { id: number },

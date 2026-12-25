@@ -10,21 +10,17 @@ test("create a project, a collection and a track", async ({ page }) => {
 
   // The sidebar's "+" beside Collections.
   await page.getByRole("link", { name: "New collection" }).click();
-  await page.getByLabel("Title").fill("Debut EP");
+  await page.getByLabel("Title (required)").fill("Debut EP");
   await page.getByRole("button", { name: "Create collection" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: /^Debut EP/ })
   ).toBeVisible();
 
   // A new track made from the collection is linked to it.
-  await page.getByRole("button", { name: "Add Track" }).click();
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "New track" })
-    .click();
+  await page.getByRole("button", { name: "Add Track", exact: true }).click();
   await page.getByRole("menuitem", { name: "New track" }).click();
   const dialog = page.getByRole("dialog", { name: "Create a new track" });
-  await dialog.getByLabel("Title").fill("Opening Night");
+  await dialog.getByLabel("Title (required)").fill("Opening Night");
   await dialog.getByRole("button", { name: "Create track" }).click();
   await expect(dialog).toBeHidden();
 

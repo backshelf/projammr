@@ -75,4 +75,18 @@ describe("EntityContextMenu", () => {
     await openMenu([MIXING]);
     expect(screen.getByRole("menuitem", { name: "Set status" })).toBeTruthy();
   });
+
+  it("lists the statuses in the project's own order", async () => {
+    await openMenu([
+      { ...MIXING, rank: 1 },
+      { ...MIXING, id: 4, name: "Shelved", percentage: 100, rank: 0 },
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set status" }));
+    await screen.findByText(/^mixing$/i);
+    expect(
+      screen
+        .getAllByText(/^(mixing|shelved)$/i)
+        .map((status) => status.textContent?.toLowerCase())
+    ).toEqual(["shelved", "mixing"]);
+  });
 });

@@ -26,6 +26,7 @@ import { type ReactNode, useState } from "react";
 import {
   filterControl,
   filterSummary,
+  listedOptions,
   memberValues,
   toggleMember,
 } from "../filter-controls";
@@ -118,7 +119,7 @@ function ChoiceOptions({
       <RadioRow checked={value == null} onSelect={() => onChange(null)}>
         Any
       </RadioRow>
-      {config.options.map((option) => (
+      {listedOptions(config, members).map((option) => (
         <CheckRow
           key={option.value}
           role={config.multiple ? "checkbox" : "radio"}

@@ -32,6 +32,7 @@ import {
 import type {
   ChoiceFilterConfig,
   FilterColumnConfig,
+  FilterOption,
   RangeFilterConfig,
   TextFilterConfig,
 } from "./generic-table-types";
@@ -82,6 +83,15 @@ export function toggleMember(
     : [...members, option];
   return next.length > 0 ? next.join(",") : null;
 }
+
+/** The options a choice filter lists while it holds `members`. */
+export const listedOptions = (
+  config: ChoiceFilterConfig,
+  members: readonly string[]
+): FilterOption[] =>
+  config.options.filter(
+    (option) => !option.retired || members.includes(option.value)
+  );
 
 /** A range as it reads: both ends, or the one that bounds it. */
 function rangeSummary(_config: RangeFilterConfig, value: string) {
@@ -390,7 +400,7 @@ function ChoiceFilterMenu({
           All
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        {config.options.map((option) => (
+        {listedOptions(config, members).map((option) => (
           <DropdownMenuCheckboxItem
             key={option.value}
             checked={members.includes(option.value)}

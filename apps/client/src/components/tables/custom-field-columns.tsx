@@ -22,6 +22,16 @@ type Helper<T extends RowData> = ReturnType<typeof createAppColumnHelper<T>>;
 /** The column menu's heading for a project's custom fields. */
 export const CUSTOM_FIELDS_GROUP = "Fields";
 
+/** A value as a plain file holds it: a select's option by its label. */
+function describeCell(
+  value: FieldValue,
+  config: FieldConfig & { type: FieldKindName }
+): string {
+  if (value === null || value === "") return "";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return fieldKind(config.type).format(value, config);
+}
+
 /** A value as its field kind shows it, or a dash when the row holds none. */
 function FieldValueDisplay({
   value,
@@ -58,7 +68,11 @@ export function customFieldColumns<T extends { fields?: CustomFieldValues }>(
     return helper.accessor((row) => customFieldValue(row.fields, key), {
       id: key,
       header: field.name,
-      meta: { group: CUSTOM_FIELDS_GROUP },
+      meta: {
+        group: CUSTOM_FIELDS_GROUP,
+        exportText: (row: T) =>
+          describeCell(customFieldValue(row.fields, key), config),
+      },
       cell: (info) => (
         <FieldValueDisplay value={info.getValue()} config={config} />
       ),

@@ -2,7 +2,7 @@
 
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { usePins } from "@/components/pins/PinsProvider";
-import { byPipelinePosition } from "@/components/status/components/StatusMenu";
+import { inStatusOrder } from "@/components/status/status-order";
 import { RowContextMenuItems } from "@/components/tables/RowActions";
 import { patchEntityFields } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
@@ -49,7 +49,7 @@ function EntityMenuItems({ entity }: { entity: MenuEntity }) {
       config={{
         playback: { kind, id, title, collectionId },
         onOpenPage: () => router.push(href),
-        statuses: statuses && [...statuses].sort(byPipelinePosition),
+        statuses: statuses && inStatusOrder(statuses),
         onSetStatus: statuses && ((statusId) => void setStatus(statusId)),
         pin: pins
           ? {

@@ -23,6 +23,7 @@ import {
 } from "@/components/tables/columns";
 import { customFieldColumns } from "@/components/tables/custom-field-columns";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { useRowDragHandle } from "@/components/tables/row-reorder-context";
 import { TableRowPlay } from "@/components/tables/TableRowPlay";
 import { Tag, TrackTags } from "@/components/tables/TrackTags";
 import { duplicateFlagLabel } from "@/components/track-audio/version-rows";
@@ -58,6 +59,13 @@ export function trackHref(
  */
 export function trackCoverImage(row: ListTrack): string | null | undefined {
   return row.image || row.collections?.[0]?.image;
+}
+
+/** One relation from this track's side: "Remix of Low Tide". */
+function relationText(rel: ListTrack["relations"][number]): string {
+  return rel.direction === "from"
+    ? relationLabel(rel.relationType.name, rel.otherTrack.title)
+    : inverseRelationLabel(rel.relationType.name, rel.otherTrack.title);
 }
 
 type MusicRow = Pick<
@@ -135,7 +143,7 @@ export function trackColumns(
       size: 64,
       minSize: 56,
       cell: (info) => (
-        <span className="block text-right tabular-nums">{info.getValue()}</span>
+        <TrackNumber trackId={info.row.original.id} value={info.getValue()} />
       ),
     }),
     titleColumn(columnHelper, {
@@ -164,9 +172,10 @@ export function trackColumns(
         cell: (info) => <Highlight>{info.getValue().join(", ")}</Highlight>,
       }
     ),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListTrack) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;
@@ -178,6 +187,10 @@ export function trackColumns(
       header: "Collections",
       size: 200,
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.collections.map((collection) => collection.title).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -222,6 +235,10 @@ export function trackColumns(
       id: "relations",
       header: "Relations",
       enableSorting: false,
+      meta: {
+        exportText: (row: ListTrack) =>
+          row.relations.map(relationText).join(", "),
+      },
       cell: (info) => (
         <TrackTags
           trackId={info.row.original.id}
@@ -236,12 +253,7 @@ export function trackColumns(
               )}
               onRemove={() => onRemoveRelation(info.row.original.id, rel.id)}
             >
-              {rel.direction === "from"
-                ? relationLabel(rel.relationType.name, rel.otherTrack.title)
-                : inverseRelationLabel(
-                    rel.relationType.name,
-                    rel.otherTrack.title
-                  )}
+              {relationText(rel)}
             </Tag>
           )}
         />
@@ -288,6 +300,17 @@ export function trackColumns(
     ...customFieldColumns(columnHelper, customFields),
     ...timestampColumns(columnHelper),
   ]);
+}
+
+/** A track's place in the collection, led by its drag handle where it has one. */
+function TrackNumber({ trackId, value }: { trackId: number; value?: number }) {
+  const dragHandle = useRowDragHandle(trackId);
+  return (
+    <span className="flex items-center justify-between gap-1 tabular-nums">
+      {dragHandle}
+      <span className="ml-auto">{value}</span>
+    </span>
+  );
 }
 
 /** The advisory mark beside an explicit track's title. */

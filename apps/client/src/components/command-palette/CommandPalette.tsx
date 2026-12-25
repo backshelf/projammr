@@ -217,8 +217,12 @@ export function CommandPalette({
       listedRecents
         ? pinnedItems(
             pins?.pins ?? [],
-            listedRecents.indexTracks ?? listedRecents.tracks,
-            listedRecents.collections ?? []
+            (listedRecents.indexTracks ?? listedRecents.tracks).filter(
+              (track) => !track.archived
+            ),
+            (listedRecents.collections ?? []).filter(
+              (collection) => !collection.archived
+            )
           )
         : [],
     [pins, listedRecents]
@@ -227,6 +231,7 @@ export function CommandPalette({
     () =>
       projectId !== undefined
         ? (listedRecents?.collections ?? [])
+            .filter((collection) => !collection.archived)
             .filter(({ id }) => !pins?.isPinned({ kind: "collection", id }))
             .slice(0, 4)
         : [],

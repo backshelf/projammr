@@ -492,9 +492,10 @@ async function dropSplitMemberships(tx: Tx, set: MoveSet) {
 }
 
 /**
- * Re-points the rows at the target project's status of the same name, or falls
- * back to the default global status (`1`) when the target has none. Global
- * statuses belong to no project and are left where they are.
+ * Re-points the rows at the target project's status of the same name, or at
+ * the first of its statuses when it has none by that name. A target with no
+ * statuses of its own takes the seeded global ones: a global status stays, a
+ * project one falls to the default (`1`).
  */
 async function remapStatuses(
   tx: Tx,
@@ -502,21 +503,26 @@ async function remapStatuses(
   idColumn: PgColumn,
   statusColumn: PgColumn,
   ids: number[],
-  sourceProjectId: number,
   targetProjectId: number
 ) {
   if (ids.length === 0) return;
 
   await tx.execute(sql`
     update ${table}
-    set ${sql.raw(statusColumn.name)} = coalesce(target_status.id, 1)
+    set ${sql.raw(statusColumn.name)} = coalesce(
+      (
+        select target_status.id from ${statuses} as target_status
+        where target_status.project_id = ${targetProjectId}
+        order by (target_status.name = source_status.name) desc,
+          target_status.rank, target_status.id
+        limit 1
+      ),
+      case when source_status.project_id is null then source_status.id else 1 end
+    )
     from ${statuses} as source_status
-    left join ${statuses} as target_status
-      on target_status.project_id = ${targetProjectId}
-      and target_status.name = source_status.name
     where ${idColumn} = any(${idArray(ids)})
       and ${statusColumn} = source_status.id
-      and source_status.project_id = ${sourceProjectId}`);
+      and source_status.project_id is distinct from ${targetProjectId}`);
 }
 
 /**
@@ -1345,7 +1351,6 @@ async function applyMove(
     tracks.id,
     tracks.statusId,
     [...set.tracks],
-    sourceProjectId,
     targetProjectId
   );
   await remapStatuses(
@@ -1354,7 +1359,6 @@ async function applyMove(
     collections.id,
     collections.statusId,
     [...set.collections],
-    sourceProjectId,
     targetProjectId
   );
   const priorityFallbacks = await remapPriorities(tx, targetProjectId, set);

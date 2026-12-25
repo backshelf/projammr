@@ -319,6 +319,37 @@ describe("AppSidebarGroup", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it("leaves pins on archived things out, and lists them again once unarchived", async () => {
+    setViewportWidth(1280);
+    const pinnedWhile = async (archivedAt: string | null) => {
+      browserApiGet.mockImplementation(
+        defaultDesktopHandler({
+          "/api/projects/{id}/collections/summary": () =>
+            okResponse([{ ...SAMPLE_COLLECTION, archivedAt }]),
+          "/api/projects/{id}/tracks/summary": () =>
+            okResponse([
+              { ...SAMPLE_TRACK, archivedAt },
+              { ...SAMPLE_TRACK, id: 22, title: "Reef" },
+            ]),
+          "/api/projects/{id}/pins": () =>
+            okResponse([
+              { kind: "track", id: 22 },
+              { kind: "track", id: 21 },
+              { kind: "collection", id: 11 },
+            ]),
+        })
+      );
+      render(sidebarGroup(7, "first", PinsProvider));
+      await waitFor(() => expect(listed("Pinned")).not.toEqual([]));
+      const titles = listed("Pinned");
+      cleanup();
+      return titles;
+    };
+
+    expect(await pinnedWhile("2026-09-01T00:00:00.000Z")).toEqual(["Reef"]);
+    expect(await pinnedWhile(null)).toEqual(["Reef", "Low Tide", "Summer EP"]);
+  });
+
   it("shows a new pin at once and takes it back when the server refuses it", async () => {
     setViewportWidth(1280);
     browserApiGet.mockImplementation(defaultDesktopHandler());

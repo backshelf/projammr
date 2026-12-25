@@ -23,18 +23,30 @@ const DynamicGridTable = dynamic(
   { ssr: true }
 );
 
+// Dragging rows pulls in `@dnd-kit/*`, which only a reorderable table uses.
+const DynamicRowReorder = dynamic(
+  () =>
+    import("./RowReorder").then(
+      (m) => m.RowReorder as ComponentType<{ children: ReactNode }>
+    ),
+  { ssr: true }
+);
+
 /**
- * Resolves the lazy `GridTable` chunk ahead of synchronous unit tests so
- * `render()` and `renderToStaticMarkup()` exercise the real dynamic wrapper
+ * Resolves the lazy grid chunks ahead of synchronous unit tests so
+ * `render()` and `renderToStaticMarkup()` exercise the real dynamic wrappers
  * without suspending.
  */
 export function preloadGridTable(): Promise<unknown> {
-  const preload = (
-    DynamicGridTable as unknown as {
-      render?: { preload?: () => Promise<unknown> };
-    }
-  ).render?.preload;
-  return preload ? preload() : Promise.resolve();
+  return Promise.all(
+    [DynamicGridTable, DynamicRowReorder].map((lazy) =>
+      (
+        lazy as unknown as {
+          render?: { preload?: () => Promise<unknown> };
+        }
+      ).render?.preload?.()
+    )
+  );
 }
 
 /**
@@ -44,23 +56,31 @@ export function preloadGridTable(): Promise<unknown> {
  * with no rows apart from a search or filter that leaves none.
  */
 export function Grid<TData extends RowData, TChild = never>(): ReactNode {
-  const { hasCardTier, showCards, hasRows, emptyText, noMatchText, urlState } =
-    useDataTable<TData, TChild>();
+  const {
+    hasCardTier,
+    showCards,
+    hasRows,
+    emptyText,
+    noMatchText,
+    reorder,
+    urlState,
+  } = useDataTable<TData, TChild>();
   const { globalFilter, columnFilters } = urlState.state;
   const searching = globalFilter !== "";
   const filtering = Object.keys(columnFilters).length > 0;
   const mountGrid = !hasCardTier || !showCards;
+  const grid = reorder ? (
+    <DynamicRowReorder>
+      <DynamicGridTable />
+    </DynamicRowReorder>
+  ) : (
+    <DynamicGridTable />
+  );
 
   return (
     <>
       {mountGrid &&
-        (hasCardTier ? (
-          <div className="hidden md:block">
-            <DynamicGridTable />
-          </div>
-        ) : (
-          <DynamicGridTable />
-        ))}
+        (hasCardTier ? <div className="hidden md:block">{grid}</div> : grid)}
 
       <Draft<TData, TChild> />
 

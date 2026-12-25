@@ -73,7 +73,11 @@ export function SidebarRecentTracks({
   const format = useFormat();
   const pins = usePins();
   const recent = recentTracks(
-    tracks.filter(({ id }) => !pins?.isPinned({ kind: "track", id })),
+    tracks.filter(
+      ({ id, archivedAt }) =>
+        // An archived track is not under Pinned, so it keeps its place here.
+        archivedAt !== null || !pins?.isPinned({ kind: "track", id })
+    ),
     policy
   );
   if (tracks.length === 0) return null;

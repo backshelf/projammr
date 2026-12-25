@@ -46,12 +46,16 @@ const linkTracks = mock(async (_api: unknown, collectionId: number) => {
 mock.module("@/entities/collection/api", () => ({ linkTracks }));
 mock.module("@/actions/projects", () => ({
   getCollectionSummaries: mock(async () => [
-    { id: 3, title: "Album" },
-    { id: 4, title: "EP" },
+    { id: 3, title: "Album", archivedAt: null },
+    { id: 4, title: "EP", archivedAt: null },
+    { id: 5, title: "Shelved", archivedAt: "2026-09-01T00:00:00.000Z" },
   ]),
 }));
 mock.module("@/lib/client-api", () => ({
-  clientGetTrackSummaries: mock(async () => [{ id: 9, title: "Coast Road" }]),
+  clientGetTrackSummaries: mock(async () => [
+    { id: 9, title: "Coast Road", archivedAt: null },
+    { id: 10, title: "Put Away", archivedAt: "2026-09-01T00:00:00.000Z" },
+  ]),
 }));
 
 const { PageDropGuard } = await import("@/components/uploads/page-drop");
@@ -135,6 +139,22 @@ describe("AudioImportProvider", () => {
       "link 1 to it",
     ]);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("leaves archived tracks and collections out, save the one it was opened from", async () => {
+    view({ collectionId: 5 });
+    await pick([wav("One")]);
+    const options = async (label: string) =>
+      Array.from(
+        (await screen.findByLabelText<HTMLSelectElement>(label)).options
+      ).map((option) => option.textContent);
+    expect(await options("Add to")).toEqual(["A new track", "Coast Road"]);
+    expect(await options("Collection")).toEqual([
+      "No collection",
+      "Album",
+      "EP",
+      "Shelved (archived)",
+    ]);
   });
 
   it("offers to put numbered files of one song in one track", async () => {

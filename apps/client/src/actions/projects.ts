@@ -4,6 +4,7 @@ import type { CustomFieldParams } from "@/fields/custom-field";
 import { serverApi } from "@/lib/server-api";
 import { projectHeatmap } from "@/lib/shared-reads";
 import { customFieldFilters } from "@/lib/table-params";
+import { written } from "@/lib/write-action";
 import {
   isActionError,
   toActionOutcome,
@@ -12,6 +13,7 @@ import {
 import {
   ActionError,
   CollectionsPage,
+  CollectionsPageQuery,
   CollectionSummary,
   HeatmapDay,
   NewProject,
@@ -74,9 +76,31 @@ export const deleteProject = async (
   return outcome;
 };
 
+/** Archives (or unarchives) a project; an owner alone may. */
+export const setProjectArchived = async (
+  projectId: number,
+  archived: boolean
+): Promise<Project | ActionError> => {
+  const params = { path: { id: String(projectId) } };
+  const res = archived
+    ? await serverApi.POST("/api/projects/{id}/archive", { params })
+    : await serverApi.POST("/api/projects/{id}/unarchive", { params });
+
+  return written(
+    toActionResult(
+      res,
+      archived ? "Failed to archive project" : "Failed to unarchive project"
+    )
+  );
+};
+
 export const getCollectionsPageForProject = async (
   projectId: number,
-  query: TableQuery & CustomFieldParams & { status?: number }
+  query: TableQuery &
+    CustomFieldParams & {
+      status?: number;
+      archived?: CollectionsPageQuery["archived"];
+    }
 ): Promise<CollectionsPage | ActionError> => {
   const res = await serverApi.GET("/api/projects/{id}/collections/paginated", {
     params: {
@@ -89,6 +113,7 @@ export const getCollectionsPageForProject = async (
         groupBy: query.groupBy,
         status: query.status,
         priority: query.priority,
+        archived: query.archived,
         ...customFieldFilters(query),
       },
     },

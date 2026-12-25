@@ -1,5 +1,6 @@
 import { roleSatisfies } from "@/lib/roles";
 import { releasePhrase } from "@/lib/release";
+import { isReleaseCode, releaseCodeWarning } from "@/lib/release-codes";
 import { cn } from "@workspace/ui/lib/utils";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import { getProjectArtists } from "@/actions/projects";
@@ -22,6 +23,10 @@ import { TrackCommentSection } from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { LyricsProvider } from "@/components/editing/LyricsProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
+import {
+  LifecycleRailActions,
+  UnarchiveAction,
+} from "@/components/editing/ArchiveActions";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
@@ -38,7 +43,6 @@ import { StatusChip } from "@workspace/ui/components/status-chip";
 import RightSideBlur, {
   RailCollapseButton,
 } from "@/components/layout/RightSideBlur";
-import { AppLink } from "@/components/navigation/AppLink";
 import {
   RailBlock,
   RailIdentity,
@@ -54,18 +58,14 @@ import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { SharingRail } from "@/components/sharing/SharingRail";
 import { StatusDropdown } from "@/components/status/StatusDropdown";
 import { DetectedMeta } from "@/components/track-audio/DetectedMeta";
-
 import { TrackAudioSection } from "@/components/track-audio/TrackAudioSection";
 import { PinButton } from "@/components/pins/PinButton";
 import { TrackVersionsProvider } from "@/components/track-audio/VersionUploads";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { TrackArtists } from "@/components/track/TrackArtists";
+import { TrackCollections } from "@/components/track/TrackCollections";
 import { TrackExplicitToggle } from "@/components/track/TrackExplicitToggle";
 import { TrackLabelsSection } from "@/components/track/TrackLabelsSection";
-import {
-  TrackRailActions,
-  UnarchiveAction,
-} from "@/components/track/TrackLifecycle";
 import { TrackLyrics } from "@/components/track/TrackLyrics";
 import { TrackLyricsEditor } from "@/components/track/TrackLyricsEditor";
 import { TrackPrioritySection } from "@/components/track/TrackPrioritySection";
@@ -78,6 +78,7 @@ import {
 } from "@/components/track/TrackStudioRailBlock";
 import { runningOrder } from "@/components/track/running-order";
 import { TrackWorkHeatmap } from "@/components/work-heatmap/TrackWorkHeatmap";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
@@ -140,7 +141,12 @@ export default async function TrackPage({
 
   const canEdit = roleSatisfies(project.role, "editor");
   const archived = track.archivedAt !== null;
-  const trackRef = { projectId, trackId, title: track.title };
+  const trackRef = {
+    kind: "track" as const,
+    projectId,
+    id: trackId,
+    title: track.title,
+  };
   // The versions have the masthead to themselves; listing their files again
   // here would offer to delete a version under another name.
   const versionFiles = new Set(track.audios.map((audio) => audio.assetId));
@@ -221,7 +227,7 @@ export default async function TrackPage({
               />
             }
             barcode={
-              track.isrc
+              isReleaseCode("isrc", track.isrc)
                 ? { value: track.isrc, kind: "ISRC" }
                 : {
                     value: `TRK-${String(track.id).padStart(4, "0")}`,
@@ -473,6 +479,7 @@ export default async function TrackPage({
                     entityId={trackId}
                     fieldName="isrc"
                     placeholder="e.g. US-ABC-12-34567"
+                    hint={releaseCodeWarning("isrc", track.isrc)}
                   />
                   <InlinePropertyEditor
                     label="ISWC"
@@ -481,7 +488,8 @@ export default async function TrackPage({
                     entityType="track"
                     entityId={trackId}
                     fieldName="iswc"
-                    placeholder="e.g. T-12345678900"
+                    placeholder="e.g. T-034.524.680-1"
+                    hint={releaseCodeWarning("iswc", track.iswc)}
                   />
                 </RailBlock>
                 <CustomFieldsBlock
@@ -503,7 +511,14 @@ export default async function TrackPage({
                 </RailBlock>
                 {canEdit && (
                   <RailBlock>
-                    <TrackRailActions {...trackRef} archived={archived} />
+                    <LifecycleRailActions
+                      {...trackRef}
+                      archived={archived}
+                      loss={DELETION_LOSS.track(1, {
+                        versions: track.audios.length,
+                        attachments: track.attachments.length,
+                      })}
+                    />
                   </RailBlock>
                 )}
               </>
@@ -541,21 +556,16 @@ export default async function TrackPage({
               >
                 COLLECTIONS
               </RailLabel>
-              {track.collections?.map((col) => (
-                <MetadataItem key={col.id}>
-                  <AppLink
-                    href={hrefFromParsedRoute(
-                      {
-                        kind: "collection",
-                        collectionId: col.id,
-                      },
-                      projectId
-                    )}
-                  >
-                    {col.title}
-                  </AppLink>
-                </MetadataItem>
-              ))}
+              <TrackCollections
+                projectId={projectId}
+                trackId={trackId}
+                title={track.title}
+                collections={(track.collections ?? []).map(({ id, title }) => ({
+                  id,
+                  title,
+                }))}
+                viaCollectionId={collectionId}
+              />
             </RailBlock>
             {canEdit && (
               <RailBlock>

@@ -193,7 +193,9 @@ describe("GET /me/search", () => {
       return (await res.json()) as {
         type: string;
         id: number;
+        title: string;
         subtitle: string;
+        archived: boolean;
       }[];
     };
 
@@ -203,6 +205,38 @@ describe("GET /me/search", () => {
       { type: "collection", id: collection },
     ]);
     expect(hits[0]?.subtitle).toBe("Search There");
+    // What was put away comes after what was not, and says so.
+    expect(
+      (
+        await request("owner", "/collections/bulk/archive", {
+          method: "POST",
+          body: JSON.stringify({
+            projectId: there,
+            selection: { ids: [collection] },
+          }),
+        })
+      ).status
+    ).toBeLessThan(300);
+    await post("/tracks", {
+      title: "Wide Canopy Blue",
+      artists: [],
+      projectId: there,
+    });
+    const flags = async () =>
+      (await search("owner", `q=canopy&except=${here}`)).map((hit) => [
+        hit.title,
+        hit.archived,
+      ]);
+    expect(await flags()).toEqual([
+      ["Canopy (Sketch)", false],
+      ["Wide Canopy Blue", false],
+      ["Under Canopy", true],
+    ]);
+    expect(
+      (await request("owner", `/projects/${there}/archive`, { method: "POST" }))
+        .status
+    ).toBeLessThan(300);
+    expect((await flags()).every(([, archived]) => archived)).toBe(true);
     expect(await search("outsider", "q=canopy")).toEqual([]);
     expect(await search("owner", "q=")).toEqual([]);
 

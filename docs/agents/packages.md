@@ -1478,6 +1478,9 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
   Also `TempoOptions` and `pluralizeCount(count, noun)`, the one owner every package imports it from
   (`@workspace/session-diff/format`). It lives here because this package cannot import `@workspace/ui` and the
   diff's own copy ("3 tracks") needs it; `@workspace/ui` and the apps import it from here too.
+- `src/csv.ts` — `csvFile(headings, rows)`: a CSV file's text for the client's table export and the server's project
+  export. It quotes, writes flags as Yes and No, starts with a byte order mark for Excel, and puts an apostrophe before
+  text a spreadsheet would run as a formula (plain numbers excepted). Here because both apps already import this package.
 - `src/ruler.ts` — `RulerConfig`, `RulerMark`, `tempoRuler(format)`: the tempo readout's ruler, the shape
   `RulerScale` draws.
 - `src/deep-diff.ts` — structured deep-diff types matching `dit-core`'s camelCase JSON (`DeepDiff`, `DeepTrackDiff`,

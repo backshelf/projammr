@@ -73,6 +73,34 @@ function renderMenu(
   return { onChange };
 }
 
+describe("a retired option", () => {
+  const collections: ChoiceFilterConfig = {
+    id: "collections",
+    label: "Collection",
+    param: "collection",
+    options: [
+      { value: "1", label: "Night EP" },
+      { value: "2", label: "Old LP (archived)", retired: true },
+    ],
+  };
+
+  it("is offered only while the filter holds it", async () => {
+    renderMenu(collections);
+    await open(/Collection/);
+    expect(screen.queryByText("Night EP")).not.toBeNull();
+    expect(screen.queryByText("Old LP (archived)")).toBeNull();
+    cleanup();
+
+    renderMenu(collections, "2");
+    await open(/Collection: Old LP \(archived\)/);
+    expect(
+      screen
+        .getAllByRole("menuitemcheckbox")
+        .map((option) => option.getAttribute("aria-checked"))
+    ).toEqual(["false", "true"]);
+  });
+});
+
 async function open(name: RegExp) {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name }));

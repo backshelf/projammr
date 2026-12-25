@@ -526,7 +526,7 @@ describe("project scoping", () => {
       expect(thread).toEqual([]);
     });
 
-    it("refuses a status from another project but accepts a global one", async () => {
+    it("refuses a status from another project, and a global one the project has its own copy of", async () => {
       requireFixture();
 
       const created = await request("owner", "/tracks", {
@@ -555,13 +555,11 @@ describe("project scoping", () => {
       );
       expect(collectionPatch.status).toBe(404);
 
-      // A seeded global belongs to no project and stays usable by all of them.
       const global = await request("owner", `/tracks/${trackId}`, {
         method: "PATCH",
         body: JSON.stringify({ statusId: globalStatusId }),
       });
-      expect(global.status).toBe(200);
-      expect((await global.json()).statusId).toBe(globalStatusId);
+      expect(global.status).toBe(404);
     });
 
     it("refuses a foreign trackId on a session write", async () => {

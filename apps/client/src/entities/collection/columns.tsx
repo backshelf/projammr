@@ -1,5 +1,6 @@
 "use client";
 
+import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
   countColumn,
@@ -54,10 +55,12 @@ export function collectionColumns(
       title: (row) => row.title,
       href: (row) => collectionHref(row, projectId),
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
+      trailing: (row) => row.archivedAt !== null && <ArchivedFlag />,
     }),
-    columnHelper.accessor((row) => row.status?.percentage ?? null, {
+    columnHelper.accessor((row) => row.status?.rank ?? null, {
       id: "status",
       header: "Status",
+      meta: { exportText: (row: ListCollection) => row.status?.name ?? "" },
       cell: (info) => {
         const status = info.row.original.status;
         if (!status) return <span className="text-ink-soft">—</span>;

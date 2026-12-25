@@ -262,6 +262,10 @@ export type Status =
   operations["getApiStatusesById"]["responses"][200]["content"]["application/json"];
 
 export type Label =
+  operations["postApiProjectsByIdLabels"]["responses"][201]["content"]["application/json"];
+
+/** A label as its project lists it: with how many rows of each kind carry it. */
+export type LabelUsage =
   operations["getApiProjectsByIdLabels"]["responses"][200]["content"]["application/json"][number];
 
 /** A priority level as a row carries it: its name, its colour and its place on the project's scale. */

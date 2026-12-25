@@ -261,9 +261,9 @@ which the report-only CSP would report on every load), and rules sending `/sw.js
 ## The custom sub-router
 
 `src/lib/route-parser.ts` `parseRoute(segments): ParsedRoute`, kinds:
-`project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | session |
+`project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | collection-archived | session |
 session-new | session-all | session-history | plugins | samples | repos | repo | not-found`. URL shapes under `/project/:projectId`:
-`/collection/:id|new|all`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
+`/collection/:id|new|all|archived`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
 `/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`. A project's
 settings are the settings hub's (`/settings/project/:id`): the `[...route]` page redirects `settings[/<pane>]` there
 before it parses anything (`page.test.ts` beside it), so no route kind covers them. Reverse: `routeSegments(route)` (round-tripped in
@@ -290,24 +290,25 @@ to `RouteDeclaration`, the way `routeModule<K>` widens to `RouteModule`). Each e
 declarations in its own `routes.ts`, exporting `readonly RouteDeclaration[]`; a new URL shape is added by
 declaring it there, not by editing a shared matcher:
 
-| File                            | kind              | parts                                                                    | entity / shows    |
-| ------------------------------- | ----------------- | ------------------------------------------------------------------------ | ----------------- |
-| `entities/project/routes.ts`    | `project`         | none (the empty segment list)                                            | project / row     |
-|                                 | `plugins`         | `plugins`                                                                | —                 |
-|                                 | `samples`         | `samples`                                                                | —                 |
-|                                 | `repos`           | `repos`                                                                  | —                 |
-|                                 | `repo`            | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
-| `entities/collection/routes.ts` | `collection`      | `collection/:collectionId`                                               | collection / row  |
-|                                 | `collection-new`  | `collection/new`                                                         | collection / row  |
-|                                 | `collection-all`  | `collection/all`                                                         | collection / list |
-| `entities/track/routes.ts`      | `track`           | `[collection/:collectionId/]track/:trackId`                              | track / row       |
-|                                 | `track-new`       | `[collection/:collectionId/]track/new`                                   | track / row       |
-|                                 | `track-all`       | `track/all`                                                              | track / list      |
-|                                 | `track-archived`  | `track/archived`                                                         | track / list      |
-| `entities/session/routes.ts`    | `session`         | `[collection/:collectionId/][track/:trackId/]session/:sessionId`         | session / row     |
-|                                 | `session-new`     | `[collection/:collectionId/][track/:trackId/]session/new`                | session / row     |
-|                                 | `session-all`     | `session/all`                                                            | session / list    |
-|                                 | `session-history` | `[collection/:collectionId/][track/:trackId/]session/:sessionId/history` | session / row     |
+| File                            | kind                  | parts                                                                    | entity / shows    |
+| ------------------------------- | --------------------- | ------------------------------------------------------------------------ | ----------------- |
+| `entities/project/routes.ts`    | `project`             | none (the empty segment list)                                            | project / row     |
+|                                 | `plugins`             | `plugins`                                                                | —                 |
+|                                 | `samples`             | `samples`                                                                | —                 |
+|                                 | `repos`               | `repos`                                                                  | —                 |
+|                                 | `repo`                | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
+| `entities/collection/routes.ts` | `collection`          | `collection/:collectionId`                                               | collection / row  |
+|                                 | `collection-new`      | `collection/new`                                                         | collection / row  |
+|                                 | `collection-all`      | `collection/all`                                                         | collection / list |
+|                                 | `collection-archived` | `collection/archived`                                                    | collection / list |
+| `entities/track/routes.ts`      | `track`               | `[collection/:collectionId/]track/:trackId`                              | track / row       |
+|                                 | `track-new`           | `[collection/:collectionId/]track/new`                                   | track / row       |
+|                                 | `track-all`           | `track/all`                                                              | track / list      |
+|                                 | `track-archived`      | `track/archived`                                                         | track / list      |
+| `entities/session/routes.ts`    | `session`             | `[collection/:collectionId/][track/:trackId/]session/:sessionId`         | session / row     |
+|                                 | `session-new`         | `[collection/:collectionId/][track/:trackId/]session/new`                | session / row     |
+|                                 | `session-all`         | `session/all`                                                            | session / list    |
+|                                 | `session-history`     | `[collection/:collectionId/][track/:trackId/]session/:sessionId/history` | session / row     |
 
 `entity`/`shows` word a route's not-found and error copy for the entity it names; a page that names no
 entity (plugins, samples, repo, settings) omits both. A repo is not an `EntityKind` and never becomes one. `entities/routes.ts` concatenates the four arrays into `ROUTES` and
@@ -421,14 +422,16 @@ clear it. `onBulkPatch`/`onBulkSetLabels` answer a `BulkWriteResult` whose `undo
 back (`undoBulkChange`, one refresh for them all; rows changed since keep the newer value and are counted), shown through `toastActionResult`. A list page's config (`ENTITY_LISTS`, `modules/entity-list/lists.ts`) is keyed by
 kind alone, one page per kind.
 
-The archive commands are `archiveTracks` and `unarchiveTracks` (`entities/track/archive.ts`), each
+The archive commands are `archiveTracks` and `unarchiveTracks` (`entities/track/archive.ts`) and
+`archiveCollections` and `unarchiveCollections` (`entities/collection/archive.ts`), all built by `archiveCommands`
+(`entities/archive.ts`) from a noun and a request. Each is
 `({ projectId, selection, title?, router }) => Promise<TableActionResult>`; every surface (table action, track
 page, palette) calls them and hands the result to `toastActionResult`. `router` is a `MutationRouter`
 (`lib/mutation.ts`, what `applyMutation` needs): the request runs as a `defineMutation` invalidating `"route"`,
-and the result's `undo` reuses it. The request is `requestTracksArchived` (`entities/track/api.ts`), which
-answers only the tracks that changed (`{ ids, sessionCount }`); `undo` calls the opposite command with exactly
+and the result's `undo` reuses it. The request (`requestTracksArchived` in `entities/track/api.ts`,
+`requestCollectionsArchived` in `entities/collection/api.ts`) answers only the rows that changed (`{ ids, sessionCount }`); `undo` calls the opposite command with exactly
 those ids, and a result where nothing changed ("No tracks to archive" / "No tracks to unarchive") has no `undo`.
-`title` names the track only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
+`title` names the row only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
 the one "Archived" `StatusChip` flag, in `ExplicitMark`'s colour.
 
 The track table declares Archive (offered on a live row) and Unarchive (on an archived one) as `actions` through
@@ -438,6 +441,20 @@ resolved by `archivedScopeOf` (`entities/track/api.ts`) for both `pageQueryOf` a
 scope's value, else `"include"` when the table is scoped to a collection (archived tracks keep their place there,
 flagged; the collection page's first-page fetch sends the same), else absent, which the route reads as live only.
 
+The collection table declares the same pair through `collectionTableActions`, and `EntityTableScope["collection"].archived`
+is its scope. Archiving a collection leaves its tracks live. `lib/archived.ts`'s `withoutArchived` takes archived
+rows out of a summary list (the sidebar, the pickers, the project page's counts, the projects a landing or a share can
+pick) and `namingArchived` flags them in one that keeps them. A tracks table offers only live collections to add to,
+and its Collection filter lists an archived one (`FilterOption.retired`) only while the filter holds it. A project is archived by its owner from the Danger zone
+(`project/ArchiveProjectButton.tsx`, the `setProjectArchived` action): `cachedShellData()` leaves it out of the
+switcher unless it is the current one, `HomeProjectListClient` folds it under "N archived projects", and its own page
+carries `ArchivedProjectNote`.
+
+Both tables also declare Duplicate (`duplicateRows`, `entities/duplicate.ts`), which copies the selection (the server
+caps it at 50), adds a collection table's copies to the end of that collection, and whose Undo deletes the copies. The
+rail foot's "Duplicate track"/"Duplicate collection" (`editing/DuplicateEntityAction.tsx`, in `LifecycleRailActions`)
+asks for a title and, for a track, a relation type to link the copy to the original with, then opens the copy.
+
 Every list opens most recently worked on first: `lastActivityAt`, the newest of a row's own edit, its saves and its
 audio versions, worked out by the server and shown as "Last activity" (`lastActivityColumn`). A collection's tracks
 open in track order instead. `DataTable`'s `defaultSort` names that order (`assembleEntityTableProps` fills
@@ -446,7 +463,7 @@ open in track order instead. `DataTable`'s `defaultSort` names that order (`asse
 URL or a saved view. `updatedAt` moves only on an edit of the row's details, so its column reads "Details edited"
 and is hidden by default, with Relations, Last save and Saves on tracks. A session's name carries a second line, the
 folder its set sits in or its repo (`sessionFolder`), through `titleColumn`'s `detail`. A numbered collection shows
-"#"; one that numbers none of its tracks hides it.
+"#"; one that numbers none of its tracks hides it from a viewer, who has no drag handle there.
 
 "Last save" (`lastSaveAt`) and "Saves" (`saveCount`) are server sort keys, so the column id is the key sent, as are
 a collection's "Tracks" (`trackCount`) and "Finished" (`finishedTrackCount`). They come from two factories in
@@ -609,7 +626,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   `EntityBoard` (given the whole `query` as its `filters`) in place of the table; a kind without one ignores
   the param and renders its table.
   `scope` is `"live"` by default or `"archived"`. A kind is archivable when its config sets `archived:
-{ route, count }` (only `trackList` does): `route` is its archived list page, and `count(projectId)` a
+{ route, count }` (`trackList` and `collectionList` do): `route` is its archived list page, and `count(projectId)` a
   one-row page with `archived: "only"` that resolves to its `rowCount` (0 on an action error). The archived
   scope passes `"only"` as `loadPage`'s third argument (kinds without the axis ignore it) and as the table's
   `scope.archived`, so later pages keep it; it renders the list view only, with no switcher or "New" button,
@@ -797,9 +814,9 @@ kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argu
   (`patchEntityField`) is optimistic in the table and invalidates nothing, except a `statusId` edit on a kind
   whose entity module sets `hasStatus`, which feeds a server-rendered rollup an optimistic row can't reach. A
   page control (`patchEntityFields`) has no optimistic row on its page, so it always invalidates `"route"`.
-  `collectionTracksChanged()` calls no API at all — it lets a server-action caller, whose write already
-  refreshed the route through `written()`, also notify the collection's client-held track list, which a server
-  action cannot reach on its own.
+  A collection's membership lives beside them in `entities/collection/membership.ts`:
+  `removeTracksFromCollection` answers a `TableActionResult` whose Undo writes the previous order back, and
+  `moveTrackInCollection` reads the whole order before it sends it, since a table may hold only some of the rows.
 - **Refreshes that remain a caller's job**: a `router.refresh()` outside `written()` and `applyMutation`'s
   `"route"` key survives only where neither covers it — a session change made through `authClient` (nothing
   of ours re-renders it), a job-stream event, a raw browser write outside the action/mutation layers (e.g. a
@@ -1124,7 +1141,8 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   A pane is a page of its own in its section (`/settings/<section>/<id>`, the id after the project's), listed in the
   nav with the groups; Devices, whose URL has no segment, stacks its panes on its one page. `Content` is a server
   component taking `{ project, searchParams }`. The Project section's panes are Statuses, Labels, Priorities (25),
-  Fields (27), Images, Assets, Members (orders 10 to 50, any member) and Danger
+  Fields (27), Images, Assets, Members (orders 10 to 50, any member), Export (55, any member: `ApiDownloadLink` to
+  `GET /api/projects/:id/export`, the catalogue as a zip) and Danger
   zone (60, the owner); the Project section's groups (`packages.md`, Groups, Project groups) order from 70, after
   every pane, so the section still opens on Statuses. Fields is two `ColourList`s, Tracks and
   Collections, of `CustomFieldItem` rows (`components/settings/SettingsFields.tsx`): up/down buttons and a
@@ -1296,8 +1314,8 @@ registered cell component is `PeekHandle`). `table-hook-contexts.ts` holds the t
 
 The table is a compound. `tables/DataTable.tsx` (`DataTable<TData, TChild>`, client) is the root: it takes the data,
 the columns and the config props, and renders its `children`, the parts, which are its static properties
-(`DataTable.Toolbar`, `.SavedViews`, `.Cards`, `.Grid`, `.Paging`, `.Selection`, `.Peek`, `.Move`). A caller
-composes the parts it wants, in the order it wants them: `EntityTable` renders all eight (`EntityTableLayout`),
+(`DataTable.Toolbar`, `.SavedViews`, `.ExportCsv`, `.Cards`, `.Grid`, `.Paging`, `.Selection`, `.Peek`, `.Move`). A caller
+composes the parts it wants, in the order it wants them: `EntityTable` renders all nine (`EntityTableLayout`),
 `AssetsTable` renders `Toolbar`, `Grid`, `Paging` and `Selection` only. `DataTableProps` is defined in full in
 `generic-table-types.ts`, `urlState`, `hotkeys`, `peek.inUrl` and `children` included, and re-exported from
 `DataTable.tsx`. The root owns the table (`useAppTable`, with the disclosure and selection columns from
@@ -1440,6 +1458,10 @@ The parts, each in `tables/parts/`:
   menu. `cards/FilterSheet.tsx` is the sheet the button opens, loaded with `next/dynamic` (`ssr: false`) behind the
   `filterSheetLoaded` latch.
 - `SavedViews.tsx`: the saved-views picker, placed inside `Toolbar`.
+- `ExportCsvButton.tsx`: "Export CSV", placed inside `Toolbar`, so on the desktop row only. `tables/csv-export.ts` reads
+  every page of the current search, filters and sort (`everyMatchingRow`, ungrouped) and writes the visible columns in
+  their order (`tableCsv`). A column whose value is only what it sorts by (a status's rank, a labels count) names what
+  to write in its `meta.exportText`; a new column like that needs one.
 - `Cards.tsx`: the rows as the phone's stacked list (`cards/`). The root decides when it replaces the grid
   (`showCards`: a phone with `cards` and `peek` configured) and owns select mode.
 - `Grid.tsx`: the keyboard, paste and pointer wrapper around the header, the pinned column and the body
@@ -1657,7 +1679,7 @@ names a view: any of `VIEW_QUERY_PARAMS`, `view`, `archived`, or a `cf_` filter,
 resolution — a default saved view's query if one is set and still resolves, else the kind's per-scope
 settings (columns, sort, grouping, view mode) — narrowed by `defaultViewQuery` to always carry `view=`
 (`BUILT_IN_VIEW_QUERY` = `view=list` when nothing overrides it), so a redirect target is never itself
-redirected. All four route modules (`track-all`, `track-archived`, `collection-all`, `session-all`) pass
+redirected. All five route modules (`track-all`, `track-archived`, `collection-all`, `collection-archived`, `session-all`) pass
 their raw `searchParams` through for this. The archived scope drops `archived` from the redirect (its scope
 is the route, not a param); the live scope carries the tracks table's `archived` setting when set.
 No client action is allowed to produce a bare URL either, so a later load of the same page is never
@@ -1857,7 +1879,7 @@ components. Each kind's definition is `entities/<kind>/table.tsx` (`EntityTableD
 `pageQueryOf`), and a `useParts(ctx)` hook returning the kind's columns,
 editors, filters, new-row config, group-by, sub-rows, cards, hidden columns and mutation options), registered in
 `entities/tables.ts` (`ENTITY_TABLES`, a record total over `TableEntityKind`, so a kind with no definition is a type
-error). `useParts` memoised, and the table definition hooks stay client-side. Track lists scoped to a collection (`collectionId`) also pass a `reorder` config calling `updateTrackNumber`, and all three tables hide `"id"` by default (`collectionTable` sets `PriorityBadge hideDefault`, `sessionTable` adds the `unassigned` filter and `filterPresets`). The track definition adds session sub-rows with a cache
+error). `useParts` memoised, and the table definition hooks stay client-side. Track lists scoped to a collection (`collectionId`) also pass a `reorder` config (`{columnId: "trackNumber", onMove, onSetPlace}`): `onMove` sends the whole order (`moveTrackInCollection`) and is offered only while the table lists by place (`row-order.ts` `useRowOrder`), as Move up, Move down and the mouse-only drag handle of `parts/RowReorder.tsx`; `onSetPlace` is a typed number (`updateTrackNumber`), and all three tables hide `"id"` by default (`collectionTable` sets `PriorityBadge hideDefault`, `sessionTable` adds the `unassigned` filter and `filterPresets`). The track definition adds session sub-rows with a cache
 keyed on the identity of the page's rows, the bulk "add to collection" action, and a `saveField` override that saves
 `trackNumber` through the collection (`updateTrackNumber`); its `scope` is `{ collectionId?, collections }`. `AssetsTable`
 is the one hand-written entity table. The definitions build columns from
@@ -1950,7 +1972,7 @@ writing/removing `?view=board`; the module page picks the surface server-side.
 
 **Phone cards** (`tables/cards/`): `showCards = isPhone && cards && peek` swaps the grid for `RowCardList`
 (`RowCardSection[]`; an ungrouped list is one label-less section; `selection`/`expansion` are optional capability
-objects whose presence _is_ the mode; collection track lists gain a `Reorder` mode using `@dnd-kit/sortable` + `DragOverlay` over `updateTrackNumber`; one shared `RowActionSheet` exposing `Set track #`, artists, status, and delete). `row-card-model.ts` `RowCardModel`
+objects whose presence _is_ the mode; collection track lists gain a `Reorder` mode using `@dnd-kit/sortable` + `DragOverlay` over the table's `reorder.onMove`; one shared `RowActionSheet` exposing `Set track #`, artists, status, and delete). `row-card-model.ts` `RowCardModel`
 (`fields` ≤ 2 via `card-fields.ts` `cardFieldsFrom(peekRow, keyFields)`, `children` from `cards.childCard`,
 `play`). `RowCard` (`TrackCell` thumb / checkbox in select mode / `CardPlayButton`, three-tier identity: title + flag,
 full-width single-line `MetaText`, separate `ChipRow` of status + priority, `[content-visibility:auto]` with `76px`
@@ -1998,14 +2020,18 @@ resolves every form through `forms/components/field-resolver.ts`'s `fieldKindRes
 receives values already coerced to their kind's type rather than the raw strings react-hook-form holds. After a
 create it does what the shell policy's `afterCreate` says: `open` pushes `createdHref(record)`; `stay` goes
 `router.back()`; `add-another` resets the form to `defaultValues` and focuses its first field (in an effect,
-since `reset` drops the refs `setFocus` needs); the last two toast an "Open" action linking to the record.
-`EntityForm({ id, form, onSubmit, onCancel?, fields: FieldSpec[], submitLabel, busyLabel })` renders its own `<form
+since `reset` drops the refs `setFocus` needs); the last two toast an "Open" action linking to the record. A
+form also opens with its first field focused, except on a touch device. With a `draftKey` it keeps what a
+half-filled form held when it was left (`forms/components/form-drafts.ts`, in memory, so a reload or a
+sign-out forgets it) and opens on it next time with a "Start again"; creating, Cancel and Start again drop it,
+and `ignoreDraft` skips it for a form opened prefilled. Pass its `discardDraft` and `restored` to `EntityForm`.
+`EntityForm({ id, form, onSubmit, onCancel?, discardDraft?, restored?, fields: FieldSpec[], submitLabel, busyLabel })` renders its own `<form
 noValidate>` — the browser's own constraint validation on an `inputType="url"` (or similarly patterned)
 input blocks the submit event before react-hook-form ever sees it, silently defeating a field-kind's or a
 custom spec's own message, so native validation is off everywhere and the resolver is the only source of
 errors. `FieldSpec` = `FormController` props | `{kind:"field-kind", field: FieldKindName, config?, label,
 hint?, required?, statuses?: Promise<Status[]>}` (`field: "status"` is the pipeline picker) | `{kind:"pair",
-fields}` | `{kind:"disclosure", key, label, mobileOnly?, fields}` (`FormDisclosure`, folding secondary fields on mobile and opening automatically on error) | `{kind:"custom", key, render, validate?: (value: unknown) => Record<string,string>}`. A
+fields}` | `{kind:"disclosure", key, label, fields}` (`FormDisclosure`, folding secondary fields and opening automatically on error) | `{kind:"when", name, test, field}` (shown, checked and submitted only while `name`'s raw value passes `test`: `TrackForm`'s position, once a collection is chosen) | `{kind:"custom", key, render, validate?: (value: unknown) => Record<string,string>}`. A
 `field-kind` row is the `Field`/`FieldLabel htmlFor`/`FieldDescription`/`FieldError` wrapper `FormController`
 renders, with the kind's own `DraftInput` (never its `Editor`, which cancels on blur) in place of a
 `FormController` type; the label's own id joins into the input's `aria-labelledby`, and the description's
@@ -2024,14 +2050,15 @@ sharing `validateDraft`'s loop, since a `field-kind` spec array also carries spe
 (`pair`, `custom`, a non-title `field`). A `custom` spec's own `validate` runs against its raw form value and
 nests its messages into `errors` by field path (react-hook-form's own `set` helper, since react-hook-form
 ignores field-level `rules` once a resolver is set) — `ProjectForm`'s `links` field array is the one caller,
-validating a blank name ("Name this link") and a bad URL ("Enter a valid URL, including https://") with
-`z.url()` inside the validator itself. Forms take ids (`projectId`, optional `collectionId`/`trackId`),
+validating a blank name ("Name this link") and a bad URL ("Enter a web address, such as example.com") with
+`z.url()` inside the validator itself; a missing `https://` is added on submit and a wholly blank row is skipped. Forms take ids (`projectId`, optional `collectionId`/`trackId`),
 never a fetched entity; submit → server action → toast → the shell policy's `afterCreate` (see `useEntityForm`). A
 `field-kind` row gets one message per kind ("Required", "Must be a number", "Must be a date
 (YYYY-MM-DD)"), the same text a table cell gives, and artists post `[]` for a blank field (not `[""]`,
 `createTrack`'s own `split` never runs on an empty string). All four forms and `EntityForm` are
 `"use client"`, and `DraftRow.tsx` already imports `@/fields` from a client boundary. `TrackForm
-initialTitle` / `SessionForm initialName` are prefilled by the palette. `SessionForm`'s DAW field is a
+initialTitle` / `SessionForm initialName` are prefilled by the palette. `TrackForm collections` adds the
+collection picker, starting on `collectionId`; without it (`AddTrackMenu`'s dialog) `collectionId` is fixed. `SessionForm`'s DAW field is a
 `field: "suggest"` kind whose `config.suggestions` comes from `entities/session/daw-suggestions.ts`'s
 `dawSuggestions(daws)` — the same list `entities/session/table.tsx`'s `editableCells.dawName` uses, so the
 form and the table's inline cell never drift; it always submits `daw: "manual"` — a manually created session
@@ -2055,7 +2082,7 @@ link it" shell behind `track/LinkNoteAction` and `notebook/LinkNoteDialog`. `tra
 
 **Tracks from audio files** (`audio-import/`): `AudioImportProvider({ projectId, collectionId?, trackId?, canImport?,
 pageDrop? })` around a page takes audio dropped anywhere on it and gives `ImportAudioButton` and `useAudioImport()` →
-`{ openPicker, importFiles }` (null for a viewer). Files open `AudioImportDialog` first: `group-files.ts`'s
+`{ openPicker, importFiles }` (null for a viewer). Files open `AudioImportDialog` first (archived tracks and collections left out, save the one it was opened from): `group-files.ts`'s
 `draftTracks(files, { together })` is the pure part (titles from filenames, "Song v1"/"Song v2" as one track), the
 rest is a collection and, for a single file, an existing track to add it to. `createTrackFromAudio(track, progress,
 onProgress)` is the one `Mutation` that makes a track from files, uploads first so a failure leaves no empty track;
@@ -2197,7 +2224,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   registers `rename` (the viewer can edit and is not already editing), `AudioCommentPanel` registers `comment`
   while an audio version is selected (opens its comments popover with the audio's composer focused through the
   popup's `initialFocus`, or focuses the composer when the popover is already open), `TrackAudioSection` registers
-  `upload` (opens the manage dialog) and `TrackRailActions` registers `delete` (`deletion.request()`, so the delete
+  `upload` (opens the manage dialog) and `LifecycleRailActions` registers `delete` (`deletion.request()`, so the delete
   gate's confirm applies). `commands/entity-surface.tsx`'s `EntitySurfaceProvider` is the one push, rendered by
   `modules/track/page.tsx` around the page with the hrefs the server page computed from `runningOrder` (null at the
   ends and when the track sits in no collection), pushed while the page is mounted, track pages only.
@@ -2377,7 +2404,8 @@ of archived tracks first while `recentsSkipArchived`, so the lists stay full; th
 `PinsProvider` (`components/pins/`, in the shell's layout) holds the caller's pins in the shell's project for
 `usePins()`: a `Pinned` section above the rest (left out while there are none), the palette's `pinned` group, the
 row menus' Pin and the pages' `PinButton`. A toggle shows at once and the list is read again once the write lands;
-pinned tracks are left out of the recent ones.
+pinned tracks are left out of the recent ones. Pins on archived rows stay on the server and are hidden until the row is
+unarchived: hosts hand `pinnedItems` live rows only.
 `EntityContextMenu({ entity, children })` (`components/entity-menu/`) is the tables' right-click menu for a track or
 collection listed outside a table: the sidebar and the project home's rows. It offers Set status only when given
 `statuses`, which its hosts pass for an editor.
@@ -2475,7 +2503,7 @@ delete asks (a kind the record does not name asks), put by `hooks/use-delete-gat
 remove)` → `{ request(target), pending, dialog }`: `request` opens the caller's `ConfirmDeleteDialog` (spread
 `dialog` onto it) or runs `remove` at once when the kind's confirm is off; `pending` keeps its target while the
 dialog closes, so the copy does not change as it leaves. Every delete that confirms goes through it (the
-`DataTable`, `TrackLifecycle`, `DeleteProjectButton`, `NoteEditor`, `ShareLinkRows`, the two saved-view pickers,
+`DataTable`, `DeleteEntityAction`, `DeleteProjectButton`, `NoteEditor`, `ShareLinkRows`, the two saved-view pickers,
 `ProfilePage`'s account delete, `LabelItem`, `StatusItem`, `AppAttachment`, `TrackAudioDialog`, `CommentList`).
 `policies.ts` `Policies` (one field per policy) and `DEFAULT_POLICIES`, a plain module so a server layout
 imports the value; `server.ts` `cachedPolicies(projectId?)` (server-only, React-cached per request and project,
@@ -3020,7 +3048,7 @@ order), `TrackLyrics` (RSC: the linked note via `cachedNote` →
 join the add line for editors) around a `CollapsibleSection keepMounted prominence="primary"` around `NoteEditor` — existing note or
 `{ draft: { trackId } }` so the first keystroke creates one; `LinkNoteAction` links an existing unlinked note),
 `TrackRelationsSection` (edges with directional verbs, `RelationSelector`), `TrackLabelsSection` (`LabelsCell` with
-`listHref` = `track/all`, so each badge links to the tracks list filtered to that label), `TrackArtists` (the byline's artists, each an `AppLink` to `track/all?artist=<name>`; for editors the page passes `getProjectArtists`'s promise as `vocabulary` and a `ResponsivePicker` — a hover pencil, or "Add artists" when none are credited — credits and uncredits through `patchEntityFields` with `useOptimistic`; `artist-credits.ts` resolves a typed name to the project's existing spelling ignoring case, since the server's `artist` filter is an exact match), `TrackPrioritySection` (also using `ResponsivePicker`), `TrackExplicitToggle` (rail checkbox, `useOptimistic` → `patchEntityFields`, hidden for viewers). An explicit track wears an `Explicit` flag chip in the masthead byline and an `E` flag beside its title in the tracks table, which also has a hidden-by-default `explicit` checkbox column and filter. `TrackLifecycle.tsx` holds the page's write actions, all `SectionAction` text actions shown to editors only (`LinkToDialog` hides when `!canEdit`). `TrackStudioRailBlock` (`components/track/TrackStudioRailBlock.tsx`) summarises `track.studio` (`sessionCount`, `commitCount`, `saveCount`, `lastSaveAt`, `openOn`, `openSessionId`, `mainSession`) inside `more` and opens `TrackStudioDrawer` (`?studio=overview|history|gear&session=...`, which registers `track-studio-bridge.ts` commands and fetches studio session details/repos/samples on demand so `modules/track/page.tsx` skips SSR fetches for `sessionsPage`/`daws`/`machines`/`repos`; its stats line counts sets and saves, commits being the history tab's). A set on a track has no page: `modules/session/page.tsx` redirects to the track with the drawer open and `return=1` (`lib/studio-return.ts`), and `useCloseStudio`'s `dismiss` (X, Escape, Back, the hotkey) then goes back to the page the link was on, while the track's title in the drawer closes it onto the track, while `TrackStudioEmptyControl` adds `+ DAW set` to `EmptySection` for editors when `sessionCount === 0`. On `TrackPage`, Key/BPM (`DetectedMeta`) stays promoted in the primary rail while studio summary, loudness, spectrum, `TrackWorkHeatmap` (which owns its `RailBlock` and returns `null` when empty), sharing, release date, ISRC/ISWC, custom fields, timestamps, and `TrackRailActions` tuck into `more`. `CollectionPage` wraps streamed sections in `SafeStreamSection` + `.catch(actionFallback)` on unsettled promises so mid-stream errors never throw React #441, and tucks `CollectionLoudness`, `CollectionSpectrum`, `CollectionTempo`, `CollectionKeys`, `UPC`, and `CustomFieldsBlock` into `more`. Both `TrackPage` and `CollectionPage` omit the duplicate masthead `StatusDisplay`. `TrackRailActions` is the rail's last block, after CREATED·DETAILS EDITED: "Archive track" then "Delete track" for a live track, "Delete track" alone for an archived one. `UnarchiveAction` sits in the byline beside the `ArchivedFlag`, which every role sees on an archived track. Archive and Unarchive run `archiveTracks`/`unarchiveTracks` on the one id and hand the result to `toastActionResult` (Undo included); the refresh brings in the flag and the page stays. Delete confirms through `ConfirmDeleteDialog` ("Delete {title}?"), then runs `removeEntity` through `applyMutation` with a router whose `refresh` pushes the project's `track-all` route, so the route invalidation is the navigation and the deleted track's page never re-renders; it toasts "Deleted {title}", and a failure toasts the error and the page stays. The track's sessions table asks for `archived: "include"` (through `entities/session/api.ts`'s `pageQueryOf` whenever `scope.trackId` is set), so an archived track still lists its own sessions.
+`listHref` = `track/all`, so each badge links to the tracks list filtered to that label), `TrackArtists` (the byline's artists, each an `AppLink` to `track/all?artist=<name>`; for editors the page passes `getProjectArtists`'s promise as `vocabulary` and a `ResponsivePicker` — a hover pencil, or "Add artists" when none are credited — credits and uncredits through `patchEntityFields` with `useOptimistic`; `artist-credits.ts` resolves a typed name to the project's existing spelling ignoring case, since the server's `artist` filter is an exact match), `TrackPrioritySection` (also using `ResponsivePicker`), `TrackExplicitToggle` (rail checkbox, `useOptimistic` → `patchEntityFields`, hidden for viewers). An explicit track wears an `Explicit` flag chip in the masthead byline and an `E` flag beside its title in the tracks table, which also has a hidden-by-default `explicit` checkbox column and filter. `TrackLifecycle.tsx` holds the page's write actions, all `SectionAction` text actions shown to editors only (`LinkToDialog` hides when `!canEdit`). `TrackStudioRailBlock` (`components/track/TrackStudioRailBlock.tsx`) summarises `track.studio` (`sessionCount`, `commitCount`, `saveCount`, `lastSaveAt`, `openOn`, `openSessionId`, `mainSession`) inside `more` and opens `TrackStudioDrawer` (`?studio=overview|history|gear&session=...`, which registers `track-studio-bridge.ts` commands and fetches studio session details/repos/samples on demand so `modules/track/page.tsx` skips SSR fetches for `sessionsPage`/`daws`/`machines`/`repos`; its stats line counts sets and saves, commits being the history tab's). A set on a track has no page: `modules/session/page.tsx` redirects to the track with the drawer open and `return=1` (`lib/studio-return.ts`), and `useCloseStudio`'s `dismiss` (X, Escape, Back, the hotkey) then goes back to the page the link was on, while the track's title in the drawer closes it onto the track, while `TrackStudioEmptyControl` adds `+ DAW set` to `EmptySection` for editors when `sessionCount === 0`. On `TrackPage`, Key/BPM (`DetectedMeta`) stays promoted in the primary rail while studio summary, loudness, spectrum, `TrackWorkHeatmap` (which owns its `RailBlock` and returns `null` when empty), sharing, release date, ISRC/ISWC, custom fields, timestamps, and `TrackRailActions` tuck into `more`. `CollectionPage` wraps streamed sections in `SafeStreamSection` + `.catch(actionFallback)` on unsettled promises so mid-stream errors never throw React #441, and tucks `CollectionLoudness`, `CollectionSpectrum`, `CollectionTempo`, `CollectionKeys`, `UPC`, and `CustomFieldsBlock` into `more`. Both `TrackPage` and `CollectionPage` omit the duplicate masthead `StatusDisplay`. `TrackRailActions` is the rail's last block, after CREATED·DETAILS EDITED: "Archive track" then "Delete track" for a live track, "Delete track" alone for an archived one. `UnarchiveAction` sits in the byline beside the `ArchivedFlag`, which every role sees on an archived track. Archive and Unarchive run `archiveTracks`/`unarchiveTracks` on the one id and hand the result to `toastActionResult` (Undo included); the refresh brings in the flag and the page stays. Delete is `components/editing/DeleteEntityAction`, which the collection page shares: it confirms through `ConfirmDeleteDialog` ("Delete {title}?", with `DELETION_LOSS` from `entities/deletion-copy.ts` as the body, as the tables do), then runs `removeEntity` through `applyMutation` with a router whose `refresh` pushes the project's `track-all` route, so the route invalidation is the navigation and the deleted track's page never re-renders; it toasts "Deleted {title}", and a failure toasts the error and the page stays. The track's sessions table asks for `archived: "include"` (through `entities/session/api.ts`'s `pageQueryOf` whenever `scope.trackId` is set), so an archived track still lists its own sessions.
 
 **Project page** (`project/`): `SamplesInventory({ projectId, library })` (async RSC, mounted on the project page in its own Suspense between the plugin
 inventory and the heatmap; `project/index.tsx` reads `?library=1`/`0` with `route-module.ts`'s `flagOr(value,
@@ -3125,7 +3153,7 @@ sessions use.") or "Nothing here." on a tab with nothing on it;
 `lib/links.ts` `replaceLinkAt`/`removeLinkAt`, and a link is addressed by its index, never its URL. An editor's row is
 the anchor beside a pencil (edit dialog) and a bin (removes at once, an error toasts), both `REVEAL_ON_HOVER`; a
 viewer's row is the anchor alone);
-`DeleteProjectButton` (named confirmation → `deleteProject` → "/"; rendered by the settings Danger zone tab). `collection/CollectionProgress` (average completion `Meter`).
+`DeleteProjectButton` (named confirmation → `deleteProject` → "/"; rendered by the settings Danger zone tab). `collection/CollectionProgress` (average completion as a figure and a `Meter`, over the finished count). `lib/release-codes.ts` checks an ISRC, ISWC or UPC: the rail shows its warning as the field's `hint`, and only a code that passes becomes the masthead barcode.
 
 **History page and the commit log** (`modules/session/history.tsx`, `components/session/`). When a session is linked to a track (`session.trackId != null`) and `!standalone`, `modules/session/{page,history}.tsx` redirect straight to the track page with `?studio=overview|history&session=...` (preserving `from`, `to`, `checkpoints`, `branch`), and `FromCommitLink` targets the track drawer URL as well; an unassigned standalone `SessionPage` renders an `"Assign to a track"` banner. Otherwise the page is a `PageHead`
 titled with the set's name, `SessionBranchPicker` (`components/session/SessionBranchPicker.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchPicker` writing `?branch=`, defaulting via `resolveBranchName` to `session.currentBranchName` — the most recently saved branch across machines — then the first active branch, else `"main"`), the lede counted over the whole history from the session detail's `history`
@@ -3283,9 +3311,9 @@ viewer-visible, built on one shape: `ColourList` is the section head with an Add
 at the top of the list, `ColourItem` is a row that swaps for its one-line form, and `InlineForm` is the form shell
 with Save, Cancel and Escape). A row is a `StatusPill` whose background is the item's own colour, ink chosen by
 `getContrastColour`, `ColourRowAction` for its hover- and focus-revealed pencil and bin; Add, pencil and bin are for
-editors and up. `StatusItem`/`SettingsStatusForm` (name, description, colour, completion; sorted by percentage, no bin on
-a shared status; delete through the `status` delete gate's `ConfirmDeleteDialog`, "Delete “{name}”?", saying its
-tracks and collections move to the default status) and `LabelItem`/`SettingsLabelForm` (name, colour; delete through
+editors and up. `StatusItem`/`SettingsStatusForm` (name, description, colour, completion; listed by `rank` with move arrows through `reorderStatuses`, no bin on
+the only one left; delete through the `status` delete gate's `ConfirmDeleteDialog`, "Delete “{name}”?", saying its
+tracks and collections move to the first status left) and `LabelItem`/`SettingsLabelForm` (name, colour, what uses it, its tracks a link to the filtered list; delete through
 the `label` gate's `ConfirmDeleteDialog`, "Delete “{name}”?") are each pane's part; both forms use `ColourInput`; `actions/labels.ts`
 `createLabel`/`updateLabel`/`deleteLabel`, and `LabelsCell`'s picker links an editor here with "Manage labels", as
 `StatusMenuList` does with "Manage statuses"),

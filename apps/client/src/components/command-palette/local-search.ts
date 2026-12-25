@@ -19,6 +19,7 @@ export type PaletteCollectionItem = {
   releaseDate?: string | null;
   status?: PaletteStatus | null;
   artwork?: Artwork | null;
+  archived?: boolean;
 };
 
 export type PaletteTrackItem = {
@@ -240,7 +241,7 @@ export function searchLocalIndex(
         status: col.status ?? null,
         trackCount: col.trackCount,
         image: col.artwork ?? null,
-        archived: false,
+        archived: Boolean(col.archived),
         score: score / 25,
       });
     }

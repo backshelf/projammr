@@ -127,14 +127,16 @@ function userPaletteData({ projects, me, notes }: UserReads): UserPaletteData {
   return {
     projects: isActionError(projects)
       ? []
-      : projects.map((p) => ({
-          id: p.id,
-          name: p.name,
-          trackCount: p.trackCount,
-          artwork: p.image
-            ? { assetPath: p.image, accentHue: null, accentChroma: null }
-            : null,
-        })),
+      : projects
+          .toSorted((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            trackCount: p.trackCount,
+            artwork: p.image
+              ? { assetPath: p.image, accentHue: null, accentChroma: null }
+              : null,
+          })),
     notes: isActionError(notes)
       ? []
       : notes.map((note) => ({
@@ -213,15 +215,19 @@ function projectPaletteData(
     recents: {
       projectId,
       canEdit: !isActionError(detail) && roleSatisfies(detail.role, "editor"),
-      collections: collections.map((c) => ({
-        id: c.id,
-        title: c.title,
-        trackCount: c.trackCount,
-        releaseDate: c.releaseDate,
-        status:
-          c.statusId != null ? (statusById.get(c.statusId) ?? null) : null,
-        artwork: c.artwork ?? null,
-      })),
+      // Archived collections go last, as the server ranks them in a search.
+      collections: collections
+        .toSorted((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt))
+        .map((c) => ({
+          id: c.id,
+          title: c.title,
+          trackCount: c.trackCount,
+          releaseDate: c.releaseDate,
+          status:
+            c.statusId != null ? (statusById.get(c.statusId) ?? null) : null,
+          archived: c.archivedAt !== null,
+          artwork: c.artwork ?? null,
+        })),
       tracks: tracks.map((t) => ({
         id: t.id,
         title: t.title,

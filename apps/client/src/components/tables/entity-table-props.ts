@@ -6,6 +6,7 @@ import type {
   SavedViewsConfig,
 } from "@/components/tables/generic-table-types";
 import { ENTITY_API, selectionScopeOf } from "@/entities/api";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import type {
   EntityTableChild,
   EntityTableDefinition,
@@ -213,6 +214,10 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
     onBulkPatch: mutations.onBulkPatch,
     onBulkDelete: mutations.onBulkDelete,
     deleteKind: definition.kind,
+    deleteCopy: (count: number) => ({
+      description: DELETION_LOSS[definition.kind](count),
+      ...parts.deleteCopy?.(count),
+    }),
     onBulkSetLabels: mutations.onBulkSetLabels,
     onBulkMove: mutations.onBulkMove,
     // An embedded table keeps its state out of the URL, and a saved view is

@@ -22,6 +22,8 @@ export const statuses = pgTable(
     ...baseSchema,
     name: varchar("name", { length: 255 }).notNull(),
     percentage: integer("percentage").default(0).notNull(),
+    /** Its place in the project's list, first at 0; the percentage does not set it. */
+    rank: integer("rank").default(0).notNull(),
     description: text("description"),
     colourHex: varchar("colour_hex", { length: 9 })
       .default("#8A8A8A")
@@ -44,6 +46,8 @@ export const statuses = pgTable(
 
 export type Status = typeof statuses.$inferSelect;
 export type NewStatus = typeof statuses.$inferInsert;
+/** A status as a caller creates it, before it has a place in the list. */
+export type StatusCreate = Omit<NewStatus, "rank">;
 
 export const statusSchema = createSelectSchema(statuses);
 /**
@@ -51,10 +55,10 @@ export const statusSchema = createSelectSchema(statuses);
  * which the API never creates (they come from a migration); every status a
  * caller can `POST` belongs to a project, so the create schema requires it —
  * a body naming none would resolve to "not project-scoped" and write an
- * instance-wide status.
+ * instance-wide status. The rank is the server's to give.
  */
 export const newStatusSchema = createInsertSchema(statuses)
-  .omit(baseSchemaIgnores)
+  .omit({ ...baseSchemaIgnores, rank: true })
   .extend({
     name: z.string().trim().min(1).max(255),
     percentage: z.number().int().min(0).max(100).optional(),
@@ -67,6 +71,7 @@ export const editStatusSchema = createUpdateSchema(statuses)
   .omit({
     ...baseSchemaIgnores,
     projectId: true,
+    rank: true,
   })
   .extend({
     name: z.string().trim().min(1).max(255).optional(),
