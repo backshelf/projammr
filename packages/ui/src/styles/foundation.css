@@ -1,17 +1,20 @@
 @custom-variant dark (&:is(.dark *));
 
-/* The two layout widths the page anatomy turns on: below `stack` the canvas
-   and the notes/artwork split collapse to one column and the rail unsticks
-   into a metadata grid; below `phone` the masthead shortens and the player
-   collapses. Named here so a component reads what the breakpoint means
-   instead of restating the pixel value. `phone` sits on Tailwind's `md`
-   floor, which is the same line `useIsMobile` switches on, so the CSS and JS
-   phone tiers cannot drift apart. */
+/* The two layout tiers the page anatomy turns on: at `stack` the canvas and the
+   notes/artwork split collapse to one column and the rail unsticks into a
+   metadata grid; at `phone` the masthead shortens and the player collapses.
+   Named here so a component reads what the breakpoint means instead of
+   restating the query. A phone is narrow, or a touchscreen on its side with
+   too little height for the sidebar layout; `md` is redefined as everything
+   else, so `phone:` and `md:` never both apply. `useIsMobile` asks the same
+   question of the same query (`MOBILE_QUERY`), and use-mobile.test.tsx holds
+   the two together. */
 @custom-variant stack (@media (width <= 1180px));
-@custom-variant phone (@media (width < 768px));
+@custom-variant phone (@media (width < 768px) or ((orientation: landscape) and (height < 31.25rem) and (width < 960px) and (pointer: coarse)));
+@custom-variant md (@media not ((width < 768px) or ((orientation: landscape) and (height < 31.25rem) and (width < 960px) and (pointer: coarse))));
 
-/* A phone on its side, wide enough to miss `phone` but with no height to stack
-   anything in: a full-screen surface sets its halves next to each other. */
+/* Landscape with no height to stack anything in: a full-screen surface sets its
+   halves next to each other. */
 @custom-variant short (@media (orientation: landscape) and (height < 31.25rem));
 
 /* Input capability, which width cannot stand in for: an affordance revealed
@@ -218,7 +221,7 @@ body:has([data-slot="editor-accessory-bar"]) {
   --accessory-bar: var(--accessory-bar-height);
 }
 
-@media (width >= 768px) {
+@variant md {
   /* Declared on body, not :root, so var() reads the overlay flags toggled
      below (and any measured --bulk-bar-height set on body). The floating
      player sits bottom-left and the bulk bar offsets beside it, so max()
@@ -236,10 +239,16 @@ body:has([data-slot="editor-accessory-bar"]) {
   }
 }
 
-@media (width < 768px) {
+@variant phone {
   :root {
     --masthead-band: 62vh;
     --masthead-head: 28vh;
+
+    /* Sideways, the tabs lay their icon and label in a row and give the rest
+       of the height to the page. */
+    @variant short {
+      --tabbar-height: 2.75rem;
+    }
   }
 
   /* Declared on body, not :root, because a var() is substituted on the element
@@ -820,7 +829,7 @@ body:has([data-slot="editor-accessory-bar"]) {
   --masthead-head: 24vh;
 }
 
-@media (width < 768px) {
+@variant phone {
   :root[data-masthead="short"] {
     --masthead-band: 48vh;
     --masthead-head: 20vh;

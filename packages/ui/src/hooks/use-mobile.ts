@@ -2,17 +2,20 @@
 
 import * as React from "react";
 
-/**
- * The width below which the app is a phone. The `phone:` variant in the ui
- * globals is the CSS side of the same line, and both sit on Tailwind's `md`
- * floor so a layout never reads as half phone, half desktop.
- */
+/** The width below which the app is a phone, whatever the device. */
 export const MOBILE_BREAKPOINT = 768;
 
 /** Coarse initial layout tier resolved from request headers on the server. */
 export type ViewportTier = "mobile" | "desktop";
 
-const MOBILE_QUERY = `(width < ${MOBILE_BREAKPOINT}px)`;
+/**
+ * The phone tier: a narrow window, or a touchscreen on its side with too little
+ * height for the sidebar layout. The width limit on the second keeps a small
+ * Android tablet out of it while its keyboard is open, which shortens the
+ * viewport. The `phone` variant in foundation.css is the CSS side of the same
+ * question, and `md` its complement.
+ */
+export const MOBILE_QUERY = `(width < ${MOBILE_BREAKPOINT}px) or ((orientation: landscape) and (height < 31.25rem) and (width < 960px) and (pointer: coarse))`;
 
 const ViewportTierContext = React.createContext<ViewportTier>("desktop");
 
