@@ -1,3 +1,7 @@
+import {
+  AudioImportProvider,
+  ImportAudioButton,
+} from "@/components/audio-import/AudioImport";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
 import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
@@ -171,7 +175,10 @@ export default async function EntityList<K extends TableEntityKind>({
     </Suspense>
   );
 
-  return (
+  // The tracks page takes audio: a button, and files dropped anywhere on it.
+  const takesAudio = kind === "track" && !archived;
+
+  const page = (
     <ScrollRoot className={PAGE_WIDE}>
       <PageHead
         crumbs={<Breadcrumbs crumbs={crumbs} />}
@@ -204,6 +211,7 @@ export default async function EntityList<K extends TableEntityKind>({
                   place={kind}
                 />
               )}
+              {takesAudio && <ImportAudioButton size="lg" variant="outline" />}
               {newButton}
             </div>
           ) : (
@@ -225,6 +233,11 @@ export default async function EntityList<K extends TableEntityKind>({
         />
       </Suspense>
     </ScrollRoot>
+  );
+  return takesAudio ? (
+    <AudioImportProvider projectId={projectId}>{page}</AudioImportProvider>
+  ) : (
+    page
   );
 }
 

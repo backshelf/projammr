@@ -410,7 +410,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
     <ContextMenu>
       <ContextMenuTrigger asChild>{tableRow}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-44">
-        <RowContextMenuItems config={actions} target={actions.target} />
+        <RowContextMenuItems config={actions} target={actions.target} keys />
       </ContextMenuContent>
     </ContextMenu>
   );

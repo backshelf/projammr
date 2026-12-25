@@ -1,4 +1,3 @@
-import { CurrentProjectProvider } from "@/components/dock/CurrentProjectProvider";
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
@@ -14,7 +13,11 @@ mock.module("@/hooks/use-current-route", () => ({
   useCurrentRoute: () => currentRoute,
 }));
 
+const { CurrentProjectProvider } =
+  await import("@/components/layout/CurrentProjectProvider");
 const { useTabContext } = await import("./use-tab-context");
+
+const SHELL = { id: 9 };
 
 afterEach(() => {
   cleanup();
@@ -24,9 +27,7 @@ afterEach(() => {
 
 function wrapper({ children }: { children: ReactNode }) {
   return (
-    <CurrentProjectProvider currentProjectId={9}>
-      {children}
-    </CurrentProjectProvider>
+    <CurrentProjectProvider shell={SHELL}>{children}</CurrentProjectProvider>
   );
 }
 

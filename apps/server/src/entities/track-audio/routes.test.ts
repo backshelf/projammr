@@ -39,7 +39,7 @@ async function linkedAudios<T>(
 }
 
 describe("track audios", () => {
-  it("links audios, sets a primary, and unlinks with dense versions", async () => {
+  it("links audios, sets a primary, and unlinks", async () => {
     requireProject();
     const trackId = await mkTrack("Primary Track");
     const asset1 = await uploadAsset("primary-1.wav");
@@ -61,7 +61,7 @@ describe("track audios", () => {
     expect(rows1[0]!.isPrimary).toBe(true);
     expect(rows1[0]!.version).toBe(1);
 
-    // Linking a second asset is idempotent for the first and resequences.
+    // Linking a second asset is idempotent for the first.
     const link2 = await request("owner", `/tracks/${trackId}/audios`, {
       method: "POST",
       body: JSON.stringify({ assetIds: [asset1.id, asset2.id] }),
@@ -85,7 +85,7 @@ describe("track audios", () => {
       track.audios.filter((a: { isPrimary: boolean }) => a.isPrimary)
     ).toHaveLength(1);
 
-    // Unlinking the primary resequences and leaves the other as the sole row.
+    // Unlinking the primary leaves the other as the sole row.
     const unlink = await request("owner", `/track-audios/${audio2.id}`, {
       method: "DELETE",
     });
@@ -98,7 +98,7 @@ describe("track audios", () => {
     expect(remaining[0]!.version).toBe(1);
   });
 
-  it("versions are dense, 1-based, in localFileCreatedAt order", async () => {
+  it("numbers files linked together from 1 in localFileCreatedAt order", async () => {
     requireProject();
     const trackId = await mkTrack("Ordered Track");
 
@@ -128,9 +128,9 @@ describe("track audios", () => {
     expect(rows.map((r) => r.version).sort()).toEqual([1, 2, 3]);
   });
 
-  it("linking an older-dated asset renumbers around it", async () => {
+  it("gives an older-dated asset the next number and leaves the primary where it was", async () => {
     requireProject();
-    const trackId = await mkTrack("Renumber Track");
+    const trackId = await mkTrack("Older Bounce Track");
 
     const t = Date.parse("2026-04-01T00:00:00.000Z");
     const day = 86_400_000;
@@ -146,8 +146,6 @@ describe("track audios", () => {
       body: JSON.stringify({ assetIds: [first.id, second.id] }),
     });
 
-    // Predates both existing versions, so it takes version 1 and shifts the
-    // rest up — the case resequenceVersions' negate-then-set exists for.
     const older = await uploadAsset("older.wav", {
       localFileCreatedAt: String(t),
     });
@@ -156,16 +154,22 @@ describe("track audios", () => {
       body: JSON.stringify({ assetIds: [older.id] }),
     });
     expect(res.status).toBe(201);
-    const rows = await linkedAudios<{ assetId: number; version: number }>(res);
+    const rows = await linkedAudios<{
+      assetId: number;
+      version: number;
+      isPrimary: boolean;
+    }>(res);
     const byAsset = Object.fromEntries(rows.map((r) => [r.assetId, r.version]));
-    expect(byAsset[older.id]).toBe(1);
-    expect(byAsset[first.id]).toBe(2);
-    expect(byAsset[second.id]).toBe(3);
+    expect(byAsset[first.id]).toBe(1);
+    expect(byAsset[second.id]).toBe(2);
+    expect(byAsset[older.id]).toBe(3);
+    // The primary follows the file made last, not the highest number.
+    expect(rows.find((r) => r.isPrimary)!.assetId).toBe(second.id);
   });
 
-  it("deleting a middle version keeps the rest dense", async () => {
+  it("never gives a removed version's number to another file", async () => {
     requireProject();
-    const trackId = await mkTrack("Delete Middle Track");
+    const trackId = await mkTrack("Permanent Numbers Track");
 
     const t = Date.parse("2026-05-01T00:00:00.000Z");
     const day = 86_400_000;
@@ -197,8 +201,100 @@ describe("track audios", () => {
     const rows = (await (
       await request("owner", `/tracks/${trackId}/audios`)
     ).json()) as { assetId: number; version: number }[];
-    expect(rows.map((r) => r.assetId)).toEqual([v1.id, v3.id]);
-    expect(rows.map((r) => r.version)).toEqual([1, 2]);
+    expect(rows.map((r) => [r.assetId, r.version])).toEqual([
+      [v1.id, 1],
+      [v3.id, 3],
+    ]);
+
+    // The highest number stays spent too, by an unlink and by a file delete.
+    const v4 = await uploadAsset("v4.flac");
+    const link = async (assetId: number) => {
+      const audios = await linkedAudios<{
+        id: number;
+        assetId: number;
+        version: number;
+      }>(
+        await request("owner", `/tracks/${trackId}/audios`, {
+          method: "POST",
+          body: JSON.stringify({ assetIds: [assetId] }),
+        })
+      );
+      return audios.find((audio) => audio.assetId === assetId)!;
+    };
+    const fourth = await link(v4.id);
+    expect(fourth.version).toBe(4);
+    await request("owner", `/track-audios/${fourth.id}`, { method: "DELETE" });
+    expect((await link(v4.id)).version).toBe(5);
+    await request("owner", `/assets/${v4.id}`, { method: "DELETE" });
+    const v6 = await uploadAsset("v6.flac");
+    expect((await link(v6.id)).version).toBe(6);
+  });
+
+  it("keeps a removed version's file attached to the track", async () => {
+    requireProject();
+    const trackId = await mkTrack("Removed Version Track");
+    const asset = await uploadAsset("removed-version.wav");
+    const [audio] = await linkedAudios<{ id: number }>(
+      request("owner", `/tracks/${trackId}/audios`, {
+        method: "POST",
+        body: JSON.stringify({ assetIds: [asset.id] }),
+      })
+    );
+    const candidates = async () =>
+      (await (
+        await request("viewer", `/tracks/${trackId}/candidate-audios`)
+      ).json()) as {
+        id: number;
+        trackAudio: { id: number; commentCount: number } | null;
+      }[];
+
+    // Linked without ever being attached, it is still listed as a version.
+    await request("owner", "/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        targetType: "track_audio",
+        targetId: audio!.id,
+        content: "Too bright",
+      }),
+    });
+    expect(await candidates()).toMatchObject([
+      { id: asset.id, trackAudio: { id: audio!.id, commentCount: 1 } },
+    ]);
+
+    await request("owner", `/track-audios/${audio!.id}`, { method: "DELETE" });
+    expect(await candidates()).toMatchObject([
+      { id: asset.id, trackAudio: null },
+    ]);
+  });
+
+  it("labels and notes a version, clearing either with a blank", async () => {
+    requireProject();
+    const trackId = await mkTrack("Labelled Track");
+    const asset = await uploadAsset("labelled.wav");
+    const [audio] = await linkedAudios<{ id: number }>(
+      request("owner", `/tracks/${trackId}/audios`, {
+        method: "POST",
+        body: JSON.stringify({ assetIds: [asset.id] }),
+      })
+    );
+    const edit = (body: object) =>
+      request("owner", `/track-audios/${audio!.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+    const words = async () =>
+      (await (await request("viewer", `/tracks/${trackId}`)).json()).audios[0];
+
+    expect(
+      (await edit({ label: " Vocal up ", note: "Lead +1.5 dB" })).status
+    ).toBe(200);
+    expect(await words()).toMatchObject({
+      label: "Vocal up",
+      note: "Lead +1.5 dB",
+    });
+    await edit({ label: "  " });
+    expect(await words()).toMatchObject({ label: null, note: "Lead +1.5 dB" });
+    expect((await edit({ label: "x".repeat(81) })).status).toBe(400);
   });
 
   it("links only the audio assets in a mixed batch", async () => {
@@ -556,6 +652,12 @@ describe("track audios", () => {
       viewer: 403,
       editor: 200,
     });
+    await expectAccess(
+      "PATCH",
+      `/track-audios/${audio!.id}`,
+      { viewer: 403, editor: 200 },
+      { label: "Radio edit" }
+    );
     await expectAccess("DELETE", `/track-audios/${audio!.id}`, {
       viewer: 403,
       editor: 204,

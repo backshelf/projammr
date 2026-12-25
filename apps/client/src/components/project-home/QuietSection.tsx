@@ -1,6 +1,5 @@
 import { AppLink } from "@/components/navigation/AppLink";
-import { TABLE_THUMB_WIDTH } from "@/components/tables/columns";
-import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { TABLE_PARAM } from "@/lib/table-params";
 import type { ProjectToday } from "@workspace/api/api";
 import {
@@ -12,14 +11,13 @@ import {
   Row,
   RowMain,
   RowMeta,
-  RowTitle,
   Rows,
 } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import { StatusChip } from "@workspace/ui/components/status-chip";
-import { TrackCell } from "@workspace/ui/components/table";
+import { cachedStatuses } from "@/lib/server-data";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { quietDaysLabel, quietMoreLabel, quietSinceLabel } from "./quiet-copy";
+import { QuietRow } from "./QuietRow";
 
 /**
  * The live tracks going stale: a hairline row per track, oldest first, and a
@@ -29,12 +27,15 @@ import { quietDaysLabel, quietMoreLabel, quietSinceLabel } from "./quiet-copy";
 export async function QuietSection({
   projectId,
   today,
+  canEdit = false,
 }: {
   projectId: number;
   today: Promise<ProjectToday | ActionError>;
+  canEdit?: boolean;
 }) {
-  const [result, settings] = await Promise.all([
+  const [result, statuses, settings] = await Promise.all([
     today,
+    cachedStatuses(projectId),
     cachedEffectiveSettings(projectId),
   ]);
   if (isActionError(result) || result.quiet.tracks.length === 0) return null;
@@ -52,37 +53,19 @@ export async function QuietSection({
         </SectionHead>
         <Rows className="border-b border-rule">
           {tracks.map((track) => (
-            <Row
+            <QuietRow
               key={track.id}
-              as={AppLink}
-              href={hrefFromParsedRoute(
-                { kind: "track", trackId: track.id },
-                projectId
+              track={track}
+              projectId={projectId}
+              quietSince={quietSinceLabel(
+                track.lastTouchedAt,
+                now,
+                quietAfterDays
               )}
-              className="flex-wrap gap-x-3 gap-y-1.5"
-            >
-              <TrackCell
-                size="lg"
-                image={imageUrl(track.artwork?.assetPath, TABLE_THUMB_WIDTH)}
-                className="min-w-0 flex-1 basis-44"
-              >
-                <RowMain>
-                  <RowTitle>{track.title}</RowTitle>
-                  <RowMeta>{track.artists.join(", ")}</RowMeta>
-                </RowMain>
-              </TrackCell>
-              {track.status && (
-                <StatusChip
-                  colour={track.status.colourHex}
-                  percentage={track.status.percentage}
-                >
-                  {track.status.name}
-                </StatusChip>
-              )}
-              <span className="ml-auto shrink-0 text-micro text-ink-soft tabular-nums">
-                {quietSinceLabel(track.lastTouchedAt, now, quietAfterDays)}
-              </span>
-            </Row>
+              statuses={
+                canEdit && !isActionError(statuses) ? statuses : undefined
+              }
+            />
           ))}
           {moreLabel && (
             <Row

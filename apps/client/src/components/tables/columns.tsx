@@ -5,6 +5,8 @@ import type { ImageWidth } from "@/lib/utils";
 import type { RowData } from "@tanstack/react-table";
 import type { Label, PriorityLevel } from "@workspace/api/api";
 import { Formatted } from "@workspace/ui/components/format-provider";
+import { Highlight } from "@/components/search/Highlight";
+import { MatchNote, useHiddenMatch } from "@/components/tables/search-match";
 import { TrackCell } from "@workspace/ui/components/table";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 import { cn } from "@workspace/ui/lib/utils";
@@ -99,11 +101,31 @@ export function titleColumn<T extends RowData>(
     size: 280,
     minSize: 160,
     cell: (info) => (
-      <TitleCell row={info.row.original} config={config}>
-        {info.getValue()}
-      </TitleCell>
+      <MatchedTitle row={info.row.original}>
+        <TitleCell row={info.row.original} config={config}>
+          {info.getValue()}
+        </TitleCell>
+      </MatchedTitle>
     ),
   });
+}
+
+/** The identity cell, and where the row matched a search if no column shows it. */
+function MatchedTitle({
+  row,
+  children,
+}: {
+  row: RowData;
+  children: ReactNode;
+}) {
+  const note = useHiddenMatch(row);
+  if (!note) return children;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0">{children}</span>
+      <MatchNote>{note}</MatchNote>
+    </span>
+  );
 }
 
 /** The identity cell on its own, for a sub-row drawn with the parent's grid. */
@@ -126,7 +148,7 @@ export function TitleCell<T>({
   const titleText = typeof children === "string" ? children : undefined;
   const text = (
     <span className="block truncate" title={titleText}>
-      {children}
+      {titleText === undefined ? children : <Highlight>{titleText}</Highlight>}
     </span>
   );
   const link = (
@@ -233,10 +255,13 @@ export function textColumn<T extends RowData>(
     ...(config.size != null ? { size: config.size } : {}),
     ...(config.minSize != null ? { minSize: config.minSize } : {}),
     cell: (info) => {
+      const value = info.getValue();
       const content = display ? (
         <Formatted>{(format) => display(info.row.original, format)}</Formatted>
+      ) : typeof value === "string" ? (
+        <Highlight>{value}</Highlight>
       ) : (
-        info.getValue()
+        value
       );
       return config.className ? (
         <span className={cn("block", config.className)}>{content}</span>

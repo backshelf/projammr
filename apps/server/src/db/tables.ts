@@ -14,6 +14,7 @@ import * as machines from "./schema/machines.js";
 import * as notes from "./schema/notes.js";
 import * as oauth from "./schema/oauth.js";
 import * as objects from "./schema/objects.js";
+import * as pins from "./schema/pins.js";
 import * as priorityLevels from "./schema/priority-levels.js";
 import * as projects from "./schema/projects.js";
 import * as repos from "./schema/repos.js";
@@ -53,6 +54,7 @@ export const tables = {
   ...notes,
   ...oauth,
   ...objects,
+  ...pins,
   ...priorityLevels,
   ...projects,
   ...repos,

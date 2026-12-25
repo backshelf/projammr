@@ -12,7 +12,10 @@ The notebook is yours alone: a place for lyric ideas, lines you overheard, plans
 belong to a project, and nobody else can open them. When a note becomes a song's lyrics, you link it to the track,
 and from then on the people in that track's project can read it too.
 
-<Screenshot id="notebook" alt="The notebook: the list of notes on the left and an open note on the right" />
+<Screenshot
+  id="notebook"
+  alt="The notebook: the list of notes on the left and an open note on the right"
+/>
 
 ## Opening the notebook
 
@@ -25,29 +28,40 @@ bottom.
 <Steps>
 
 1. Select **New** above the list, the **+** beside Notebook in the sidebar, or press <kbd>N</kbd> then
+
    <kbd>N</kbd>. On a phone, press and hold the **Notes** tab.
 
-2. Start typing. Nothing is saved until you do, so an empty note never clutters your list.
+2. Start typing. Nothing is saved until you do, so an empty note never clutters your list. To choose what kind of
+   note it is, pick **Lyrics** or **Plain** at the top.
 
 </Steps>
 
 A note has no separate title field: **its first line is its title**, and its second line is the preview under the
-title in the list. A note with nothing in it yet is called "New note".
+title in the list. Section names such as "Verse 1" are skipped, so a lyric is called by its first sung line. A note with nothing in it yet is called "New note".
 
 The editor is a block editor, like many writing apps: type <kbd>/</kbd> at the start of a line for a menu of
 blocks such as headings and lists.
 
 Your writing saves itself a moment after you stop typing. The line at the top says where it is up to: "Saving…",
-"Saved", "Unsaved" or "Couldn't save". If someone else changed the same note meanwhile, which can happen with
-lyrics a project shares, it says "This note changed elsewhere" with a **Reload** button.
+"Saved", "Unsaved" or "Couldn't save". If the connection drops, keep writing: your text is saved as soon as the
+connection is back.
+
+If the same note was changed somewhere else while you were writing, which can happen with lyrics a project shares or
+a note open on two devices, nothing is thrown away. A notice above the text offers **Keep mine**, **Use the other
+version** and **Copy my text**, and you can go on writing until you choose.
+
+<Aside>
+  Text that is not saved yet is kept only in the open tab, never on the device's disk. You can move around
+  Projammr and come back to it, but closing or reloading the tab loses it. Your browser asks first.
+</Aside>
 
 ## Finding notes
 
 The list puts pinned notes first, then the rest with the most recently edited at the top. "Filter notes…" narrows
-it by title and preview; it does not search the rest of a note's text.
+it to the notes that hold what you type, anywhere in their text, and shows the line that matched.
 
-From the [command palette](/docs/guide/search-and-shortcuts/), type `note` and a space, then part of a note's
-title, to jump to it from anywhere.
+From the [command palette](/docs/guide/search-and-shortcuts/), type `note` and a space, then part of its
+title or text, to jump to it from anywhere.
 
 ## The note menu
 
@@ -56,7 +70,9 @@ The **⋮** on an open note has:
 - **Lyrics mode**, which turns on the [lyrics tools](/docs/guide/lyrics/). New notes start in lyrics mode.
 - **Pin** or **Unpin**, to keep a note at the top of the list.
 - **Copy as plain text**.
-- **Link to track** or **Unlink from track**. See below.
+- **Export or print…**, to download the text as a file, or print it or save it as a PDF. You can leave out section
+  names.
+- **Use as a track's lyrics…** or **Unlink from track**. See below.
 - **Delete**, which asks first ("Delete" and the note's title). Only you can delete your notes.
 
 ## Turning a note into lyrics
@@ -66,10 +82,11 @@ name, and it shows on the track's page for everyone in the project.
 
 <Steps>
 
-1. Open the note and choose **Link to track** from its **⋮** menu.
+1. Open the note and choose **Use as a track's lyrics…** from its **⋮** menu.
 
-2. Pick the project, then search for the track by title, artist, key or BPM, and pick it. As the window says,
-   "The note becomes that track's lyrics, and everyone on the project can read it."
+2. Pick the project (it starts on the one you worked in last), then search for the track by title, artist, key or BPM, and pick it. As the window says,
+   "The note becomes that track's lyrics, and everyone on the project can read it." A track marked **Has lyrics**
+   already has a note, so it cannot be picked.
 
 </Steps>
 
@@ -84,6 +101,7 @@ A track has one lyrics note, and a note can be the lyrics of one track.
 - You, and the project's editors, admins and owner, can change them. The track's **Lyrics** section shows who
   wrote them when it was not you.
 - Only you can link your notes to a track, and only you can delete them. You or an editor can unlink them.
+  Unlinked lyrics go back to their writer's notebook.
 
 A note you have not linked stays private to you.
 
@@ -95,6 +113,7 @@ key, because it has to decrypt a note to show it to you, or to show a track's ly
 protects your notes on disk; it is not end-to-end encryption.
 
 <Aside>
-  Whoever runs your instance runs the server that holds the key. On an instance you do not run yourself, treat
-  your notes the way you would treat them in any other hosted app.
+  Whoever runs your instance runs the server that holds the key. On an instance
+  you do not run yourself, treat your notes the way you would treat them in any
+  other hosted app.
 </Aside>

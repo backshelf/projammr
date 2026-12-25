@@ -2,6 +2,7 @@
 
 import { canNavigateBackInApp } from "@/components/dock/BackLink";
 import { useParamWriter } from "@/hooks/use-param-writer";
+import { SET_COMMENT_PARAM } from "@/lib/set-comment";
 import { STUDIO_RETURN_PARAM } from "@/lib/studio-return";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { shallowUrl } from "@workspace/ui/lib/shallow-url";
@@ -16,6 +17,7 @@ const CLOSED = {
   to: null,
   checkpoints: null,
   [STUDIO_RETURN_PARAM]: null,
+  [SET_COMMENT_PARAM]: null,
 };
 
 /**

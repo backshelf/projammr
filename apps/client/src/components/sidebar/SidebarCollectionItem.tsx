@@ -1,5 +1,11 @@
 "use client";
 import { ArtSwatch } from "@/components/art/ArtSwatch";
+import type { MenuEntity } from "@/components/entity-menu/EntityContextMenu";
+import {
+  PLAY_ROOM,
+  SidebarEntityMenu,
+  SidebarPlay,
+} from "@/components/sidebar/SidebarEntityItem";
 import {
   SidebarNavLink,
   SidebarSubNavLink,
@@ -67,34 +73,44 @@ export function SidebarCollectionItem({
     []
   );
 
+  const href = hrefFromParsedRoute(
+    { kind: "collection", collectionId: collection.id },
+    projectId
+  );
   const parentImage = collection.artwork?.assetPath ?? projectImage;
 
   return (
     <SidebarMenuItem>
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="flex items-center gap-0.5 pr-0.5">
-          <SidebarNavLink
-            href={hrefFromParsedRoute(
-              { kind: "collection", collectionId: collection.id },
-              projectId
-            )}
-            title={collection.title}
-            className={"min-w-0 flex-1 pr-1"}
-          >
-            <ArtSwatch artwork={swatch} variant="spine" />
-            <span className={"truncate"}>{collection.title}</span>
-          </SidebarNavLink>
-          <CollapsibleTrigger
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:focus-ring"
-            aria-label={
-              open
-                ? `Collapse ${collection.title}`
-                : `Expand ${collection.title}`
-            }
-          >
-            <CollapsibleChevron />
-          </CollapsibleTrigger>
-        </div>
+        <SidebarEntityMenu
+          entity={{
+            kind: "collection",
+            id: collection.id,
+            title: collection.title,
+            href,
+          }}
+        >
+          <div className="flex items-center gap-0.5 pr-0.5">
+            <SidebarNavLink
+              href={href}
+              title={collection.title}
+              className={"min-w-0 flex-1 pr-1"}
+            >
+              <ArtSwatch artwork={swatch} variant="spine" />
+              <span className={"truncate"}>{collection.title}</span>
+            </SidebarNavLink>
+            <CollapsibleTrigger
+              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:focus-ring"
+              aria-label={
+                open
+                  ? `Collapse ${collection.title}`
+                  : `Expand ${collection.title}`
+              }
+            >
+              <CollapsibleChevron />
+            </CollapsibleTrigger>
+          </div>
+        </SidebarEntityMenu>
         <CollapsibleContent>
           <SidebarMenuSub>
             {tracks === null ? (
@@ -110,27 +126,43 @@ export function SidebarCollectionItem({
                 </span>
               </SidebarMenuSubItem>
             ) : (
-              tracks.map((track) => (
-                <SidebarMenuSubItem key={track.id}>
-                  <SidebarSubNavLink
-                    href={hrefFromParsedRoute(
-                      {
-                        kind: "track",
-                        trackId: track.id,
-                        collectionId: collection.id,
-                      },
-                      projectId
-                    )}
-                    title={track.title}
-                  >
-                    <ArtSwatch
-                      artwork={distinctArtwork(track.artwork, parentImage)}
-                      variant="spine"
-                    />
-                    <span className={"truncate"}>{track.title}</span>
-                  </SidebarSubNavLink>
-                </SidebarMenuSubItem>
-              ))
+              tracks.map((track) => {
+                const entity: MenuEntity = {
+                  kind: "track",
+                  id: track.id,
+                  title: track.title,
+                  collectionId: collection.id,
+                  href: hrefFromParsedRoute(
+                    {
+                      kind: "track",
+                      trackId: track.id,
+                      collectionId: collection.id,
+                    },
+                    projectId
+                  ),
+                };
+                return (
+                  <SidebarEntityMenu key={track.id} entity={entity}>
+                    <SidebarMenuSubItem>
+                      <SidebarSubNavLink
+                        href={entity.href}
+                        title={track.title}
+                        className={PLAY_ROOM}
+                      >
+                        <ArtSwatch
+                          artwork={distinctArtwork(track.artwork, parentImage)}
+                          variant="spine"
+                        />
+                        <span className={"truncate"}>{track.title}</span>
+                      </SidebarSubNavLink>
+                      <SidebarPlay
+                        track={entity}
+                        className="fine:group-focus-within/menu-sub-item:opacity-100 fine:group-hover/menu-sub-item:opacity-100"
+                      />
+                    </SidebarMenuSubItem>
+                  </SidebarEntityMenu>
+                );
+              })
             )}
           </SidebarMenuSub>
         </CollapsibleContent>

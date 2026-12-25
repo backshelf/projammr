@@ -33,6 +33,7 @@ import { isForeignKeyViolation } from "../db/unique-violation.js";
 import { labelSchema } from "../db/schema/labels.js";
 import { entityModules } from "../entities/index.js";
 import {
+  idsHolding,
   labelsUndo,
   labelsUndoSchema,
   patchUndo,
@@ -113,7 +114,9 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
     describe(
       `Apply one patch to many ${one}s. Select rows by \`ids\`, or by ` +
         "`all: true` plus the same filters the paginated list takes. " +
-        "`projectId` scopes the write.",
+        "`projectId` scopes the write. With `expected`, a row that no " +
+        "longer holds every value it names is left alone and not counted, " +
+        "which is how an undo spares what has changed since.",
       { schema: bulkPatchedSchema, description: `${m.label}s updated` },
       400,
       404
@@ -124,20 +127,24 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
         projectId: z.coerce.number().int(),
         selection: bulkSelectionSchema,
         patch: list.patchSchema,
+        expected: list.patchSchema.optional(),
       })
     ),
     async (c) => {
-      const { selection, patch } = c.req.valid("json");
+      const { selection, patch, expected } = c.req.valid("json");
       const projectId = gatedProject(c);
       await m.assertWritable(patch, projectId);
-      const undo = await patchUndo(
-        m,
-        await list.selectIds(projectId, selection),
-        patch
-      );
+      let ids = await list.selectIds(projectId, selection);
+      if (expected !== undefined) {
+        ids = await idsHolding(m, projectId, ids, expected);
+        if (ids.length === 0) {
+          return respond(c, bulkPatchedSchema, { updated: 0, undo: [] });
+        }
+      }
+      const undo = await patchUndo(m, projectId, ids, patch);
       const { updated } = await list.bulkUpdate(
         projectId,
-        selection,
+        expected === undefined ? selection : { ids },
         patch,
         c.get("user").id
       );

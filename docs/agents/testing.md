@@ -28,10 +28,11 @@ Locally: `E2E_HTTP_PORT=18080 E2E_HTTPS_PORT=18443 bun apps/e2e/src/stack.ts up 
 `bun apps/e2e/src/stack.ts down --images` (`apps/e2e/CLAUDE.md`).
 
 The same workspace holds the browser suite, Playwright with Chromium and WebKit against that stack, run by
-`bun run test:e2e` in `apps/e2e` (the script exists there and not as `test`, for the same reason). Eight specs across
+`bun run test:e2e` in `apps/e2e` (the script exists there and not as `test`, for the same reason). Nine specs across
 three projects (`setup`, `chromium`, and `webkit` for `overlay-back.spec.ts`): the
 first sign-up through the UI (Playwright's `setup` project: it asserts the account is the instance admin and saves
-its session, which every other project loads); creating a project, a collection and a track; uploading a WAV to a
+its session, which every other project loads); creating a project, a collection and a track; the
+sidebar following a move between projects by link (`project-switch.spec.ts`); uploading a WAV to a
 track and playing it in the player; a comment left at a seeked position whose timecode moves the playhead back
 (`timecoded-comment.spec.ts`); the tracks table walked with Tab and the arrow keys alone, an edit and a picker opened
 with Enter and left with Escape (`tracks-keyboard.spec.ts`); a share link opened signed out, where a guest comments

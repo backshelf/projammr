@@ -16,6 +16,7 @@ import {
 } from "@workspace/ui/components/avatar";
 import { SheetClose } from "@workspace/ui/components/sheet";
 import { LABEL } from "@workspace/ui/lib/shell";
+import { DOCS } from "@workspace/ui/lib/site";
 import { cn } from "@workspace/ui/lib/utils";
 import { UserCircle } from "@backshelf/icons";
 import { THEMES } from "@workspace/settings/appearance";
@@ -69,6 +70,17 @@ export function AccountSheet({
         <AppLink href={SETTINGS_HREF} prefetch="intent" className={SHEET_ROW}>
           Settings
         </AppLink>
+      </SheetClose>
+      <SheetClose asChild nativeButton={false}>
+        <a
+          href={DOCS.guide}
+          target="_blank"
+          rel="noreferrer"
+          className={SHEET_ROW}
+        >
+          Help and docs
+          <span className={"sr-only"}> (opens in a new tab)</span>
+        </a>
       </SheetClose>
       <div className={cn(SHEET_ROW, "justify-between")}>
         <span>Theme</span>

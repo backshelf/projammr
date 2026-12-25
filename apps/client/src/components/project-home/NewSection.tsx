@@ -1,5 +1,6 @@
 import { saveEntries } from "@/components/work-heatmap/save-entries";
 import { cachedFormatters } from "@/lib/formatters";
+import { cachedStatuses } from "@/lib/server-data";
 import type { ProjectToday } from "@workspace/api/api";
 import {
   isActionError,
@@ -29,8 +30,9 @@ export async function NewSection({
   today: Promise<ProjectToday | ActionError>;
   canEdit?: boolean;
 }) {
-  const [result, format, settings] = await Promise.all([
+  const [result, statuses, format, settings] = await Promise.all([
     today,
+    cachedStatuses(projectId),
     cachedFormatters(projectId),
     cachedEffectiveSettings(projectId),
   ]);
@@ -59,6 +61,9 @@ export async function NewSection({
                 row={latest}
                 projectId={projectId}
                 versionLabel={versionLabel}
+                statuses={
+                  canEdit && !isActionError(statuses) ? statuses : undefined
+                }
               />
             ))}
           </Rows>

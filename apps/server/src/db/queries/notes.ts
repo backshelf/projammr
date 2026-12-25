@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { noteSummaryText } from "../../lib/block-text.js";
+import { blockLines, noteSummaryText } from "../../lib/block-text.js";
 import { notesMasterKeys } from "../../lib/env.js";
 import {
   type Envelope,
@@ -20,6 +20,7 @@ import { type Note, notes } from "../schema/notes.js";
 import { projects } from "../schema/projects.js";
 import { tracks } from "../schema/tracks.js";
 import { isUniqueViolation } from "../unique-violation.js";
+import { extractSnippet, matchingLine } from "./search-match.js";
 import {
   isMemberAtLeast,
   type MemberRole,
@@ -290,6 +291,37 @@ export async function listNotes(userId: string): Promise<NoteSummary[]> {
     .orderBy(desc(notes.pinned), desc(notes.updatedAt));
 
   return rows.map(({ row, track }) => summaryOf(row, linkedTrack(track)));
+}
+
+/** A note whose text answers a search, and the line that does. */
+export const noteMatchSchema = z.object({ id: z.number(), line: z.string() });
+
+/**
+ * The caller's own notes whose full text answers `q`. Notes are sealed, so
+ * this opens every body the user has written: a notebook, not a project.
+ */
+export async function searchNotes(
+  userId: string,
+  q: string
+): Promise<z.infer<typeof noteMatchSchema>[]> {
+  const rows = await db
+    .select({
+      id: notes.id,
+      keyScope: notes.keyScope,
+      keyVersion: notes.keyVersion,
+      wrappedKey: notes.wrappedKey,
+      body: notes.body,
+    })
+    .from(notes)
+    .where(eq(notes.authorId, userId))
+    .orderBy(desc(notes.pinned), desc(notes.updatedAt));
+
+  return rows.flatMap((row) => {
+    const line = matchingLine(blockLines(openJson(dataKey(row), row.body)), q);
+    return line === null
+      ? []
+      : [{ id: row.id, line: extractSnippet(line, q) ?? line }];
+  });
 }
 
 /** The id of the note linked to a track as its lyrics, or null when it has none. */

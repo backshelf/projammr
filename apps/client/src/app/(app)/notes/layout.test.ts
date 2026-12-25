@@ -40,6 +40,12 @@ mock.module("next/navigation", () => ({
   },
 }));
 
+const headers = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...headers,
+  cookies: async () => ({ get: () => ({ value: "7" }) }),
+}));
+
 const sessionMod = await import("@/lib/session");
 mock.module("@/lib/session", () => ({
   ...sessionMod,

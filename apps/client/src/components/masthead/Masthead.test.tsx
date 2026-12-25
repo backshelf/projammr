@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { Masthead, mastheadTitle } from "@/components/masthead/Masthead";
+import { Masthead } from "@/components/masthead/Masthead";
+import { mastheadTitle } from "@/components/masthead/masthead-title";
 import { TrackRunningOrder } from "@/components/track/TrackRunningOrder";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 

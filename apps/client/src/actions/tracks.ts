@@ -41,6 +41,8 @@ export const getTracksPageForProject = async (
       label?: number;
       artist?: string;
       explicit?: string;
+      key?: string;
+      bpm?: string;
       archived?: TracksPageQuery["archived"];
     }
 ): Promise<TracksPage | ActionError> => {
@@ -60,6 +62,8 @@ export const getTracksPageForProject = async (
         label: query.label,
         artist: query.artist,
         explicit: query.explicit,
+        key: query.key,
+        bpm: query.bpm,
         archived: query.archived,
         ...customFieldFilters(query),
       } as never,

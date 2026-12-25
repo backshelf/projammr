@@ -151,10 +151,14 @@ describe("bulk actions", () => {
       patch: { statusId: after.id },
     });
     expect(undo).toEqual([
-      { ids: [had, alsoHad], patch: { statusId: before.id } },
+      {
+        ids: [had, alsoHad],
+        patch: { statusId: before.id },
+        expected: { statusId: after.id },
+      },
     ]);
-    for (const { ids, patch: back } of undo) {
-      await patch({ selection: { ids }, patch: back });
+    for (const { ids, patch: back, expected } of undo) {
+      await patch({ selection: { ids }, patch: back, expected });
     }
     const rows = await db
       .select({ id: tracks.id, statusId: tracks.statusId })
@@ -200,6 +204,53 @@ describe("bulk actions", () => {
     ]);
   });
 
+  it("leaves a row that changed after the bulk patch out of its undo", async () => {
+    requireProject();
+    const was = await mkStatus("Undo Was");
+    const set = await mkStatus("Undo Set");
+    const newer = await mkStatus("Undo Newer");
+    const untouched = await mkTrack("Undo untouched");
+    const changed = await mkTrack("Undo changed since");
+    const write = async (ids: number[], body: Record<string, unknown>) => {
+      const res = await request("owner", "/tracks/bulk", {
+        method: "PATCH",
+        body: JSON.stringify({
+          projectId: suite.projectId,
+          selection: { ids },
+          ...body,
+        }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const statuses = async () =>
+      (
+        await db
+          .select({ statusId: tracks.statusId })
+          .from(tracks)
+          .where(inArray(tracks.id, [untouched, changed]))
+          .orderBy(tracks.id)
+      ).map((row) => row.statusId);
+
+    await write([untouched, changed], { patch: { statusId: was.id } });
+    const { undo } = await write([untouched, changed], {
+      patch: { statusId: set.id },
+    });
+    await write([changed], { patch: { statusId: newer.id } });
+    // Another field's change is no reason to keep the status.
+    await write([untouched], { patch: { artists: ["Amy"] } });
+
+    const [{ ids, patch, expected }] = undo;
+    expect((await write(ids, { patch, expected })).updated).toBe(1);
+    expect(await statuses()).toEqual([was.id, newer.id]);
+
+    expect(await write(ids, { patch, expected })).toEqual({
+      updated: 0,
+      undo: [],
+    });
+    expect(await statuses()).toEqual([was.id, newer.id]);
+  });
+
   it("puts custom field values back, empty ones included", async () => {
     requireProject();
     const field = await (
@@ -215,7 +266,7 @@ describe("bulk actions", () => {
     const key = `cf_${field.id}`;
     const set = await mkTrack("Undo field set");
     const empty = await mkTrack("Undo field empty");
-    const write = async (ids: number[], patch: unknown) =>
+    const write = async (ids: number[], patch: unknown, expected?: unknown) =>
       (
         await request("owner", "/tracks/bulk", {
           method: "PATCH",
@@ -223,15 +274,33 @@ describe("bulk actions", () => {
             projectId: suite.projectId,
             selection: { ids },
             patch,
+            expected,
           }),
         })
       ).json();
     await write([set], { fields: { [key]: "Dark" } });
-    const { undo } = await write([set, empty], { fields: { [key]: "Bright" } });
+    const third = await mkTrack("Undo field third");
+    // The value is stored trimmed, and that is what an undo compares with.
+    const { undo } = await write([set, empty, third], {
+      fields: { [key]: " Bright " },
+    });
+    const expected = { fields: { [key]: "Bright" } };
     expect(undo).toEqual([
-      { ids: [set], patch: { fields: { [key]: "Dark" } } },
-      { ids: [empty], patch: { fields: { [key]: null } } },
+      { ids: [set], patch: { fields: { [key]: "Dark" } }, expected },
+      { ids: [empty, third], patch: { fields: { [key]: null } }, expected },
     ]);
+
+    await write([third], { fields: { [key]: "Newer" } });
+    for (const { ids, patch, expected } of undo) {
+      await write(ids, patch, expected);
+    }
+    const held = await Promise.all(
+      [set, empty, third].map(
+        async (id) =>
+          (await (await request("owner", `/tracks/${id}`)).json()).fields[key]
+      )
+    );
+    expect(held).toEqual(["Dark", undefined, "Newer"]);
   });
 
   it("rejects a bulk patch from a viewer and an outsider", async () => {

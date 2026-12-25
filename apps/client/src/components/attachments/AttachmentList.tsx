@@ -3,7 +3,7 @@
 import { AppAttachment } from "@/components/attachments/AppAttachment";
 import { FileUploader } from "@/components/uploads/FileUploader";
 
-import type { AttachedAsset } from "@workspace/api/api";
+import type { AttachedAsset, GetSession } from "@workspace/api/api";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
 
 export const AttachmentList = ({
@@ -11,11 +11,14 @@ export const AttachmentList = ({
   attachTo,
   parentId,
   trackId,
+  trackVersions = [],
 }: {
   attachments: AttachedAsset[];
   attachTo: "project" | "collection" | "track" | "session";
   parentId: number;
   trackId?: number | null;
+  /** The files that are versions of `trackId`, so each can say which it is. */
+  trackVersions?: GetSession["trackVersions"];
 }) => (
   <div className={"@container"}>
     {attachments.length > 0 && (
@@ -41,6 +44,9 @@ export const AttachmentList = ({
                 attachTo={attachTo}
                 parentId={parentId}
                 trackId={trackId}
+                version={
+                  trackVersions.find((v) => v.assetId === asset.id)?.version
+                }
               />
             </m.div>
           ))}

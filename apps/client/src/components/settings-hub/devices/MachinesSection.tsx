@@ -1,11 +1,12 @@
 "use client";
 
 import { clientGetMyMachines } from "@/lib/client-api";
+import { DocsLink } from "@/components/navigation/DocsLink";
 import { onInvalidated } from "@/lib/mutation";
 import type { MachineList, NotABounce } from "@workspace/api/api";
 import { Rows } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import { DESKTOP_APP_DOWNLOAD_URL } from "@workspace/ui/lib/site";
+import { DESKTOP_APP_DOWNLOAD_URL, DOCS } from "@workspace/ui/lib/site";
 import { useEffect, useState } from "react";
 import { createMachinePoll } from "./machine-poll";
 import { MachineRow } from "./MachineRow";
@@ -123,6 +124,9 @@ function NoMachines() {
         Download dit for Mac
         <span className="sr-only"> (opens in a new tab)</span>
       </a>
+      <DocsLink href={DOCS.installDit} className="text-small">
+        How to install dit and sign in
+      </DocsLink>
     </div>
   );
 }

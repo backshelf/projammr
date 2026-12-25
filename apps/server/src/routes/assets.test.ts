@@ -1770,7 +1770,7 @@ describe("duplicate audio", () => {
    * A track of two versions, the kept one first in both row and version
    * order: a statement rewriting the whole track reaches the kept version's
    * row before the doomed one's, and a delete of the doomed version then has
-   * to renumber the kept one. `spare` is a third file, not yet linked.
+   * to make the kept one primary. `spare` is a third file, not yet linked.
    */
   const trackWithKeptAndDoomedVersions = async (name: string) => {
     const folder = bounceFolder();
@@ -1842,7 +1842,7 @@ describe("duplicate audio", () => {
         .from(trackAudios)
         .where(eq(trackAudios.trackId, trackId))
         .orderBy(trackAudios.version);
-      expect(left.map((row) => row.version)).toEqual([1, 2]);
+      expect(left.map((row) => row.version)).toEqual([1, 3]);
       expect(left[0]!.id).toBe(keptVersionId);
     },
     RACE_TIMEOUT
@@ -1905,7 +1905,7 @@ describe("duplicate audio", () => {
         .where(eq(trackAudios.assetId, doomed.id));
 
       // Held once the unlink has deleted its version: it holds the track's
-      // lock and that row, and is yet to renumber the kept version, which a
+      // lock and that row, and is yet to settle the kept version, which a
       // delete of the track that reached the kept version first would hold.
       const hold = holdAfter((text) =>
         text.includes('delete from "track_audios"')

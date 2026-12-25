@@ -17,7 +17,7 @@ import {
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { sampleFileName, sampleFolder } from "@workspace/ui/lib/sample-path";
 import { cn } from "@workspace/ui/lib/utils";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 type RowsView = Pick<SamplesPageParams, "show" | "library" | "stock">;
 
@@ -47,7 +47,7 @@ export function SampleRows({
   /** The tab, Library and stock-chain state the rows link within; a row's
    *  link adds `sample`. */
   view: RowsView;
-  emptyLine: string;
+  emptyLine: ReactNode;
   /** The open row's path and the sets that use it, already read by the server. */
   expanded?: { path: string; sessions: SampleSession[] };
 }) {

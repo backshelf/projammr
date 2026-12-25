@@ -1,10 +1,12 @@
 "use client";
 
+import { useKeyedTitle } from "@/components/hotkeys/CommandKeys";
 import {
   toggleRailCollapsed,
   useRailCollapsed,
 } from "@/components/layout/rail-state";
 import { MastheadMorph } from "@/components/motion/ArtMorph";
+import { mastheadTitle } from "@/components/masthead/masthead-title";
 import { PanelRightOpen } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
@@ -14,17 +16,6 @@ import { COLUMN, EYEBROW } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import type { PropsWithChildren, ReactNode } from "react";
 import { toast } from "sonner";
-
-/** The heading's class string, shared with the inline title editor so an
- *  editable title is set exactly like a fixed one. */
-export const mastheadTitle = (compact: boolean) =>
-  cn(
-    "mb-2 font-heading tracking-[-0.015em] text-balance wrap-break-word",
-    compact
-      ? "max-w-[24ch] text-title phone:max-w-none phone:text-section"
-      : "max-w-[18ch] text-display phone:max-w-none phone:text-subtitle",
-    "leading-[1.06]"
-  );
 
 /**
  * The one loud element of every entity page: an oversized blurred-artwork
@@ -81,6 +72,7 @@ export function Masthead({
   const titleArrival = useArrival("title");
   const bylineArrival = useArrival("byline");
   const railCollapsed = useRailCollapsed();
+  const openRailTitle = useKeyedTitle("Open details rail", "toggle-rail");
 
   const handleBarcodeCopied = (copiedValue: string) => {
     toast.success(
@@ -210,7 +202,7 @@ export function Masthead({
                     size="sm"
                     onClick={toggleRailCollapsed}
                     aria-label="Open details rail"
-                    title="Open details rail (⌘])"
+                    title={openRailTitle}
                     className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
                   >
                     <PanelRightOpen className="size-3.5" aria-hidden />

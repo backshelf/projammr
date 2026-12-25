@@ -46,10 +46,14 @@ export type BulkSelection =
   { ids: number[]; all?: undefined } | Extract<ApiBulkSelection, { all: true }>;
 
 /** What a bulk patch answers: how many rows it wrote, and the patches that put
- *  them back as they were. */
+ *  them back as they were, each with the values it expects to replace. */
 export type BulkPatched = {
   updated: number;
-  undo: { ids: number[]; patch: Record<string, unknown> }[];
+  undo: {
+    ids: number[];
+    patch: Record<string, unknown>;
+    expected: Record<string, unknown>;
+  }[];
 };
 
 /** Labels to add and take off by id; `names` adds labels made on the spot. */
@@ -118,7 +122,9 @@ export type TableEntityApi<
     api: ApiClient,
     projectId: number,
     selection: BulkSelection,
-    patch: BulkPatch
+    patch: BulkPatch,
+    /** Leaves alone every row that no longer holds these values. */
+    expected?: BulkPatch
   ) => Promise<BulkPatched | ActionError>;
   bulkRemove: (
     api: ApiClient,

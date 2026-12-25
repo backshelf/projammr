@@ -197,8 +197,9 @@ export const AUDIO_TOOLS = [
     name: "link_audio_versions",
     title: "Link assets to a track as audio versions",
     description:
-      "Links assets to a track as audio versions. Idempotent; resequences" +
-      " versions and optionally sets the primary. Asset ids that are not" +
+      "Links assets to a track as audio versions. Idempotent; each new" +
+      " version takes the next number the track has not used, and optionally" +
+      " sets the primary. Asset ids that are not" +
       " audio files are ignored, so `audios` is what was actually linked." +
       " `primaryAssetId`, when given, must be one of `assetIds`." +
       " `analysisJobIds` carries the ids of the `audio_analysis` jobs queued" +
@@ -247,7 +248,9 @@ export const AUDIO_TOOLS = [
   defineTool({
     name: "unlink_audio_version",
     title: "Unlink an audio version",
-    description: "Unlinks a track audio and resequences the track's versions.",
+    description:
+      "Removes a version from its track, with its comments. The file stays," +
+      " attached to the track, and the other versions keep their numbers.",
     scope: "write",
     auth: {
       kind: "resolved",

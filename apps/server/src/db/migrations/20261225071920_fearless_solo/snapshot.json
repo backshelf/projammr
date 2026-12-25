@@ -1,0 +1,299 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a47d3002-0306-4261-a912-d896e78764b6",
+  "prevIds": [
+    "3a739cba-1ce6-49ac-b0c9-44da12e1f8f7"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "retired_track_versions"
+      ],
+      "writes": [
+        "s|tbl|public.retired_track_versions",
+        "n|tbl|public.retired_track_versions",
+        "e|tbl|public.retired_track_versions",
+        "n|rel|public.retired_track_versions",
+        "n|type|public.retired_track_versions",
+        "n|rel|public.retired_track_versions_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "track_audios",
+        "label"
+      ],
+      "writes": [
+        "s|col|public.track_audios.label",
+        "n|col|public.track_audios.label",
+        "e|col|public.track_audios.label"
+      ],
+      "reads": [
+        "n|tbl|public.track_audios",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "track_audios",
+        "note"
+      ],
+      "writes": [
+        "s|col|public.track_audios.note",
+        "n|col|public.track_audios.note",
+        "e|col|public.track_audios.note"
+      ],
+      "reads": [
+        "n|tbl|public.track_audios",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "tempo"
+      ],
+      "writes": [
+        "s|col|public.tracks.tempo",
+        "n|col|public.tracks.tempo",
+        "e|col|public.tracks.tempo"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "root_note"
+      ],
+      "writes": [
+        "s|col|public.tracks.root_note",
+        "n|col|public.tracks.root_note",
+        "e|col|public.tracks.root_note"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "scale"
+      ],
+      "writes": [
+        "s|col|public.tracks.scale",
+        "n|col|public.tracks.scale",
+        "e|col|public.tracks.scale"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "retired_track_versions"
+      ],
+      "writes": [
+        "s|fk|public.retired_track_versions.retired_track_versions_track_id_tracks_id_fkey",
+        "n|fk|public.retired_track_versions.retired_track_versions_track_id_tracks_id_fkey",
+        "e|fk|public.retired_track_versions.retired_track_versions_track_id_tracks_id_fkey",
+        "n|con|public.retired_track_versions.retired_track_versions_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.retired_track_versions",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.retired_track_versions.track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "retired_track_versions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "retired_track_versions",
+        "name": "track_id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "retired_track_versions",
+        "name": "version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "track_audios",
+        "name": "label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "track_audios",
+        "name": "note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tracks",
+        "name": "tempo",
+        "type": "numeric",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tracks",
+        "name": "root_note",
+        "type": "varchar(4)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "tracks",
+        "name": "scale",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "retired_track_versions",
+        "name": "retired_track_versions_track_id_tracks_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "track_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tracks",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "retired_track_versions",
+        "name": "retired_track_versions_pkey",
+        "columns": [
+          "track_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

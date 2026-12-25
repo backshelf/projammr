@@ -33,13 +33,13 @@ address includes the peeked row, so you can send someone a link that opens strai
 
 When a table has your attention (you have clicked in it, or it is the only thing on the page), these keys work:
 
-| Key              | Does                                   |
-| ---------------- | -------------------------------------- |
-| <kbd>J</kbd>     | Move to the next row                   |
-| <kbd>K</kbd>     | Move to the previous row               |
-| <kbd>Enter</kbd> | Open the row's page                    |
-| <kbd>O</kbd>     | Peek the row                           |
-| <kbd>X</kbd>     | Select or deselect the row             |
+| Key              | Does                                      |
+| ---------------- | ----------------------------------------- |
+| <kbd>J</kbd>     | Move to the next row                      |
+| <kbd>K</kbd>     | Move to the previous row                  |
+| <kbd>Enter</kbd> | Open the row's page                       |
+| <kbd>O</kbd>     | Peek the row                              |
+| <kbd>X</kbd>     | Select or deselect the row                |
 | <kbd>Esc</kbd>   | Let go of the row and clear the selection |
 
 ## Row actions
@@ -50,6 +50,7 @@ the rest. Right-clicking the row opens the same list:
 - **Open** goes to the row's page, and **Open in side panel** peeks it.
 - **Set status** (tracks and collections).
 - **Add to collection** (tracks).
+- **Pin** keeps a track or collection in the **Pinned** group at the top of your sidebar. **Unpin** takes it off.
 - **Rename** changes its title in the peek panel.
 - **Copy link** copies the address of its page.
 - **Move to project…** sends it to another project. See [Moving to another project](#moving-to-another-project).
@@ -90,20 +91,22 @@ The cells of a table work much like a spreadsheet.
   it.
 
 <Aside type="caution">
-  Unlike most spreadsheets, clicking away from a cell you are typing in does not save it. Press
+  Unlike most spreadsheets, clicking away from a cell you are typing in does not
+  save it. Press
   <kbd>Enter</kbd> to keep what you typed.
 </Aside>
 
 Which cells can be edited depends on the table. On tracks: the title, artists, priority, status, ISRC, ISWC,
-explicit and, on a collection's page, the running-order number. Key and BPM come from the audio and the session,
-so they are not typed in.
+explicit and, on a collection's page, the running-order number. Key and BPM are set on the track's own page; one
+the track has not been given shows its main set's, or else what was detected in the audio, fainter.
 
 ### Copy and paste
 
-- <kbd>Ctrl</kbd> <kbd>C</kbd> (<kbd>⌘</kbd> <kbd>C</kbd> on a Mac) copies the selected cells, ready to paste into
-  a spreadsheet such as Excel, Numbers or Google Sheets.
-- <kbd>Ctrl</kbd> <kbd>V</kbd> pastes a block copied from a spreadsheet, starting at the selected cell and filling
-  across and down.
+- <kbd>Ctrl</kbd> <kbd>C</kbd> (<kbd>⌘</kbd> <kbd>C</kbd> on a Mac) copies the
+  selected cells, ready to paste into a spreadsheet such as Excel, Numbers or
+  Google Sheets.
+- <kbd>Ctrl</kbd> <kbd>V</kbd> pastes a block copied from a spreadsheet,
+  starting at the selected cell and filling across and down.
 - <kbd>Ctrl</kbd> <kbd>A</kbd> selects every loaded cell.
 
 Each pasted value has to suit its column: a priority column takes a priority, a date column a date. Values that do
@@ -134,7 +137,8 @@ The bulk bar appears, saying how many are selected, with:
 The selection stays after each change, so you can set a status and then a priority. The **×** clears it.
 
 The message that confirms a change to status, priority, labels or a field offers **Undo**, which puts every row back
-to what it had. Pressing <kbd>U</kbd> while the message shows does the same.
+to what it had. A row whose value changed again since, by you or anyone else, keeps the newer value, and the message
+says how many did. Pressing <kbd>U</kbd> while the message shows does the same.
 
 ### Selecting every matching row
 

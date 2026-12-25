@@ -20,6 +20,7 @@ import {
   useMusicPlayerStore,
 } from "@/components/music-player/player-hooks";
 import { useTheme } from "@/components/theme/AppThemeProvider";
+import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { subscribeUndo } from "@/lib/action-toast";
 import {
@@ -297,7 +298,7 @@ type PublishedRouteTrack = {
 };
 
 type CommandContextBridge = {
-  setProjectRole: (owner: symbol, entry: PublishedProjectRole | null) => void;
+  setProjectRole: (entry: PublishedProjectRole) => void;
   setRouteTrack: (owner: symbol, entry: PublishedRouteTrack | null) => void;
 };
 
@@ -327,22 +328,13 @@ const OUTSIDE_A_PROJECT: ParsedRoute = { kind: "not-found" };
  */
 export function CommandProvider({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [projectRoleOwned, setProjectRoleOwned] =
-    useState<Owned<PublishedProjectRole> | null>(null);
+  // Kept after the project's pages unmount: its commands still act in it from
+  // the Notebook or Settings.
+  const [projectRole, setProjectRole] = useState<PublishedProjectRole | null>(
+    null
+  );
   const [routeTrackOwned, setRouteTrackOwned] =
     useState<Owned<PublishedRouteTrack> | null>(null);
-
-  const setProjectRole = useCallback(
-    (owner: symbol, entry: PublishedProjectRole | null) => {
-      setProjectRoleOwned((current) => {
-        if (entry === null) {
-          return current?.owner === owner ? null : current;
-        }
-        return { owner, value: entry };
-      });
-    },
-    []
-  );
 
   const setRouteTrack = useCallback(
     (owner: symbol, entry: PublishedRouteTrack | null) => {
@@ -358,17 +350,19 @@ export function CommandProvider({ children }: { children: ReactNode }) {
 
   const bridge = useMemo<CommandContextBridge>(
     () => ({ setProjectRole, setRouteTrack }),
-    [setProjectRole, setRouteTrack]
+    [setRouteTrack]
   );
 
   const router = useRouter();
   const pathname = usePathname();
   const current = useCurrentRoute();
-  // A hub Project page sits outside `/project/:id` but is about one project,
-  // so commands act in that project there too.
-  const projectId = current?.projectId ?? settingsProjectId(pathname) ?? null;
+  const shellProjectId = useCurrentProjectId();
+  // Off the project tree (the Notebook, Settings, the project list) commands
+  // and search act in the project the sidebar still shows.
+  const projectId =
+    current?.projectId ?? settingsProjectId(pathname) ?? shellProjectId;
   const route = current?.route ?? OUTSIDE_A_PROJECT;
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const player = useMusicPlayerStore();
   const currentTrack = useCurrentTrack();
   const duration = useDuration();
@@ -381,11 +375,9 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   const formatters = useFormat();
   const { toggleSidebar } = useSidebar();
 
-  const publishedProjectRole = projectRoleOwned?.value ?? null;
   const canEdit =
-    publishedProjectRole !== null &&
-    publishedProjectRole.projectId === projectId
-      ? publishedProjectRole.canEdit
+    projectRole !== null && projectRole.projectId === projectId
+      ? projectRole.canEdit
       : false;
 
   const publishedRouteTrack = routeTrackOwned?.value ?? null;
@@ -403,6 +395,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       pathname,
       projectId,
       route,
+      theme,
       resolvedTheme,
       setTheme,
       player,
@@ -430,6 +423,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       pathname,
       projectId,
       route,
+      theme,
       resolvedTheme,
       setTheme,
       player,
@@ -546,14 +540,10 @@ export function CommandProjectRole({
   role: MemberRole;
 }) {
   const setProjectRole = use(CommandBridgeContext)?.setProjectRole;
-  const ownerRef = useRef<symbol | null>(null);
   const canEdit = roleSatisfies(role, "editor");
 
   useEffect(() => {
-    if (!setProjectRole) return;
-    const owner = (ownerRef.current ??= Symbol("command-project-role"));
-    setProjectRole(owner, { projectId, canEdit });
-    return () => setProjectRole(owner, null);
+    setProjectRole?.({ projectId, canEdit });
   }, [setProjectRole, projectId, canEdit]);
 
   return null;
@@ -588,6 +578,22 @@ export function CommandRouteTrack({
 export function useCommands(): readonly ListedCommand[] {
   const core = useRegistry("useCommands");
   return useSyncExternalStore(core.subscribe, core.commands, core.commands);
+}
+
+const NO_COMMANDS: readonly ListedCommand[] = [];
+const subscribeToNothing = () => () => {};
+const noCommands = () => NO_COMMANDS;
+
+/** The key that runs a command now, for a hint beside its control; `undefined`
+ *  when it has none, and on a page with no registry, such as `/share`. */
+export function useCommandKey(id: string): string | undefined {
+  const core = use(RegistryContext);
+  const commands = useSyncExternalStore(
+    core?.subscribe ?? subscribeToNothing,
+    core?.commands ?? noCommands,
+    core?.commands ?? noCommands
+  );
+  return commands.find((command) => command.id === id)?.keys[0];
 }
 
 /** Runs a command by id with the current context, as its key would. */

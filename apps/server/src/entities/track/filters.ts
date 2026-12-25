@@ -58,9 +58,11 @@ export const trackFilterSchema = z.object({
   key: z
     .string()
     .optional()
-    .describe('The main session\'s key, as the listing spells it ("C Minor").'),
+    .describe(
+      'The key, as the listing spells it ("C Minor"): the track\'s own, else the detected one.'
+    ),
   bpm: numberRangeSchema.describe(
-    "The main session's tempo, as <from>..<to> with either end left empty."
+    "The tempo, the track's own, else the detected one, as <from>..<to> with either end left empty."
   ),
   lufs: numberRangeSchema.describe(
     "The primary audio's integrated loudness, as <from>..<to> with either end left empty."

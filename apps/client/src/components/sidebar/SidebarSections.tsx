@@ -13,6 +13,8 @@ export type SidebarSectionContent = {
   hrefNew?: string;
   /** The "+" link's accessible name and tooltip. */
   newLabel?: string;
+  /** The command that opens the same form. */
+  newCommand?: string;
   hrefAll?: string;
   separator?: boolean;
   hint?: string;

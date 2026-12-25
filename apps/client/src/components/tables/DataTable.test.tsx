@@ -90,6 +90,23 @@ describe("DataTable", () => {
     expect(screen.getByText("Pop")).toBeTruthy();
   });
 
+  it("shows a column a saved layout has never heard of, unless it starts hidden", async () => {
+    locate("?cols=-title&order=title");
+    const { rerender } = render(<UrlOwnedGrid data={DATA} columns={columns} />);
+    await act(async () => {});
+    expect(screen.queryByText("One")).toBeNull();
+    expect(screen.getByText("Rock")).toBeTruthy();
+
+    rerender(
+      <UrlOwnedGrid
+        data={DATA}
+        columns={columns}
+        initiallyHiddenColumns={["genre"]}
+      />
+    );
+    expect(screen.queryByText("Rock")).toBeNull();
+  });
+
   it("claims the hotkey scope from mount only for the page's table", () => {
     const unclaimed = scopeProbe();
     render(

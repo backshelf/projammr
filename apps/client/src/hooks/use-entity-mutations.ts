@@ -23,6 +23,7 @@ import type {
 } from "@/components/tables/generic-table-types";
 import type { TableEntityKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 
@@ -71,15 +72,18 @@ export function useEntityMutations(
       undo.length === 0
         ? undefined
         : async (): Promise<TableActionResult> => {
-            const { restored, failed } = await mutate(
+            const { restored, changedSince, failed } = await mutate(
               undoBulkChange(kind, projectId, undo)
             );
-            return failed
-              ? { ok: false, message: "Some rows could not be put back" }
-              : {
-                  ok: true,
-                  message: `Put ${restored} ${kind}${restored === 1 ? "" : "s"} back`,
-                };
+            if (failed) {
+              return { ok: false, message: "Some rows could not be put back" };
+            }
+            const back = `Put ${pluralizeCount(restored, kind)} back`;
+            if (changedSince === 0) return { ok: true, message: back };
+            const kept = `${pluralizeCount(changedSince, kind)} changed since, so left alone`;
+            return restored === 0
+              ? { ok: false, message: `Nothing put back: ${kept}` }
+              : { ok: true, message: `${back}. ${kept}` };
           },
     [kind, mutate, projectId]
   );

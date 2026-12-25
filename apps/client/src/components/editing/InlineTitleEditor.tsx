@@ -2,7 +2,7 @@
 
 import { useEntityKey } from "@/components/commands/entity-surface";
 import { InlineEditActions } from "@/components/editing/InlineEditActions";
-import { mastheadTitle } from "@/components/masthead/Masthead";
+import { mastheadTitle } from "@/components/masthead/masthead-title";
 import { type PatchableEntity } from "@/actions/patch-field";
 import { useInlineEdit } from "@/hooks/use-inline-edit";
 import { useProjectRole } from "@/hooks/use-project-role";

@@ -44,6 +44,7 @@ const partsOfTrack = () => trackParts;
 const trackDefinition: EntityTableDefinition<"track"> = {
   kind: "track",
   identityField: "title",
+  searchedFields: () => [],
   href: (row, projectId, scope) =>
     scope?.collectionId != null
       ? `/project/${projectId}/collection/${scope.collectionId}/track/${row.id}`
@@ -159,6 +160,7 @@ describe("assembleEntityTableProps", () => {
       definition: {
         kind: "session",
         identityField: "name",
+        searchedFields: () => [],
         href: (row, projectId) => `/project/${projectId}/session/${row.id}`,
         toPeekRow: (row) => ({ id: row.id, title: row.name }),
         pageQuery: (view) => ({ q: view.q }),

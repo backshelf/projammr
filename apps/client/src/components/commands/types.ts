@@ -29,10 +29,13 @@ export type RouteTrack = {
 export type ActionContext = {
   router: ReturnType<typeof useRouter>;
   pathname: string;
-  /** `null` outside a project — the note actions and prefix command work
-   *  from anywhere, but everything project-scoped gates on this. */
+  /** The project the page is in, else the one the shell shows; `null` when
+   *  none has been opened. Everything project-scoped gates on this. */
   projectId: number | null;
   route: ParsedRoute;
+  /** The viewer's choice, `system` included. */
+  theme: ThemeState["theme"];
+  /** The scheme on screen now. */
   resolvedTheme: ThemeState["resolvedTheme"];
   setTheme: ThemeState["setTheme"];
   /** The player store, for what a command reads at the moment it runs (the
@@ -52,8 +55,8 @@ export type ActionContext = {
   nowPlaying: ReturnType<typeof useNowPlaying>;
   /** Opens the now-playing sheet on the Lab view. */
   openLab: () => void;
-  /** Whether the viewer is an editor or above in the route's project;
-   *  `false` outside a project or until the project layout publishes it. */
+  /** Whether the viewer is an editor or above in `projectId`; `false` until
+   *  that project's layout has published the role. */
   canEdit: boolean;
   /** The track the route names, `null` off a track page or until the active
    *  track route publishes it. */
@@ -121,10 +124,12 @@ export type Command = {
   when?(ctx: CommandContext): boolean;
   run(ctx: CommandContext): void | Promise<void>;
   /** Present when the palette offers the command, with the row's icon.
-   *  `hidden` keeps it out of the empty query's list: a query still finds it. */
+   *  `hidden` keeps it out of the empty query's list: a query still finds it.
+   *  `keywords` are other words for it, matched below its label and group. */
   palette?: {
     icon: ComponentType<{ className?: string }>;
     hidden?: boolean;
+    keywords?: string;
   };
   /** Takes a count typed in front of its key (`5j`). */
   countable?: boolean;

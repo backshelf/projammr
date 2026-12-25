@@ -17,8 +17,18 @@ export type SettingResult = {
   label: string;
   /** The label of the setting's own group, the result's second line. */
   group: string;
+  /**
+   * The hub section the row is in. One setting can sit in more than one (a
+   * project's value and the instance's default), so the label alone does not
+   * say which row this is.
+   */
+  section: string;
   href: string;
 };
+
+/** A setting result's identity in a list: its place in the hub, since its key can be there twice. */
+export const settingResultKey = ({ href }: SettingResult): string =>
+  `setting-${href}`;
 
 /**
  * Every setting the caller can open in the hub, as a palette result that
@@ -50,6 +60,7 @@ export function settingResults({
               key,
               label: SETTINGS[key].label,
               group: entry.label,
+              section: section.label,
               href: settingsHref({
                 section: section.id,
                 projectId: project?.id,

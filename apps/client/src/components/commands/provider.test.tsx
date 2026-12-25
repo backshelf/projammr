@@ -46,6 +46,10 @@ import {
 const current = {
   value: null as { projectId: number; route: ParsedRoute } | null,
 };
+const shellProject = { id: null as number | null };
+mock.module("@/components/layout/CurrentProjectProvider", () => ({
+  useCurrentProjectId: () => shellProject.id,
+}));
 mock.module("@/hooks/use-current-route", () => ({
   useCurrentRoute: () => current.value,
 }));
@@ -142,6 +146,13 @@ const COMMANDS = [
 
 function press(key: string) {
   window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+}
+
+/** Runs `toggle-sidebar`, standing in for any global command a surface may silence. */
+function pressGlobal() {
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "b", ctrlKey: true })
+  );
 }
 
 function Registry({ children }: { children: ReactNode }) {
@@ -451,6 +462,7 @@ describe("useCommandScope", () => {
 describe("CommandProvider", () => {
   afterEach(() => {
     current.value = null;
+    shellProject.id = null;
   });
 
   /** Reads the live `ActionContext` so tests can assert what the provider resolved. */
@@ -463,6 +475,7 @@ describe("CommandProvider", () => {
       commands.find((c) => c.id === "unarchive-track")?.available ?? false;
     return (
       <div>
+        <span data-testid="project">{String(ctx.projectId)}</span>
         <span data-testid="can-edit">{ctx.canEdit ? "true" : "false"}</span>
         <span data-testid="route-track">
           {ctx.routeTrack
@@ -498,6 +511,37 @@ describe("CommandProvider", () => {
       </CommandProvider>
     );
     expect(getByTestId("can-edit").textContent).toBe("true");
+  });
+
+  it("stays in the shell's project, with its role, on a page outside every project", () => {
+    const editorRole = "editor" as const;
+    current.value = { projectId: 7, route: { kind: "project" } };
+    shellProject.id = 7;
+    const { getByTestId, rerender } = render(
+      <CommandProvider>
+        <CommandProjectRole projectId={7} role={editorRole} />
+        <Probe />
+      </CommandProvider>
+    );
+
+    // The Notebook: no project in the URL, and the project's layout is gone.
+    current.value = null;
+    rerender(
+      <CommandProvider>
+        <Probe />
+      </CommandProvider>
+    );
+    expect(getByTestId("project").textContent).toBe("7");
+    expect(getByTestId("can-edit").textContent).toBe("true");
+
+    shellProject.id = 9;
+    rerender(
+      <CommandProvider>
+        <Probe />
+      </CommandProvider>
+    );
+    expect(getByTestId("project").textContent).toBe("9");
+    expect(getByTestId("can-edit").textContent).toBe("false");
   });
 
   it("publishes routeTrack from the active track route so archive and unarchive commands work without palette preloading", () => {
@@ -577,7 +621,7 @@ describe("keybindings.client under CommandProvider", () => {
 });
 
 describe("a ui dialog under CommandProvider", () => {
-  afterEach(() => setTheme.mockClear());
+  afterEach(() => toggleSidebar.mockClear());
 
   function pressMod(key: string) {
     window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
@@ -605,9 +649,9 @@ describe("a ui dialog under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(
       <CommandProvider>
@@ -615,8 +659,8 @@ describe("a ui dialog under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     pressMod("Enter");
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -624,7 +668,7 @@ describe("a ui dialog under CommandProvider", () => {
 });
 
 describe("a ui sheet under CommandProvider", () => {
-  afterEach(() => setTheme.mockClear());
+  afterEach(() => toggleSidebar.mockClear());
 
   function TestSheet({
     open,
@@ -652,24 +696,24 @@ describe("a ui sheet under CommandProvider", () => {
   it("silences a global command while open and restores it on close", () => {
     const { rerender } = render(inProvider(<TestSheet open={false} />));
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(inProvider(<TestSheet open />));
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     rerender(inProvider(<TestSheet open={false} />));
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a global command live when it opts out of the modal scope", () => {
     render(inProvider(<TestSheet open modalScope={false} />));
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 
   it("answers a scope its own content pushes, above the sheet's modal push", () => {
@@ -748,7 +792,7 @@ describe("a ui sheet under CommandProvider", () => {
 
 describe("popup primitives under CommandProvider", () => {
   afterEach(() => {
-    setTheme.mockClear();
+    toggleSidebar.mockClear();
     globalRun.mockClear();
     scopedRun.mockClear();
   });
@@ -818,32 +862,32 @@ describe("popup primitives under CommandProvider", () => {
           <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
         );
 
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
-        setTheme.mockClear();
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
+        toggleSidebar.mockClear();
 
         rerender(
           <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).not.toHaveBeenCalled();
+        pressGlobal();
+        expect(toggleSidebar).not.toHaveBeenCalled();
 
         rerender(
           <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
-        setTheme.mockClear();
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
+        toggleSidebar.mockClear();
 
         rerender(
           <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).not.toHaveBeenCalled();
+        pressGlobal();
+        expect(toggleSidebar).not.toHaveBeenCalled();
 
         rerender(<CommandProvider>{null}</CommandProvider>);
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
       });
 
       it("silences background scoped commands while open and restores them on close", () => {
@@ -879,8 +923,8 @@ describe("popup primitives under CommandProvider", () => {
           </CommandProvider>
         );
 
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
       });
     });
   }
@@ -1035,9 +1079,9 @@ describe("popup primitives under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(
       <CommandProvider>
@@ -1050,8 +1094,8 @@ describe("popup primitives under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     press("j");
     expect(next).toHaveBeenCalledTimes(1);

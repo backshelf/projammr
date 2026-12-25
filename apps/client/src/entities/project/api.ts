@@ -6,6 +6,8 @@ import {
 } from "@workspace/api/lib/action-result";
 import type {
   ActionError,
+  Pin,
+  PinKind,
   ProjectPatch,
   SavedView,
   SavedViewKind,
@@ -78,4 +80,30 @@ export async function updateSavedView(
   });
 
   return toActionResult(res, "Failed to update view");
+}
+
+/** The caller's own pins in a project, oldest first. */
+export async function getPins(
+  api: ApiClient,
+  projectId: number
+): Promise<Pin[] | ActionError> {
+  return toActionResult<Pin[]>(
+    await api.GET("/api/projects/{id}/pins", {
+      params: { path: { id: String(projectId) } },
+    }),
+    "Failed to load pins"
+  );
+}
+
+export async function setPinned(
+  api: ApiClient,
+  kind: PinKind,
+  id: number,
+  pinned: boolean
+): Promise<{ ok: true } | ActionError> {
+  const params = { params: { path: { kind, id } } };
+  const res = pinned
+    ? await api.PUT("/api/me/pins/{kind}/{id}", params)
+    : await api.DELETE("/api/me/pins/{kind}/{id}", params);
+  return toActionOutcome(res, "Failed to save the pin", { ok: true } as const);
 }

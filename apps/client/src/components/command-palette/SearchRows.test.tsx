@@ -22,7 +22,7 @@ describe("searchKindLabel", () => {
       plugin: "Plugin",
       sample: "Sample",
       comment: "Comment",
-      asset: "Asset",
+      asset: "File",
     };
 
     for (const [type, label] of Object.entries(expected)) {

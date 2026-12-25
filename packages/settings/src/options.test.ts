@@ -29,6 +29,18 @@ describe("completeArrangedList", () => {
     ]);
   });
 
+  it("opens a list stored before there were pins with them", () => {
+    const defaults = [{ id: "pinned" }, { id: "a" }, { id: "b" }];
+    expect(completeArrangedList([{ id: "b" }], defaults)).toEqual([
+      { id: "pinned" },
+      { id: "b" },
+      { id: "a" },
+    ]);
+    expect(
+      completeArrangedList([{ id: "b" }, { id: "pinned" }], defaults)
+    ).toEqual([{ id: "b" }, { id: "pinned" }, { id: "a" }]);
+  });
+
   it("drops unknown and duplicate stored ids, keeping the first occurrence", () => {
     const result = completeArrangedList(
       [

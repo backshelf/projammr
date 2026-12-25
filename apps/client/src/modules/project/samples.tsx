@@ -3,6 +3,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { SampleRows } from "@/components/inventory/SampleRows";
 import { cachedSamplesGraph, cachedSamplesWeb } from "@/lib/inventory-data";
+import { DocsLink } from "@/components/navigation/DocsLink";
 import { loaded } from "@/lib/loaded";
 import { samplesPageHref, type SamplesShow } from "@/lib/samples-graph";
 import { cachedProject } from "@/lib/server-data";
@@ -15,6 +16,7 @@ import {
 } from "@/modules/route-module";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
+import { DOCS } from "@workspace/ui/lib/site";
 
 const SHOW_TABS: { value: SamplesShow; label: string }[] = [
   { value: "all", label: "All" },
@@ -61,11 +63,16 @@ export default async function SamplesPage({
   ].join(" · ");
 
   const emptyLine =
-    usage.length === 0
-      ? "No set has reported its samples yet. Track a project folder with dit to fill this."
-      : show === "missing"
-        ? "Nothing missing."
-        : "Every sample is in the Library. Turn Library on to see them.";
+    usage.length === 0 ? (
+      <>
+        No set has reported its samples yet. Track a project folder with dit to
+        fill this. <DocsLink href={DOCS.installDit}>Set up dit</DocsLink>
+      </>
+    ) : show === "missing" ? (
+      "Nothing missing."
+    ) : (
+      "Every sample is in the Library. Turn Library on to see them."
+    );
 
   return (
     <InventoryPage

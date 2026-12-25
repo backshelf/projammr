@@ -107,7 +107,8 @@ describe("viewer role gates", () => {
         keyConfidence={0.9}
         detectedBpm={128}
         bpmConfidence={0.9}
-        mainSessionId={10}
+        trackId={7}
+        typed={{ key: false, bpm: false }}
       />
     );
     expect(screen.queryByRole("button", { name: "Adopt" })).toBeNull();

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
+const onUpload = mock();
 const setPrimaryTrackAudio = mock(async () => ({ ok: true as const }));
 const unpinPrimaryTrackAudio = mock(async () => ({ ok: true as const }));
 mock.module("@/actions/track-audios", () => ({
@@ -115,6 +116,7 @@ describe("TrackAudioDropdown", () => {
         audios={AUDIOS}
         selectedAudioId={1}
         onSelect={() => {}}
+        onUpload={onUpload}
         onManage={() => {}}
       >
         <button type="button">Choose version</button>
@@ -133,12 +135,34 @@ describe("TrackAudioDropdown", () => {
       expect(item.querySelector("button")).toBeNull();
     }
     expect(
-      screen.getByRole("menuitem", { name: "Manage track audios…" })
+      screen.getByRole("menuitem", { name: "Manage versions…" })
     ).toBeTruthy();
     const unpinItem = screen.getByRole("menuitem", {
       name: "Unpin primary version",
     });
     fireEvent.click(unpinItem);
     expect(unpinPrimaryTrackAudio).toHaveBeenCalledWith(1);
+  });
+
+  it("offers an upload first, and shows a version's label and note", async () => {
+    render(
+      <TrackAudioDropdown
+        audios={[makeAudio({ label: "Vocal up", note: "Less reverb" })]}
+        selectedAudioId={1}
+        onSelect={() => {}}
+        onUpload={onUpload}
+        onManage={() => {}}
+      >
+        <button type="button">Choose version</button>
+      </TrackAudioDropdown>,
+      { wrapper: wrapRole("editor") }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose version" }));
+
+    expect(await screen.findByText("Vocal up: Less reverb")).toBeTruthy();
+    const [first] = screen.getAllByRole("menuitem");
+    expect(first?.textContent).toBe("Upload new version…");
+    fireEvent.click(first!);
+    expect(onUpload).toHaveBeenCalledTimes(1);
   });
 });

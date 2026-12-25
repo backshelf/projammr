@@ -53,7 +53,12 @@ type TableEntityEndpoints<Row, New, Patch, BulkPatch, Query, PageRow> = {
   create: (api: ApiClient, body: New) => Promise<ApiResponse<Row>>;
   bulkPatch: (
     api: ApiClient,
-    body: { projectId: number; selection: BulkSelection; patch: BulkPatch }
+    body: {
+      projectId: number;
+      selection: BulkSelection;
+      patch: BulkPatch;
+      expected?: BulkPatch;
+    }
   ) => Promise<ApiResponse<BulkPatched>>;
   bulkRemove: (
     api: ApiClient,
@@ -127,12 +132,13 @@ function buildTableEntityApi<Row, New, Patch, BulkPatch, Query, PageRow>(
         `Failed to create ${endpoints.singular}`
       );
     },
-    async bulkPatch(api, projectId, selection, patch) {
+    async bulkPatch(api, projectId, selection, patch, expected) {
       return toActionResult(
         await endpoints.bulkPatch(api, {
           projectId: Number(projectId),
           selection,
           patch,
+          expected,
         }),
         "Failed to update rows"
       );

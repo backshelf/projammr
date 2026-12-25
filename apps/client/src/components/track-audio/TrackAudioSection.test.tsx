@@ -29,6 +29,8 @@ mock.module("@/actions/track-audios", () => ({
   unlinkTrackAudio: mock(async () => ({ ok: true })),
   setPrimaryTrackAudio: mock(async () => ({ ok: true })),
   unpinPrimaryTrackAudio: mock(async () => ({ ok: true })),
+  editTrackAudio: mock(async () => ({ ok: true })),
+  analyseTrackAudio: mock(async () => ({ jobId: 1 })),
 }));
 mock.module("@/actions/comments", () => ({
   createComment: mock(),
@@ -114,6 +116,8 @@ const makeAudio = (
     bouncedFrom: {
       saveId: 90,
       sessionId: 812,
+      sessionName: "Nightfall.als",
+      newer: null,
       savedAt: "2026-09-14T10:00:00.000Z",
       commit: {
         id: 41,
@@ -136,13 +140,13 @@ const makeAudio = (
   }) as unknown as TrackAudioWithAsset;
 
 const AUDIO = makeAudio();
-let selectedAudio = AUDIO;
+let selectedAudio: TrackAudioWithAsset | null = AUDIO;
 let mockComments: unknown[] = [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }];
 let mockCommentsOpen = false;
 
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
-    audios: [selectedAudio],
+    audios: selectedAudio ? [selectedAudio] : [],
     primaryAudio: selectedAudio,
     selected: selectedAudio,
     setSelectedAudioId: mock(),
@@ -169,6 +173,22 @@ mock.module("@/lib/client-api", () => ({
 const { CommentBackendProvider } =
   await import("@/components/comments/comment-backend");
 const { TrackAudioSection } = await import("./TrackAudioSection");
+const { VersionUploadsContext } = await import("./version-uploads-context");
+
+const uploads = {
+  queue: { uploads: [], upload: mock(), retry: mock(), dismiss: mock() },
+  openPicker: mock(),
+  uploadVersions: mock(),
+  sortFiles: mock(),
+  editWords: mock(),
+};
+const renderForEditor = () =>
+  render(
+    <VersionUploadsContext value={uploads}>
+      <TrackAudioSection trackId={10} title="Nightfall" artists={[]} />
+    </VersionUploadsContext>,
+    { wrapper: Wrapper }
+  );
 
 const commentBackend = {
   list: mock(),
@@ -211,6 +231,9 @@ afterEach(() => {
   mockComments = [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }];
   mockCommentsOpen = false;
   mockLoadError = null;
+  uploads.openPicker.mockClear();
+  uploads.uploadVersions.mockClear();
+  uploads.editWords.mockClear();
   playAt.mockClear();
   endCompare.mockClear();
   playNext.mockClear();
@@ -219,6 +242,52 @@ afterEach(() => {
 });
 
 describe("TrackAudioSection", () => {
+  it("puts New version in reach on the page and in the version's menu", () => {
+    renderForEditor();
+
+    fireEvent.click(screen.getByRole("button", { name: "New version" }));
+    expect(uploads.openPicker).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More version actions" })
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Upload new version…" })
+    );
+    expect(uploads.openPicker).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the first version dropped on the empty box", () => {
+    selectedAudio = null;
+    const { container } = renderForEditor();
+    const file = new File(["x"], "mix.wav", { type: "audio/wav" });
+    fireEvent.change(container.querySelector("input[type=file]")!, {
+      target: { files: [file] },
+    });
+    expect(uploads.uploadVersions).toHaveBeenCalledWith([file]);
+  });
+
+  it("shows a version's label and note, and what its set gained since", () => {
+    selectedAudio = makeAudio({
+      label: "Vocal up",
+      note: "Less reverb",
+      bouncedFrom: {
+        ...AUDIO.bouncedFrom!,
+        newer: { commits: 3, saveId: 97 },
+      },
+    });
+    renderForEditor();
+
+    expect(screen.getByText("Vocal up")).toBeTruthy();
+    expect(screen.getByText(/Less reverb/)).toBeTruthy();
+    const link = screen.getByRole("link", {
+      name: "Set has 3 newer commits since this bounce",
+    });
+    expect(link.getAttribute("href")).toBe(
+      "/project/5/track/10?studio=history&session=812&branch=main&from=90&to=97"
+    );
+  });
+
   it("hides strips behind the Analysis disclosure by default and opens via HeightReveal", () => {
     render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
       wrapper: Wrapper,
@@ -248,9 +317,10 @@ describe("TrackAudioSection", () => {
       "v1 mix-v1.flac — Choose a version"
     );
     expect(versionTrigger.textContent).toBe("v1 mix-v1.flac");
+    expect(screen.getByText(/^1 Sept? 2026$/)).toBeTruthy();
 
     const commitLink = screen.getByRole("link", {
-      name: "from commit 'fix to track names'",
+      name: "from Nightfall.als, 'fix to track names'",
     });
     expect(commitLink.getAttribute("href")).toBe(
       "/project/5/track/10?studio=history&session=812&branch=main&to=90"

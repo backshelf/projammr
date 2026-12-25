@@ -140,7 +140,8 @@ export const bulkPatchEntities = <K extends TableEntityKind>(
 /**
  * Runs the writes a bulk change answered with, which put its rows back, and
  * refreshes once for them all. Rows can go back to many different values, so
- * a few run at a time.
+ * a few run at a time. A row changed again since keeps its newer value and
+ * counts in `changedSince`.
  */
 export const undoBulkChange = (
   kind: TableEntityKind,
@@ -153,25 +154,36 @@ export const undoBulkChange = (
         api: ApiClient,
         projectId: number,
         selection: BulkSelection,
-        patch: Record<string, unknown>
+        patch: Record<string, unknown>,
+        expected: Record<string, unknown>
       ) => Promise<BulkPatched | ActionError>;
       bulkSetLabels: (typeof ENTITY_API)[typeof kind]["bulkSetLabels"];
     };
     const waiting = [...undo];
     let restored = 0;
+    let changedSince = 0;
     let failed = false;
     const work = async () => {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         const { ids, ...change } = next;
         const result = await ("patch" in change
-          ? api.bulkPatch(browserApi, projectId, { ids }, change.patch)
+          ? api.bulkPatch(
+              browserApi,
+              projectId,
+              { ids },
+              change.patch,
+              change.expected
+            )
           : api.bulkSetLabels(browserApi, projectId, { ids }, change));
         if (isActionError(result)) failed = true;
-        else restored += ids.length;
+        else {
+          restored += result.updated;
+          changedSince += ids.length - result.updated;
+        }
       }
     };
     await Promise.all(Array.from({ length: UNDO_CONCURRENCY }, work));
-    return { restored, failed };
+    return { restored, changedSince, failed };
   }, ["route"]);
 
 /** Deletes every row in a bulk selection. */

@@ -4,6 +4,7 @@ import {
   updateAvailability,
   type ReleaseCheckStatus,
 } from "@/components/admin/update-availability";
+import { DocsLink } from "@/components/navigation/DocsLink";
 import {
   Row,
   RowMain,
@@ -11,7 +12,7 @@ import {
   RowTitle,
   Rows,
 } from "@workspace/ui/components/layout/rows";
-import { SITE } from "@workspace/ui/lib/site";
+import { DOCS, SITE } from "@workspace/ui/lib/site";
 import { useEffect, useState } from "react";
 
 const LATEST_RELEASE_URL =
@@ -117,6 +118,14 @@ export function AdminAboutSection({
             </RowMain>
           </Row>
         )}
+        <Row>
+          <RowMain>
+            <RowTitle>Help and docs</RowTitle>
+            <RowMeta>
+              <DocsLink href={DOCS.guide}>Read the guide</DocsLink>
+            </RowMeta>
+          </RowMain>
+        </Row>
       </Rows>
     </section>
   );
