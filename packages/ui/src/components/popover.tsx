@@ -5,6 +5,9 @@ import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import {
   composeRender,
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_MAX_HEIGHT,
+  OVERLAY_MAX_WIDTH,
   OVERLAY_SURFACE,
   OVERLAY_TITLE,
 } from "@workspace/ui/lib/overlay";
@@ -67,7 +70,7 @@ function PopoverContent({
   side,
   sideOffset = 4,
   alignOffset,
-  collisionPadding = 8,
+  collisionPadding = OVERLAY_COLLISION_PADDING,
   anchor,
   modalScope = true,
   ...props
@@ -117,7 +120,9 @@ function PopoverContent({
               }
               className={cn(
                 OVERLAY_SURFACE,
-                "flex max-h-[min(var(--available-height,calc(100dvh-1rem)),calc(100dvh-var(--keyboard,0px)-1rem))] w-72 max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-y-auto overscroll-contain p-3 text-xs text-popover-foreground outline-hidden",
+                OVERLAY_MAX_WIDTH,
+                OVERLAY_MAX_HEIGHT,
+                "flex w-72 flex-col gap-4 overflow-y-auto overscroll-contain p-3 text-xs text-popover-foreground outline-hidden",
                 className
               )}
               {...props}

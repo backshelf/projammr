@@ -23,14 +23,13 @@ import { CAPPED_CHILDREN } from "@workspace/ui/lib/shell";
  * dragging the whole app off its address bar.
  */
 export const CANVAS = [
-  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain [scrollbar-gutter:stable] pb-[calc(var(--dock,0px)+var(--keyboard,0px))] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
+  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain [scrollbar-gutter:stable] pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+var(--accessory-bar,0px))]",
   // `max-content`, not `auto`: this element's own height is definite (one
   // viewport), so once the body outgrows it there is no free space left and an
   // `auto` row stops at the masthead's `min-height`, letting a tall masthead
   // (a track's audio strips) spill over the first section.
   "grid-cols-[minmax(0,1fr)_var(--rail)] grid-rows-[max-content_1fr]",
   "[grid-template-areas:'head_rail'_'body_rail']",
-  "motion-move duration-(--dur-settle)",
   "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)_0px]",
   // Below the layout breakpoint the rail leaves its column and sits between
   // the title and the content, where the status and the property editors are

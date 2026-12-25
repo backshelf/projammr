@@ -28,6 +28,7 @@ import { Input } from "@workspace/ui/components/input";
 import { Separator } from "@workspace/ui/components/separator";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
+import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -57,14 +58,18 @@ export function TrackAudioDialog({
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const attachedAssetKeysRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(
     async (options?: { preserveChecked?: boolean; mergeIds?: number[] }) => {
       setLoading(true);
+      setLoadError(null);
       const result = await getCandidateAudios(trackId);
       if (isActionError(result)) {
+        setLoadError(result.error);
         toast.error(`Couldn't load audio files: ${result.error}`);
         setLoading(false);
         return;
@@ -118,7 +123,10 @@ export function TrackAudioDialog({
     });
 
   const handleOpenChange = (isOpen: boolean) => {
-    if (!isOpen) setFilter("");
+    if (!isOpen) {
+      setFilter("");
+      attachedAssetKeysRef.current.clear();
+    }
     onOpenChange(isOpen);
   };
 
@@ -191,6 +199,7 @@ export function TrackAudioDialog({
           placeholder="Filter by filename"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          disabled={loadError !== null}
           // Never auto-focus on phone so opening the dialog does not force the
           // virtual keyboard up before the user sees the audio list.
           autoFocus={!isMobile}
@@ -200,6 +209,30 @@ export function TrackAudioDialog({
           {loading ? (
             <div className="flex items-center justify-center py-10">
               <Spinner />
+            </div>
+          ) : loadError !== null ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-4 border border-l-2 border-rule border-l-danger bg-paper-sunk px-4 py-3.5"
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className={cn(LABEL, "text-danger")}>LOAD FAILED</span>
+                <p className="text-body font-medium text-pretty text-ink">
+                  Couldn&apos;t load audio files
+                </p>
+                <p className="text-small text-pretty text-danger">
+                  {loadError}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="shrink-0"
+                onClick={() => void load()}
+              >
+                Retry
+              </Button>
             </div>
           ) : visible.length === 0 ? (
             <p className="py-10 text-center text-body text-ink-soft">
@@ -237,15 +270,17 @@ export function TrackAudioDialog({
                       <VersionBadge
                         version={candidate.trackAudio?.version ?? null}
                       />
-                      <span
-                        className="min-w-0 flex-1 truncate text-body"
-                        title={candidate.name}
-                      >
-                        {candidate.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-small text-ink-soft tabular-nums">
-                        {format.bytes(candidate.size)} ·{" "}
-                        {format.date(audioDate(candidate))}
+                      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                        <span
+                          className="min-w-0 truncate text-body sm:flex-1"
+                          title={candidate.name}
+                        >
+                          {candidate.name}
+                        </span>
+                        <span className="max-w-full truncate font-mono text-small text-ink-soft tabular-nums sm:max-w-none sm:shrink-0">
+                          {format.bytes(candidate.size)} ·{" "}
+                          {format.date(audioDate(candidate))}
+                        </span>
                       </span>
                     </button>
                     <Button
@@ -273,16 +308,20 @@ export function TrackAudioDialog({
           accept={AUDIO_ACCEPT}
           prompt="Drop a bounce"
           onUploaded={async (asset) => {
-            const attached = await attachAssetTo(asset.id, "track", trackId);
-            if (isActionError(attached)) {
-              toast.error(`Couldn't attach ${asset.name}: ${attached.error}`);
-              return undefined;
+            const attachKey = `${trackId}:${asset.id}`;
+            if (!attachedAssetKeysRef.current.has(attachKey)) {
+              const attached = await attachAssetTo(asset.id, "track", trackId);
+              if (isActionError(attached) && attached.status !== 409) {
+                toast.error(`Couldn't attach ${asset.name}: ${attached.error}`);
+                return { error: attached.error };
+              }
+              attachedAssetKeysRef.current.add(attachKey);
             }
 
             const result = await linkTrackAudios(trackId, [asset.id]);
             if (isActionError(result)) {
               toast.error(`Couldn't add ${asset.name}: ${result.error}`);
-              return undefined;
+              return { error: result.error };
             }
             await load({ preserveChecked: true, mergeIds: [asset.id] });
             return result.analysisJobIds[0];
@@ -290,7 +329,10 @@ export function TrackAudioDialog({
         />
 
         <DialogFooter showCloseButton>
-          <Button onClick={save} disabled={loading || saving}>
+          <Button
+            onClick={save}
+            disabled={loading || saving || loadError !== null}
+          >
             {saving
               ? "Saving…"
               : `Save ${linkedCount} version${linkedCount === 1 ? "" : "s"}`}

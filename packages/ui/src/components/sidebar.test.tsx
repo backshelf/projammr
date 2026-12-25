@@ -82,6 +82,32 @@ describe("SidebarTrigger", () => {
       expect(action.className).toContain("coarse:after:-inset-2");
     }
   });
+
+  it("snaps desktop sidebar-gap width while keeping compositor translate-x motion on sidebar-container", () => {
+    const { container } = render(
+      <MotionProvider>
+        <TooltipProvider>
+          <SidebarProvider defaultOpen>
+            <Sidebar>
+              <div>Navigation</div>
+            </Sidebar>
+          </SidebarProvider>
+        </TooltipProvider>
+      </MotionProvider>
+    );
+
+    const gap = container.querySelector('[data-slot="sidebar-gap"]');
+    const panel = container.querySelector('[data-slot="sidebar-container"]');
+
+    expect(gap).not.toBeNull();
+    expect(gap?.className).not.toContain("motion-settle");
+    expect(gap?.className).not.toContain("transition-[width]");
+
+    expect(panel).not.toBeNull();
+    expect(panel?.className).toContain("motion-move");
+    expect(panel?.className).toContain("duration-(--dur-settle)");
+    expect(panel?.className).toContain("-translate-x-full");
+  });
 });
 
 describe('Sidebar mobile="hidden"', () => {

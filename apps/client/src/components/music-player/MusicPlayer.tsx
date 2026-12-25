@@ -56,7 +56,7 @@ const DECK_FLOATING = cn(
 const LAB_CHIP = cn(
   LABEL,
   "inline-flex h-4 shrink-0 cursor-pointer items-center rounded-xs border px-1 leading-none",
-  "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
+  "art-chip hover:art-chip-hover",
   "motion-press hover:border-art focus-visible:focus-ring"
 );
 
@@ -99,6 +99,7 @@ function PlayerDeck({
     <div
       data-slot={"music-player"}
       data-bare={bare ? "" : undefined}
+      data-floating={detached ? "" : undefined}
       className={cn(DECK_BASE, className)}
       style={art}
     >
@@ -238,7 +239,7 @@ function PlayerDeck({
                 <span
                   aria-hidden
                   className={
-                    "pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-xs border border-[color-mix(in_oklab,var(--art)_45%,transparent)] bg-[color-mix(in_oklab,var(--paper)_82%,var(--art)_20%)] px-0.5 font-mono text-micro/none text-art tabular-nums"
+                    "pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-xs border art-chip px-0.5 font-mono text-micro/none tabular-nums"
                   }
                 >
                   {upcoming.length}

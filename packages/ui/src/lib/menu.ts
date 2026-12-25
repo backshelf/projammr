@@ -20,6 +20,9 @@ export const MENU_ITEM =
 export const MENU_TOGGLE_ITEM =
   "motion-ink relative flex min-h-7 cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-inset:pl-7.5 data-disabled:pointer-events-none data-disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5";
 
+export const MENU_SUB_TRIGGER =
+  "motion-ink flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 py-1 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:pl-7.5 data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5";
+
 /**
  * Radix's `onSelect` closed the menu unless the handler called
  * `event.preventDefault()`. Base UI items take `onClick` and close via

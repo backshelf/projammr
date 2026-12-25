@@ -7,8 +7,30 @@ import {
   renderSpectrogramToPixels,
   srgbToOklch,
   topFractionForHz,
-  unpackLutEntry,
 } from "./spectrogram-lut";
+
+const IS_LITTLE_ENDIAN = (() => {
+  const buf = new ArrayBuffer(4);
+  new DataView(buf).setUint32(0, 0x01020304, true);
+  return new Uint8Array(buf)[0] === 0x04;
+})();
+
+function unpackLutEntry(packed: number): [number, number, number, number] {
+  if (IS_LITTLE_ENDIAN) {
+    return [
+      packed & 0xff,
+      (packed >>> 8) & 0xff,
+      (packed >>> 16) & 0xff,
+      (packed >>> 24) & 0xff,
+    ];
+  }
+  return [
+    (packed >>> 24) & 0xff,
+    (packed >>> 16) & 0xff,
+    (packed >>> 8) & 0xff,
+    packed & 0xff,
+  ];
+}
 
 describe("buildSpectrogramLut", () => {
   it("maps silence at or below -68 dB to transparent alpha = 0", () => {

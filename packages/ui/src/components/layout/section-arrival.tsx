@@ -18,8 +18,8 @@ const RISE = 12;
  *  it, not the moment its first pixel clears the fold. */
 const REACHED = { amount: 0.15, margin: "0px 0px -10% 0px" } as const;
 
-/** Stable inline style for resting sections so re-renders do not overwrite
- *  imperative arrival styles on below-the-fold sections. */
+/** Stable resting style so re-renders never overwrite imperatively managed
+ *  arrival styles while a below-the-fold section is waiting or animating. */
 const REST_STYLE = { opacity: 1, transform: "none" } as const;
 
 /**

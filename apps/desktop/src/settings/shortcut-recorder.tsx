@@ -4,7 +4,7 @@ import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Kbd } from "@workspace/ui/components/kbd";
 
-import { captureShortcut, formatShortcut, shortcutCaps } from "../accelerator";
+import { captureShortcut, shortcutCaps } from "../accelerator";
 import type { Platform } from "../ipc";
 import { platformMeta, usePlatform } from "../platform";
 
@@ -63,46 +63,47 @@ export function ShortcutRecorder({
     onCapture(capture.accelerator);
   }
 
-  const spokenShortcut =
-    accelerator === null
-      ? "none"
-      : apple
-        ? accelerator
-        : formatShortcut(accelerator, resolvedPlatform);
-
   return (
     <div className="flex items-center gap-1">
       <Button
         id={id}
         variant="outline"
         aria-describedby={describedBy}
-        aria-label={
-          recording
-            ? "Press the new keys for the global shortcut"
-            : `Global shortcut: ${spokenShortcut}. Press to change it.`
-        }
         onClick={() => setRecording(true)}
         onKeyDown={onKeyDown}
         onBlur={stop}
         className="min-w-28"
       >
         {recording ? (
-          <span className="text-ink-soft">Press keys…</span>
+          <>
+            <span className="text-ink-soft">Press keys…</span>
+            <span className="sr-only"> for the global shortcut</span>
+          </>
         ) : accelerator ? (
-          <span className="flex items-center gap-0.5">
-            {shortcutCaps(accelerator, resolvedPlatform).map((cap, index) => (
-              <Fragment key={cap}>
-                {index > 0 && !apple && (
-                  <span aria-hidden className="text-ink-soft">
-                    +
-                  </span>
-                )}
-                <Kbd variant="bare">{cap}</Kbd>
-              </Fragment>
-            ))}
-          </span>
+          <>
+            <span className="flex items-center gap-0.5">
+              {shortcutCaps(accelerator, resolvedPlatform).map((cap, index) => (
+                <Fragment key={cap}>
+                  {index > 0 && !apple && (
+                    <span aria-hidden className="text-ink-soft">
+                      +
+                    </span>
+                  )}
+                  <Kbd variant="bare">{cap}</Kbd>
+                </Fragment>
+              ))}
+            </span>
+            <span className="sr-only">
+              {apple
+                ? `, ${accelerator}, global shortcut. Press to change it.`
+                : `, global shortcut. Press to change it.`}
+            </span>
+          </>
         ) : (
-          <span className="text-ink-soft">Record</span>
+          <>
+            <span className="text-ink-soft">Record</span>
+            <span className="sr-only"> global shortcut</span>
+          </>
         )}
       </Button>
       {accelerator && !recording && (

@@ -218,6 +218,10 @@ describe("IPC snapshot contract & artUrl", () => {
   test("merge/rebase command contracts match expected argument and result shapes", () => {
     const _startMerge: Commands["start_merge"]["args"] = { branch: "alt-mix" };
     const _startRebase: Commands["start_rebase"]["args"] = { branch: "main" };
+    const _openConflict: Commands["open_merge_conflict"]["args"] = {
+      repo: "/Users/me/Music/science Project",
+    };
+    const _closeConflict: Commands["close_merge_conflict"]["args"] = undefined;
     const _pick: Commands["pick_merge_conflict"]["args"] = {
       key: "track:MidiTrack:2",
       pick: "ours",
@@ -226,10 +230,14 @@ describe("IPC snapshot contract & artUrl", () => {
     const _abort: Commands["abort_merge"]["args"] = undefined;
     void _startMerge;
     void _startRebase;
+    void _openConflict;
+    void _closeConflict;
     void _pick;
     void _continue;
     void _abort;
     expect(_pick.pick).toBe("ours");
+    expect(fixture.repos[0]?.pausedConflict?.total).toBe(1);
+    expect(fixture.repos[1]?.pausedConflict).toBeNull();
   });
 
   test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {

@@ -6,6 +6,10 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import {
+  expectLabelInName,
+  getAccessibleName,
+} from "@workspace/test/label-in-name";
 import { KeyCapture } from "./key-capture";
 
 afterEach(cleanup);
@@ -34,9 +38,8 @@ describe("KeyCapture", () => {
   it("names itself for the command and takes focus when asked", () => {
     const { field } = mount();
 
-    expect(field.getAttribute("aria-label")).toBe(
-      "Press the new keys for Next track"
-    );
+    expect(getAccessibleName(field)).toBe("Press keys… for Next track");
+    expectLabelInName(field);
     expect(document.activeElement).toBe(field);
   });
 
@@ -72,6 +75,8 @@ describe("KeyCapture", () => {
       "g, waiting for a second key"
     );
     expect(field.querySelector("kbd")?.textContent).toBe("G");
+    expectLabelInName(field);
+    expect(getAccessibleName(field)).toBe("G for Next track");
     fireEvent.keyDown(field, { key: "c" });
 
     expect(onCapture).toHaveBeenCalledTimes(1);

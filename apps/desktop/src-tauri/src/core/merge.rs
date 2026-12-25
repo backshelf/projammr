@@ -47,7 +47,7 @@ fn merge_error(error: RepoError, action: &str) -> String {
         RepoError::UnresolvedConflicts { keys } => {
             let count = keys.len();
             format!(
-                "Choose ours or theirs for the remaining {count} {}.",
+                "Choose a version for the remaining {count} {}.",
                 if count == 1 { "conflict" } else { "conflicts" }
             )
         }
@@ -309,6 +309,17 @@ impl Core {
             Some(open),
         )?;
         self.apply_merge_outcome(outcome);
+        Ok(())
+    }
+
+    /// Opens a repo's paused conflict in the panel on demand (from the Repos screen).
+    pub fn open_merge_conflict(&self, repo: &str) -> Result<(), String> {
+        self.with_reducer(|reducer| reducer.select_merge(Path::new(repo)))
+    }
+
+    /// Leaves an explicitly opened paused conflict screen without aborting the conflict on disk.
+    pub fn close_merge_conflict(&self) -> Result<(), String> {
+        self.with_reducer(|reducer| reducer.clear_selected_merge());
         Ok(())
     }
 
@@ -736,10 +747,23 @@ mod tests {
         let settings = settings_of(&UserConfig::default(), Path::new("/"), &CoreHost::default());
         let mut reducer = Reducer::new(Snapshot::empty(settings), readout);
 
-        // Discover the paused merge via RepoTracked while Live is closed.
+        // Discover the paused merge via RepoTracked while Live is closed: snapshot.merge stays None
+        // (scoped to active repo) while RepoRow exposes paused_conflict for on-demand opening.
         reducer.apply(&DaemonEvent::RepoTracked {
             repo: fx.repo.root().to_path_buf(),
         });
+        assert_eq!(reducer.snapshot().merge, None);
+        assert!(
+            reducer
+                .snapshot()
+                .repos
+                .iter()
+                .any(|row| row.path == fx.repo.root().display().to_string()
+                    && row.paused_conflict.is_some())
+        );
+
+        // Selecting the paused conflict on demand makes snapshot.merge visible with target_open_in_live = false.
+        reducer.select_merge(fx.repo.root()).unwrap();
         let merge = reducer.snapshot().merge.as_ref().expect("merge visible");
         assert!(!merge.target_open_in_live);
 
