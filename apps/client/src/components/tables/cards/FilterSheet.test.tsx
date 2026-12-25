@@ -49,6 +49,7 @@ function viewsConfig(views: SavedView[]): SavedViewsConfig {
     me: "user-1",
     onSave: mock(async () => true),
     onDelete: mock(async () => true),
+    onEdit: mock(async () => true),
     onShare: mock(async () => true),
     defaultViewId: null,
     onSetDefault: mock(async () => true),

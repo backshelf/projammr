@@ -1,3 +1,4 @@
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import type { DataTableStateValue } from "@/components/tables/data-table-context";
 import type {
   DataTableProps,
@@ -347,7 +348,7 @@ export function renderGrid(
       </ProjectProvider>
     );
   };
-  const result = render(gridFor());
+  const result = render(gridFor(), { wrapper: MotionProvider });
   const cell = (key: string) => {
     const element = result.container.querySelector<HTMLElement>(
       `[data-cell="${key}"]`

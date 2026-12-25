@@ -1595,7 +1595,9 @@ place both `toolbar-menus.tsx`'s `SavedViewsMenu` (desktop) and `cards/FilterShe
 (phone) decide the row's trailing menu: mirroring the server's gate, Share/Unshare needs the view's own and
 at least editor, Delete needs that or admin, and an empty `me` or a `null` role (outside a project route)
 withholds every write affordance, admin delete included; `column-label.ts` `columnLabel(column)` for menus.
-`SavedViewsConfig` also carries `defaultViewId` and `onSetDefault`/`onClearDefault(viewId)`, from `tables.
+`use-active-view.ts` `useActiveView(views, viewQuery)` names the view the table is on (the button's label) and
+whether it has been changed since; `onEdit(viewId, { name } | { query })` renames a view or saves the current
+arrangement under it. `SavedViewsConfig` also carries `defaultViewId` and `onSetDefault`/`onClearDefault(viewId)`, from `tables.
 defaultSavedView` (`lib/default-saved-view.ts`'s `DefaultSavedViewMap`: `projectId` → `kind` → saved view id,
 user-scoped since a per-project default at project scope would shadow every project's at once) through
 `useSetting`/`useUserSettingsWrite`; a default whose view no longer exists is dropped client-side in a

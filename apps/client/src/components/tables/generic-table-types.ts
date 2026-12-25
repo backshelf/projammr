@@ -69,6 +69,11 @@ export type SavedViewsConfig = {
   /** Persists the current view under a name (creates or overwrites). */
   onSave: (name: string, query: string) => Promise<boolean>;
   onDelete: (viewId: number) => Promise<boolean>;
+  /** Renames a view, or saves another arrangement of the table under it. */
+  onEdit: (
+    viewId: number,
+    change: { name: string } | { query: string }
+  ) => Promise<boolean>;
   /** Shares or unshares a view the caller owns. */
   onShare: (viewId: number, shared: boolean) => Promise<boolean>;
   /**

@@ -190,7 +190,7 @@ const SAVED_VIEWS: SavedView[] = [
     id: 10,
     name: "Mixing pass",
     kind: "track",
-    query: "priority=1",
+    config: { query: "priority=1" },
     shared: false,
     userId: "u1",
     canShare: true,

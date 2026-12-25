@@ -333,15 +333,9 @@ export function EntityBoard<K extends TableEntityKind>({
       )}
       {savedViewsConfig && (
         <SavedViewsMenu
-          views={savedViewsConfig.views}
-          me={savedViewsConfig.me}
-          onApply={(query) => urlState.applyViewQuery(query)}
-          onSave={(name) => savedViewsConfig.onSave(name, urlState.viewQuery())}
-          onDelete={savedViewsConfig.onDelete}
-          onShare={savedViewsConfig.onShare}
-          defaultViewId={savedViewsConfig.defaultViewId}
-          onSetDefault={savedViewsConfig.onSetDefault}
-          onClearDefault={savedViewsConfig.onClearDefault}
+          savedViews={savedViewsConfig}
+          query={urlState.viewQuery()}
+          onApply={urlState.applyViewQuery}
         />
       )}
       {hasActiveFilters && (

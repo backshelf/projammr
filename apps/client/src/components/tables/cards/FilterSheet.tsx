@@ -2,6 +2,7 @@
 
 import { SHEET_ROW } from "@/components/dock/BottomSheet";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
+import { filterViewQuery } from "@/lib/table-params";
 import { ArrowDown, ArrowUp, Check, StarFilled } from "@backshelf/icons";
 import type { Facets, SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
@@ -20,7 +21,7 @@ import {
 } from "@workspace/ui/components/sheet";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   filterControl,
@@ -34,10 +35,14 @@ import type {
   SavedViewsConfig,
 } from "../generic-table-types";
 import { SaveViewForm } from "../SaveViewForm";
+import { SavedViewName } from "../SavedViewName";
 import { SavedViewRowExtras } from "../SavedViewRowExtras";
+import { useActiveView } from "../use-active-view";
 import type { ColumnFilterState } from "../use-table-url-state";
 import type { DefaultSort } from "../shown-sort";
 import { sortRowsFrom, type SortableColumn } from "./filter-sheet";
+
+const NO_VIEWS: SavedView[] = [];
 
 const SECTION_LABEL = cn(LABEL, "px-4 pt-4 pb-1 text-ink-soft");
 
@@ -232,6 +237,9 @@ export function FilterSheet({
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
     savedViews?.onDelete(view.id)
   );
+  const query = viewQuery();
+  const active = useActiveView(savedViews?.views ?? NO_VIEWS, query);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
   const hasFilters = Boolean(filterColumns && filterColumns.length > 0);
   const sheetTitle = hasFilters
     ? "Filter & sort"
@@ -341,20 +349,38 @@ export function FilterSheet({
                       <span className="sr-only">Default view</span>
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="min-w-0 flex-1 truncate text-left"
-                    onClick={() => {
-                      onApplyView(view.config.query);
-                      onOpenChange(false);
-                    }}
-                  >
-                    {view.name}
-                  </button>
+                  {view.id === renamingId ? (
+                    <SavedViewName
+                      name={view.name}
+                      onSave={(name) => savedViews.onEdit(view.id, { name })}
+                      onEnd={() => setRenamingId(null)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      aria-current={view.id === active?.view.id || undefined}
+                      className="min-w-0 flex-1 truncate text-left aria-current:font-semibold"
+                      onClick={() => {
+                        onApplyView(view.config.query);
+                        onOpenChange(false);
+                      }}
+                    >
+                      {view.name}
+                      {active?.changed && view.id === active.view.id && (
+                        <span className="text-ink-soft"> (changed)</span>
+                      )}
+                    </button>
+                  )}
                   <SavedViewRowExtras
                     view={view}
                     me={savedViews.me}
                     iconSize={16}
+                    onRename={setRenamingId}
+                    onUpdate={
+                      filterViewQuery(view.config.query) === query
+                        ? undefined
+                        : (id) => void savedViews.onEdit(id, { query })
+                    }
                     onShare={savedViews.onShare}
                     onRequestDelete={deletion.request}
                     isDefault={view.id === savedViews.defaultViewId}
@@ -369,7 +395,7 @@ export function FilterSheet({
                 </CollapsibleTrigger>
                 <CollapsibleContent className="px-4 pb-3">
                   <SaveViewForm
-                    onSave={(name) => savedViews.onSave(name, viewQuery())}
+                    onSave={(name) => savedViews.onSave(name, query)}
                   />
                 </CollapsibleContent>
               </Collapsible>

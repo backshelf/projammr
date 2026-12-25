@@ -17,15 +17,9 @@ export function SavedViews<TData extends RowData, TChild = never>(): ReactNode {
 
   return (
     <SavedViewsMenu
-      views={savedViews.views}
-      me={savedViews.me}
-      onApply={(query) => urlState.applyViewQuery(query)}
-      onSave={(name) => savedViews.onSave(name, urlState.viewQuery())}
-      onDelete={savedViews.onDelete}
-      onShare={savedViews.onShare}
-      defaultViewId={savedViews.defaultViewId}
-      onSetDefault={savedViews.onSetDefault}
-      onClearDefault={savedViews.onClearDefault}
+      savedViews={savedViews}
+      query={urlState.viewQuery()}
+      onApply={urlState.applyViewQuery}
     />
   );
 }

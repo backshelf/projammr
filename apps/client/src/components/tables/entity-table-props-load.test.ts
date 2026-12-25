@@ -72,6 +72,7 @@ const savedViews: SavedViewsConfig = {
   me: "user-1",
   onSave: async () => true,
   onDelete: async () => true,
+  onEdit: async () => true,
   onShare: async () => true,
   defaultViewId: null,
   onSetDefault: async () => true,

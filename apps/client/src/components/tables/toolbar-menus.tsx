@@ -26,8 +26,14 @@ import {
   PopoverTrigger,
 } from "@workspace/ui/components/popover";
 
+import { filterViewQuery } from "@/lib/table-params";
+import type { SavedViewsConfig } from "./generic-table-types";
+import { SavedViewName } from "./SavedViewName";
+import { useState } from "react";
+
 import { SavedViewRowExtras } from "./SavedViewRowExtras";
 import { SaveViewForm } from "./SaveViewForm";
+import { useActiveView } from "./use-active-view";
 
 export type ColumnControl = {
   id: string;
@@ -204,36 +210,62 @@ export function GroupByMenu({
  * itself.
  */
 export function SavedViewsMenu({
-  views,
-  me,
+  savedViews,
+  query,
   onApply,
-  onSave,
-  onDelete,
-  onShare,
-  defaultViewId,
-  onSetDefault,
-  onClearDefault,
 }: {
-  views: SavedView[];
-  me: string;
+  savedViews: SavedViewsConfig;
+  /** The table as it now is, which is what a save stores. */
+  query: string;
   onApply: (query: string) => void;
-  onSave: (name: string) => Promise<boolean>;
-  onDelete: (viewId: number) => Promise<boolean>;
-  onShare: (viewId: number, shared: boolean) => Promise<boolean>;
-  defaultViewId: number | null;
-  onSetDefault: (viewId: number) => Promise<boolean>;
-  onClearDefault: (viewId: number) => Promise<boolean>;
 }) {
+  const {
+    views,
+    me,
+    onSave,
+    onDelete,
+    onEdit,
+    onShare,
+    defaultViewId,
+    onSetDefault,
+    onClearDefault,
+  } = savedViews;
+  const [open, setOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const active = useActiveView(views, query);
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
     onDelete(view.id)
   );
 
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setRenamingId(null);
+      }}
+    >
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={
+            active
+              ? `Views: ${active.view.name}${active.changed ? ", changed" : ""}`
+              : undefined
+          }
+        >
           <Bookmark className="h-4 w-4" />
-          Views
+          <span className="max-w-40 truncate">
+            {active?.view.name ?? "Views"}
+          </span>
+          {active?.changed && (
+            <span
+              aria-hidden
+              title="Changed since it was saved"
+              className="size-1.5 shrink-0 rounded-full bg-art"
+            />
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
@@ -255,17 +287,35 @@ export function SavedViewsMenu({
                   <span className="sr-only">Default view</span>
                 </span>
               )}
-              <button
-                type="button"
-                className="min-w-0 flex-1 truncate text-left text-small"
-                onClick={() => onApply(view.config.query)}
-              >
-                {view.name}
-              </button>
+              {view.id === renamingId ? (
+                <SavedViewName
+                  name={view.name}
+                  onSave={(name) => onEdit(view.id, { name })}
+                  onEnd={() => setRenamingId(null)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-current={view.id === active?.view.id || undefined}
+                  className="min-w-0 flex-1 truncate text-left text-small aria-current:font-semibold"
+                  onClick={() => {
+                    onApply(view.config.query);
+                    setOpen(false);
+                  }}
+                >
+                  {view.name}
+                </button>
+              )}
               <SavedViewRowExtras
                 view={view}
                 me={me}
                 iconSize={14}
+                onRename={setRenamingId}
+                onUpdate={
+                  filterViewQuery(view.config.query) === query
+                    ? undefined
+                    : (id) => void onEdit(id, { query })
+                }
                 onShare={onShare}
                 onRequestDelete={deletion.request}
                 isDefault={view.id === defaultViewId}
@@ -275,7 +325,17 @@ export function SavedViewsMenu({
             </div>
           ))}
         </div>
-        <SaveViewForm onSave={onSave} className="mt-2" />
+        {active?.changed && active.view.canDelete && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-2 w-full min-w-0 justify-start"
+            onClick={() => void onEdit(active.view.id, { query })}
+          >
+            <span className="truncate">Update “{active.view.name}”</span>
+          </Button>
+        )}
+        <SaveViewForm onSave={(name) => onSave(name, query)} className="mt-2" />
       </PopoverContent>
       <ConfirmDeleteDialog
         {...deletion.dialog}

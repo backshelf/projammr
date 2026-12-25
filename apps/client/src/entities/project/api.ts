@@ -61,11 +61,14 @@ export async function deleteSavedView(
   return toActionOutcome(res, "Failed to delete view", { ok: true } as const);
 }
 
+export type SavedViewPatch =
+  { shared: boolean } | { name: string } | { config: { query: string } };
+
 export async function updateSavedView(
   api: ApiClient,
   projectId: number,
   viewId: number,
-  patch: { shared: boolean }
+  patch: SavedViewPatch
 ): Promise<SavedView | ActionError> {
   const res = await api.PATCH("/api/projects/{id}/saved-views/{viewId}", {
     params: {

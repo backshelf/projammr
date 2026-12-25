@@ -13,6 +13,7 @@ import { linkTracks } from "@/entities/collection/api";
 import {
   createSavedView as createSavedViewCall,
   deleteSavedView as deleteSavedViewCall,
+  type SavedViewPatch,
   updateSavedView as updateSavedViewCall,
 } from "@/entities/project/api";
 import {
@@ -241,7 +242,7 @@ export const deleteSavedView = (projectId: number, viewId: number) =>
 export const updateSavedView = (
   projectId: number,
   viewId: number,
-  patch: { shared: boolean }
+  patch: SavedViewPatch
 ) =>
   defineMutation(
     () => updateSavedViewCall(browserApi, projectId, viewId, patch),
