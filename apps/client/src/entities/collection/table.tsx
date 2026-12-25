@@ -34,6 +34,7 @@ import {
   archiveCollections,
   unarchiveCollections,
 } from "@/entities/collection/archive";
+import { duplicateRows } from "@/entities/duplicate";
 import { createEntity } from "@/entities/mutations";
 import type {
   EntityTableChild,
@@ -45,7 +46,11 @@ import { browserApi } from "@/lib/browser-api";
 import { useSetting } from "@/lib/settings/provider";
 import type { MutationRouter } from "@/lib/mutation";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
-import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
+import {
+  Archive as ArchiveIcon,
+  ArchiveOff,
+  Copy as CopyIcon,
+} from "@backshelf/icons";
 import type { ListCollection } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
@@ -114,7 +119,7 @@ function collectionToPeekRow(row: ListCollection): PeekRow {
 }
 
 /**
- * Archive on a live collection, Unarchive on an archived one. A run of exactly
+ * Duplicate, then Archive on a live collection, Unarchive on an archived one. A run of exactly
  * one id names that collection (from `rows`) in its toast.
  */
 export function collectionTableActions(
@@ -133,6 +138,13 @@ export function collectionTableActions(
   });
 
   return [
+    {
+      id: "duplicate",
+      label: "Duplicate",
+      icon: CopyIcon,
+      offered: () => true,
+      run: (selection) => duplicateRows("collection", inputOf(selection)),
+    },
     {
       id: "archive",
       label: "Archive",

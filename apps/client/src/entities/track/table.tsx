@@ -24,6 +24,7 @@ import { draftFieldsFrom } from "@/components/tables/new-row";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
+import { duplicateRows } from "@/entities/duplicate";
 import { pageQueryOf, trackApi } from "@/entities/track/api";
 import { sessionHref } from "@/entities/session/columns";
 import {
@@ -48,7 +49,12 @@ import { useSetting } from "@/lib/settings/provider";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
-import { Archive as ArchiveIcon, ArchiveOff, LinkOff } from "@backshelf/icons";
+import {
+  Archive as ArchiveIcon,
+  ArchiveOff,
+  Copy as CopyIcon,
+  LinkOff,
+} from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
@@ -146,7 +152,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
 const TRACK_CARD_FIELDS: TrackPeekFieldId[] = ["collections", "bpm"];
 
 /**
- * Archive on a live track, Unarchive on an archived one, and in a collection's
+ * Duplicate, Archive on a live track, Unarchive on an archived one, and in a collection's
  * own table a way out of the collection that keeps the track. A run of exactly
  * one id names that track (from `rows`) in its toast.
  */
@@ -184,6 +190,20 @@ export function trackTableActions(
 
   return [
     ...inCollection,
+    {
+      id: "duplicate",
+      label: "Duplicate",
+      icon: CopyIcon,
+      offered: () => true,
+      run: (selection) =>
+        duplicateRows("track", {
+          projectId,
+          selection,
+          title: titleOf(selection),
+          router,
+          collectionId,
+        }),
+    },
     {
       id: "archive",
       label: "Archive",

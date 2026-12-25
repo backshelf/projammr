@@ -26,17 +26,17 @@ describe("archiving collections from their table", () => {
     const actions = collectionTableActions(7, [live, shelved], router);
     const offered = (row: ListCollection) =>
       actions.filter((a) => a.offered?.(row)).map((a) => a.id);
-    expect(offered(live)).toEqual(["archive"]);
-    expect(offered(shelved)).toEqual(["unarchive"]);
+    expect(offered(live)).toEqual(["duplicate", "archive"]);
+    expect(offered(shelved)).toEqual(["duplicate", "unarchive"]);
 
-    void actions[0]!.run({ ids: [1] });
+    void actions[1]!.run({ ids: [1] });
     expect(archiveCollections).toHaveBeenCalledWith({
       projectId: 7,
       selection: { ids: [1] },
       title: "Live EP",
       router,
     });
-    void actions[1]!.run({ ids: [1, 2] });
+    void actions[2]!.run({ ids: [1, 2] });
     expect(unarchiveCollections.mock.calls[0]![0].title).toBeUndefined();
   });
 

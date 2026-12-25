@@ -12,6 +12,7 @@ import { CommandRegistry } from "@/components/commands/provider";
 import type { ActionContext } from "@/components/commands/types";
 import { DEFAULT_FEEDBACK } from "@/lib/policies/shell";
 
+mock.module("server-only", () => ({}));
 type ArchiveInput = {
   projectId: number;
   selection: { ids: number[] };

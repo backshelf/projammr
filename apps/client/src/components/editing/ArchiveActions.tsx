@@ -1,6 +1,7 @@
 "use client";
 
 import { DeleteEntityAction } from "@/components/editing/DeleteEntityAction";
+import { DuplicateEntityAction } from "@/components/editing/DuplicateEntityAction";
 import type { ArchiveCommand } from "@/entities/archive";
 import {
   archiveCollections,
@@ -55,9 +56,9 @@ function useArchiveCommand(
 }
 
 /**
- * The lifecycle actions at the foot of a page's rail: Archive then Delete for
- * a live row, Delete alone for an archived one, whose Unarchive sits beside
- * its flag in the byline instead.
+ * The lifecycle actions at the foot of a page's rail: Duplicate, Archive and
+ * Delete for a live row; an archived one has no Archive, its Unarchive sitting
+ * beside its flag in the byline instead.
  */
 export function LifecycleRailActions({
   archived,
@@ -68,6 +69,7 @@ export function LifecycleRailActions({
 
   return (
     <div className={"flex flex-col items-start gap-1.5"}>
+      <DuplicateEntityAction {...row} />
       {!archived && (
         <SectionAction disabled={archive.pending} onClick={archive.run}>
           Archive {row.kind}

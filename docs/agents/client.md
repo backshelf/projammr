@@ -447,6 +447,11 @@ pick) and `namingArchived` flags them in one that keeps them. A project is archi
 switcher unless it is the current one, `HomeProjectListClient` folds it under "N archived projects", and its own page
 carries `ArchivedProjectNote`.
 
+Both tables also declare Duplicate (`duplicateRows`, `entities/duplicate.ts`), which copies the selection (the server
+caps it at 50), adds a collection table's copies to the end of that collection, and whose Undo deletes the copies. The
+rail foot's "Duplicate track"/"Duplicate collection" (`editing/DuplicateEntityAction.tsx`, in `LifecycleRailActions`)
+asks for a title and, for a track, a relation type to link the copy to the original with, then opens the copy.
+
 The track and session tables end their data columns with "Last save" (`lastSaveAt`) and "Saves" (`saveCount`),
 both server sort keys, so the column id is the key sent. They come from two factories in
 `components/tables/columns.tsx`: `relativeDateColumn` (`format.relative` through `<Formatted>`, the absolute
