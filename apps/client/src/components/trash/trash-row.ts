@@ -17,10 +17,7 @@ export type TrashRow = {
 };
 
 /** "12 days left", counting a part of a day as one; "Goes today" on the last. */
-function timeLeft(
-  expiresAt: DateInput,
-  now: DateInput = Date.now()
-): string {
+function timeLeft(expiresAt: DateInput, now: DateInput = Date.now()): string {
   const left = new Date(expiresAt).getTime() - new Date(now).getTime();
   const days = Math.ceil(left / DAY_MS);
   return days <= 1 ? "Goes today" : `${pluralizeCount(days, "day")} left`;
