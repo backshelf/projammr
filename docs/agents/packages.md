@@ -670,8 +670,10 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
 - `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768` (exported), `useIsMobile()` via
   `useSyncExternalStore`, server snapshot `false`. `useReducedMotion` (motion a stylesheet can't reach, e.g.
   a canvas loop) is in `lib/motion.ts`.
-- `hooks/use-file-drop.ts` — `useFileDrop({onFiles, disabled})` → `{dragging, open, rootProps,
-inputProps}`; drives `DropZone`.
+- `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
+inputProps}`; drives `DropZone`. Give it `accept` rather than putting it on the input: a drop ignores the
+  input's own filter, so the hook checks each file (`lib/accept.ts` `matchesAccept`) and names the refused ones in a
+  toast (`refusedFilesMessage`).
 - `hooks/use-latest-ref.ts` — `useLatestRef<T>(value)`: a ref that always holds the most recently
   committed value, for callbacks (debounced saves, unmount cleanup) that outlive the render that made
   them.

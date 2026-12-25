@@ -341,6 +341,7 @@ export function ImageUploader({
 
   const { dragging, open, rootProps, inputProps } = useFileDrop({
     onFiles: ([file]) => file && void handleUpload(file),
+    accept: IMAGE_ACCEPT,
     disabled: uploading,
   });
 
@@ -686,7 +687,7 @@ export function ImageUploader({
   return (
     <>
       {content}
-      {!usesDropZone && <input {...inputProps} accept={IMAGE_ACCEPT} />}
+      {!usesDropZone && <input {...inputProps} />}
       <span role="status" aria-live="polite" className="sr-only">
         {liveStatus}
       </span>
