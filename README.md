@@ -310,7 +310,7 @@ The server suite needs a live database and runs on its own: `cd apps/server && b
 In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs the build (`build`), every
 workspace's tests (`test`), the server suite against a PostgreSQL 17 service (`server`), the live dit checks (`dit`,
 `desktop-rust`) and the static gates (`lint`, `format`, `typecheck`/`knip`, `audit`). Release tags
-(`.github/workflows/release.yml`) add the multi-arch Docker images and smoke check, and the signed macOS dit package.
+(`.github/workflows/release.yml`) build and publish the multi-arch Docker images and the signed dit installers.
 
 ### Regenerating API types
 

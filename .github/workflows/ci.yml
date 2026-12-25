@@ -1,8 +1,7 @@
 name: CI
 
-# Every pull request, push to `master` or an integration branch, manual run, and
-# `release.yml` (`workflow_call`) run executes all static gates (`lint`,
-# `format`, `typecheck`, `audit`), the monorepo build (`build`), every suite but
+# Every pull request, push to `master` or an integration branch, and manual run
+# executes all static gates (`lint`, `format`, `typecheck`, `audit`), the monorepo build (`build`), every suite but
 # the server's (`test`, with the Ableton extension's), the server suite
 # (`server`), the live `dit`-to-`server` integration and the `dit-conformance`
 # hub protocol suite against `backshelf/dit` at `DIT_TAG` (`dit`), and Projammr's
@@ -15,8 +14,6 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
-  # `release.yml` calls this on a tag, with `secrets: inherit` for the CI_* secrets.
-  workflow_call:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

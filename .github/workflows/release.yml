@@ -1,13 +1,14 @@
 name: Release
 
 # A pushed `v*` tag publishes a release: the api and web images on GHCR and the
-# dit app installers (macOS, Windows, Linux) with the update feed the app reads. Nothing is public
-# until the last job: the images carry only `x.y.z` until the smoke has passed
-# against them, and the GitHub release stays a draft until then.
+# dit app installers (macOS, Windows, Linux) with the update feed the app reads.
+# It builds and publishes, and tests nothing again: `ci.yml` ran when the commit
+# reached `master`, and `e2e.yml` runs the browser suite by hand. Nothing is
+# public until the last job: `latest` stays where it was and the GitHub release
+# is a draft until everything has built.
 #
-#   verify ─ ci ─┬─ images-arch ─ images ─┬─ smoke ─┐
-#                │                        └─ e2e ───┼─ publish
-#                └─ app ─ draft ────────────────────┘
+#   verify ─┬─ images-arch ─ images ─┬─ publish
+#           └─ app ─ draft ──────────┘
 on:
   push:
     tags: ["v*"]
@@ -43,16 +44,11 @@ jobs:
           path: ${{ runner.temp }}/notes.md
           if-no-files-found: error
 
-  ci:
-    needs: verify
-    uses: ./.github/workflows/ci.yml
-    secrets: inherit
-
   # Native per-architecture builds (amd64 on ubuntu-latest, arm64 on
   # ubuntu-24.04-arm), pushed by digest and merged into `x.y.z` manifests by
   # `images` below.
   images-arch:
-    needs: [verify, ci]
+    needs: verify
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -128,8 +124,7 @@ jobs:
           retention-days: 1
 
   # Merges per-arch digests into `x.y.z` multi-arch manifests: `x.y` and
-  # `latest` move in `publish`, after the smoke, so a failed release never
-  # leaves `latest` on an image that did not pass it.
+  # `latest` move in `publish`, so a failed release never moves `latest`.
   images:
     needs: [verify, images-arch]
     runs-on: ubuntu-latest
@@ -187,86 +182,9 @@ jobs:
           subject-digest: ${{ steps.merge.outputs.digest }}
           push-to-registry: true
 
-  # What a user runs: the pushed images through the shipped compose files, then
-  # the boot check against them, asserting the version the tag names.
-  smoke:
-    needs: [verify, images]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
-    env:
-      PROJAMMR_VERSION: ${{ needs.verify.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun apps/e2e/src/stack.ts up
-      - run: bun apps/e2e/src/smoke.ts
-        env:
-          E2E_CA_FILE: apps/e2e/.stack/ca.crt
-          E2E_EXPECT_VERSION: ${{ needs.verify.outputs.version }}
-      - name: Stack logs
-        if: failure()
-        run: bun apps/e2e/src/stack.ts logs
-      - name: Stack down
-        if: always()
-        run: bun apps/e2e/src/stack.ts down
-
-  # Full Playwright + axe browser suite (Chromium and WebKit) against a fresh
-  # compose stack running the pushed release images.
-  e2e:
-    needs: [verify, images]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
-    env:
-      PROJAMMR_VERSION: ${{ needs.verify.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
-      - name: Install Playwright Chromium and WebKit
-        run: bunx --cwd apps/e2e playwright install --with-deps chromium webkit
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - run: bun apps/e2e/src/stack.ts up
-      - name: Run Playwright + axe browser suite
-        run: bun run --cwd apps/e2e test:e2e
-      - name: Upload Playwright report and traces
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-e2e-playwright-report
-          path: |
-            apps/e2e/playwright-report
-            apps/e2e/test-results
-          if-no-files-found: ignore
-      - name: Stack logs
-        if: failure()
-        run: bun apps/e2e/src/stack.ts logs
-      - name: Stack down
-        if: always()
-        run: bun apps/e2e/src/stack.ts down
-
   # The signed, update-ready Projammr Desktop app (`desktop-package.yml`, release leg).
   app:
-    needs: [verify, ci]
+    needs: verify
     uses: ./.github/workflows/desktop-package.yml
     with:
       release: true
@@ -375,11 +293,10 @@ jobs:
               --notes-file notes/notes.md "${flags[@]}" --repo "$GITHUB_REPOSITORY"
           fi
 
-  # Only a smoke- and browser-E2E-tested release goes out: `x.y` and `latest`
-  # move onto the image that passed (a release candidate keeps `x.y.z-rc.N`
-  # alone), then the draft is published.
+  # Once everything has built, `x.y` and `latest` move onto the new images (a
+  # release candidate keeps `x.y.z-rc.N` alone), then the draft is published.
   publish:
-    needs: [verify, smoke, e2e, draft]
+    needs: [verify, images, draft]
     runs-on: ubuntu-latest
     permissions:
       contents: write

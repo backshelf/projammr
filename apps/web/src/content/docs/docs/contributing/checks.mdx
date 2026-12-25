@@ -69,10 +69,10 @@ build also validates every link between docs pages and fails on a broken one.
 ## What CI runs
 
 In `.github/workflows/ci.yml`, every pull request, push to `master`, `integration/**` or
-`claude/**`, manual run and release tag runs all nine jobs below. Release
-tags (`.github/workflows/release.yml`) additionally run the multi-arch Docker image build, the Docker Compose boot
-smoke check (`smoke`), the full Playwright + axe browser suite on Chromium and WebKit (`e2e`), and the macOS, Windows
-and Linux Projammr Desktop installers (`desktop-package.yml`).
+`claude/**`, and manual run runs all nine jobs below. Release tags (`.github/workflows/release.yml`) only build and
+publish: the multi-arch Docker images, and the macOS, Windows and Linux Projammr Desktop installers
+(`desktop-package.yml`). The Docker Compose boot smoke check and the full Playwright + axe browser suite on Chromium
+and WebKit run by hand (`.github/workflows/e2e.yml`).
 
 | Job            | When                        | What it runs                                                                                                                    |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |

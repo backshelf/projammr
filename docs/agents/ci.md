@@ -2,11 +2,10 @@
 
 _Updated 2026-12-25._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/testing.md`.
 
-## Pull request, master push & release CI (`ci.yml`)
+## Pull request & master push CI (`ci.yml`)
 
 `.github/workflows/ci.yml` runs on every push to `master`, `integration/**` or `claude/**`, every pull request to
-`master`, by hand (`workflow_dispatch`), and when `release.yml` calls it on a tag (it declares `workflow_call`; the
-caller passes `secrets: inherit` or the `CI_*` secrets arrive empty). The two branch patterns are for work that gathers
+`master`, and by hand (`workflow_dispatch`). A release does not run it again. The two branch patterns are for work that gathers
 several changes before it reaches `master`, so the full gates run here and not on the machine it is written on; a pull
 request from such a branch runs twice. `images-edge.yml` listens to `master` alone.
 Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
@@ -111,7 +110,7 @@ the npm packages must share a minor or `tauri build` refuses, so they are bumped
 input, default false. It installs Linux Tauri system libraries on Ubuntu, calls the setup action with
 `wasm-opt: "false"` (the input, default `"true"`, gates only the x86_64 Linux binaryen download, so the Rust toolchain
 and the root Cargo workspace cache stay), generates throwaway secrets and runs `bun run typegen`, then in
-`apps/desktop`: `bun run build`, `cargo fmt --manifest-path Cargo.toml --all --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test --manifest-path Cargo.toml --workspace`, and
+`apps/desktop`: `bun run build`, `cargo fmt --manifest-path Cargo.toml --all --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test --manifest-path Cargo.toml --workspace` (these three only when `release` is false: a release just builds), and
 `tauri build --bundles <matrix.bundles>` (`app,dmg` on macOS, `nsis` on Windows, `appimage,deb` on Linux). On macOS it
 asserts `Contents/MacOS/projammr-desktop`, `LSUIElement`, and `CFBundleURLTypes` (`projammr` scheme) in `Info.plist`; on Windows
 it asserts the NSIS `*-setup.exe`; on Linux it asserts both `.AppImage` and `.deb`. Non-release runs upload
@@ -128,7 +127,8 @@ renames its release assets to unversioned names (`dit-macos-arm64.{dmg,app.tar.g
 `.github/workflows/release.yml` runs on a pushed `v*` tag, in one run, with `concurrency: release-<ref>` and no
 cancelling. `verify` runs `packages/release/src/verify-tag.ts` (the tag is `v<root version>`, the changelog has a
 non-empty `## [version] - date` section; the section is the release body and the update feed's notes; `-rc.N` is a
-pre-release); it then calls `ci.yml`. After it passes, `images-arch` builds `api` and `web` natively on
+pre-release). A release builds and publishes without testing again: `ci.yml` already ran on the commit when it reached
+`master`, and `e2e.yml` is run by hand when a change calls for it. After `verify`, `images-arch` builds `api` and `web` natively on
 `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) — no QEMU emulation — with
 `docker/build-push-action`, pushing each single-arch image by digest (`push-by-digest=true,name-canonical=true,push=true`)
 to `ghcr.io/backshelf/projammr-{api,web}` under per-arch GHA cache scopes (`{api,web}-{amd64,arm64}`), with buildx
@@ -136,16 +136,14 @@ provenance (`mode=max`), an SBOM, `APP_VERSION` on the api target (what `/api/he
 and version labels, uploading each digest as `digest-{api,web}-{amd64,arm64}`. `images` downloads both arch digests for
 each image, merges them into the multi-arch `x.y.z` manifest list with `docker buildx imagetools create`, inspects the
 merged manifest digest, and attests it when `PUBLIC_REPO` is `true`; `app` runs in parallel with the image jobs and
-calls `desktop-package.yml` with `release: true`. `smoke` pulls the pushed images through `apps/e2e/src/stack.ts up`
-(no `--build`) and runs `apps/e2e/src/smoke.ts` with `E2E_EXPECT_VERSION`, which asserts `/api/health` reports the
-tag's version; in parallel, `e2e` installs Playwright's Chromium and WebKit browsers, brings up a fresh stack from the
-same pushed images, and runs `bun run --cwd apps/e2e test:e2e` (the full Playwright + axe suite, uploading reports and
-traces on failure). `.github/workflows/e2e.yml` also exposes both `smoke` and Playwright + axe on `workflow_dispatch`
-(building from the checkout when `version` is empty, or pulling a GHCR tag), and prints each failed test's page as text
+calls `desktop-package.yml` with `release: true`. `.github/workflows/e2e.yml` (`workflow_dispatch` only) brings up the
+compose stack, building from the checkout when `version` is empty or pulling that GHCR tag, runs
+`apps/e2e/src/smoke.ts` (`E2E_EXPECT_VERSION` holds `/api/health` to the version) and then the full Playwright + axe
+suite on Chromium and WebKit (`bun run --cwd apps/e2e test:e2e`), uploads reports and traces on failure, and prints each failed test's page as text
 (`error-context.md`) into the log. `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
 `darwin-aarch64`, `windows-x86_64`, and `linux-x86_64` entry with each `.sig` text and asset URL) and `SHA256SUMS`,
 and creates the GitHub release as a draft (a rerun uploads over an existing release). `publish` runs last, after
-`smoke`, `e2e`, and `draft`: for a stable version it moves
+`images` and `draft`: for a stable version it moves
 `x.y` and `latest` onto the `x.y.z` images (`docker buildx imagetools create`), then un-drafts the release (`--latest`,
 or `--prerelease` for an `-rc`, which keeps its images at `x.y.z-rc.N` alone). A failing job leaves a draft and no
 `latest`. With the repository variable `PUBLIC_REPO` set to `true`, `actions/attest-build-provenance` attests both

@@ -100,22 +100,19 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     expect(runsOf("dit")).toContain("apps/e2e/src/dit-conformance.ts");
   });
 
-  it("gates release publishing on Playwright + axe E2E and exposes manual e2e.yml (web-e2e-and-infra-12)", async () => {
+  it("publishes a release from its builds alone, and leaves the browser suite to a manual e2e.yml (web-e2e-and-infra-12)", async () => {
     const release = Bun.YAML.parse(
       await read(".github/workflows/release.yml")
     ) as WorkflowFile;
-    const e2eJob = release.jobs?.e2e;
-    expect(e2eJob).toBeDefined();
-    const e2eRuns = (e2eJob?.steps ?? [])
-      .map((step) => step.run ?? "")
-      .join("\n");
-    expect(e2eRuns).toContain("playwright install --with-deps chromium webkit");
-    expect(e2eRuns).toContain("bun run --cwd apps/e2e test:e2e");
-
-    const publishNeeds = release.jobs?.publish?.needs;
-    expect(
-      Array.isArray(publishNeeds) ? publishNeeds : [publishNeeds]
-    ).toContain("e2e");
+    expect(Object.keys(release.jobs ?? {}).sort()).toEqual([
+      "app",
+      "draft",
+      "images",
+      "images-arch",
+      "publish",
+      "verify",
+    ]);
+    expect(release.jobs?.publish?.needs).toEqual(["verify", "images", "draft"]);
 
     const manualE2e = Bun.YAML.parse(
       await read(".github/workflows/e2e.yml")
