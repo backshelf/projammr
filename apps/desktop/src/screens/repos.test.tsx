@@ -17,8 +17,18 @@ function repo(name: string, changes: Partial<RepoRow> = {}): RepoRow {
     lastActiveAt: null,
     webPath: null,
     pausedConflict: null,
+    bound: true,
+    failedBind: null,
     ...changes,
   };
+}
+
+async function openRowMenuItem(
+  row: HTMLElement,
+  name: string | RegExp
+): Promise<void> {
+  fireEvent.click(within(row).getByRole("button", { name: "Row actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
 }
 
 const NOW = Date.now();
@@ -66,13 +76,21 @@ describe("Repos", () => {
       /added strings · .*3/
     );
 
+    const filterStatus = screen.getByRole("status");
+    expect(filterStatus.getAttribute("aria-live")).toBe("polite");
+    expect(filterStatus.getAttribute("aria-atomic")).toBe("true");
+    expect(filterStatus.className).toContain("sr-only");
+    expect(filterStatus.textContent).toBe("");
+
     const filter = screen.getByLabelText("Filter repos");
     fireEvent.change(filter, { target: { value: "week" } });
     expect(titles()).toEqual(["last week"]);
+    expect(filterStatus.textContent).toBe("");
 
     fireEvent.change(filter, { target: { value: "nothing like it" } });
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
-    expect(screen.getByText("No repo matches “nothing like it”.")).toBeTruthy();
+    expect(filterStatus.textContent).toBe("No repo matches “nothing like it”.");
+    expect(filterStatus.className).not.toContain("sr-only");
   });
 
   test("shows unreachable/busy warnings and opens web links from a sibling button", async () => {
@@ -155,5 +173,191 @@ describe("Repos", () => {
         { repo: "/Music/canopy Project" },
       ])
     );
+  });
+
+  test("unreachable row surfaces inline Relocate… button, holds panel during picker, and reports errors", async () => {
+    let pickResult: string | null = "/Volumes/SSD/other Project";
+    let failRelocate = false;
+    const calls = mockApp(base, (command) => {
+      if (command === "plugin:dialog|open") return pickResult;
+      if (command === "relocate_repo" && failRelocate) {
+        throw "That folder doesn't contain a dit repo.";
+      }
+    });
+    renderScreen(<Repos repos={[science!, other!]} />);
+
+    const rows = screen.getAllByRole("listitem");
+    expect(
+      within(rows[0]!).queryByRole("button", { name: "Relocate…" })
+    ).toBeNull();
+    const relocateBtn = within(rows[1]!).getByRole("button", {
+      name: "Relocate…",
+    });
+
+    // Cancel picker: holds panel open/closed without calling relocate_repo.
+    pickResult = null;
+    fireEvent.click(relocateBtn);
+    await waitFor(() =>
+      expect(argsOf(calls, "set_picking_folder")).toEqual([
+        { picking: true },
+        { picking: false },
+      ])
+    );
+    expect(argsOf(calls, "relocate_repo")).toHaveLength(0);
+
+    // Choose folder: calls relocate_repo with oldPath and newPath.
+    pickResult = "/Volumes/SSD/other Project";
+    fireEvent.click(relocateBtn);
+    await waitFor(() =>
+      expect(argsOf(calls, "relocate_repo")).toEqual([
+        {
+          oldPath: other!.path,
+          newPath: "/Volumes/SSD/other Project",
+        },
+      ])
+    );
+
+    // Refusal renders inline via ErrorLine.
+    failRelocate = true;
+    fireEvent.click(relocateBtn);
+    expect(
+      await within(rows[1]!).findByText(
+        "That folder doesn't contain a dit repo."
+      )
+    ).toBeTruthy();
+  });
+
+  test("row overflow menu Untrack confirms inline, explains files stay on disk, and surfaces errors", async () => {
+    let failUntrack = false;
+    const calls = mockApp(base, (command) => {
+      if (command === "untrack_repo" && failUntrack) {
+        throw "Could not update repos.toml.";
+      }
+    });
+    renderScreen(<Repos repos={[science!]} />);
+
+    const row = screen.getAllByRole("listitem")[0]!;
+    await openRowMenuItem(row, "Untrack");
+    expect(
+      within(row).getByText(
+        /Your Ableton files and \.dit history stay on disk\./
+      )
+    ).toBeTruthy();
+
+    // Cancel closes the strip without calling untrack_repo.
+    fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(row).queryByText(/Your Ableton files and \.dit history/)
+    ).toBeNull();
+    expect(argsOf(calls, "untrack_repo")).toHaveLength(0);
+
+    // Re-open and surface refusal inline.
+    failUntrack = true;
+    await openRowMenuItem(row, "Untrack");
+    fireEvent.click(within(row).getByRole("button", { name: "Untrack" }));
+    expect(
+      await within(row).findByText("Could not update repos.toml.")
+    ).toBeTruthy();
+
+    // Confirm succeeds and calls untrack_repo.
+    failUntrack = false;
+    fireEvent.click(within(row).getByRole("button", { name: "Untrack" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "untrack_repo")).toEqual([
+        { path: science!.path },
+        { path: science!.path },
+      ])
+    );
+  });
+
+  test("local-only row links to a hub project inline and handles load failures and offline state with Retry", async () => {
+    const localRepo = repo("Halogen Live Project", {
+      bound: false,
+      failedBind: null,
+      lastCommit: { message: "Tightened snare groove", at: NOW - 3_600_000 },
+      lastActiveAt: NOW - 3_600_000,
+    });
+    let shouldFailList = true;
+    const calls = mockApp(base, (command) => {
+      if (command === "list_hub_projects") {
+        if (shouldFailList) throw "Hub unreachable.";
+        return [
+          { id: 1, name: "Summer EP" },
+          { id: 2, name: "Live Set 2025" },
+        ];
+      }
+    });
+    renderScreen(<Repos repos={[localRepo]} />);
+
+    const row = screen.getAllByRole("listitem")[0]!;
+    expect(row.textContent).toContain("Local only");
+    await openRowMenuItem(row, "Link to project…");
+
+    // Failed project fetch shows error and Retry button.
+    expect(await within(row).findByText("Hub unreachable.")).toBeTruthy();
+    shouldFailList = false;
+    fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
+
+    // Loaded projects allow clicking Link to call bind_repo.
+    const linkBtn = await within(row).findByRole("button", { name: "Link" });
+    await waitFor(() => expect(linkBtn.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(linkBtn);
+    await waitFor(() =>
+      expect(argsOf(calls, "bind_repo")).toEqual([
+        { path: localRepo.path, project: "Summer EP" },
+      ])
+    );
+
+    // Offline state shows plain message and Retry button without silently failing.
+    await teardown();
+    mockApp(base);
+    renderScreen(<Repos repos={[localRepo]} connection="offline" />);
+    const offlineRow = screen.getAllByRole("listitem")[0]!;
+    await openRowMenuItem(offlineRow, "Link to project…");
+    expect(
+      await within(offlineRow).findByText(
+        "Offline — projects load when dit reconnects."
+      )
+    ).toBeTruthy();
+    expect(
+      within(offlineRow).getByRole("button", { name: "Retry" })
+    ).toBeTruthy();
+  });
+
+  test("failed-bind row shows Link failed hint, offers one-click Retry link, and enforces one open expander at a time", async () => {
+    const failedRepo = repo("Halogen Live Project", {
+      bound: false,
+      failedBind: { project: "Summer EP", message: "offline" },
+      lastActiveAt: NOW,
+    });
+    const calls = mockApp(base, (command) => {
+      if (command === "list_hub_projects") {
+        return [{ id: 1, name: "Summer EP" }];
+      }
+    });
+    renderScreen(<Repos repos={[failedRepo, science!]} />);
+
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0]!.textContent).toContain("Link failed");
+
+    // One-click Retry link binds directly to the previously chosen project.
+    await openRowMenuItem(rows[0]!, "Retry link");
+    await waitFor(() =>
+      expect(argsOf(calls, "bind_repo")).toEqual([
+        { path: failedRepo.path, project: "Summer EP" },
+      ])
+    );
+
+    // Single-expander guardrail: opening Untrack on row 2 closes Link strip on row 1.
+    await openRowMenuItem(rows[0]!, "Link to project…");
+    expect(
+      await within(rows[0]!).findByRole("button", { name: "Link" })
+    ).toBeTruthy();
+
+    await openRowMenuItem(rows[1]!, "Untrack");
+    expect(
+      within(rows[1]!).getByText(/Your Ableton files and \.dit history/)
+    ).toBeTruthy();
+    expect(within(rows[0]!).queryByRole("button", { name: "Link" })).toBeNull();
   });
 });

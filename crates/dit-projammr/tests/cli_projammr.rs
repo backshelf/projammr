@@ -333,6 +333,163 @@ fn push_project_and_link_track_bind_and_assign_tracks_by_title() {
     );
 }
 
+struct SignedOutSource {
+    _dir: TempDir,
+    config: PathBuf,
+}
+
+impl SignedOutSource {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("dit").join("config.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        SignedOutSource { _dir: dir, config }
+    }
+
+    fn run_dit(&self, cwd: &Path, args: &[&str]) -> (dit_ipc::Done, String) {
+        let run = Run {
+            cwd: cwd.to_path_buf(),
+            env: Env {
+                author: Some("tester".to_string()),
+                user: Some("tester".to_string()),
+                machine: Some("studio-mac".to_string()),
+            },
+            argv: args.iter().map(|s| s.to_string()).collect(),
+        };
+        let mut stderr = Vec::new();
+        let done = dit_cli::handle(run, &mut stderr, self);
+        (done, String::from_utf8(stderr).unwrap())
+    }
+
+    fn run(&self, cwd: &Path, args: &[&str]) -> (dit_ipc::Done, String) {
+        let run = Run {
+            cwd: cwd.to_path_buf(),
+            env: Env {
+                author: Some("tester".to_string()),
+                user: Some("tester".to_string()),
+                machine: Some("studio-mac".to_string()),
+            },
+            argv: args.iter().map(|s| s.to_string()).collect(),
+        };
+        let mut stderr = Vec::new();
+        let done = dit_projammr::cli::handle(run, &mut stderr, self, None, None);
+        (done, String::from_utf8(stderr).unwrap())
+    }
+}
+
+impl RemoteSource for SignedOutSource {
+    fn config_path(&self) -> Result<PathBuf, RemoteError> {
+        Ok(self.config.clone())
+    }
+
+    fn tokens(&self) -> Result<Box<dyn TokenStore>, RemoteError> {
+        Err(RemoteError::NoKeyring)
+    }
+
+    fn open(&self) -> Result<Remote, RemoteError> {
+        Err(RemoteError::NotSignedIn {
+            host: "hub.example.com".to_string(),
+        })
+    }
+}
+
+#[test]
+fn plain_push_routes_to_projammr_and_binds_unbound_http_repo() {
+    let argv = |args: &[&str]| args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(dit_projammr::cli::is_projammr_command(&argv(&["push"])));
+    assert!(dit_projammr::cli::is_projammr_command(&argv(&[
+        "push", EMPTY
+    ])));
+    assert!(dit_projammr::cli::is_projammr_command(&argv(&[
+        "--json", "push"
+    ])));
+    assert!(dit_projammr::cli::is_projammr_command(&argv(&[
+        "push",
+        "--project",
+        "Album"
+    ])));
+
+    let root = tempfile::tempdir().unwrap();
+    let project_dir = copy_fixture_project(root.path(), "Plain Push Project", &[EMPTY]);
+
+    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/me/projects") => Reply::json(
+            200,
+            json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
+        ),
+        ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
+            200,
+            json!({
+                "id": REPO_ID,
+                "projectId": PROJECT_ID,
+                "name": "Plain Push Project",
+                "sets": [],
+                "pushSamples": false,
+                "pushSamplesForced": false,
+            })
+            .to_string(),
+        ),
+        ("POST", "/api/dit/v1/repos/7/sets") => {
+            Reply::json(200, json!({"sessionId": 301}).to_string())
+        }
+        ("POST", "/api/dit/v1/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
+        ("POST", "/api/dit/v1/repos/7/objects/missing") => {
+            Reply::json(200, json!({"missing": [], "claimed": []}).to_string())
+        }
+        ("POST", "/api/dit/v1/repos/7/commits") => {
+            Reply::json(200, json!({"ok": true}).to_string())
+        }
+        other => panic!("unexpected request {other:?}"),
+    });
+    let source = MockSource::new(server);
+
+    let (init_done, _) = source.run_dit(&project_dir, &["init"]);
+    assert_eq!(init_done.code, 0, "{:?}", init_done.refusal);
+    let (commit_done, _) = source.run_dit(
+        &project_dir,
+        &["commit", "--no-push", "-m", "initial", EMPTY],
+    );
+    assert_eq!(commit_done.code, 0, "{:?}", commit_done.refusal);
+
+    let pushed = source.json(&project_dir, &["push"]);
+    assert_eq!(pushed["bound"]["project"], "Album");
+    assert_eq!(pushed["bound"]["repoId"], REPO_ID);
+}
+
+#[test]
+fn plain_push_pushes_folder_remote_without_login_and_rejects_project_flag() {
+    let root = tempfile::tempdir().unwrap();
+    let project_dir = copy_fixture_project(root.path(), "Folder Push Project", &[EMPTY]);
+    let remote_dir = root.path().join("backup.dit");
+    let source = SignedOutSource::new();
+
+    let (init_done, _) = source.run_dit(&project_dir, &["init"]);
+    assert_eq!(init_done.code, 0, "{:?}", init_done.refusal);
+    let (add_done, _) = source.run_dit(
+        &project_dir,
+        &["remote", "add", remote_dir.to_str().unwrap()],
+    );
+    assert_eq!(add_done.code, 0, "{:?}", add_done.refusal);
+    let (commit_done, _) = source.run_dit(
+        &project_dir,
+        &["commit", "--no-push", "-m", "initial", EMPTY],
+    );
+    assert_eq!(commit_done.code, 0, "{:?}", commit_done.refusal);
+
+    // Folder push succeeds via dit-projammr even when signed out of any HTTP hub.
+    let (push_done, _) = source.run(&project_dir, &["push"]);
+    assert_eq!(push_done.code, 0, "{:?}", push_done.refusal);
+    assert!(remote_dir.join("dit-remote.toml").exists());
+
+    // Passing `--project` on a folder-bound repo returns a clear error without requiring login.
+    let (flag_done, _) = source.run(&project_dir, &["push", "--project", "Album"]);
+    assert_eq!(flag_done.code, 1);
+    let refusal = flag_done.refusal.as_deref().unwrap_or_default();
+    assert!(refusal.contains("folder remote"), "{refusal}");
+    assert!(refusal.contains("--project"), "{refusal}");
+}
+
 /// Offline `dit-projammr` binary tests (renders ledger & backfill argument validation).
 mod offline_binary {
     use super::*;

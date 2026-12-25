@@ -30,16 +30,20 @@ import { useRef } from "react";
 const togglePlay = mock();
 const prev = mock();
 const next = mock();
+const retry = mock();
 const start = mock();
 const select = mock();
 
-function makeStore(isPlaying = false): PlayerStore {
+function makeStore(
+  isPlaying = false,
+  loadError: { assetId: number; message: string } | null = null
+): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: null,
     upcoming: [],
     isPlaying,
     duration: 120,
-    loadError: null,
+    loadError,
     prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
     volumeControllable: true,
     compare: null,
@@ -72,6 +76,7 @@ function makeStore(isPlaying = false): PlayerStore {
       togglePlay,
       prev,
       next,
+      retry,
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
@@ -113,6 +118,7 @@ beforeEach(() => {
   togglePlay.mockClear();
   prev.mockClear();
   next.mockClear();
+  retry.mockClear();
   start.mockClear();
   select.mockClear();
   disconnect.mockClear();
@@ -122,10 +128,16 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function Harness({ room }: { room: ShareRoom }) {
+function Harness({
+  room,
+  loadError = null,
+}: {
+  room: ShareRoom;
+  loadError?: { assetId: number; message: string } | null;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   return (
-    <PlayerStoreContext value={makeStore(false)}>
+    <PlayerStoreContext value={makeStore(false, loadError)}>
       <ShareRoomContext value={room}>
         <CanvasRootProvider containerRef={ref}>
           <div ref={ref}>
@@ -232,5 +244,45 @@ describe("ShareStickyTransport", () => {
 
     // Sticky card scrubber expands to 44px on coarse pointers.
     expect(slider.className).toContain("coarse:h-11");
+  });
+
+  it("replaces the scrubber with a compact load error alert and Retry button when the active share entry fails", () => {
+    const reveal = () => {
+      act(() => {
+        observerCallback?.([
+          {
+            isIntersecting: false,
+            boundingClientRect: { bottom: -10 } as DOMRectReadOnly,
+            rootBounds: { top: 0 } as DOMRectReadOnly,
+          },
+        ]);
+      });
+    };
+
+    const { unmount } = render(
+      <Harness
+        room={makeRoom({ loaded: true })}
+        loadError={{ assetId: 999, message: "decode failed" }}
+      />
+    );
+    reveal();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy();
+    unmount();
+
+    render(
+      <Harness
+        room={makeRoom({ loaded: true })}
+        loadError={{ assetId: 101, message: "decode failed" }}
+      />
+    );
+    reveal();
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Can't play audio");
+    expect(screen.queryByRole("slider", { name: "Seek" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

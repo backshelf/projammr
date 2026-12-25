@@ -39,11 +39,18 @@ export type WordAnalysis = {
   slantKeys: string[];
 };
 
+type PreferredMeta = {
+  syllables: number;
+  strippedPhones: Phones;
+};
+
 export type Pronunciation = {
   /** Every pronunciation of a headword: `record` has two, most words have one. */
   entries: Map<string, Phones[]>;
   perfect: Map<string, string[]>;
   tail: Map<string, string[]>;
+  /** Precomputed syllable count and stress-stripped phones for each headword's preferred pronunciation. */
+  preferredMeta: Map<string, PreferredMeta>;
 };
 
 const isVowel = (phone: string) => VOWELS.has(phone.replace(/\d$/, ""));
@@ -123,6 +130,7 @@ export const buildPronunciation = (
 
   const perfect = new Map<string, string[]>();
   const tail = new Map<string, string[]>();
+  const preferredMeta = new Map<string, PreferredMeta>();
   const add = (
     index: Map<string, string[]>,
     key: string | null,
@@ -134,6 +142,11 @@ export const buildPronunciation = (
     else if (bucket[bucket.length - 1] !== word) bucket.push(word);
   };
   for (const [word, variants] of entries) {
+    const preferred = variants[0]!;
+    preferredMeta.set(word, {
+      syllables: syllableCount(preferred),
+      strippedPhones: stripStress(preferred),
+    });
     // Every variant contributes its keys: `record` must rhyme with both
     // `reward` and `checkered`.
     for (const phones of variants) {
@@ -141,7 +154,7 @@ export const buildPronunciation = (
       add(tail, tailKey(phones), word);
     }
   }
-  return { entries, perfect, tail };
+  return { entries, perfect, tail, preferredMeta };
 };
 
 let loading: Promise<Pronunciation> | undefined;
@@ -238,6 +251,14 @@ const sharedSuffix = (a: Phones, b: Phones) => {
   return n;
 };
 
+type RankedCandidate = {
+  word: string;
+  syllables: number;
+  score: number;
+  common: boolean;
+  syllableDiff: number;
+};
+
 /**
  * `isCommon` is WordNet membership; it is the only commonness signal available
  * locally, and it is what keeps `bar` above `almanzar`.
@@ -252,17 +273,57 @@ export const findRhymes = (
   if (!entry) return { word: raw, syllables: null, perfect: [], near: [] };
 
   const { headword, variants } = entry;
-  const querySyllables = syllableCount(variants[0]!);
+  const querySyllables =
+    p.preferredMeta.get(headword)?.syllables ?? syllableCount(variants[0]!);
+  if (limit <= 0) {
+    return { word: raw, syllables: querySyllables, perfect: [], near: [] };
+  }
+
   const keys = (of: (phones: Phones) => string | null) =>
     new Set(variants.map(of).filter((key): key is string => key !== null));
 
-  const rank = (a: RhymeEntry, b: RhymeEntry) =>
+  const compareRanked = (a: RankedCandidate, b: RankedCandidate) =>
     b.score - a.score ||
-    Number(isCommon(b.word)) - Number(isCommon(a.word)) ||
-    Math.abs(a.syllables - querySyllables) -
-      Math.abs(b.syllables - querySyllables) ||
+    Number(b.common) - Number(a.common) ||
+    a.syllableDiff - b.syllableDiff ||
     a.word.length - b.word.length ||
     a.word.localeCompare(b.word);
+
+  // Max-heap ordered by `compareRanked`: the root holds the worst kept
+  // candidate so worse items can be discarded in O(1) and better items replace
+  // the root in O(log limit).
+  const siftUp = (heap: RankedCandidate[], index: number) => {
+    let i = index;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (compareRanked(heap[i]!, heap[parent]!) <= 0) break;
+      const tmp = heap[i]!;
+      heap[i] = heap[parent]!;
+      heap[parent] = tmp;
+      i = parent;
+    }
+  };
+
+  const siftDown = (heap: RankedCandidate[], index: number) => {
+    let i = index;
+    const len = heap.length;
+    while (true) {
+      const left = (i << 1) + 1;
+      const right = left + 1;
+      let worst = i;
+      if (left < len && compareRanked(heap[left]!, heap[worst]!) > 0) {
+        worst = left;
+      }
+      if (right < len && compareRanked(heap[right]!, heap[worst]!) > 0) {
+        worst = right;
+      }
+      if (worst === i) break;
+      const tmp = heap[i]!;
+      heap[i] = heap[worst]!;
+      heap[worst] = tmp;
+      i = worst;
+    }
+  };
 
   // Abbreviations ("a.d.") and the query's own possessives are noise, not rhymes.
   const excluded = (word: string) =>
@@ -272,22 +333,52 @@ export const findRhymes = (
   const collect = (
     index: Map<string, string[]>,
     from: Set<string>,
-    score: (phones: Phones) => number
-  ) => {
-    const found: RhymeEntry[] = [];
+    scoreOf: (strippedPhones: Phones) => number
+  ): RhymeEntry[] => {
+    const heap: RankedCandidate[] = [];
     for (const key of from) {
       for (const word of index.get(key) ?? []) {
         if (excluded(word) || seen.has(word)) continue;
+        // Mark seen before heap rejection so perfect rhymes stay disjoint from near rhymes.
         seen.add(word);
-        const phones = p.entries.get(word)![0]!;
-        found.push({
+        const meta = p.preferredMeta.get(word)!;
+        const score = scoreOf(meta.strippedPhones);
+        const syllableDiff = Math.abs(meta.syllables - querySyllables);
+        if (heap.length === limit) {
+          const worst = heap[0]!;
+          if (score < worst.score) continue;
+          if (
+            score === worst.score &&
+            worst.common &&
+            (syllableDiff - worst.syllableDiff ||
+              word.length - worst.word.length ||
+              word.localeCompare(worst.word)) >= 0
+          ) {
+            continue;
+          }
+        }
+        const candidate: RankedCandidate = {
           word,
-          syllables: syllableCount(phones),
-          score: score(phones),
-        });
+          syllables: meta.syllables,
+          score,
+          common: isCommon(word),
+          syllableDiff,
+        };
+        if (heap.length < limit) {
+          heap.push(candidate);
+          siftUp(heap, heap.length - 1);
+        } else if (compareRanked(candidate, heap[0]!) < 0) {
+          heap[0] = candidate;
+          siftDown(heap, 0);
+        }
       }
     }
-    return found.sort(rank);
+    heap.sort(compareRanked);
+    return heap.map(({ word, syllables, score }) => ({
+      word,
+      syllables,
+      score,
+    }));
   };
 
   // Perfect rhymes all tie on score, so commonness decides. Near rhymes are the
@@ -295,15 +386,19 @@ export const findRhymes = (
   // actually share.
   const perfect = collect(p.perfect, keys(rhymeKey), () => 0);
   const stripped = variants.map(stripStress);
-  const near = collect(p.tail, keys(tailKey), (phones) => {
-    const other = stripStress(phones);
-    return Math.max(...stripped.map((v) => sharedSuffix(v, other)));
+  const near = collect(p.tail, keys(tailKey), (other) => {
+    let best = 0;
+    for (const v of stripped) {
+      const shared = sharedSuffix(v, other);
+      if (shared > best) best = shared;
+    }
+    return best;
   });
 
   return {
     word: raw,
     syllables: querySyllables,
-    perfect: perfect.slice(0, limit),
-    near: near.slice(0, limit),
+    perfect,
+    near,
   };
 };

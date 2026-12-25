@@ -294,6 +294,14 @@ pub struct PausedConflict {
     pub total: usize,
 }
 
+/// A failed project bind recorded for a tracked repo so the panel can offer one-click retry or another project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedBind {
+    pub project: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRow {
@@ -305,6 +313,10 @@ pub struct RepoRow {
     pub last_active_at: Option<i64>,
     pub web_path: Option<String>,
     pub paused_conflict: Option<PausedConflict>,
+    /// True when the repo is bound to a hub repo on the currently signed-in instance.
+    pub bound: bool,
+    /// Set when the last attempt to bind this repo to a hub project failed.
+    pub failed_bind: Option<FailedBind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

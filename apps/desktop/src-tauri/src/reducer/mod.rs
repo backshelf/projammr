@@ -22,7 +22,7 @@ use dit_projammr::daemon::ProjammrEvent;
 use dit_projammr::daemon::renders::RenderEvent;
 
 use crate::snapshot::{
-    Artwork, Auth, BackfillState, BranchRow, Connection, HeadCommit, LastCommit,
+    Artwork, Auth, BackfillState, BranchRow, Connection, FailedBind, HeadCommit, LastCommit,
     MergeConflictSnapshot, OpenSet, OpenTrack, PausedConflict, PendingRestore, RestoreState,
     SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UntrackedSet,
     UpdateState,
@@ -196,6 +196,8 @@ pub struct Reducer {
     script: ScriptFacts,
     /// The hub repo each tracked repo is bound to.
     hub_repos: BTreeMap<PathBuf, HubRepo>,
+    /// Failed hub project binds by repo path, kept until the repo binds, is untracked, or is relocated.
+    failed_binds: BTreeMap<PathBuf, FailedBind>,
     /// The hub project each hub repo is in, by repo id: what turns a repo into a page of the web.
     repo_projects: BTreeMap<i64, i64>,
     /// The commit box's text for each set, by the set file's path.
@@ -306,6 +308,7 @@ impl Reducer {
             waits: BTreeMap::new(),
             hub: false,
             hub_repos: BTreeMap::new(),
+            failed_binds: BTreeMap::new(),
             repo_projects: BTreeMap::new(),
             drafts: HashMap::new(),
             live: None,
@@ -770,14 +773,23 @@ impl Reducer {
         let host = self.snapshot.auth.host.as_deref();
         for row in &mut self.snapshot.repos {
             let repo_path = Path::new(&row.path);
-            row.web_path = self
+            let hub = self
                 .hub_repos
                 .get(repo_path)
-                .filter(|hub| Some(hub.instance.as_str()) == host)
-                .and_then(|hub| {
-                    let project = self.repo_projects.get(&hub.repo_id)?;
-                    Some(format!("/project/{project}/repo/{}", hub.repo_id))
-                });
+                .filter(|hub| Some(hub.instance.as_str()) == host);
+            row.bound = hub.is_some();
+            if row.bound {
+                self.failed_binds.remove(repo_path);
+            }
+            row.failed_bind = if row.bound {
+                None
+            } else {
+                self.failed_binds.get(repo_path).cloned()
+            };
+            row.web_path = hub.and_then(|hub| {
+                let project = self.repo_projects.get(&hub.repo_id)?;
+                Some(format!("/project/{project}/repo/{}", hub.repo_id))
+            });
             row.paused_conflict = self.merges.get(repo_path).map(|merge| {
                 let resolved = merge
                     .conflicts

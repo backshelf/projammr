@@ -1,12 +1,18 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, getColumns } from "drizzle-orm";
+import { Client } from "pg";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
 import { withProjectPolicyForTest } from "../db/queries/project-policy.js";
+import { collectionTracks } from "../db/schema/collections.js";
 import { comments } from "../db/schema/comments.js";
 import { sharelinks } from "../db/schema/sharelinks.js";
-import { trackAudios, tracks } from "../db/schema/tracks.js";
+import {
+  LAZY_TRACK_AUDIO_COLUMNS,
+  trackAudios,
+  tracks,
+} from "../db/schema/tracks.js";
 import {
   baseUrl,
   cookieHeaders,
@@ -1144,5 +1150,192 @@ describe("share guests and the render fields", () => {
     expect(guestSees.id).toBe(trackAudioId);
     expect("primaryPinned" in guestSees).toBe(false);
     expect("bouncedFromSaveId" in guestSees).toBe(false);
+  });
+
+  it("serves audioPeaks only on GET /:token and avoids lazy JSONB reads on stream, cover, comments, and editor list routes", async () => {
+    requireProject();
+    const collectionId = await mkCollection("Targeted Projections Album");
+    const coverImage = await uploadImage("proj-cover.jpeg");
+
+    const peaks = Array.from({ length: 1500 }, (_, i) =>
+      Number(((i % 100) / 100).toFixed(3))
+    );
+    const lazyPayload = {
+      audioPeaks: peaks,
+      ltas: { hz: [80, 500, 4000], db: [-10, -6, -14] },
+      sections: [{ startMs: 0, endMs: 12000, group: "A" }],
+      loudnessCurve: [-14, null, -12],
+      correlationCurve: [0.8, 0.9],
+      clipping: [{ binIndex: 0, samples: 1, over: false }],
+      pitchTrack: [220, 440, 0],
+      bandEnvelope: { hopMs: 50, bands: 5, data: "AAAAAA==" },
+    };
+
+    const audioIds: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const trackId = await mkTrack(`Heavy Track ${i}`);
+      await db
+        .update(tracks)
+        .set({ image: coverImage.assetPath })
+        .where(eq(tracks.id, trackId));
+      const asset = await uploadAsset(`heavy-${i}.jpeg`);
+      const [audio] = await db
+        .insert(trackAudios)
+        .values({
+          trackId,
+          assetId: asset.id,
+          version: 1,
+          isPrimary: true,
+          ...lazyPayload,
+        })
+        .returning({ id: trackAudios.id });
+      await db.insert(collectionTracks).values({
+        collectionId,
+        trackId,
+        trackNumber: i,
+      });
+      audioIds.push(audio!.id);
+    }
+
+    const createConnected = await request("owner", "/share/connected", {
+      method: "POST",
+      body: JSON.stringify({
+        entityType: "collection",
+        entityId: collectionId,
+      }),
+    });
+    expect(createConnected.status).toBe(201);
+    const connected = (await createConnected.json()) as { token: string };
+
+    const createSnapshot = await request("owner", "/share/snapshot", {
+      method: "POST",
+      body: JSON.stringify({
+        entityType: "collection",
+        entityId: collectionId,
+      }),
+    });
+    expect(createSnapshot.status).toBe(201);
+    const snapshot = (await createSnapshot.json()) as { token: string };
+
+    const sqlCols = getColumns(trackAudios);
+    const allLazySql = LAZY_TRACK_AUDIO_COLUMNS.map((k) => sqlCols[k].name);
+    const nonPeaksLazySql = LAZY_TRACK_AUDIO_COLUMNS.filter(
+      (k) => k !== "audioPeaks"
+    ).map((k) => sqlCols[k].name);
+
+    async function captureSql<T>(fn: () => Promise<T> | T) {
+      const queries: string[] = [];
+      const original = Client.prototype.query;
+      Client.prototype.query = function (this: Client, ...args: unknown[]) {
+        const first = args[0];
+        const text =
+          typeof first === "string"
+            ? first
+            : first && typeof first === "object" && "text" in first
+              ? String((first as { text: unknown }).text)
+              : "";
+        if (text) queries.push(text);
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      } as Client["query"];
+      try {
+        return { result: await fn(), queries };
+      } finally {
+        Client.prototype.query = original;
+      }
+    }
+
+    const targetAudioId = audioIds[1]!;
+
+    // GET /share/:token returns audioPeaks and omits ltas + 6 other blobs.
+    const { result: guestRes, queries: guestSql } = await captureSql(() =>
+      request("anonymous", `/share/${connected.token}`)
+    );
+    expect(guestRes.status).toBe(200);
+    const guestBodyText = await guestRes.text();
+    const guestBody = JSON.parse(guestBodyText) as {
+      tracks: { trackAudio: Record<string, unknown> }[];
+    };
+    expect(guestSql.join("\n")).toContain('"audio_peaks"');
+    for (const col of nonPeaksLazySql) {
+      expect(guestSql.join("\n")).not.toContain(`"${col}"`);
+    }
+    expect(guestBody.tracks).toHaveLength(3);
+    expect(guestBody.tracks[0]!.trackAudio.audioPeaks).toEqual(peaks);
+    expect("ltas" in guestBody.tracks[0]!.trackAudio).toBe(false);
+
+    // GET /share/:token/stream (206 Range) selects zero lazy columns and uses a bounded single-track query.
+    for (const token of [connected.token, snapshot.token]) {
+      const { result: streamRes, queries: streamSql } = await captureSql(() =>
+        app.request(`${baseUrl}/share/${token}/stream?id=${targetAudioId}`, {
+          headers: { Range: "bytes=0-15" },
+        })
+      );
+      expect(streamRes.status).toBe(206);
+      const streamTrackQueries = streamSql.filter(
+        (q) =>
+          q.includes('"track_audios"') ||
+          q.includes('"sharelink_snapshot_track_audios"')
+      );
+      expect(streamTrackQueries).toHaveLength(1);
+      expect(streamTrackQueries[0]!.toLowerCase()).toContain("limit");
+      for (const col of allLazySql) {
+        expect(streamSql.join("\n")).not.toContain(`"${col}"`);
+      }
+
+      // GET /share/:token/cover/:id selects zero lazy columns and uses a bounded single-track query.
+      const { result: coverRes, queries: coverSql } = await captureSql(() =>
+        request("anonymous", `/share/${token}/cover/${targetAudioId}?w=64`)
+      );
+      expect(coverRes.status).toBe(200);
+      const coverTrackQueries = coverSql.filter(
+        (q) =>
+          q.includes('"track_audios"') ||
+          q.includes('"sharelink_snapshot_track_audios"')
+      );
+      expect(coverTrackQueries).toHaveLength(1);
+      expect(coverTrackQueries[0]!.toLowerCase()).toContain("limit");
+      for (const col of allLazySql) {
+        expect(coverSql.join("\n")).not.toContain(`"${col}"`);
+      }
+
+      // GET /share/:token/comments selects zero lazy columns.
+      const { result: commentsRes, queries: commentsSql } = await captureSql(
+        () =>
+          request("anonymous", `/share/${token}/comments?id=${targetAudioId}`)
+      );
+      expect(commentsRes.status).toBe(200);
+      for (const col of allLazySql) {
+        expect(commentsSql.join("\n")).not.toContain(`"${col}"`);
+      }
+    }
+
+    // GET /share/ (listSharelinks) selects zero lazy columns and omits audioPeaks from response bytes.
+    const { result: listRes, queries: listSql } = await captureSql(() =>
+      request("owner", `/share?entityType=collection&entityId=${collectionId}`)
+    );
+    expect(listRes.status).toBe(200);
+    const listBodyText = await listRes.text();
+    for (const col of allLazySql) {
+      expect(listSql.join("\n")).not.toContain(`"${col}"`);
+    }
+    const listed = JSON.parse(listBodyText) as {
+      tracks: {
+        id: number;
+        title?: string;
+        trackAudio: Record<string, unknown>;
+      }[];
+    }[];
+    expect(listed).toHaveLength(2);
+    for (const link of listed) {
+      expect(link.tracks).toHaveLength(3);
+      for (const track of link.tracks) {
+        expect("audioPeaks" in track.trackAudio).toBe(false);
+        expect("ltas" in track.trackAudio).toBe(false);
+        expect(track.trackAudio.id).toBeDefined();
+        expect(track.trackAudio.trackId).toBeDefined();
+      }
+    }
+    // Two sharelinks without audioPeaks are far smaller than a single guest sharelink with audioPeaks.
+    expect(listBodyText.length).toBeLessThan(guestBodyText.length / 2);
   });
 });

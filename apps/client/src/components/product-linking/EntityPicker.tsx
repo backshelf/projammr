@@ -1,14 +1,15 @@
 "use client";
 
+import { useDialogLoader } from "@/hooks/use-dialog-loader";
 import { Search as SearchIcon, X } from "@backshelf/icons";
 import type { ActionError } from "@workspace/api/api";
-import { isActionError } from "@workspace/api/lib/action-result";
 import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { cn } from "@workspace/ui/lib/utils";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { type ReactNode, useMemo, useState } from "react";
+
+import { InlineLoadError } from "./InlineLoadError";
 
 /** Loads the pickable items plus, optionally, the ids already linked to the target. */
 export type PickerLoad<T> = () => Promise<
@@ -48,33 +49,25 @@ export function EntityPicker<T extends { id: number }>({
   /** Changing this key clears transient picked-state markers (e.g. switching relation type). */
   resetKey?: string | number | null;
 }) {
-  const [items, setItems] = useState<T[] | null>(null);
+  const { status, data, error, retry } = useDialogLoader(load, {
+    fallbackError: "Could not load items.",
+  });
+  const items = data?.items ?? null;
   const [linked, setLinked] = useState<Set<number>>(() => new Set());
   const [search, setSearch] = useState("");
   const [pendingId, setPendingId] = useState<number | null>(null);
+
+  const [lastData, setLastData] = useState(data);
+  if (lastData !== data) {
+    setLastData(data);
+    setLinked(new Set(data?.linkedIds));
+  }
 
   const [lastResetKey, setLastResetKey] = useState(resetKey);
   if (lastResetKey !== resetKey) {
     setLastResetKey(resetKey);
     setLinked(new Set());
   }
-
-  useEffect(() => {
-    let cancelled = false;
-    void load().then((result) => {
-      if (cancelled) return;
-      if (isActionError(result)) {
-        toast.error(result.error);
-        setItems([]);
-        return;
-      }
-      setItems(result.items);
-      if (result.linkedIds) setLinked(new Set(result.linkedIds));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [load]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -102,7 +95,18 @@ export function EntityPicker<T extends { id: number }>({
     );
   };
 
-  if (items === null) {
+  if (status === "error") {
+    return (
+      <div className="py-2">
+        <InlineLoadError
+          message={error ?? "Could not load items."}
+          onRetry={retry}
+        />
+      </div>
+    );
+  }
+
+  if (status !== "ready") {
     return (
       <div className="flex items-center justify-center py-8">
         <Spinner />

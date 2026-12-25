@@ -119,6 +119,14 @@ impl Beater {
         self.beat_now(now);
     }
 
+    /// When the next beat is due, or `None` when stopped or a beat is already in flight.
+    pub fn next_due(&self) -> Option<i64> {
+        if !self.running || self.in_flight {
+            return None;
+        }
+        self.due_at
+    }
+
     /// Lets a beat go out when one is due and none is out.
     pub fn poll(&mut self, now: i64) -> Option<Ticket> {
         if !self.running || self.in_flight || self.due_at.is_none_or(|due| due > now) {
@@ -284,9 +292,6 @@ impl Shared {
     }
 }
 
-/// How long the thread sleeps between looks at the clock, which a test owns.
-const LOOK: Duration = Duration::from_millis(100);
-
 /// The clock moved this much further than the machine's uptime clock: the machine slept. Uptime clocks stop in
 /// sleep, so the difference is the time asleep.
 const SLEPT_MS: i64 = 10_000;
@@ -301,6 +306,22 @@ fn wall_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as i64)
+}
+
+#[cfg(test)]
+static TEST_WAITERS: Mutex<Vec<std::sync::Weak<Shared>>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn notify_clock_changed() {
+    let mut waiters = TEST_WAITERS.lock().unwrap_or_else(|p| p.into_inner());
+    waiters.retain(|weak| {
+        if let Some(shared) = weak.upgrade() {
+            shared.changed.notify_all();
+            true
+        } else {
+            false
+        }
+    });
 }
 
 fn work(
@@ -321,18 +342,27 @@ fn work(
             if state.stop {
                 return;
             }
+            let now = clock.now_ms();
             if slept(
                 wall - last_wall,
                 mono.duration_since(last_mono).as_millis() as i64,
             ) {
-                state.beater.wake(clock.now_ms());
+                state.beater.wake(now);
             }
-            match state.beater.poll(clock.now_ms()) {
+            match state.beater.poll(now) {
                 Some(ticket) => ticket,
                 None => {
                     // Wait while holding the same mutex guarding `stop` and `beater` so
                     // no `beat_now`/`wake`/`resume`/`shutdown` notification can be lost.
-                    let _ = shared.changed.wait_timeout(state, LOOK);
+                    match state.beater.next_due() {
+                        Some(due) => {
+                            let wait = Duration::from_millis(due.saturating_sub(now).max(0) as u64);
+                            let _ = shared.changed.wait_timeout(state, wait);
+                        }
+                        None => {
+                            drop(shared.changed.wait(state));
+                        }
+                    }
                     continue;
                 }
             }
@@ -392,8 +422,9 @@ impl Beat {
         clock: Arc<dyn Clock>,
         events: Sender<ProjammrEvent>,
     ) -> Beat {
+        let now = clock.now_ms();
         let mut beater = Beater::new();
-        beater.start(clock.now_ms());
+        beater.start(now);
         let shared = Arc::new(Shared {
             state: Mutex::new(BeatState {
                 beater,
@@ -401,6 +432,13 @@ impl Beat {
             }),
             changed: Condvar::new(),
         });
+        #[cfg(test)]
+        if (wall_ms() - now).abs() > 86_400_000 {
+            TEST_WAITERS
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(Arc::downgrade(&shared));
+        }
         let thread = {
             let shared = shared.clone();
             let clock = clock.clone();
@@ -740,6 +778,97 @@ mod tests {
             &told[0],
             ProjammrEvent::MachineRefused { message } if message == "Name taken."
         ));
+    }
+
+    #[test]
+    fn beat_blocks_between_heartbeats_and_while_stopped_and_wakes_immediately() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingClock {
+            calls: AtomicUsize,
+        }
+
+        impl Clock for CountingClock {
+            fn now_ms(&self) -> i64 {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                dit_daemon::SystemClock.now_ms()
+            }
+        }
+
+        let pulse = Arc::new(Scripted {
+            seen: Mutex::default(),
+            results: Mutex::new(VecDeque::from([
+                Ok(()),
+                Ok(()),
+                Err(PulseError::SignedOut {
+                    host: "hub.test".into(),
+                }),
+                Ok(()),
+            ])),
+        });
+        let clock = Arc::new(CountingClock {
+            calls: AtomicUsize::new(0),
+        });
+        let (events, _heard) = mpsc::channel();
+        let beat = Beat::start(
+            pulse.clone(),
+            Arc::new(Presence::default),
+            clock.clone(),
+            events,
+        );
+
+        // Wait for the initial beat to complete and schedule the next 30-second deadline.
+        wait_for("initial beat", || pulse.seen.lock().unwrap().len() == 1);
+        thread::sleep(Duration::from_millis(50));
+
+        // Between 30-second heartbeats, the worker must stay parked without polling the clock.
+        let before_idle = clock.calls.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(450));
+        let after_idle = clock.calls.load(Ordering::SeqCst);
+        assert_eq!(
+            after_idle - before_idle,
+            0,
+            "Beat must not poll while waiting for its 30s heartbeat deadline"
+        );
+
+        // `beat_now()` wakes the worker immediately.
+        let nudge_started = Instant::now();
+        beat.beat_now();
+        wait_for("beat_now", || pulse.seen.lock().unwrap().len() == 2);
+        assert!(nudge_started.elapsed() < Duration::from_millis(100));
+
+        // `wake()` wakes the worker immediately (third beat returns SignedOut and stops the beater).
+        let wake_started = Instant::now();
+        beat.wake();
+        wait_for("wake", || pulse.seen.lock().unwrap().len() == 3);
+        wait_for("stopped after signed out", || !beat.is_running());
+        assert!(wake_started.elapsed() < Duration::from_millis(100));
+
+        // While stopped (`next_due() == None`), the worker must block indefinitely without polling.
+        thread::sleep(Duration::from_millis(50));
+        let before_stopped = clock.calls.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(450));
+        let after_stopped = clock.calls.load(Ordering::SeqCst);
+        assert_eq!(
+            after_stopped - before_stopped,
+            0,
+            "Beat must not poll while stopped"
+        );
+
+        // `resume()` wakes the worker immediately.
+        let resume_started = Instant::now();
+        beat.resume();
+        wait_for("resume", || pulse.seen.lock().unwrap().len() == 4);
+        assert!(resume_started.elapsed() < Duration::from_millis(100));
+
+        // `stop()` wakes the worker immediately and joins cleanly.
+        let stop_started = Instant::now();
+        beat.stop();
+        assert!(
+            stop_started.elapsed() < Duration::from_millis(100),
+            "Beat::stop() took {:?}",
+            stop_started.elapsed()
+        );
     }
 
     #[test]

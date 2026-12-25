@@ -231,7 +231,7 @@ export function BranchPicker({
         onClick={() => (popoverOpen ? closePopover() : openPopover())}
         onKeyDown={onTriggerKeyDown}
         className={cn(
-          "-ml-1 inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-0.5 text-small transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-art",
+          "-ml-1 inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-0.5 text-small transition-colors focus-visible:focus-ring",
           hasArtwork ? "on-art hover:bg-ink/10" : "text-ink hover:bg-ink/6"
         )}
       >

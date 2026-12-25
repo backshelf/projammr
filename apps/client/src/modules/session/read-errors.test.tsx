@@ -85,9 +85,6 @@ mock.module("@/actions/sessions", () => ({
   getSessionDiff: async () => ({ error: "Not found", status: 404 }),
   getSessionPresence: async () => [],
 }));
-mock.module("@/actions/projects", () => ({
-  getProjectSamples: async () => [],
-}));
 mock.module("@/lib/formatters", () => ({
   cachedFormatters: async () => formattersFor(DEFAULT_FORMAT_PREFS, "UTC"),
 }));

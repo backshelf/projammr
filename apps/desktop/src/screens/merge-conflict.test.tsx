@@ -85,7 +85,10 @@ describe("MergeConflictScreen", () => {
     expect(container.textContent).toContain(
       "Combining changes from alt-mix into main in science123."
     );
-    expect(screen.getByText("0 / 2 resolved")).toBeTruthy();
+    const resolvedStatus = screen.getByText("0 / 2 resolved");
+    expect(resolvedStatus.getAttribute("role")).toBe("status");
+    expect(resolvedStatus.getAttribute("aria-live")).toBe("polite");
+    expect(resolvedStatus.getAttribute("aria-atomic")).toBe("true");
 
     // No 2-column cramped layout and no Git jargon in user-facing copy.
     expect(container.querySelector(".grid-cols-2")).toBeNull();
@@ -179,7 +182,10 @@ describe("MergeConflictScreen", () => {
         <MergeConflictScreen merge={resolved} />
       </Chrome>
     );
-    expect(screen.getByText("2 / 2 resolved")).toBeTruthy();
+    const updatedStatus = screen.getByText("2 / 2 resolved");
+    expect(updatedStatus.getAttribute("role")).toBe("status");
+    expect(updatedStatus.getAttribute("aria-live")).toBe("polite");
+    expect(updatedStatus.getAttribute("aria-atomic")).toBe("true");
     expect(screen.getByText("Selected: alt-mix")).toBeTruthy();
     expect(screen.getByText("Selected: main")).toBeTruthy();
     expect(
@@ -251,8 +257,12 @@ describe("MergeConflictScreen", () => {
       ])
     );
 
-    const banner = screen.getByRole("status");
-    expect(banner.textContent).toBe(
+    const banner = screen
+      .getAllByRole("status")
+      .find((el) =>
+        el.textContent?.includes("Close science123 in Ableton Live")
+      );
+    expect(banner?.textContent).toBe(
       "Close science123 in Ableton Live to apply choices."
     );
     const applyBtn = screen.getByRole("button", {
@@ -268,7 +278,8 @@ describe("MergeConflictScreen", () => {
         />
       </Chrome>
     );
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/Close science123 in Ableton Live/)).toBeNull();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(
       (
         screen.getByRole("button", {
@@ -315,5 +326,26 @@ describe("MergeConflictScreen", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Close science123.als in Ableton Live before completing the merge."
     );
+  });
+
+  test("applies focus-visible:focus-ring-inset to version option radios", () => {
+    const merge = mergeSnapshot({
+      conflicts: [sampleConflict],
+      picks: { "track:MidiTrack:2": "ours" },
+    });
+    mockApp(signedIn({ merge }));
+    renderScreen(<MergeConflictScreen merge={merge} />);
+
+    const current = screen.getByRole("radio", {
+      name: /Your current version/i,
+    });
+    const incoming = screen.getByRole("radio", {
+      name: /Incoming version/i,
+    });
+
+    expect(current.className).toContain("focus-visible:focus-ring-inset");
+    expect(current.className).not.toContain("focus-visible:outline-art");
+    expect(incoming.className).toContain("focus-visible:focus-ring-inset");
+    expect(incoming.className).not.toContain("focus-visible:outline-art");
   });
 });

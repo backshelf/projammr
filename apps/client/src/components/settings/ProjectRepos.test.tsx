@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { Repo } from "@workspace/api/api";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps } from "react";
@@ -9,35 +10,54 @@ mock.module("@/components/navigation/AppLink", () => ({
     <a {...props}>{children}</a>
   ),
 }));
-const getProjectRepos = mock(async () => [
-  {
-    id: 11,
-    name: "album-repo",
-    lastPushAt: "2026-06-01T00:00:00.000Z",
-    storage: { setBytes: 512, sampleBytes: 512, sharedBytes: 0 },
-  },
-]);
-mock.module("@/actions/repos", () => ({
-  getProjectRepos,
-}));
 
 const { ProjectRepos } = await import("./ProjectRepos");
+
+const SAMPLE_REPO: Repo = {
+  id: 11,
+  name: "album-repo",
+  lastPushAt: "2026-06-01T00:00:00.000Z",
+  storage: { setBytes: 512, sampleBytes: 512, sharedBytes: 0 },
+} as Repo;
 
 afterEach(cleanup);
 
 describe("ProjectRepos", () => {
-  it("renders id='repos' on the section so #repos links scroll to it", async () => {
-    const element = await ProjectRepos({
-      projectId: 7,
-      format: defaultFormatters("UTC"),
-    });
-    const { container } = render(<>{element}</>);
+  it("renders id='repos' on the section so #repos links scroll to it", () => {
+    const { container } = render(
+      <ProjectRepos
+        projectId={7}
+        repos={[SAMPLE_REPO]}
+        format={defaultFormatters("UTC")}
+      />
+    );
     const section = container.querySelector("section#repos");
     expect(section).not.toBeNull();
   });
 
-  it("filters repositories by name and sorts by name or size", async () => {
-    getProjectRepos.mockResolvedValueOnce([
+  it("renders nothing when the project has no repositories or the read failed", () => {
+    const empty = render(
+      <ProjectRepos
+        projectId={7}
+        repos={[]}
+        format={defaultFormatters("UTC")}
+      />
+    );
+    expect(empty.container.querySelector("section#repos")).toBeNull();
+    cleanup();
+
+    const failed = render(
+      <ProjectRepos
+        projectId={7}
+        repos={{ error: "Failed to read repositories", status: 500 }}
+        format={defaultFormatters("UTC")}
+      />
+    );
+    expect(failed.container.querySelector("section#repos")).toBeNull();
+  });
+
+  it("filters repositories by name and sorts by name or size", () => {
+    const repos = [
       {
         id: 1,
         name: "zeta-sessions",
@@ -50,13 +70,15 @@ describe("ProjectRepos", () => {
         lastPushAt: "2026-06-01T00:00:00.000Z",
         storage: { setBytes: 2500, sampleBytes: 2500, sharedBytes: 0 },
       },
-    ]);
+    ] as Repo[];
 
-    const element = await ProjectRepos({
-      projectId: 7,
-      format: defaultFormatters("UTC"),
-    });
-    render(<>{element}</>);
+    render(
+      <ProjectRepos
+        projectId={7}
+        repos={repos}
+        format={defaultFormatters("UTC")}
+      />
+    );
 
     const links = () =>
       screen.getAllByRole("link").map((el) => el.textContent ?? "");

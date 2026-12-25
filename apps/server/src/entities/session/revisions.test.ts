@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "bun:test";
 import { db } from "../../db/index.js";
 import { recordRevisions } from "../../db/queries/saves.js";
@@ -63,7 +63,11 @@ async function seedSession(
 }
 
 const savesFor = (sessionId: number) =>
-  db.select().from(saves).where(eq(saves.sessionId, sessionId));
+  db
+    .select()
+    .from(saves)
+    .where(eq(saves.sessionId, sessionId))
+    .orderBy(asc(saves.fileUpdatedAt), asc(saves.id));
 
 afterAll(async () => {
   if (seededProjects.length > 0) {

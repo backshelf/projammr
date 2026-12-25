@@ -192,7 +192,25 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(fixture.adoptOffer.projectsError).toBeNull();
     const _refreshOfferProjects: Commands["refresh_offer_projects"]["args"] =
       undefined;
+    const _untrackRepo: Commands["untrack_repo"]["args"] = {
+      path: "/Users/me/Music/science Project",
+    };
+    const _relocateRepo: Commands["relocate_repo"]["args"] = {
+      oldPath: "/Volumes/Gone/other Project",
+      newPath: "/Volumes/SSD/other Project",
+    };
+    const _listHubProjects: Commands["list_hub_projects"]["args"] = undefined;
+    const _bindRepo: Commands["bind_repo"]["args"] = {
+      path: "/Users/me/Music/science Project",
+      project: "Summer EP",
+    };
     void _refreshOfferProjects;
+    void _untrackRepo;
+    void _relocateRepo;
+    void _listHubProjects;
+    void _bindRepo;
+    expect(typeof fixture.repos[0]?.bound).toBe("boolean");
+    expect(fixture.repos[0]?.failedBind).toBeNull();
     expect(fixture.merge.step.current).toBe(1);
     expect(fixture.merge.step.total).toBe(2);
   });

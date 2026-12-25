@@ -279,7 +279,9 @@
         "sourceBranch": "main",
         "resolved": 1,
         "total": 1
-      }
+      },
+      "bound": true,
+      "failedBind": null
     },
     {
       "path": "/Volumes/Gone/other Project",
@@ -289,7 +291,9 @@
       "lastCommit": null,
       "lastActiveAt": null,
       "webPath": null,
-      "pausedConflict": null
+      "pausedConflict": null,
+      "bound": false,
+      "failedBind": null
     }
   ],
   "adoptOffer": {

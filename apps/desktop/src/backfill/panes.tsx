@@ -15,7 +15,7 @@ export function ChosenHead({
   children?: ReactNode;
 }): JSX.Element {
   return (
-    <header className="flex items-start gap-4">
+    <header className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:gap-4">
       <div className="min-w-0 flex-1">
         <h2 className="font-heading text-subtitle/none tracking-[-0.01em] text-balance text-ink">
           {name}

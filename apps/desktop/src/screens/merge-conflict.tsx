@@ -155,7 +155,12 @@ export function MergeConflictScreen({
             aria-valuenow={progressPercent}
             indicatorClassName="bg-ink"
           />
-          <span className="shrink-0 font-mono text-micro text-ink-soft tabular-nums">
+          <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="shrink-0 font-mono text-micro text-ink-soft tabular-nums"
+          >
             {resolvedCount} / {totalCount} resolved
           </span>
         </div>
@@ -457,7 +462,7 @@ function VersionOptionRow({
       onClick={onClick}
       onKeyDown={onKeyDown}
       className={cn(
-        "flex w-full items-start justify-between gap-2.5 border-l-2 px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-art disabled:opacity-50",
+        "flex w-full items-start justify-between gap-2.5 border-l-2 px-3 py-2.5 text-left transition-colors focus-visible:focus-ring-inset disabled:opacity-50",
         selected
           ? "border-l-ink bg-paper-sunk/70"
           : "border-l-transparent bg-paper hover:bg-paper-sunk/40"

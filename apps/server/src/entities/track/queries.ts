@@ -46,6 +46,7 @@ import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
+  createConcurrencyLimiter,
   deleteSelected,
   type ExpandedGroupKey,
   expandedGroupedIdRows,
@@ -67,6 +68,7 @@ import {
   selectionNumber,
   selectionScope,
   selectionString,
+  settleAll,
   sortTerm,
   statusFilterSql,
   type TableJoin,
@@ -1051,164 +1053,234 @@ export async function getTracksPage(
     return idRows.map((r) => r.id);
   };
 
-  // The total and the id page read the same `where` but neither needs the
-  // other's result, so they go out together.
-  const [ids, countRows] = await Promise.all([
-    pageIds(),
-    db.select({ value: count() }).from(tracks).where(where),
-  ]);
-  const rowCount = countRows[0]?.value ?? 0;
-  // Only the fields the listing itself renders — see `listTrackSchema`. The
-  // notes document, the attachments and the audio rows belong to the track
-  // page; a page of 50 tracks would carry 50 sets of them for cells that do
-  // not exist. Full session rows are fetched per track when its sub-rows are
-  // expanded.
-  const hydrated = await hydratePage(ids, (ids) =>
-    db.query.tracks.findMany({
-      where: { id: { in: ids } },
-      columns: {
-        notes: false,
-        notesText: false,
-      },
-      with: {
-        status: true,
-        priority: { columns: priorityLevelColumns },
-        collections: { columns: { id: true, title: true, image: true } },
-        sessions: {
-          columns: {
-            id: true,
-            name: true,
-            trackId: true,
-            main: true,
-            rootNote: true,
-            scale: true,
-            tempo: true,
-          },
-        },
-        primaryAudio: { columns: { lufs: true, duplicateOfId: true } },
-      },
-    })
-  );
-  const hydratedIds = hydrated.map((r) => r.id);
-  // A duplicate always names another version of the same track (A7 aligns a
-  // track's own other versions against each other), so the table's badge
-  // only needs the version number, not a second track lookup.
-  const duplicateOfIds = [
-    ...new Set(
-      hydrated.flatMap((row) =>
-        row.primaryAudio?.duplicateOfId != null
-          ? [row.primaryAudio.duplicateOfId]
-          : []
-      )
+  // Facet counts and group summaries depend only on the filter predicates and
+  // group spec, so start them alongside page selection under a bounded
+  // concurrency cap while the row pipeline runs in parallel.
+  const limit = createConcurrencyLimiter();
+  const sideQueries = settleAll([
+    limit(() => facetCounts(tracks.statusId, tracks, whereExcept("status"))),
+    limit(() =>
+      facetCounts(tracks.priorityId, tracks, whereExcept("priority"))
     ),
-  ];
-  const duplicateVersionsQuery =
-    duplicateOfIds.length > 0
-      ? db
-          .select({ id: trackAudios.id, version: trackAudios.version })
-          .from(trackAudios)
-          .where(inArray(trackAudios.id, duplicateOfIds))
-      : Promise.resolve([]);
-  // A track's number belongs to its membership of one collection, not to the
-  // track, so it only exists on a page scoped to a collection.
-  const numberRowsQuery =
-    query.collection != null && ids.length > 0
-      ? db
-          .select({
-            trackId: collectionTracks.trackId,
-            trackNumber: collectionTracks.trackNumber,
-          })
-          .from(collectionTracks)
-          .where(
-            and(
-              eq(collectionTracks.collectionId, query.collection),
-              inArray(collectionTracks.trackId, ids)
-            )
+    limit(() =>
+      db
+        .select({ key: collectionTracks.collectionId, value: count() })
+        .from(collectionTracks)
+        .innerJoin(tracks, eq(collectionTracks.trackId, tracks.id))
+        .where(whereExcept("collection"))
+        .groupBy(collectionTracks.collectionId)
+    ),
+    limit(() =>
+      db
+        .select({
+          key: trackRelations.relationTypeId,
+          value: sql<number>`count(distinct ${tracks.id})`,
+        })
+        .from(trackRelations)
+        .innerJoin(
+          tracks,
+          or(
+            eq(trackRelations.fromTrackId, tracks.id),
+            eq(trackRelations.toTrackId, tracks.id)
           )
-      : Promise.resolve([]);
-
-  const hasNotesRowsQuery =
-    hydratedIds.length > 0
-      ? db
-          .select({ id: tracks.id })
-          .from(tracks)
-          .where(and(inArray(tracks.id, hydratedIds), trackHasNotesSql))
-      : Promise.resolve([]);
-  const lyricsRowsQuery =
-    hydratedIds.length > 0
-      ? db
-          .select({ trackId: notes.trackId })
-          .from(notes)
-          .where(inArray(notes.trackId, hydratedIds))
-      : Promise.resolve([]);
-  const audioCountRowsQuery =
-    hydratedIds.length > 0
-      ? db
-          .select({ trackId: trackAudios.trackId, audioCount: count() })
-          .from(trackAudios)
-          .where(inArray(trackAudios.trackId, hydratedIds))
-          .groupBy(trackAudios.trackId)
-      : Promise.resolve([]);
-
-  // Facets do not depend on row hydration, so launch them alongside the
-  // hydration lookups instead of waiting a full sequential round.
-  const facetsPromise = Promise.all([
-    facetCounts(tracks.statusId, tracks, whereExcept("status")),
-    facetCounts(tracks.priorityId, tracks, whereExcept("priority")),
-    db
-      .select({ key: collectionTracks.collectionId, value: count() })
-      .from(collectionTracks)
-      .innerJoin(tracks, eq(collectionTracks.trackId, tracks.id))
-      .where(whereExcept("collection"))
-      .groupBy(collectionTracks.collectionId),
-    db
-      .select({
-        key: trackRelations.relationTypeId,
-        value: sql<number>`count(distinct ${tracks.id})`,
-      })
-      .from(trackRelations)
-      .innerJoin(
-        tracks,
-        or(
-          eq(trackRelations.fromTrackId, tracks.id),
-          eq(trackRelations.toTrackId, tracks.id)
         )
-      )
-      .where(whereExcept("relation"))
-      .groupBy(trackRelations.relationTypeId),
-    db
-      .select({ value: sql<number>`count(distinct ${tracks.id})` })
-      .from(trackRelations)
-      .innerJoin(
-        tracks,
-        or(
-          eq(trackRelations.fromTrackId, tracks.id),
-          eq(trackRelations.toTrackId, tracks.id)
+        .where(whereExcept("relation"))
+        .groupBy(trackRelations.relationTypeId)
+    ),
+    limit(() =>
+      db
+        .select({ value: sql<number>`count(distinct ${tracks.id})` })
+        .from(trackRelations)
+        .innerJoin(
+          tracks,
+          or(
+            eq(trackRelations.fromTrackId, tracks.id),
+            eq(trackRelations.toTrackId, tracks.id)
+          )
         )
-      )
-      .where(whereExcept("relation")),
-    db
-      .select({ key: entityLabels.labelId, value: count() })
-      .from(entityLabels)
-      .innerJoin(tracks, eq(entityLabels.entityId, tracks.id))
-      .where(and(eq(entityLabels.entityType, "track"), whereExcept("label")))
-      .groupBy(entityLabels.labelId),
-    artistCounts(whereExcept("artist")),
-    facetCounts(tracks.explicit, tracks, whereExcept("explicit")),
+        .where(whereExcept("relation"))
+    ),
+    limit(() =>
+      db
+        .select({ key: entityLabels.labelId, value: count() })
+        .from(entityLabels)
+        .innerJoin(tracks, eq(entityLabels.entityId, tracks.id))
+        .where(and(eq(entityLabels.entityType, "track"), whereExcept("label")))
+        .groupBy(entityLabels.labelId)
+    ),
+    limit(() => artistCounts(whereExcept("artist"))),
+    limit(() => facetCounts(tracks.explicit, tracks, whereExcept("explicit"))),
     // Each field facet leaves out its own field's filter itself.
-    fields.facets(whereExcept("fields")),
+    fields.facets(whereExcept("fields"), limit),
+    expandedGroup
+      ? limit(() =>
+          expandedGroupSummaries(tracks, tracks.id, expandedGroup, where)
+        )
+      : group
+        ? limit(() => groupSummaries(tracks, group, where))
+        : Promise.resolve([]),
   ]);
+
+  const rowPipeline = (async () => {
+    // The total and the id page read the same `where` but neither needs the
+    // other's result, so they go out together.
+    const [ids, countRows] = await settleAll([
+      pageIds(),
+      db.select({ value: count() }).from(tracks).where(where),
+    ]);
+    const rowCount = countRows[0]?.value ?? 0;
+    // Only the fields the listing itself renders — see `listTrackSchema`. The
+    // notes document, the attachments and the audio rows belong to the track
+    // page; a page of 50 tracks would carry 50 sets of them for cells that do
+    // not exist. Full session rows are fetched per track when its sub-rows are
+    // expanded.
+    const hydrated = await hydratePage(ids, (ids) =>
+      db.query.tracks.findMany({
+        where: { id: { in: ids } },
+        columns: {
+          notes: false,
+          notesText: false,
+        },
+        with: {
+          status: true,
+          priority: { columns: priorityLevelColumns },
+          collections: { columns: { id: true, title: true, image: true } },
+          sessions: {
+            columns: {
+              id: true,
+              name: true,
+              trackId: true,
+              main: true,
+              rootNote: true,
+              scale: true,
+              tempo: true,
+            },
+          },
+          primaryAudio: { columns: { lufs: true, duplicateOfId: true } },
+        },
+      })
+    );
+    const hydratedIds = hydrated.map((r) => r.id);
+    // A duplicate always names another version of the same track (A7 aligns a
+    // track's own other versions against each other), so the table's badge
+    // only needs the version number, not a second track lookup.
+    const duplicateOfIds = [
+      ...new Set(
+        hydrated.flatMap((row) =>
+          row.primaryAudio?.duplicateOfId != null
+            ? [row.primaryAudio.duplicateOfId]
+            : []
+        )
+      ),
+    ];
+    const duplicateVersionsQuery =
+      duplicateOfIds.length > 0
+        ? db
+            .select({ id: trackAudios.id, version: trackAudios.version })
+            .from(trackAudios)
+            .where(inArray(trackAudios.id, duplicateOfIds))
+        : Promise.resolve([]);
+    // A track's number belongs to its membership of one collection, not to the
+    // track, so it only exists on a page scoped to a collection.
+    const numberRowsQuery =
+      query.collection != null && ids.length > 0
+        ? db
+            .select({
+              trackId: collectionTracks.trackId,
+              trackNumber: collectionTracks.trackNumber,
+            })
+            .from(collectionTracks)
+            .where(
+              and(
+                eq(collectionTracks.collectionId, query.collection),
+                inArray(collectionTracks.trackId, ids)
+              )
+            )
+        : Promise.resolve([]);
+
+    const hasNotesRowsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({ id: tracks.id })
+            .from(tracks)
+            .where(and(inArray(tracks.id, hydratedIds), trackHasNotesSql))
+        : Promise.resolve([]);
+    const lyricsRowsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({ trackId: notes.trackId })
+            .from(notes)
+            .where(inArray(notes.trackId, hydratedIds))
+        : Promise.resolve([]);
+    const audioCountRowsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({ trackId: trackAudios.trackId, audioCount: count() })
+            .from(trackAudios)
+            .where(inArray(trackAudios.trackId, hydratedIds))
+            .groupBy(trackAudios.trackId)
+        : Promise.resolve([]);
+
+    const [
+      labelsByTrack,
+      numberRows,
+      relationsByTrack,
+      duplicateVersionRows,
+      saveStats,
+      fieldValues,
+      hasNotesRows,
+      lyricsRows,
+      audioCountRows,
+    ] = await settleAll([
+      getEntityLabelsBatch("track", hydratedIds),
+      numberRowsQuery,
+      getTrackRelationEdgesBatch(hydratedIds),
+      duplicateVersionsQuery,
+      trackSaveStats(hydratedIds),
+      valuesFor("track", hydratedIds),
+      hasNotesRowsQuery,
+      lyricsRowsQuery,
+      audioCountRowsQuery,
+    ]);
+
+    const trackNumbers = new Map<number, number | null>(
+      numberRows.map((r) => [r.trackId, r.trackNumber])
+    );
+    const duplicateVersions = new Map<number, number>(
+      duplicateVersionRows.map((r) => [r.id, r.version])
+    );
+    const tracksWithNotes = new Set<number>(hasNotesRows.map((r) => r.id));
+    const tracksWithLyrics = new Set<number>(
+      lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
+    );
+    const audioCounts = new Map<number, number>(
+      audioCountRows.map((r) => [r.trackId, r.audioCount])
+    );
+    const rows = hydrated.map(({ primaryAudio, ...row }) => ({
+      ...row,
+      lufs: primaryAudio?.lufs ?? null,
+      duplicateOfVersion:
+        primaryAudio?.duplicateOfId != null
+          ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)
+          : null,
+      lastSaveAt: saveStats.get(row.id)?.lastSaveAt ?? null,
+      saveCount: saveStats.get(row.id)?.saveCount ?? 0,
+      hasNotes: tracksWithNotes.has(row.id),
+      hasLyrics: tracksWithLyrics.has(row.id),
+      audioCount: audioCounts.get(row.id) ?? 0,
+      ...deriveTrackMusicMeta(row.sessions),
+      relations: relationsByTrack.get(row.id) ?? [],
+      labels: labelsByTrack.get(row.id) ?? [],
+      ...(query.collection != null
+        ? { trackNumber: trackNumbers.get(row.id) ?? null }
+        : {}),
+      fields: fieldValues.get(row.id) ?? {},
+    }));
+    return { rows, rowCount };
+  })();
 
   const [
-    labelsByTrack,
-    numberRows,
-    relationsByTrack,
-    duplicateVersionRows,
-    saveStats,
-    fieldValues,
-    hasNotesRows,
-    lyricsRows,
-    audioCountRows,
+    { rows, rowCount },
     [
       status,
       priority,
@@ -1219,53 +1291,9 @@ export async function getTracksPage(
       artistRows,
       explicit,
       fieldFacets,
+      groups,
     ],
-  ] = await Promise.all([
-    getEntityLabelsBatch("track", hydratedIds),
-    numberRowsQuery,
-    getTrackRelationEdgesBatch(hydratedIds),
-    duplicateVersionsQuery,
-    trackSaveStats(hydratedIds),
-    valuesFor("track", hydratedIds),
-    hasNotesRowsQuery,
-    lyricsRowsQuery,
-    audioCountRowsQuery,
-    facetsPromise,
-  ]);
-
-  const trackNumbers = new Map<number, number | null>(
-    numberRows.map((r) => [r.trackId, r.trackNumber])
-  );
-  const duplicateVersions = new Map<number, number>(
-    duplicateVersionRows.map((r) => [r.id, r.version])
-  );
-  const tracksWithNotes = new Set<number>(hasNotesRows.map((r) => r.id));
-  const tracksWithLyrics = new Set<number>(
-    lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
-  );
-  const audioCounts = new Map<number, number>(
-    audioCountRows.map((r) => [r.trackId, r.audioCount])
-  );
-  const rows = hydrated.map(({ primaryAudio, ...row }) => ({
-    ...row,
-    lufs: primaryAudio?.lufs ?? null,
-    duplicateOfVersion:
-      primaryAudio?.duplicateOfId != null
-        ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)
-        : null,
-    lastSaveAt: saveStats.get(row.id)?.lastSaveAt ?? null,
-    saveCount: saveStats.get(row.id)?.saveCount ?? 0,
-    hasNotes: tracksWithNotes.has(row.id),
-    hasLyrics: tracksWithLyrics.has(row.id),
-    audioCount: audioCounts.get(row.id) ?? 0,
-    ...deriveTrackMusicMeta(row.sessions),
-    relations: relationsByTrack.get(row.id) ?? [],
-    labels: labelsByTrack.get(row.id) ?? [],
-    ...(query.collection != null
-      ? { trackNumber: trackNumbers.get(row.id) ?? null }
-      : {}),
-    fields: fieldValues.get(row.id) ?? {},
-  }));
+  ] = await settleAll([rowPipeline, sideQueries]);
 
   const collection: Record<string, number> = {};
   for (const r of collectionRows) collection[String(r.key)] = r.value;
@@ -1290,12 +1318,6 @@ export async function getTracksPage(
     explicit,
     ...fieldFacets,
   };
-
-  const groups = expandedGroup
-    ? await expandedGroupSummaries(tracks, tracks.id, expandedGroup, where)
-    : group
-      ? await groupSummaries(tracks, group, where)
-      : [];
 
   return { rows, rowCount, page, pageSize, facets, groups };
 }
