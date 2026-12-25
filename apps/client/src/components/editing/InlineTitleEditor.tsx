@@ -80,6 +80,7 @@ export default function InlineTitleEditor({
                 "mb-2 flex w-full max-w-[28rem] gap-2",
                 isMobile ? "flex-col items-stretch" : "items-center gap-1"
               )}
+              onBlur={edit.onBlur}
             >
               <Input
                 type={"text"}
@@ -98,7 +99,10 @@ export default function InlineTitleEditor({
                 autoFocus={!isMobile}
               />
               {isMobile ? (
-                <div className={"flex items-center gap-2"}>
+                <div
+                  className={"flex items-center gap-2"}
+                  onMouseDown={(event) => event.preventDefault()}
+                >
                   <Button
                     type={"button"}
                     onClick={edit.submit}

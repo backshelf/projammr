@@ -380,7 +380,10 @@ function DraftPropertyEditor({
             }
           >
             <RailLabel>{label}</RailLabel>
-            <div className="mb-2 flex w-full items-center gap-1">
+            <div
+              className="mb-2 flex w-full items-center gap-1"
+              onBlur={edit.onBlur}
+            >
               {inputEl}
               <InlineEditActions
                 label={label.toLowerCase()}

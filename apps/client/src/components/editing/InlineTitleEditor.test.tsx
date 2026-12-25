@@ -78,6 +78,45 @@ describe("InlineTitleEditor", () => {
     expect(patchField).toHaveBeenCalledWith("track", 4, "title", "Daybreak");
   });
 
+  it("saves a changed title on leaving the editor, and reverts a blank one", async () => {
+    renderEditor();
+    const open = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Nightfall/ }));
+      return screen.getByLabelText("Title") as HTMLInputElement;
+    };
+
+    let input = open();
+    fireEvent.change(input, { target: { value: "" } });
+    await act(async () => input.blur());
+    expect(patchField).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByLabelText("Title")).toBeNull());
+
+    input = open();
+    fireEvent.change(input, { target: { value: "Daybreak" } });
+    // Tabbing onto the editor's own Cancel is not leaving it.
+    await act(async () =>
+      screen.getByRole("button", { name: "Cancel editing title" }).focus()
+    );
+    expect(patchField).not.toHaveBeenCalled();
+    input.focus();
+    await act(async () => input.blur());
+    expect(patchField).toHaveBeenCalledWith("track", 4, "title", "Daybreak");
+  });
+
+  it("does not save a cancelled draft when the closing editor loses focus", async () => {
+    renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Nightfall" }));
+    const input = screen.getByLabelText("Title") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Daybreak" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Escape" });
+    });
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+    expect(patchField).not.toHaveBeenCalled();
+  });
+
   it("skips patchField on Enter when unchanged and stops Escape from reaching parent containers", async () => {
     const parentKeyDown = mock();
     render(

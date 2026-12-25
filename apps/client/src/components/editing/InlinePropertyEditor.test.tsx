@@ -93,4 +93,37 @@ describe("InlinePropertyEditor number", () => {
 
     expect(patchField).toHaveBeenCalledWith("track", 12, "cf_2", 128);
   });
+
+  it("saves a valid draft on leaving the field and keeps an invalid one open with its error", async () => {
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <InlinePropertyEditor
+            label="BPM"
+            value={120}
+            type="number"
+            clearable
+            entityType="track"
+            entityId={12}
+            fieldName="cf_2"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /120 — Edit BPM/i }));
+    });
+    const input = screen.getByLabelText("BPM") as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "fast" } });
+    await act(async () => input.blur());
+    expect(patchField).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+    expect(input.value).toBe("fast");
+
+    fireEvent.change(input, { target: { value: "128" } });
+    input.focus();
+    await act(async () => input.blur());
+    expect(patchField).toHaveBeenCalledWith("track", 12, "cf_2", 128);
+  });
 });

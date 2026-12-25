@@ -3247,7 +3247,7 @@ through `@workspace/ui/lib/art`'s `artVarsFromAccent`, with the API's image URL 
 `hooks/`: `use-copied` (`useCopied()` → `{ copied, copy(text) }`, a copy through `useCopyText` that reads
 `copied` for 1.5 s after it lands; `CopyButton` and the commit row's Copy dit command both use it),
 `use-current-route` (`{ projectId, route } | null`), `use-tab-context`, `use-entity-mutations`,
-`use-inline-edit` (`{ entityType, entityId, fieldName, value, prepare? }` → draft/save/Enter/Escape state machine),
+`use-inline-edit` (`{ entityType, entityId, fieldName, value, prepare? }` → draft/save/Enter/Escape state machine; `onBlur` on the element holding the input and its buttons saves on leaving, as a table cell does),
 `use-long-press` (`longPressHandlers` pure factory + `useLongPress`), `use-origin` (`window.location.origin`,
 `""` on the server), `use-param-writer` (`useParamWriter()` → `{ write(changes), pending }`: sets or, with `null`,
 drops query parameters, keeps the rest and `router.replace`s without scrolling; the history page's controls write
