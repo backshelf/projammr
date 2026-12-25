@@ -61,12 +61,12 @@ export function AccountSheet({
         </div>
       </div>
       <SheetClose asChild nativeButton={false}>
-        <AppLink href={"/profile"} className={SHEET_ROW}>
+        <AppLink href={"/profile"} prefetch="intent" className={SHEET_ROW}>
           Profile
         </AppLink>
       </SheetClose>
       <SheetClose asChild nativeButton={false}>
-        <AppLink href={SETTINGS_HREF} className={SHEET_ROW}>
+        <AppLink href={SETTINGS_HREF} prefetch="intent" className={SHEET_ROW}>
           Settings
         </AppLink>
       </SheetClose>

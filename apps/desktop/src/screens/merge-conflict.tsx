@@ -122,7 +122,12 @@ export function MergeConflictScreen({
 
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-small text-ink tabular-nums">
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-small text-ink tabular-nums"
+          >
             {resolvedCount} / {totalCount} resolved
           </p>
           {isRebase && merge.step !== null && (
@@ -356,7 +361,7 @@ function ConflictCard({
           onClick={() => onPick("ours")}
           onKeyDown={(event) => onRadioKeyDown("ours", event)}
           className={cn(
-            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-art disabled:opacity-50",
+            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:focus-ring-inset disabled:opacity-50",
             pick === "ours"
               ? "bg-ink text-paper"
               : "bg-paper text-ink hover:bg-ink/6"
@@ -375,7 +380,7 @@ function ConflictCard({
           onClick={() => onPick("theirs")}
           onKeyDown={(event) => onRadioKeyDown("theirs", event)}
           className={cn(
-            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-art disabled:opacity-50",
+            "flex min-h-8 items-center justify-center gap-1.5 px-2 py-1.5 text-small transition-colors focus-visible:focus-ring-inset disabled:opacity-50",
             pick === "theirs"
               ? "bg-ink text-paper"
               : "bg-paper text-ink hover:bg-ink/6"

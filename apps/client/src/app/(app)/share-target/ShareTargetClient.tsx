@@ -13,6 +13,7 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { Input } from "@workspace/ui/components/input";
+import { NativeSelect } from "@workspace/ui/components/native-select";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { LABEL, SECTION_TITLE } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -403,19 +404,19 @@ export function ShareTargetClient({
         <section className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
             <span className={cn(LABEL, "text-ink-soft")}>Project</span>
-            <select
+            <NativeSelect
               value={projectId ?? ""}
               onChange={(event) =>
                 setProjectId(Number(event.target.value) || null)
               }
-              className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art coarse:text-lead"
+              className="h-auto min-h-11 rounded-md px-3 text-body"
             >
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
 
           {mode === "new-track" ? (
@@ -438,19 +439,19 @@ export function ShareTargetClient({
                   This project has no tracks yet. Create a new track instead.
                 </p>
               ) : (
-                <select
+                <NativeSelect
                   value={selectedTrackId ?? ""}
                   onChange={(event) =>
                     setSelectedTrackId(Number(event.target.value) || null)
                   }
-                  className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art coarse:text-lead"
+                  className="h-auto min-h-11 rounded-md px-3 text-body"
                 >
                   {tracks.map((track) => (
                     <option key={track.id} value={track.id}>
                       {track.title}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               )}
             </label>
           )}

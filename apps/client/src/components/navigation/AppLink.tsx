@@ -2,7 +2,8 @@
 
 import { cn } from "@workspace/ui/lib/utils";
 import Link, { useLinkStatus } from "next/link";
-import type { ComponentProps } from "react";
+import * as nextNavigation from "next/navigation";
+import { useRef, type ComponentProps } from "react";
 
 /** Carries the link's pending state into the DOM, where the anchor's style reads it with `:has()`. */
 function PendingMark() {
@@ -10,18 +11,90 @@ function PendingMark() {
   return <span hidden data-pending={pending ? "" : undefined} />;
 }
 
+type LinkProps = ComponentProps<typeof Link>;
+
+type AppLinkProps = Omit<LinkProps, "prefetch"> & {
+  /**
+   * Defaults to `false` so long lists do not trigger viewport prefetch floods.
+   * Pass `"intent"` on primary navigation links to warm the target route once
+   * on pointer hover or keyboard focus, or a standard `next/link` prefetch value.
+   */
+  prefetch?: LinkProps["prefetch"] | "intent";
+};
+
+function useOptionalRouter() {
+  if (typeof nextNavigation.useRouter !== "function") return null;
+  try {
+    return nextNavigation.useRouter();
+  } catch {
+    return null;
+  }
+}
+
+function IntentAppLink({
+  children,
+  className,
+  href,
+  onFocus,
+  onMouseEnter,
+  onPointerEnter,
+  ...props
+}: Omit<LinkProps, "prefetch">) {
+  const router = useOptionalRouter();
+  const prefetchedHrefRef = useRef<string | null>(null);
+
+  const warm = () => {
+    if (typeof href !== "string") return;
+    if (prefetchedHrefRef.current === href) return;
+    prefetchedHrefRef.current = href;
+    router?.prefetch?.(href);
+  };
+
+  return (
+    <Link
+      {...props}
+      href={href}
+      prefetch={false}
+      className={cn("link-pending", className)}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch") warm();
+        onPointerEnter?.(event);
+      }}
+      onMouseEnter={(event) => {
+        warm();
+        onMouseEnter?.(event);
+      }}
+      onFocus={(event) => {
+        warm();
+        onFocus?.(event);
+      }}
+    >
+      {children}
+      <PendingMark />
+    </Link>
+  );
+}
+
 /**
  * The one link component the client uses. A navigation that is still pending
  * after 100ms fades the link's own content to the soft ink and pulses it
  * gently until the page lands; a fast navigation shows nothing. Accepts
- * exactly `next/link`'s props and forwards every one of them untouched.
+ * `next/link`'s props plus `prefetch="intent"` for hover/focus route warming.
  */
 export function AppLink({
   children,
   className,
   prefetch = false,
   ...props
-}: ComponentProps<typeof Link>) {
+}: AppLinkProps) {
+  if (prefetch === "intent") {
+    return (
+      <IntentAppLink {...props} className={className}>
+        {children}
+      </IntentAppLink>
+    );
+  }
+
   return (
     <Link
       {...props}

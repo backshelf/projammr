@@ -23,6 +23,7 @@ import {
 import { siblingsToSettle } from "../draft-visibility";
 import type { Section } from "../group-sections";
 import { rowIdOf } from "../row-id";
+import { useCellGridState } from "./cell-grid-context";
 import { DraftTableRow, SeededDraftRow, sectionSeed } from "./Draft";
 import { GridRow } from "./GridRow";
 import { LoadMoreRetry } from "./LoadMoreRetry";
@@ -128,8 +129,6 @@ export function GridSections<
   const {
     urlState,
     cellSelection,
-    editingCell,
-    editSeed,
     peekId,
     cursorRowId,
     menuRequest,
@@ -139,6 +138,7 @@ export function GridSections<
     retryLoad,
     draft,
   } = useDataTableState<TData>();
+  const { editingCell, editSeed } = useCellGridState();
   const {
     addingInGroup,
     setAddingInGroup,

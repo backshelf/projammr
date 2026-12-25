@@ -505,13 +505,16 @@ describe("Panel", () => {
         })
       )
     );
-    expect(screen.getByRole("status").textContent).toBe(
-      "Pushing to projammr.example…"
-    );
+    const pushStatus = screen
+      .getAllByRole("status")
+      .find((el) => el.textContent === "Pushing to projammr.example…");
+    expect(pushStatus).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry push" })).toBeNull();
 
     await act(() => emit(STATE_EVENT, signedIn({ live: false, open: null })));
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(
+      screen.getAllByRole("status").every((el) => el.textContent === "")
+    ).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -584,5 +587,16 @@ describe("Panel", () => {
         value: originalStorage,
       });
     }
+  });
+
+  test("uses a fluid max-width main container so the panel reflows at 320px", async () => {
+    mockApp(signedIn());
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    const classes = screen.getByRole("main").className.split(/\s+/);
+    expect(classes).toContain("w-full");
+    expect(classes).toContain("max-w-[400px]");
+    expect(classes).not.toContain("w-[400px]");
   });
 });

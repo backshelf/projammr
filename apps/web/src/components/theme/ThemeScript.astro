@@ -20,10 +20,8 @@ import { AMBIENT_STORAGE_KEY, THEME_STORAGE_KEY } from "@/theme";
     const syncTheme = (dark) => {
       if (typeof document.querySelectorAll !== "function") return;
       const pressed = dark ? "true" : "false";
-      const label = dark ? "Switch to light theme" : "Switch to dark theme";
       for (const button of document.querySelectorAll("[data-theme-toggle]")) {
         button.setAttribute("aria-pressed", pressed);
-        button.setAttribute("aria-label", label);
       }
     };
     const syncAmbient = (paused) => {

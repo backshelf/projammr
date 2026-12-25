@@ -1,6 +1,7 @@
 "use client";
 
 import { mastheadTitle } from "@/components/masthead/Masthead";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import {
   SecondaryControls,
   Transport,
@@ -24,7 +25,6 @@ import { storeAmbient } from "@/lib/theme/script";
 import { IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import { Download as DownloadIcon } from "@backshelf/icons";
 import { AmbientMotionToggle } from "@workspace/ui/components/ambient-motion-toggle";
-import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
@@ -98,7 +98,7 @@ const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
  * `ArtProvider`; without artwork the field is grayscale and the type keeps its
  * plain colours.
  */
-export function ShareMasthead() {
+export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
   const {
     sharelink,
     viewerId,
@@ -130,7 +130,12 @@ export function ShareMasthead() {
     ) : null;
 
   return (
-    <div className={cn("pt-[env(safe-area-inset-top)]", onArt && "on-art")}>
+    <div
+      className={cn(
+        !hasTopBar && "pt-[env(safe-area-inset-top)]",
+        onArt && "on-art"
+      )}
+    >
       <header
         className={cn(
           "masthead relative flex min-h-(--masthead-head) flex-col p-(--gutter) pb-7",
@@ -252,20 +257,11 @@ export function ShareMasthead() {
               >
                 <div className={"min-w-0 flex-1"}>
                   {failed ? (
-                    <div className={"flex flex-wrap items-center gap-3"}>
-                      <p
-                        role={"alert"}
-                        className={cn(
-                          "text-body text-ink-soft",
-                          onArt && "on-art-soft"
-                        )}
-                      >
-                        This audio can&apos;t be played right now.
-                      </p>
-                      <Button variant={"outline"} size={"sm"} onClick={retry}>
-                        Try again
-                      </Button>
-                    </div>
+                    <AudioLoadErrorNotice
+                      variant={"inline"}
+                      onRetry={retry}
+                      className={"h-12"}
+                    />
                   ) : (
                     <TrackWaveform
                       assetId={entry.assetId}

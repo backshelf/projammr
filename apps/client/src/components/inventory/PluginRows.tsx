@@ -1,8 +1,8 @@
 "use client";
 
-import { useInventorySearch } from "@/components/inventory/inventory-search-context";
+import { useInventoryQuery } from "@/components/inventory/inventory-search-context";
+import { VirtualizedInventoryRows } from "@/components/inventory/VirtualizedInventoryRows";
 import { AppLink } from "@/components/navigation/AppLink";
-import { useRevealOpenRow } from "@/hooks/use-reveal-open-row";
 import { useShellPolicy } from "@/lib/policies/provider";
 import {
   deviceMeta,
@@ -22,18 +22,17 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { cn } from "@workspace/ui/lib/utils";
 import { useMemo } from "react";
 
-function matchesSearch(plugin: PluginUsage, query: string): boolean {
-  return (
-    plugin.name.toLowerCase().includes(query) ||
-    (plugin.manufacturer ?? "").toLowerCase().includes(query)
-  );
-}
+type IndexedPlugin = {
+  plugin: PluginUsage;
+  searchText: string;
+};
 
 /**
  * The devices the origin tab left standing, most-used first, as rows that open
  * on `?device=` to list the sessions carrying them. The search box lives in
- * the page head; this list only reads it, from {@link useInventorySearch}.
- * `emptyLine` is what to say when the server left no device to list.
+ * the page head; this list only reads its deferred query from
+ * {@link useInventoryQuery}. `emptyLine` is what to say when the server left
+ * no device to list.
  */
 export function PluginRows({
   projectId,
@@ -53,15 +52,31 @@ export function PluginRows({
   /** The open row's device and the sessions carrying it, already read by the server. */
   expanded?: { device: string; sessions: PluginSession[] };
 }) {
-  const { query } = useInventorySearch();
-  const listRef = useRevealOpenRow<HTMLDivElement>(expanded?.device);
+  const query = useInventoryQuery();
+
+  const indexed = useMemo<IndexedPlugin[]>(
+    () =>
+      plugins.map((plugin) => ({
+        plugin,
+        searchText: `${plugin.name.toLowerCase()}\0${(plugin.manufacturer ?? "").toLowerCase()}`,
+      })),
+    [plugins]
+  );
 
   const visible = useMemo(
     () =>
       query
-        ? plugins.filter((plugin) => matchesSearch(plugin, query))
-        : plugins,
-    [plugins, query]
+        ? indexed.filter((item) => item.searchText.includes(query))
+        : indexed,
+    [indexed, query]
+  );
+
+  const expandedIndex = useMemo(
+    () =>
+      expanded
+        ? visible.findIndex((item) => item.plugin.name === expanded.device)
+        : -1,
+    [visible, expanded]
   );
 
   if (plugins.length === 0) {
@@ -73,22 +88,23 @@ export function PluginRows({
   }
 
   return (
-    <div ref={listRef}>
-      <Rows>
-        {visible.map((plugin) => (
-          <PluginRow
-            key={plugin.name}
-            projectId={projectId}
-            plugin={plugin}
-            origin={origin}
-            stock={stock}
-            sessions={
-              expanded?.device === plugin.name ? expanded.sessions : undefined
-            }
-          />
-        ))}
-      </Rows>
-    </div>
+    <VirtualizedInventoryRows
+      items={visible}
+      getKey={(item) => item.plugin.name}
+      expandedKey={expanded?.device}
+      expandedIndex={expandedIndex}
+      renderItem={({ plugin }) => (
+        <PluginRow
+          projectId={projectId}
+          plugin={plugin}
+          origin={origin}
+          stock={stock}
+          sessions={
+            expanded?.device === plugin.name ? expanded.sessions : undefined
+          }
+        />
+      )}
+    />
   );
 }
 

@@ -1,8 +1,10 @@
 "use client";
 
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import { PlayGlyph } from "@/components/music-player/PlayGlyph";
 import {
   useIsPlaying,
+  useLoadError,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { Scrub } from "@/components/music-player/Scrub";
@@ -23,11 +25,16 @@ import { useEffect, useState } from "react";
  * comments). Occupies zero layout height when hidden so it never shifts the
  * masthead or track list.
  */
-export function ShareStickyTransport() {
+export function ShareStickyTransport({
+  hasTopBar = false,
+}: {
+  hasTopBar?: boolean;
+}) {
   const { entries, index, entry, loaded, artwork, select, start } =
     useShareRoom();
-  const { togglePlay, prev, next } = usePlayerActions();
+  const { togglePlay, prev, next, retry } = usePlayerActions();
   const isPlaying = useIsPlaying();
+  const loadError = useLoadError();
   const rootRef = useCanvasRoot();
   const [visible, setVisible] = useState(false);
 
@@ -56,6 +63,7 @@ export function ShareStickyTransport() {
   if (!entry) return null;
 
   const onArt = artwork !== null;
+  const failed = loadError !== null && loadError.assetId === entry.assetId;
 
   return (
     <div className={"sticky top-0 z-30 h-0 overflow-visible"}>
@@ -69,7 +77,8 @@ export function ShareStickyTransport() {
             animate={"shown"}
             exit={"leaving"}
             className={cn(
-              "border-b border-glass-edge bg-glass pt-[env(safe-area-inset-top)] backdrop-blur-[20px] backdrop-saturate-[1.2] phone:backdrop-blur-md",
+              "border-b border-glass-edge bg-glass backdrop-blur-[20px] backdrop-saturate-[1.2] phone:backdrop-blur-md",
+              !hasTopBar && "pt-[env(safe-area-inset-top)]",
               onArt && "on-art"
             )}
           >
@@ -126,14 +135,24 @@ export function ShareStickyTransport() {
                 )}
               </div>
 
-              {loaded && (
+              {failed ? (
                 <div
                   className={
-                    "w-28 shrink-0 phone:order-last phone:w-full phone:basis-full"
+                    "shrink-0 phone:order-last phone:w-full phone:basis-full"
                   }
                 >
-                  <Scrub size={"card"} showTimes={false} className={"mt-0"} />
+                  <AudioLoadErrorNotice variant={"compact"} onRetry={retry} />
                 </div>
+              ) : (
+                loaded && (
+                  <div
+                    className={
+                      "w-28 shrink-0 phone:order-last phone:w-full phone:basis-full"
+                    }
+                  >
+                    <Scrub size={"card"} showTimes={false} className={"mt-0"} />
+                  </div>
+                )
               )}
 
               <DurationReadout

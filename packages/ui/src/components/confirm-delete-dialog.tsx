@@ -10,8 +10,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./alert-dialog";
-import { Field, FieldLabel } from "./field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "./field";
 import { Input } from "./input";
+import { Spinner } from "./spinner";
 import {
   useId,
   useRef,
@@ -27,6 +28,8 @@ export interface ConfirmDeleteDialogProps {
   title: string;
   description?: string;
   confirmLabel?: string;
+  /** Label shown beside the spinner while `onConfirm` is in flight. */
+  pendingLabel?: string;
   /**
    * When set, the dialog shows a labelled "Type {confirmText} to confirm"
    * input and keeps Delete disabled until the typed text matches exactly —
@@ -60,6 +63,7 @@ export function ConfirmDeleteDialog({
   title,
   description = "This cannot be undone.",
   confirmLabel = "Delete",
+  pendingLabel,
   confirmText,
   onConfirm,
   finalFocus,
@@ -68,33 +72,53 @@ export function ConfirmDeleteDialog({
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const confirmInputId = useId();
+  const mismatchHintId = useId();
+  const errorId = useId();
 
-  // A reopened dialog starts from a blank input rather than inheriting
-  // whatever was typed (and matched) the last time it was open. Adjusting
-  // state during render on the `open` transition — rather than in an effect
-  // — avoids the extra render an effect-driven reset would cost.
+  // A reopened dialog starts from a blank input and no stale error rather
+  // than inheriting state from the last time it was open. Adjusting state
+  // during render on the `open` transition — rather than in an effect —
+  // avoids the extra render an effect-driven reset would cost.
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (!open) {
       setTyped("");
+      setError(null);
     }
   }
 
   const textConfirmed = confirmText == null || typed === confirmText;
+  const showMismatch =
+    confirmText != null && typed.length > 0 && !textConfirmed;
   const confirmDisabled = pending || !textConfirmed;
+  const activePendingLabel =
+    pendingLabel ??
+    (confirmLabel === "Delete" ? "Deleting…" : `${confirmLabel}…`);
+  const describedBy =
+    [showMismatch && mismatchHintId, error && errorId]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   const confirm = async () => {
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
+    setError(null);
     try {
       await onConfirm();
       onOpenChange(false);
-    } catch {
-      // Callers report deletion failures (e.g. toast); keep the dialog open
-      // and prevent unhandled promise rejections from click/hotkey handlers.
+    } catch (err) {
+      // Keep the dialog open and surface the failure inline so the user
+      // knows why the action did not complete, while preventing unhandled
+      // promise rejections from click/hotkey handlers.
+      const message =
+        err instanceof Error && err.message.trim().length > 0
+          ? err.message
+          : "Could not complete deletion. Try again.";
+      setError(message);
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -114,29 +138,60 @@ export function ConfirmDeleteDialog({
         {children}
         {confirmText != null && (
           <Field>
-            <FieldLabel htmlFor={confirmInputId}>
-              Type {confirmText} to confirm
+            <FieldLabel
+              htmlFor={confirmInputId}
+              className="flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+            >
+              Type{" "}
+              <span className="font-mono tracking-normal text-ink normal-case">
+                {confirmText}
+              </span>{" "}
+              to confirm
             </FieldLabel>
             <Input
               id={confirmInputId}
               value={typed}
-              onChange={(e) => setTyped(e.target.value)}
+              placeholder={confirmText}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                if (error) setError(null);
+              }}
               autoComplete="off"
+              spellCheck={false}
               disabled={pending}
+              aria-invalid={showMismatch || undefined}
+              aria-describedby={describedBy}
             />
+            {showMismatch && (
+              <FieldDescription
+                id={mismatchHintId}
+                className="text-destructive"
+              >
+                Must match {confirmText} exactly (case-sensitive).
+              </FieldDescription>
+            )}
           </Field>
         )}
+        {error && <FieldError id={errorId}>{error}</FieldError>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={confirmDisabled}
+            aria-busy={pending || undefined}
             onClick={(e: MouseEvent) => {
               e.preventDefault();
               void confirm();
             }}
           >
-            {confirmLabel}
+            {pending ? (
+              <>
+                <Spinner aria-hidden className="size-3.5" />
+                {activePendingLabel}
+              </>
+            ) : (
+              confirmLabel
+            )}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
