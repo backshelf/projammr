@@ -22,7 +22,7 @@ function Zone() {
 }
 
 const provided = (prefs: FormatPrefs = DEFAULT_FORMAT_PREFS) => (
-  <FormatProvider prefs={prefs} zone={ELSEWHERE}>
+  <FormatProvider prefs={prefs} zone={ELSEWHERE} renderedAt={0}>
     <Zone />
   </FormatProvider>
 );
@@ -45,6 +45,33 @@ describe("FormatProvider", () => {
     container.remove();
   });
 
+  it("hydrates a relative time as the server counted it, then counts from the browser's clock", async () => {
+    const renderedAt = Date.now() - 90_000;
+    const written = new Date(renderedAt - 5 * 60_000);
+    const Ago = () => <p>{useFormat().relative(written)}</p>;
+    const page = (
+      <FormatProvider
+        prefs={DEFAULT_FORMAT_PREFS}
+        zone={runtimeZone()}
+        renderedAt={renderedAt}
+      >
+        <Ago />
+      </FormatProvider>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(page);
+    expect(container.textContent).toBe("5 minutes ago");
+
+    const onRecoverableError = mock();
+    const root = await act(async () =>
+      hydrateRoot(container, page, { onRecoverableError })
+    );
+
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(container.textContent).toBe("7 minutes ago");
+    await act(async () => root.unmount());
+  });
+
   it("prefers explicit prefs.timeZone and exposes formatters through Formatted", () => {
     render(
       <FormatProvider
@@ -54,6 +81,7 @@ describe("FormatProvider", () => {
           keyNotation: "camelot",
         }}
         zone={ELSEWHERE}
+        renderedAt={0}
       >
         <Zone />
         <Formatted>{(format) => <p>{format.key("A", "minor")}</p>}</Formatted>

@@ -256,6 +256,7 @@ export function Heatmap({
         </div>
         {showLegend && !bare && (
           <div
+            role="group"
             aria-label="Activity glyph legend"
             className="mt-1 flex flex-wrap items-center gap-3 pl-5 font-mono text-micro text-ink-soft"
           >

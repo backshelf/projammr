@@ -6,7 +6,7 @@ import {
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
 import type { FieldValue } from "@/fields/types";
-import { Check, X } from "@backshelf/icons";
+import { Check, Play as PlayIcon, PlaylistAdd, X } from "@backshelf/icons";
 import type { Label, PriorityLevel, Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -310,6 +310,8 @@ export function BulkActionsBar({
   canSelectAllMatching,
   onSelectAllMatching,
   onClear,
+  onPlay,
+  onEnqueue,
   statuses,
   collections,
   labels,
@@ -336,6 +338,10 @@ export function BulkActionsBar({
   canSelectAllMatching: boolean;
   onSelectAllMatching: () => void;
   onClear: () => void;
+  /** Plays the selection, in the order it shows. */
+  onPlay?: () => Promise<void>;
+  /** Adds the selection to the end of the queue, in the order it shows. */
+  onEnqueue?: () => Promise<void>;
   statuses?: Status[];
   collections?: { id: number; title: string }[];
   labels?: Label[];
@@ -467,6 +473,30 @@ export function BulkActionsBar({
                 }}
               >
                 {selectAllLabel}
+              </button>
+            )}
+
+            {onPlay && (
+              <button
+                type="button"
+                disabled={busy}
+                className={SHEET_ROW}
+                onClick={() => void run(onPlay)}
+              >
+                <PlayIcon aria-hidden />
+                Play
+              </button>
+            )}
+
+            {onEnqueue && (
+              <button
+                type="button"
+                disabled={busy}
+                className={SHEET_ROW}
+                onClick={() => void run(onEnqueue)}
+              >
+                <PlaylistAdd aria-hidden />
+                Add to queue
               </button>
             )}
 
@@ -659,6 +689,29 @@ export function BulkActionsBar({
           {canSelectAllMatching && !allMatching && (
             <Button variant="link" size="sm" onClick={onSelectAllMatching}>
               {selectAllLabel}
+            </Button>
+          )}
+
+          {onPlay && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(onPlay)}
+            >
+              <PlayIcon aria-hidden />
+              Play
+            </Button>
+          )}
+
+          {onEnqueue && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(onEnqueue)}
+            >
+              Add to queue
             </Button>
           )}
 

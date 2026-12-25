@@ -1,6 +1,6 @@
 ---
 title: How the catalogue works
-description: Projects, collections, tracks and sessions, what each one holds, and how their pages are laid out.
+description: Projects, collections, tracks and sets, what each one holds, and how their pages are laid out.
 sidebar:
   order: 10
 ---
@@ -9,12 +9,12 @@ import { Aside } from "@astrojs/starlight/components";
 import Screenshot from "@/components/Screenshot.astro";
 
 Projammr organises your music in four layers: **projects** hold **collections** and **tracks**, and tracks have
-**sessions** behind them. This page explains what each one is and how they fit together, so you can decide where
+**sets** behind them. This page explains what each one is and how they fit together, so you can decide where
 things go.
 
 ## Projects
 
-A project is an artist or a band: the home for its collections, tracks and sessions. It has a name, a description
+A project is an artist or a band: the home for its collections, tracks and sets. It has a name, a description
 and links to anywhere the project lives online. It is also the unit you share with people: members join a
 project, and their role in it decides what they can change.
 
@@ -31,7 +31,7 @@ same song can be track 2 on the EP and track 7 on the album.
 
 ## Tracks
 
-A track is a song, with its own sessions, audio and notes. It carries a title, its artists, a status, a priority,
+A track is a song, with its own sets, audio and notes. It carries a title, its artists, a status, a priority,
 an explicit flag, its ISRC and ISWC, notes, labels, and its lyrics.
 
 - **A track can be on several collections at once**, like a single that also appears on the album.
@@ -41,23 +41,23 @@ an explicit flag, its ISRC and ISWC, notes, labels, and its lyrics.
 A track's audio lives in its **versions**: every bounce you upload is one, and one is the primary. See
 [Versions and uploads](/docs/guide/audio-versions/).
 
-## Sessions
+## Sets
 
-A session is the DAW project file behind a track: an Ableton set, for instance. When [dit](/dit/) reads a set on
-your computer, its session in Projammr carries what the set says about itself: tempo, key, time signature, the
-tracks and devices inside it, its samples, and a history of every save. See [Sessions](/docs/guide/sessions/).
+A set is the project file a track is made in, such as an Ableton Live set. When [dit](/dit/) reads one on
+your computer, its page in Projammr carries what the file says about itself: tempo, key, time signature, the
+tracks and devices inside it, its samples, and a history of every save. See [Sets](/docs/guide/sessions/).
 
-- **A session does not need a track.** dit can record a set before you have decided which song it belongs to, and you
+- **A set does not need a track.** dit can record a set before you have decided which song it belongs to, and you
   can assign it later.
-- **One session per track can be its main session**: the one that carries the track's work. A track shows the
-  key and BPM its main session reports.
+- **One set per track can be its main set**: the one that carries the track's work. A track shows the
+  key and BPM its main set reports.
 
-You can also add a session by hand, with just a name, notes and the DAW it lives in. A session made that way has
+You can also add a set by hand, with just a name, notes and the DAW it lives in. A set made that way has
 no file behind it, so it never shows tempo, structure or history.
 
 ## How the pages are laid out
 
-Every project, collection, track and session has its own page, and all four are built the same way.
+Every project, collection, track and set has its own page, and all four are built the same way.
 
 <Screenshot
   id="track"
@@ -78,12 +78,26 @@ previous and next track in that collection's running order.
 
 ### What each page shows
 
-| Page       | Main sections                                                                                        | In the rail                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project    | Description, artwork, collections, plugins, the work heatmap, links, attachments, comments, activity | Collection count, links, members, created and updated dates                                                                                           |
-| Collection | Notes, artwork, tracks in running order, attachments, comments, activity                             | Status and progress, loudness, spectrum, tempo and keys across the tracks, release date, UPC, sharing, runtime                                        |
-| Track      | Notes, artwork, lyrics, sessions, relations, attachments, comments, activity                         | Key and BPM, loudness and spectrum, the "Worked on" heatmap, sharing, ISRC and ISWC, status, priority, explicit, collections, labels                  |
-| Session    | Notes, structure, attachments, samples, history, comments                                            | Repository, local file path and dates, the main-session star, machine, and what the DAW reported: tempo, time signature, key, tracks, scenes, version |
+| Page       | Main sections                                                                                           | In the rail                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project    | What is new, what to continue, activity, description, collections, tracks, links, attachments, comments | Collection count, links, members, created and updated dates                                                                                       |
+| Collection | Notes, artwork, tracks in running order, attachments, comments, activity                                | Status and progress, loudness, spectrum, tempo and keys across the tracks, release date, UPC, sharing, runtime                                    |
+| Track      | Notes, artwork, lyrics, sets, relations, attachments, comments, activity                                | Key and BPM, loudness and spectrum, the "Worked on" heatmap, sharing, ISRC and ISWC, status, priority, explicit, collections, labels              |
+| Set        | Notes, structure, attachments, samples, history, comments                                               | Repository, local file path and dates, the main-set star, machine, and what the DAW reported: tempo, time signature, key, tracks, scenes, version |
+
+### The project page
+
+The project page opens on what you came back for:
+
+- **New** lists what happened since your last visit: tracks with new versions and who added them, comments other people
+  left, and saves. It stays the same while you look around, reload, or open a second tab; it starts counting again on your next
+  visit, a few hours or more later. On your first visit it covers the last seven days.
+- **Continue** lists the last five tracks and sets that were worked on. The title opens the track, and "saved 2 days ago"
+  opens the set that was saved.
+- **Activity** says who did what. See [Comments and activity](/docs/guide/comments-and-activity/#activity).
+
+**Tracks** lists tracks in no collection first, so nothing is out of sight. To change which sections show and in what
+order, use **Customise this page** at the foot.
 
 <Screenshot
   id="collection"
@@ -99,11 +113,11 @@ previous and next track in that collection's running order.
 ## Who can change what
 
 [Your role in a project](/docs/collaboration/members-and-roles/#the-roles) decides what you can do in it. Viewers can open and play everything. Editors, admins and
-owners can also create, change and delete collections, tracks and sessions, upload artwork and files, and manage
+owners can also create, change and delete collections, tracks and sets, upload artwork and files, and manage
 statuses and labels. Admins manage members; only the owner can delete the project.
 
 ## Where to next
 
 - [Creating, editing and deleting](/docs/guide/creating-and-editing/) walks through each change.
 - [Artwork and colour](/docs/guide/artwork/) explains how a page takes its colour from its cover.
-- [Tables and views](/docs/guide/tables/) covers the lists of every collection, track and session.
+- [Tables and views](/docs/guide/tables/) covers the lists of every collection, track and set.

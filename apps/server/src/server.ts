@@ -1,4 +1,5 @@
 import { db } from "./db/index.js";
+import { assertLiveViews } from "./db/live-views.js";
 import { startDeviceCodeReaper } from "./db/queries/device-codes.js";
 import { startGuestReaper } from "./db/queries/guests.js";
 import { startJobRunner } from "./db/queries/jobs.js";
@@ -69,12 +70,15 @@ const DEFAULT_PORT = 8080;
 // A key setup the stored notes cannot be opened under (a changed key, a
 // version that went backwards, a rotation left without its previous key) stops
 // the process here, with the fix in the message, instead of failing note by note.
+// So does a database whose live views are missing, which would show the trash.
 // Exited by hand: the uncaughtException listener above would otherwise log the
 // rejection and leave the process idling until the pool let go, exiting 0.
-await assertNotesKeyOpensCurrentVersion().catch((err: unknown) => {
-  logger.error("refusing to start", errorFields(err));
-  process.exit(1);
-});
+await assertLiveViews(db.$client)
+  .then(() => assertNotesKeyOpensCurrentVersion())
+  .catch((err: unknown) => {
+    logger.error("refusing to start", errorFields(err));
+    process.exit(1);
+  });
 
 // The stored instance settings, before the app is first evaluated: `auth.ts`
 // takes the session lifetime and the MCP switch from the policy as it is

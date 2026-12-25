@@ -28,7 +28,7 @@ export const group = defineGroup({
   section: "project",
   label: "Audio",
   description:
-    "The audit thresholds, the duplicate and tempo/key rules, the MP3 bitrate, and the project's own storage cap.",
+    "What the audio checks warn about, how tempo and key are detected, and how much this project may store.",
   order: 100,
 });
 
@@ -50,8 +50,7 @@ export const settings = [
     key: "project-audio.auditNearSilentLufs",
     group: "project-audio",
     label: "Near-silent below",
-    description:
-      "A version quieter than this integrated loudness is flagged near-silent.",
+    description: "A version quieter overall than this is flagged near-silent.",
     keywords: ["audit", "silent", "loudness", "lufs"],
     scopes: ["project", "instance"],
     schema: z.number().finite().min(-120).max(0),
@@ -64,7 +63,7 @@ export const settings = [
     key: "project-audio.auditHotPeakDbtp",
     group: "project-audio",
     label: "Hot peak above",
-    description: "A version whose true peak passes this is flagged hot.",
+    description: "A version whose loudest moment passes this is flagged hot.",
     keywords: ["audit", "hot", "peak", "clipping"],
     scopes: ["project", "instance"],
     schema: z.number().finite().min(-60).max(24),
@@ -77,7 +76,7 @@ export const settings = [
     key: "project-audio.auditLeadSilenceSeconds",
     group: "project-audio",
     label: "Lead silence above",
-    description: "Leading silence longer than this is flagged.",
+    description: "More silence than this at the start is flagged.",
     keywords: ["audit", "silence", "lead", "intro"],
     scopes: ["project", "instance"],
     schema: z.number().finite().nonnegative().max(3600),
@@ -90,7 +89,7 @@ export const settings = [
     key: "project-audio.auditTailSilenceSeconds",
     group: "project-audio",
     label: "Tail silence above",
-    description: "Trailing silence longer than this is flagged.",
+    description: "More silence than this at the end is flagged.",
     keywords: ["audit", "silence", "tail", "outro"],
     scopes: ["project", "instance"],
     schema: z.number().finite().nonnegative().max(3600),
@@ -104,7 +103,7 @@ export const settings = [
     group: "project-audio",
     label: "Name mismatch below",
     description:
-      "The file-name-to-title similarity below which a version's name can read as another track's.",
+      "How unlike the track's title a file name can be before it is flagged as another track's. Higher flags more.",
     keywords: ["audit", "name", "title", "mismatch"],
     scopes: ["project", "instance"],
     schema: z.number().min(0).max(1),
@@ -118,7 +117,7 @@ export const settings = [
     group: "project-audio",
     label: "Tempo/key correction",
     description:
-      "Whether analysis settles a detected tempo octave and key mode against the track's main session.",
+      "Use the track's main set to settle whether a detected tempo is double or half, and whether a key is major or minor.",
     keywords: ["tempo", "key", "correction", "analysis"],
     scopes: ["project", "instance"],
     schema: z.boolean(),
@@ -132,7 +131,7 @@ export const settings = [
     group: "project-audio",
     label: "Tempo correction margin",
     description:
-      "How close, in percent of the session tempo, a doubled or halved tempo must land to be taken.",
+      "How close to the set's tempo, in percent, a doubled or halved tempo must be to be used.",
     keywords: ["tempo", "correction", "percent", "margin"],
     scopes: ["project", "instance"],
     schema: z.number().min(0).max(100),
@@ -146,7 +145,7 @@ export const settings = [
     group: "project-audio",
     label: "Same-bounce window",
     description:
-      "How far apart two formats of one bounce can have been written.",
+      "Two files written this close together count as one bounce in two formats.",
     keywords: ["duplicate", "bounce", "window"],
     scopes: ["project", "instance"],
     schema: wholeNumber(0, 1440),
@@ -176,8 +175,7 @@ export const settings = [
     key: "project-audio.mp3Kbps",
     group: "project-audio",
     label: "MP3 bitrate",
-    description:
-      "The bitrate an MP3 conversion uses when its request names none.",
+    description: "The quality of an MP3 made here, unless another is chosen.",
     keywords: ["mp3", "bitrate", "kbps", "convert"],
     scopes: ["project", "instance"],
     schema: z.enum(MP3_KBPS_OPTIONS),
@@ -197,7 +195,7 @@ export const settings = [
     group: "project-audio",
     label: "Auto-analyse",
     description:
-      "Whether linking a version queues its analysis, and whether a boot fills in what is outstanding.",
+      "Analyse a version when it is added, and catch up on any that were missed when the server starts.",
     keywords: ["analyse", "auto", "boot", "queue"],
     scopes: ["project", "instance"],
     schema: z.boolean(),
@@ -211,7 +209,7 @@ export const settings = [
     group: "project-audio",
     label: "Storage cap",
     description:
-      "The project's own storage cap, in GB. Empty sets none; the instance's cap still applies above it.",
+      "The most this project may store, in GB. Empty sets none; the instance's own limit still applies.",
     keywords: ["storage", "quota", "cap", "gigabytes"],
     scopes: ["project", "instance"],
     schema: z.number().finite().nonnegative().nullable(),

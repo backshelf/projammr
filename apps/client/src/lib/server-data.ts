@@ -4,13 +4,14 @@ import { getCustomFields } from "@/actions/custom-fields";
 import { getInstance } from "@/actions/instance";
 import { getLabels } from "@/actions/labels";
 import { getMe, getMyProjects } from "@/actions/me";
-import { getMyNotes, getNote } from "@/actions/notes";
+import { getMyNotes, getNote, getTrashedNotes } from "@/actions/notes";
 import { getPriorityLevels } from "@/actions/priorities";
 import {
   getCollectionSummaries,
   getProject,
   getProjectSamples,
   getProjectToday,
+  getProjectTrash,
 } from "@/actions/projects";
 import { getRelationTypes } from "@/actions/relation-types";
 import { getProjectRepos, getRepo } from "@/actions/repos";
@@ -98,6 +99,8 @@ export const cachedSavedViews = cache(getSavedViews);
 
 export const cachedProjectToday = cache(getProjectToday);
 
+export const cachedProjectTrash = cache(getProjectTrash);
+
 export const cachedProjectSamples = cache(getProjectSamples);
 
 /**
@@ -124,6 +127,8 @@ export const cachedSessionSummaries = cache(getSessionSummaries);
 export const cachedMyNotes = cache(getMyNotes);
 
 export const cachedNote = cache(getNote);
+
+export const cachedTrashedNotes = cache(getTrashedNotes);
 
 /**
  * What every piece of app shell needs: who is signed in, the projects they can

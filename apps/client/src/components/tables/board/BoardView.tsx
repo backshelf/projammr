@@ -44,6 +44,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import type { EmptyColumns } from "../cards/FilterSheet";
 import { PeekPanel, type PeekRow } from "../PeekPanel";
 import { inStatusOrder } from "@/components/status/status-order";
 import { usePeekRow } from "../use-peek-row";
@@ -329,11 +330,14 @@ export function BoardView<TRow extends { id: number }>({
     kind: "track" | "collection";
     id: number;
     title?: string;
+    noAudio?: boolean;
   } | null;
   /** Serialized filter/scope key; changes invalidate in-flight responses and refetch page 1 of every column. */
   queryKey?: string;
-  /** Shared search, filter, and saved-view controls rendered above the columns. */
-  toolbar?: ReactNode;
+  /** Shared search, filter, and saved-view controls rendered above the
+   *  columns. It is handed the board's empty columns while there are any to
+   *  hide, for the phone's sheet; the button beside it is the desktop's. */
+  toolbar?: (emptyColumns: EmptyColumns | undefined) => ReactNode;
   /** Collapse empty status columns on load while keeping a toggle to show them. */
   defaultHideEmpty?: boolean;
   /** What the host may do to the cards; see {@link BoardHandle}. */
@@ -871,6 +875,15 @@ export function BoardView<TRow extends { id: number }>({
     [orderedStatuses, columns]
   );
 
+  const emptyColumns: EmptyColumns | undefined =
+    emptyColumnIds.size > 0 && hasNonEmptyColumn
+      ? {
+          count: emptyColumnIds.size,
+          hidden: hideEmpty,
+          onToggle: () => setHideEmpty((hidden) => !hidden),
+        }
+      : undefined;
+
   // During a drag, reveal every column so any status remains a drop target.
   const hidingEmpty =
     hideEmpty &&
@@ -1049,23 +1062,26 @@ export function BoardView<TRow extends { id: number }>({
 
   return (
     <>
-      {(toolbar || (emptyColumnIds.size > 0 && hasNonEmptyColumn)) && (
+      {(toolbar || emptyColumns) && (
         <div
           data-slot="board-toolbar"
           className="mb-3 flex flex-wrap items-center gap-2"
         >
-          {toolbar}
-          {emptyColumnIds.size > 0 && hasNonEmptyColumn && (
+          {toolbar?.(emptyColumns)}
+          {emptyColumns && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              aria-pressed={hideEmpty}
-              className="ml-auto text-ink-soft hover:text-ink coarse:min-h-11"
-              onClick={() => setHideEmpty((hidden) => !hidden)}
+              aria-pressed={emptyColumns.hidden}
+              className={cn(
+                "ml-auto text-ink-soft hover:text-ink coarse:min-h-11",
+                toolbar && "phone:hidden"
+              )}
+              onClick={emptyColumns.onToggle}
             >
-              {hideEmpty
-                ? `Show ${emptyColumnIds.size} empty ${emptyColumnIds.size === 1 ? "column" : "columns"}`
+              {emptyColumns.hidden
+                ? `Show ${emptyColumns.count} empty ${emptyColumns.count === 1 ? "column" : "columns"}`
                 : "Hide empty columns"}
             </Button>
           )}

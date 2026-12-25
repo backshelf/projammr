@@ -90,6 +90,7 @@ function makeStore(
   const snapshot: PlayerSnapshot = {
     current: track,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError: null,
@@ -121,6 +122,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       setLabBypass,
       resetLab,
@@ -128,6 +130,7 @@ function makeStore(
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };
@@ -313,6 +316,7 @@ describe("LabView", () => {
     let snapshot: PlayerSnapshot = {
       current: track,
       upcoming: [],
+      origin: null,
       isPlaying: false,
       duration: 120,
       loadError: null,
@@ -348,12 +352,14 @@ describe("LabView", () => {
       subscribeLoudness: () => () => {},
       subscribeSpectrum: () => () => {},
       subscribeGr: () => () => {},
+      subscribeNotices: () => () => {},
       actions: {
         setLabBypass,
         resetLab,
       } as unknown as PlayerActions,
       setPolicy: () => {},
       restoreQueue: () => {},
+      keepNow: () => {},
       bindMediaSession: () => () => {},
       destroy: () => {},
     };

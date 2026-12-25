@@ -43,7 +43,7 @@ export const group = defineGroup({
   id: "instance-integrations",
   section: "instance",
   label: "Integrations",
-  description: "What AI agents may do here, and what the server logs.",
+  description: "What AI assistants may do here, and what the server logs.",
   order: 50,
 });
 
@@ -68,7 +68,7 @@ export const settings = [
     group: "instance-integrations",
     label: "Agent tools",
     description:
-      "The tools an agent may be offered: reading the catalogue, and changing it.",
+      "What a connected assistant may do: read projects, or change them too.",
     keywords: ["mcp", "ai", "agent", "tools", "scopes", "permissions"],
     schema: z.array(z.enum(MCP_SCOPES)),
     default: [...MCP_SCOPES],
@@ -134,7 +134,7 @@ export const settings = [
     group: "instance-integrations",
     label: "Log level",
     description:
-      "The least severe line the server writes to its log. LOG_LEVEL gives it until it is set here.",
+      "How much the server writes to its log. LOG_LEVEL gives it until it is set here.",
     keywords: ["logs", "logging", "debug", "verbosity"],
     schema: z.enum(LOG_LEVELS),
     default: "info",

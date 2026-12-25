@@ -120,7 +120,7 @@ pub fn render_refusal(result: &Accepted) -> Option<String> {
     match result.ended.as_ref()? {
         UploadEnd::Added => None,
         UploadEnd::NoTrack => Some(format!(
-            "This session has no track yet. Give it one, then run dit-projammr renders accept {} again.",
+            "This set has no track yet. Give it one, then run dit-projammr renders accept {} again.",
             card.id
         )),
         UploadEnd::Offline { message } => Some(format!(

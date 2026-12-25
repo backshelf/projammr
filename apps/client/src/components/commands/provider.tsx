@@ -304,15 +304,18 @@ type CommandContextBridge = {
 
 const CommandBridgeContext = createContext<CommandContextBridge | null>(null);
 
-type ShortcutsOverlayState = {
+/** An overlay a command opens and a component elsewhere draws. */
+type OverlayState = {
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
 };
 
 /** Exported for `ShortcutsOverlay`'s own test, to drive it without the rest
  *  of `CommandProvider`'s context. */
-export const ShortcutsOverlayContext =
-  createContext<ShortcutsOverlayState | null>(null);
+export const ShortcutsOverlayContext = createContext<OverlayState | null>(null);
+
+/** Exported for `InstallSheet`'s own test, as above. */
+export const InstallSheetContext = createContext<OverlayState | null>(null);
 
 /** Off the project tree every route test fails. */
 const OUTSIDE_A_PROJECT: ParsedRoute = { kind: "not-found" };
@@ -320,14 +323,16 @@ const OUTSIDE_A_PROJECT: ParsedRoute = { kind: "not-found" };
 /**
  * The signed-in app's command registry: `COMMANDS` over the context built
  * here from the route, the player, the theme and the policies, so a command
- * runs the same from a key, the palette or the bar. The shortcuts overlay's
- * open state lives here too, shared by its key and the palette's command.
+ * runs the same from a key, the palette or the bar. The open
+ * state of the shortcuts overlay and the install steps lives here too, shared by
+ * the commands that open them and what draws them.
  *
  * Renders no DOM. It sits inside the sidebar's provider so a command can
  * reach the sidebar.
  */
 export function CommandProvider({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
   // Kept after the project's pages unmount: its commands still act in it from
   // the Notebook or Settings.
   const [projectRole, setProjectRole] = useState<PublishedProjectRole | null>(
@@ -404,6 +409,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       duration,
       coarsePointer,
       setShortcutsOpen,
+      setInstallOpen,
       palette,
       nowPlaying,
       openLab: () => {
@@ -449,17 +455,23 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     () => ({ open: shortcutsOpen, setOpen: setShortcutsOpen }),
     [shortcutsOpen]
   );
+  const installSheet = useMemo(
+    () => ({ open: installOpen, setOpen: setInstallOpen }),
+    [installOpen]
+  );
 
   return (
     <CommandBridgeContext value={bridge}>
       <ShortcutsOverlayContext value={overlay}>
-        <CommandRegistry
-          commands={COMMANDS}
-          context={context}
-          overrides={overrides}
-        >
-          <ModalScopeBridge>{children}</ModalScopeBridge>
-        </CommandRegistry>
+        <InstallSheetContext value={installSheet}>
+          <CommandRegistry
+            commands={COMMANDS}
+            context={context}
+            overrides={overrides}
+          >
+            <ModalScopeBridge>{children}</ModalScopeBridge>
+          </CommandRegistry>
+        </InstallSheetContext>
       </ShortcutsOverlayContext>
     </CommandBridgeContext>
   );
@@ -614,8 +626,15 @@ export function useActionContext(): ActionContext {
 }
 
 /** Whether the "Keyboard shortcuts" overlay is open, and how to change it. */
-export function useShortcutsOverlay(): ShortcutsOverlayState {
+export function useShortcutsOverlay(): OverlayState {
   const state = use(ShortcutsOverlayContext);
   if (!state) throw new Error("useShortcutsOverlay requires a CommandProvider");
+  return state;
+}
+
+/** Whether the install steps are open, and how to change it. */
+export function useInstallSheet(): OverlayState {
+  const state = use(InstallSheetContext);
+  if (!state) throw new Error("useInstallSheet requires a CommandProvider");
   return state;
 }

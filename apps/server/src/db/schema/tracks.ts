@@ -509,4 +509,7 @@ export type BouncedFrom = z.infer<typeof bouncedFromSchema>;
 export const trackAudioWithAssetSchema = trackAudioSchema.extend({
   asset: assetSchema,
   bouncedFrom: bouncedFromSchema.nullable(),
+  /** Comment threads on the version nobody has resolved. Left out where the
+   *  versions are not listed for choosing between. */
+  openComments: z.number().optional(),
 });

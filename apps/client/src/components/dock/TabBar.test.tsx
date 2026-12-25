@@ -106,16 +106,16 @@ describe("TabBar", () => {
     expect(tabNames()).toEqual(["Tracks"]);
   });
 
-  it("marks only tabs with a long-press shortcut with a visual and accessible hint", () => {
+  it("describes a tab's long-press shortcut without a mark that reads as unread", () => {
     renderBar();
 
     const notes = screen.getByRole("link", { name: "Notes" });
     const tracks = screen.getByRole("link", { name: "Tracks" });
 
-    expect(notes.querySelector('[data-slot="tab-shortcut-hint"]')).toBeTruthy();
     expect(notes.getAttribute("aria-description")).toBe("Hold for quick jump");
-    expect(tracks.querySelector('[data-slot="tab-shortcut-hint"]')).toBeNull();
     expect(tracks.getAttribute("aria-description")).toBeNull();
+    // An icon and a label, and nothing at the icon's corner.
+    expect(notes.querySelector("span.rounded-full")).toBeNull();
   });
 
   it("bridges project role and entity artwork accent into TabBar", () => {
@@ -137,12 +137,10 @@ describe("TabBar", () => {
 
     const collections = screen.getByRole("link", { name: "Collections" });
     const tracks = screen.getByRole("link", { name: "Tracks" });
-    expect(
-      collections.querySelector('[data-slot="tab-shortcut-hint"]')
-    ).toBeTruthy();
-    expect(
-      tracks.querySelector('[data-slot="tab-shortcut-hint"]')
-    ).toBeTruthy();
+    expect(collections.getAttribute("aria-description")).toBe(
+      "Hold for quick jump"
+    );
+    expect(tracks.getAttribute("aria-description")).toBe("Hold for quick jump");
 
     // Every tab carries select-none and touch-callout suppression.
     for (const child of Array.from(nav.children)) {

@@ -24,11 +24,21 @@ import {
 import type { getStatuses } from "@/actions/statuses";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
+import { FeedbackSection } from "@/components/project-home/FeedbackSection";
 import { JobsSection } from "@/components/project-home/JobsSection";
 import { NewSection } from "@/components/project-home/NewSection";
 import { AddTrackAction } from "@/components/project-home/AddTrackAction";
+import { ContinueSection } from "@/components/project-home/ContinueSection";
 import { ProjectQuickstart } from "@/components/project-home/ProjectQuickstart";
-import { isProjectEmpty, stepsToShow } from "@/components/project-home/setup";
+import { RecordVisit } from "@/components/project-home/RecordVisit";
+import {
+  isProjectEmpty,
+  NEWS_SECTIONS,
+  splitAfterNews,
+  stepsLead,
+  stepsToShow,
+} from "@/components/project-home/setup";
+import { TracksSection } from "@/components/project-home/TracksSection";
 import { QuietSection } from "@/components/project-home/QuietSection";
 import { TodayReadout } from "@/components/project-home/TodayReadout";
 import type { InitialHeatmap } from "@/components/project-home/WeekStrip";
@@ -38,7 +48,6 @@ import {
   ImportAudioButton,
 } from "@/components/audio-import/AudioImport";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
-import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import CommentSection from "@/components/comments/CommentSection";
@@ -84,14 +93,14 @@ import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { settingsHref } from "@/lib/settings/href";
 import { PageSections } from "@/components/layout/PageSections";
 import {
-  ActivityFeedFallback,
   CommentSectionFallback,
   InventorySectionFallback,
+  OpenActivityFallback,
   ProjectBodyFallback,
   TodayReadoutFallback,
   WorkHeatmapFallback,
 } from "@/components/layout/SectionFallbacks";
-import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { Plus, Settings } from "@backshelf/icons";
 import type { Link as LinkType } from "@workspace/api/api";
@@ -200,7 +209,13 @@ export default async function ProjectPage({
     <AudioImportProvider projectId={projectId}>
       <ArtProvider
         artwork={project.artwork}
-        className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
+        className={cn(
+          CANVAS,
+          "h-full w-full max-w-full overflow-y-auto",
+          // What is new is what a phone is opened for, so the details, which
+          // stand between the masthead and the body on other pages, follow it.
+          "phone:grid-rows-[max-content_1fr_max-content] phone:[grid-template-areas:'head'_'body'_'rail']"
+        )}
       >
         <Masthead
           className={MASTHEAD_AREA}
@@ -213,7 +228,6 @@ export default async function ProjectPage({
               variant="sleeve"
             />
           }
-          crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
           eyebrow={"Project"}
           title={
             <InlineTitleEditor
@@ -246,7 +260,7 @@ export default async function ProjectPage({
               >
                 <AppLink href={settingsHref({ section: "project", projectId })}>
                   <Settings data-icon="inline-start" />
-                  Project settings
+                  <span className="phone:sr-only">Project settings</span>
                 </AppLink>
               </Button>
             </>
@@ -433,7 +447,7 @@ async function ProjectHomeBody({
     query: { from: number; to: number; tz: string };
   } | null>;
 }) {
-  const [, isEmpty, setup, counts] = await Promise.all([
+  const [today, isEmpty, setup, counts] = await Promise.all([
     todayPromise,
     isEmptyPromise,
     setupPromise,
@@ -453,195 +467,232 @@ async function ProjectHomeBody({
       ? machinesResult.machines
       : [];
 
+  const quickstart = steps && (
+    <ProjectQuickstart
+      projectId={projectId}
+      canEdit={canEdit}
+      canInvite={canInvite}
+      empty={isEmpty}
+      setup={steps}
+      machines={machines}
+    />
+  );
+  const [news, rest] =
+    quickstart && !stepsLead({ empty: isEmpty, today })
+      ? splitAfterNews(order)
+      : [[], order];
+  const sections = {
+    new: (
+      <NewSection
+        projectId={projectId}
+        today={todayPromise}
+        canEdit={canEdit}
+      />
+    ),
+    feedback: (
+      <Suspense fallback={null}>
+        <FeedbackSection projectId={projectId} canEdit={canEdit} />
+      </Suspense>
+    ),
+    continue: (
+      <ContinueSection
+        projectId={projectId}
+        today={todayPromise}
+        canEdit={canEdit}
+      />
+    ),
+    "unassigned-sets": (
+      <UnassignedSetsSection
+        projectId={projectId}
+        today={todayPromise}
+        canEdit={canEdit}
+      />
+    ),
+    quiet: (
+      <QuietSection
+        projectId={projectId}
+        today={todayPromise}
+        canEdit={canEdit}
+      />
+    ),
+    jobs: <JobsSection />,
+    overview: (
+      <EmptySection
+        label={"DESCRIPTION"}
+        empty={isBlankStoredDocument(project.description)}
+        add={canEdit ? "Description" : undefined}
+      >
+        <section className={"min-w-0 wrap-anywhere"}>
+          <Description
+            entityType="project"
+            entityId={project.id}
+            fieldName="description"
+            text={
+              project.description ? JSON.stringify(project.description) : ""
+            }
+            label="DESCRIPTION"
+          />
+        </section>
+      </EmptySection>
+    ),
+    collections: (
+      <Suspense
+        fallback={
+          <section>
+            <SectionHead action={collectionsAction}>COLLECTIONS</SectionHead>
+            <TableSkeleton />
+          </section>
+        }
+      >
+        <ProjectCollectionsSection
+          projectId={projectId}
+          view={view}
+          query={query}
+          canEdit={canEdit}
+          action={collectionsAction}
+          collectionsPromise={collectionsPromise}
+          pagePromise={collectionsPagePromise}
+          statusesPromise={statusesPromise}
+          labelsPromise={labelsPromise}
+        />
+      </Suspense>
+    ),
+    tracks:
+      canEdit && !isActionError(counts) && counts.activeTracks === 0 ? (
+        <EmptySection
+          label={"TRACKS"}
+          empty
+          addControl={<AddTrackAction projectId={projectId} />}
+        >
+          {null}
+        </EmptySection>
+      ) : (
+        <Suspense
+          fallback={
+            <section>
+              <SectionHead>TRACKS</SectionHead>
+              <TableSkeleton />
+            </section>
+          }
+        >
+          <TracksSection projectId={projectId} canEdit={canEdit} />
+        </Suspense>
+      ),
+    plugins: (
+      <Suspense fallback={<InventorySectionFallback />}>
+        <PluginInventorySection
+          projectId={projectId}
+          countsPromise={countsPromise}
+        />
+      </Suspense>
+    ),
+    samples: (
+      <Suspense fallback={<InventorySectionFallback />}>
+        <SamplesInventorySection projectId={projectId} library={library} />
+      </Suspense>
+    ),
+    heatmap: (
+      <Suspense fallback={<WorkHeatmapFallback />}>
+        <WorkHeatmapSection
+          projectId={projectId}
+          collectionsPromise={collectionsPromise}
+          labelsPromise={labelsPromise}
+          heatmapPromise={heatmapPromise}
+        />
+      </Suspense>
+    ),
+    links: (
+      <EmptySection
+        label={"LINKS"}
+        empty={links.length === 0}
+        addControl={
+          canEdit ? (
+            <LinkFormDialog projectId={projectId} links={links}>
+              <SectionAdd>Link</SectionAdd>
+            </LinkFormDialog>
+          ) : undefined
+        }
+      >
+        <section>
+          <SectionHead
+            action={
+              canEdit ? (
+                <LinkFormDialog projectId={projectId} links={links}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-ink-soft"
+                    aria-label="Add link"
+                  >
+                    <Plus size={14} />
+                  </Button>
+                </LinkFormDialog>
+              ) : undefined
+            }
+          >
+            LINKS
+          </SectionHead>
+          <LinkItems links={links} projectId={projectId} canEdit={canEdit} />
+        </section>
+      </EmptySection>
+    ),
+    attachments: (
+      <EmptySection
+        label={"ATTACHMENTS"}
+        empty={project.attachments.length === 0}
+        add={canEdit ? "Attachment" : undefined}
+      >
+        <section>
+          <SectionHead>ATTACHMENTS</SectionHead>
+          <AttachmentList
+            attachments={project.attachments}
+            attachTo={"project"}
+            parentId={projectId}
+          />
+        </section>
+      </EmptySection>
+    ),
+    comments: (
+      <Suspense fallback={<CommentSectionFallback />}>
+        <CommentSection entityType="project" entityId={projectId} />
+      </Suspense>
+    ),
+    add: <AddLine label={"Add to this project"} />,
+    // The steps are an empty project's page, with no list to hold a place for.
+    activity: isEmpty ? null : (
+      <Suspense fallback={<OpenActivityFallback />}>
+        <ActivityFeed projectId={projectId} limit={8} defaultOpen />
+      </Suspense>
+    ),
+  };
+
   return (
     <SectionFold>
-      {steps && (
-        <ProjectQuickstart
+      {!isActionError(today) && (
+        <RecordVisit
           projectId={projectId}
-          canEdit={canEdit}
-          canInvite={canInvite}
-          empty={isEmpty}
-          setup={steps}
-          machines={machines}
+          // Nobody has seen anything on an empty page, so what lands after it,
+          // a set dit finds that was saved before it included, is still news.
+          readAt={isEmpty ? project.createdAt : today.readAt}
         />
       )}
-      <PageSections
-        order={order}
-        sections={{
-          new: (
-            <NewSection
-              projectId={projectId}
-              today={todayPromise}
-              canEdit={canEdit}
-            />
-          ),
-          "unassigned-sets": (
-            <UnassignedSetsSection
-              projectId={projectId}
-              today={todayPromise}
-              canEdit={canEdit}
-            />
-          ),
-          quiet: (
-            <QuietSection
-              projectId={projectId}
-              today={todayPromise}
-              canEdit={canEdit}
-            />
-          ),
-          jobs: <JobsSection />,
-          overview: (
-            <EmptySection
-              label={"DESCRIPTION"}
-              empty={isBlankStoredDocument(project.description)}
-              add={canEdit ? "Description" : undefined}
-            >
-              <section className={"min-w-0 wrap-anywhere"}>
-                <Description
-                  entityType="project"
-                  entityId={project.id}
-                  fieldName="description"
-                  text={
-                    project.description
-                      ? JSON.stringify(project.description)
-                      : ""
-                  }
-                  label="DESCRIPTION"
-                />
-              </section>
-            </EmptySection>
-          ),
-          collections: (
-            <>
-              {canEdit &&
-                !isActionError(counts) &&
-                counts.activeTracks === 0 && (
-                  <EmptySection
-                    label={"TRACKS"}
-                    empty
-                    addControl={<AddTrackAction projectId={projectId} />}
-                  >
-                    {null}
-                  </EmptySection>
-                )}
-              <Suspense
-                fallback={
-                  <section>
-                    <SectionHead action={collectionsAction}>
-                      COLLECTIONS
-                    </SectionHead>
-                    <TableSkeleton />
-                  </section>
-                }
-              >
-                <ProjectCollectionsSection
-                  projectId={projectId}
-                  view={view}
-                  query={query}
-                  canEdit={canEdit}
-                  action={collectionsAction}
-                  collectionsPromise={collectionsPromise}
-                  pagePromise={collectionsPagePromise}
-                  statusesPromise={statusesPromise}
-                  labelsPromise={labelsPromise}
-                />
-              </Suspense>
-            </>
-          ),
-          plugins: (
-            <Suspense fallback={<InventorySectionFallback />}>
-              <PluginInventorySection
-                projectId={projectId}
-                countsPromise={countsPromise}
-              />
-            </Suspense>
-          ),
-          samples: (
-            <Suspense fallback={<InventorySectionFallback />}>
-              <SamplesInventorySection
-                projectId={projectId}
-                library={library}
-              />
-            </Suspense>
-          ),
-          heatmap: (
-            <Suspense fallback={<WorkHeatmapFallback />}>
-              <WorkHeatmapSection
-                projectId={projectId}
-                collectionsPromise={collectionsPromise}
-                labelsPromise={labelsPromise}
-                heatmapPromise={heatmapPromise}
-              />
-            </Suspense>
-          ),
-          links: (
-            <EmptySection
-              label={"LINKS"}
-              empty={links.length === 0}
-              addControl={
-                canEdit ? (
-                  <LinkFormDialog projectId={projectId} links={links}>
-                    <SectionAdd>Link</SectionAdd>
-                  </LinkFormDialog>
-                ) : undefined
-              }
-            >
-              <section>
-                <SectionHead
-                  action={
-                    canEdit ? (
-                      <LinkFormDialog projectId={projectId} links={links}>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-ink-soft"
-                          aria-label="Add link"
-                        >
-                          <Plus size={14} />
-                        </Button>
-                      </LinkFormDialog>
-                    ) : undefined
-                  }
-                >
-                  LINKS
-                </SectionHead>
-                <LinkItems
-                  links={links}
-                  projectId={projectId}
-                  canEdit={canEdit}
-                />
-              </section>
-            </EmptySection>
-          ),
-          attachments: (
-            <EmptySection
-              label={"ATTACHMENTS"}
-              empty={project.attachments.length === 0}
-              add={canEdit ? "Attachment" : undefined}
-            >
-              <section>
-                <SectionHead>ATTACHMENTS</SectionHead>
-                <AttachmentList
-                  attachments={project.attachments}
-                  attachTo={"project"}
-                  parentId={projectId}
-                />
-              </section>
-            </EmptySection>
-          ),
-          comments: (
-            <Suspense fallback={<CommentSectionFallback />}>
-              <CommentSection entityType="project" entityId={projectId} />
-            </Suspense>
-          ),
-          add: <AddLine label={"Add to this project"} />,
-          activity: (
-            <Suspense fallback={<ActivityFeedFallback />}>
-              <ActivityFeed projectId={projectId} />
-            </Suspense>
-          ),
-        }}
-      />
+      {news.length > 0 && (
+        <PageSections order={news} paired={NEWS_SECTIONS} sections={sections} />
+      )}
+      {quickstart}
+      <PageSections order={rest} paired={NEWS_SECTIONS} sections={sections} />
+      <p className="text-micro text-ink-soft">
+        <AppLink
+          href={settingsHref({
+            section: "personal",
+            group: "pages",
+            key: "pages.projectHomeSections",
+          })}
+          className="underline-offset-4 motion-ink hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+        >
+          Customise this page
+        </AppLink>
+      </p>
     </SectionFold>
   );
 }
@@ -675,7 +726,12 @@ async function ProjectMastheadReadout({
       />
       {/* An empty project's quickstart has its own. */}
       {!empty && (
-        <ImportAudioButton variant="outline" size="sm" className="mt-4" />
+        <ImportAudioButton
+          variant="outline"
+          size="sm"
+          // On a phone it is in the dock's + sheet.
+          className="mt-4 phone:hidden"
+        />
       )}
     </>
   );
@@ -960,7 +1016,7 @@ async function ProjectStudioRailBlock({
           href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
           className="text-ink-soft motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
         >
-          {pluralizeCount(sessionCount, "DAW set")}
+          {pluralizeCount(sessionCount, "set")}
           {unassignedCount > 0 ? ` · ${unassignedCount} unassigned` : ""}
         </AppLink>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-micro text-ink-soft coarse:gap-x-3.5 coarse:gap-y-0">

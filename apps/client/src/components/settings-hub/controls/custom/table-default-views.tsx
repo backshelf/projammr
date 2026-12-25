@@ -20,7 +20,7 @@ import type { DefaultSavedViewMap } from "@/lib/default-saved-view";
 const KINDS: { id: SavedViewKind; label: string }[] = [
   { id: "track", label: "Tracks" },
   { id: "collection", label: "Collections" },
-  { id: "session", label: "Sessions" },
+  { id: "session", label: "Sets" },
 ];
 
 /**
@@ -86,6 +86,7 @@ export function TableDefaultViewsControl({
   if (projectId === null) {
     return (
       <p
+        role="group"
         id={id}
         aria-labelledby={labelIdOf(id)}
         aria-describedby={describedByOf(id)}

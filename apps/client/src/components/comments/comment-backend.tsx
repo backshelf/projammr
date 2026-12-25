@@ -14,8 +14,12 @@ import type {
   CommentWithUser,
   NewComment,
 } from "@workspace/api/api";
+import { markCommentsRead, mentionable } from "@/components/comments/reads";
 import type { CommentTarget } from "@workspace/api/lib/enums";
 import { createContext, use, type ReactNode } from "react";
+
+/** Someone a comment can name with `@`. */
+export type Mentionable = { id: string; name: string };
 
 /**
  * Where a comment thread reads and writes. The thread components render the
@@ -40,6 +44,10 @@ export type CommentBackend = {
   resolve?: (commentId: number) => Promise<CommentWithUser | ActionError>;
   /** Undo `resolve`. */
   reopen?: (commentId: number) => Promise<CommentWithUser | ActionError>;
+  /** Records that comments have been on screen. A surface with no unread marker leaves it out. */
+  markRead?: (projectId: number, commentIds: number[]) => void;
+  /** Who a comment in this project can name. A surface that leaves it out offers nobody. */
+  mentionable?: (projectId: number) => Promise<Mentionable[]>;
   /**
    * Who is reading, for replying only: `null` is a reader with no identity at
    * all, who can only read, and anyone else may reply. What a reader may edit,
@@ -62,6 +70,8 @@ const projectComments: CommentBackend = {
   remove: deleteComment,
   resolve: resolveComment,
   reopen: reopenComment,
+  markRead: markCommentsRead,
+  mentionable,
 };
 
 const CommentBackendContext = createContext<CommentBackend>(projectComments);

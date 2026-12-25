@@ -244,6 +244,12 @@ describe("sample objects on a commit", () => {
     const list = await request("owner", `/sessions/${set.sessionId}/commits`);
     const [commit] = await list.json();
     expect(commit).toMatchObject({ samplesReferenced: 3, samplesHeld: 1 });
+
+    const repo = await request("owner", `/dit/v1/repos/${set.repoId}`);
+    expect((await repo.json()).unstoredSamples).toEqual({
+      count: 1,
+      bytes: 12,
+    });
   });
 
   it("links only objects the commit's own save references, whatever the body lists", async () => {

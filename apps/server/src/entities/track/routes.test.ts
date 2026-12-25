@@ -168,7 +168,7 @@ describe("tracks", () => {
     expect(res.status).toBe(404);
   });
 
-  it("removes a track's spectrogram PNGs on single and bulk delete", async () => {
+  it("keeps a track's spectrogram PNGs in the trash and removes them on delete for good", async () => {
     requireProject();
     const singleId = await mkTrack("Spectrogram Delete Track");
     const singleKey = await analysedSpectrogramKey(
@@ -180,6 +180,8 @@ describe("tracks", () => {
       (await request("owner", `/tracks/${singleId}`, { method: "DELETE" }))
         .status
     ).toBe(204);
+    expect(existsSync(onDiskPath(singleKey))).toBe(true);
+    expect((await suite.purge("track", [singleId])).status).toBe(200);
     expect(existsSync(onDiskPath(singleKey))).toBe(false);
 
     const bulkId = await mkTrack("Bulk Spectrogram Track");
@@ -199,6 +201,8 @@ describe("tracks", () => {
         })
       ).status
     ).toBe(200);
+    expect(existsSync(onDiskPath(bulkKey))).toBe(true);
+    expect((await suite.purge("track", [bulkId])).status).toBe(200);
     expect(existsSync(onDiskPath(bulkKey))).toBe(false);
   });
 

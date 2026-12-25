@@ -17,6 +17,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { diffSaves, type DiffChip } from "@workspace/session-diff";
 import { db } from "../index.js";
+import { assets } from "../schema/assets.js";
 import { collectionTracks } from "../schema/collections.js";
 import type { SaveSource } from "../schema/enums.js";
 import { entityLabels } from "../schema/labels.js";
@@ -551,6 +552,42 @@ export const trackLastSaveAt =
  */
 export const trackLastActivityAt =
   sql<Date>`greatest(${trackLastSaveAt}, ${tracks.updatedAt}, (select max(${trackAudios.createdAt}) from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id}))`.mapWith(
+    tracks.updatedAt
+  );
+
+/**
+ * How long after a track is added its rows still count as part of adding it: a
+ * bulk import writes the track, its version and its sets within the hour.
+ */
+const ADDED_WITHIN = sql.raw("interval '1 hour'");
+
+const trackLastVersionAt = sql<Date | null>`(
+  select max(case
+    when ${trackAudios.createdAt} <= ${tracks.createdAt} + ${ADDED_WITHIN}
+      then least(${trackAudios.createdAt}, ${assets.localFileUpdatedAt})
+    else ${trackAudios.createdAt}
+  end)
+  from ${trackAudios} join ${assets} on ${assets.id} = ${trackAudios.assetId}
+  where ${trackAudios.trackId} = ${tracks.id}
+)`.mapWith(tracks.updatedAt);
+
+/**
+ * When somebody last made music on a track: its last save or its last audio
+ * version, null with neither. A version that came in with the track is dated
+ * by its file, so importing an old catalogue does not make it today's work.
+ */
+export const trackLastWorkAt =
+  sql<Date | null>`greatest(${trackLastSaveAt}, ${trackLastVersionAt})`.mapWith(
+    tracks.updatedAt
+  );
+
+/**
+ * When a track was last touched, for deciding it has gone quiet: its last work,
+ * or an edit made after it was added. Adding a track is a touch only when there
+ * is no work to date it by. `trackLastActivityAt` counts the adding too.
+ */
+export const trackLastTouchedAt =
+  sql<Date>`coalesce(greatest(${trackLastWorkAt}, case when ${tracks.updatedAt} > ${tracks.createdAt} + ${ADDED_WITHIN} then ${tracks.updatedAt} end), ${tracks.updatedAt})`.mapWith(
     tracks.updatedAt
   );
 

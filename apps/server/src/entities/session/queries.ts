@@ -148,9 +148,10 @@ export async function getMainSessionForTrack(
 
 /**
  * Whether a session whose body leaves `main` out becomes its track's main: it
- * is linked to a track, its project makes a new session the main, and it is
- * new — no session of the project is at its file already, which an upsert
- * would update rather than create.
+ * is linked to a track that has no other session or whose project makes a new
+ * session the main, and it is new — no session of the project is at its file
+ * already, which an upsert would update rather than create. The caller holds
+ * the track's lock.
  */
 async function takesMainByDefault(
   tx: Tx,
@@ -158,7 +159,14 @@ async function takesMainByDefault(
 ): Promise<boolean> {
   if (session.main !== undefined || session.trackId == null) return false;
   const { defaults } = await projectPolicy(session.projectId);
-  if (!defaults.newSessionMain) return false;
+  if (!defaults.newSessionMain) {
+    const [other] = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.trackId, session.trackId))
+      .limit(1);
+    if (other) return false;
+  }
   if (session.localFilepath == null) return true;
 
   const [held] = await tx
@@ -197,12 +205,18 @@ async function lockTracks(
 ): Promise<Map<number, number>> {
   const distinct = [...new Set(trackIds.filter((id) => id != null))];
   if (distinct.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: tracks.id, projectId: tracks.projectId })
+  await tx
+    .select({ id: tracks.id })
     .from(tracks)
     .where(inArray(tracks.id, distinct))
     .orderBy(tracks.id)
     .for(strength);
+  // Read once held: one trashed while this waited shows as gone only to a
+  // statement that starts after it.
+  const rows = await tx
+    .select({ id: tracks.id, projectId: tracks.projectId })
+    .from(tracks)
+    .where(inArray(tracks.id, distinct));
   return new Map(rows.map((row) => [row.id, row.projectId]));
 }
 
@@ -252,7 +266,7 @@ export async function createSession(
     // already has a main.
     if (!result)
       throw new HTTPException(409, {
-        message: "Session conflicts with one this project already holds",
+        message: "This set conflicts with one the project already holds",
       });
 
     if (samples)
@@ -571,7 +585,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
       track: { with: { collections: true } },
       repo: { columns: { name: true } },
       attachments: attachmentsWithUploadedBy,
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
     where: {
       id: sessionId,
@@ -673,7 +687,7 @@ export async function bulkMoveSessions(
     if (move.main && move.trackId != null) {
       if (mainTracks.has(move.trackId)) {
         throw new HTTPException(400, {
-          message: `Only one session may be marked main for track ${move.trackId}`,
+          message: `Only one set may be marked main for track ${move.trackId}`,
         });
       }
       mainTracks.add(move.trackId);
@@ -702,7 +716,7 @@ export async function bulkMoveSessions(
       )
       .orderBy(sessions.id)
       .for("update");
-    if (locked.length !== sessionIds.length) throw notInProject("Session");
+    if (locked.length !== sessionIds.length) throw notInProject("Set");
 
     if (mainDestinations.length > 0)
       await tx
@@ -785,7 +799,7 @@ export async function getSessionsInProject(
     with: {
       track: true,
       attachments: true,
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
     where: {
       projectId,
@@ -1308,11 +1322,14 @@ export const sessionSummarySchema = sessionSchema
     id: true,
     name: true,
     daw: true,
+    dawName: true,
     trackId: true,
     main: true,
     updatedAt: true,
   })
   .extend({
+    /** The title of the session's track; null for a session with no track. */
+    trackTitle: z.string().nullable(),
     /** True when the session's track is archived; false for a session with no track. */
     archived: z.boolean(),
   });
@@ -1328,12 +1345,15 @@ export async function getSessionSummaries(
       id: sessions.id,
       name: sessions.name,
       daw: sessions.daw,
+      dawName: sessions.dawName,
       trackId: sessions.trackId,
+      trackTitle: tracks.title,
       main: sessions.main,
       updatedAt: sessions.updatedAt,
       archived: sessionArchived,
     })
     .from(sessions)
+    .leftJoin(tracks, eq(tracks.id, sessions.trackId))
     .where(eq(sessions.projectId, projectId))
     .orderBy(desc(sessions.updatedAt));
 }

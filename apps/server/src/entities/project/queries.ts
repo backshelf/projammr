@@ -15,11 +15,17 @@ import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
 import { variantKeys } from "../../lib/images.js";
 import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { removeStoredFiles } from "../../lib/storage.js";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
+import { includeTrash } from "../../db/live-views.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
 import { deleteSharelinksForProject } from "../../db/queries/polymorphic-cleanup.js";
+import {
+  getNewComments,
+  newCommentSchema,
+} from "../../db/queries/new-comments.js";
+import { lastVisitEnd } from "../../db/queries/project-visits.js";
 import { seedPriorityLevels } from "../../db/queries/priority-levels.js";
 import { seedStatuses } from "../../db/queries/statuses.js";
 import { seedRelationTypes } from "../../db/queries/track-relation-types.js";
@@ -32,10 +38,10 @@ import {
 import { countMissingProjectSamples } from "../../db/queries/session-samples.js";
 import { releasingProjectUsage } from "../../db/queries/storage-usage.js";
 import {
-  getRecentTrackAudios,
+  getNewVersions,
   lockDoomedVersions,
+  newVersionsSchema,
   spectrogramKeysForTracksMatching,
-  trackAudioWithOwnerSchema,
 } from "../../db/queries/track-audios.js";
 import {
   assets,
@@ -58,6 +64,7 @@ import { sessions, sessionSchema } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { collectionArchivedScope } from "../collection/queries.js";
 import { sessionArchivedOf, sessionArchivedScope } from "../session/queries.js";
+import { getLastSave, getRecentWork, recentWorkSchema } from "./recent-work.js";
 import {
   getQuietTracks,
   quietTrackSchema,
@@ -92,6 +99,8 @@ export const TODAY_RENDER_LIMIT = 12;
 export const TODAY_SAVE_LIMIT = 12;
 export const QUIET_LIMIT = 8;
 const UNASSIGNED_SET_LIMIT = 5;
+const RECENT_WORK_LIMIT = 5;
+const NEW_COMMENT_LIMIT = 5;
 
 const unassignedSetSchema = sessionSchema
   .pick({
@@ -178,7 +187,7 @@ export const projectSetupSchema = z.object({
   hasAudio: z.boolean(),
   /** Whether dit has ever recorded a save of one of its sets. */
   hasSaves: z.boolean(),
-  /** Whether it has a second member, or an invite nobody has accepted yet. */
+  /** Whether it has a second member, or an invite nobody has answered yet. */
   hasCompany: z.boolean(),
 });
 
@@ -218,7 +227,11 @@ export async function getProjectSetup(
           .select({ one: sql`1` })
           .from(invites)
           .where(
-            and(eq(invites.projectId, projectId), isNull(invites.acceptedAt))
+            and(
+              eq(invites.projectId, projectId),
+              isNull(invites.acceptedAt),
+              isNull(invites.declinedAt)
+            )
           )
       )}`.mapWith(Boolean),
     })
@@ -231,15 +244,39 @@ export async function getProjectSetup(
 }
 
 export const projectTodaySchema = z.object({
-  renders: z.array(trackAudioWithOwnerSchema),
+  /** When this was read: what `PUT /me/visits/{projectId}` is told was seen. */
+  readAt: z.date(),
+  /** What counts as new: everything at or after this. */
+  since: z.date(),
+  /**
+   * Whether `since` is the end of the reader's last visit. False on their
+   * first, when it is the project's own window.
+   */
+  sinceLastVisit: z.boolean(),
+  /** Tracks with a new audio version, a row each. */
+  renders: z.array(newVersionsSchema),
   saves: z.array(projectSaveSchema),
-  counts: z.object({ renders: z.number(), saves: z.number() }),
+  comments: z.array(newCommentSchema),
+  /** Everything new, past what the lists hold. */
+  counts: z.object({
+    renders: z.number(),
+    /** How many tracks those versions are on. */
+    renderedTracks: z.number(),
+    saves: z.number(),
+    comments: z.number(),
+  }),
+  /** What was worked on last, to carry on with. */
+  recentWork: z.array(recentWorkSchema),
+  /** The project's newest save, and its set. */
+  lastSave: recentWorkSchema.shape.lastSave,
   quiet: z.object({ tracks: z.array(quietTrackSchema), total: z.number() }),
   unassignedSets: z.object({
     sessions: z.array(unassignedSetSchema),
     total: z.number(),
   }),
   missingSamples: z.number(),
+  /** Whether the project has any set at all, on a track or not. */
+  hasSets: z.boolean(),
 });
 
 async function getUnassignedSets(projectId: number) {
@@ -290,44 +327,80 @@ async function getUnassignedSets(projectId: number) {
 }
 
 /**
- * What a project's home page reads in one go: the renders linked and the
- * saves made within the project's "today" window, the tracks nobody has
- * touched for its quiet threshold, and unassigned DAW sets awaiting triage.
- * A threshold of 0 counts nothing quiet.
+ * What a project's home page reads in one go: what landed since `viewerId` was
+ * last here (within the project's window on a first visit), what was worked on
+ * last, the tracks nobody has touched for its quiet threshold, and unassigned
+ * DAW sets awaiting triage. A threshold of 0 counts nothing quiet.
+ *
+ * Reading it is not a visit: the sidebar reads it too, and a prefetch may. The
+ * page says so itself once it has been in front of somebody (`recordVisit`).
  */
 export async function getProjectToday(
-  projectId: number
+  projectId: number,
+  viewerId: string
 ): Promise<z.infer<typeof projectTodaySchema>> {
   const { conventions } = await projectPolicy(projectId);
-  const now = Date.now();
-  const since = new Date(now - conventions.todayNewHours * HOUR_MS);
+  const readAt = new Date();
+  const now = readAt.getTime();
+  const lastVisit = await lastVisitEnd(viewerId, projectId, readAt);
+  const since =
+    lastVisit ?? new Date(now - conventions.todayNewHours * HOUR_MS);
 
-  const [recent, revised, quiet, unassignedSets, missingSamples] =
-    await Promise.all([
-      getRecentTrackAudios(projectId, since, TODAY_RENDER_LIMIT),
-      getProjectSaves(projectId, {
-        since,
-        liveTracksOnly: true,
-        tz: "UTC",
-        limit: TODAY_SAVE_LIMIT,
-      }),
-      conventions.quietAfterDays > 0
-        ? getQuietTracks(projectId, {
-            before: new Date(now - conventions.quietAfterDays * DAY_MS),
-            limit: QUIET_LIMIT,
-          })
-        : { tracks: [], total: 0 },
-      getUnassignedSets(projectId),
-      countMissingProjectSamples(projectId),
-    ]);
-
-  return {
-    renders: recent.audios,
-    saves: revised.saves,
-    counts: { renders: recent.total, saves: revised.total },
+  const [
+    recent,
+    revised,
+    newComments,
+    recentWork,
+    lastSave,
     quiet,
     unassignedSets,
     missingSamples,
+    [anySet],
+  ] = await Promise.all([
+    getNewVersions(projectId, since, TODAY_RENDER_LIMIT),
+    getProjectSaves(projectId, {
+      since,
+      liveTracksOnly: true,
+      tz: "UTC",
+      limit: TODAY_SAVE_LIMIT,
+    }),
+    getNewComments(projectId, viewerId, since, NEW_COMMENT_LIMIT),
+    getRecentWork(projectId, RECENT_WORK_LIMIT),
+    getLastSave(projectId),
+    conventions.quietAfterDays > 0
+      ? getQuietTracks(projectId, {
+          before: new Date(now - conventions.quietAfterDays * DAY_MS),
+          limit: QUIET_LIMIT,
+        })
+      : { tracks: [], total: 0 },
+    getUnassignedSets(projectId),
+    countMissingProjectSamples(projectId),
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.projectId, projectId))
+      .limit(1),
+  ]);
+
+  return {
+    readAt,
+    since,
+    sinceLastVisit: lastVisit !== null,
+    renders: recent.rows,
+    saves: revised.saves,
+    comments: newComments.comments,
+    counts: {
+      renders: recent.versions,
+      renderedTracks: recent.tracks,
+      saves: revised.total,
+      comments: newComments.total,
+    },
+    recentWork,
+    lastSave,
+    quiet,
+    unassignedSets,
+    missingSamples,
+    hasSets: anySet !== undefined,
   };
 }
 
@@ -383,9 +456,11 @@ export async function createProject(
  * project (linking checks it and a move takes them along or drops them), so
  * this reaches every version the cascade removes. A comment on one of them
  * share-locks it and then key-share-locks the project row, so the versions
- * must be held before the project row is deleted.
+ * must be held before the project row is deleted. What is in the project's
+ * trash goes with it.
  */
 export async function deleteProjectRow(tx: Tx, projectId: number) {
+  await includeTrash(tx);
   await lockDoomedVersions(tx, eq(assets.projectId, projectId));
   await deleteSharelinksForProject(tx, projectId);
   await tx.delete(sessions).where(eq(sessions.projectId, projectId));
@@ -410,7 +485,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
   const { result, stored, spectrogramKeys } = await releasingProjectUsage(
     projectId,
     () =>
-      db.transaction(async (tx) => {
+      withTrash(async (tx) => {
         // Hold version + analysis locks first (preserving the documented lock
         // order relative to comments), then lock the project row so concurrent
         // uploads cannot insert new assets or images after we list stored keys.

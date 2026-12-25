@@ -31,7 +31,7 @@ export const RATE_BUCKETS = {
    */
   moves: {
     label: "Moves",
-    meters: "Moving one collection, track or session to another project",
+    meters: "Moving one collection, track or set to another project",
     burst: 10,
     perMinute: 20,
     floor: { burst: 1, perMinute: 1 },
@@ -51,8 +51,8 @@ export const RATE_BUCKETS = {
   },
   /** Re-links every session in one statement per move; a flood of them is a flood of writes. */
   "session-moves": {
-    label: "Session moves",
-    meters: "Moving sessions to other tracks",
+    label: "Set moves",
+    meters: "Moving sets to other tracks",
     burst: 10,
     perMinute: 20,
     floor: { burst: 1, perMinute: 1 },
@@ -96,6 +96,27 @@ export const RATE_BUCKETS = {
     burst: 5,
     perMinute: 10,
     floor: { burst: 1, perMinute: 1 },
+  },
+  /**
+   * Passwords tried on share links, per address and again per link, so neither
+   * one visitor nor many together can guess their way in. The link's allowance
+   * refills well faster than an address's: were it the smaller, a stranger
+   * could use it up alone and keep out everyone the password was given to. The
+   * floors leave someone a few mistakes, and the link room for several people.
+   */
+  "share-unlock": {
+    label: "Share link passwords",
+    meters: "Passwords tried on share links, per visitor",
+    burst: 20,
+    perMinute: 10,
+    floor: { burst: 3, perMinute: 1 },
+  },
+  "share-unlock-link": {
+    label: "Passwords per share link",
+    meters: "Passwords tried on one share link, by everyone together",
+    burst: 120,
+    perMinute: 60,
+    floor: { burst: 30, perMinute: 10 },
   },
   "email-change": {
     label: "Email changes",

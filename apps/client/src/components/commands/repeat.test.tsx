@@ -214,6 +214,7 @@ describe("client command key-repeat opt-in", () => {
         seek,
         setVolume,
         setSpeed,
+        setLabBypass: mock(),
         togglePlay,
         toggleMute,
         toggleShuffle,

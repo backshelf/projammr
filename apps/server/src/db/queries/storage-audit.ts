@@ -16,7 +16,7 @@ import {
   STORAGE_DIRS,
   type StoredEntry,
 } from "../../lib/storage.js";
-import { db } from "../index.js";
+import { db, withTrash } from "../index.js";
 import { assets } from "../schema/assets.js";
 import { images } from "../schema/images.js";
 import { objects } from "../schema/objects.js";
@@ -63,20 +63,27 @@ export type StorageAuditReport = {
   drift: UsageDrift[];
 };
 
-/** Every key the rows point at, and the stems whose cached resizes are named after them. */
+/**
+ * Every key the rows point at, trashed ones included, and the stems whose
+ * cached resizes are named after them.
+ */
 async function referencedKeys(): Promise<{
   keys: Set<string>;
   imageStems: Set<string>;
 }> {
-  const [assetRows, imageRows, spectrograms, objectRows] = await Promise.all([
-    db.select({ key: assets.assetPath, type: assets.type }).from(assets),
-    db.select({ key: images.assetPath }).from(images),
-    db
-      .select({ key: trackAudios.spectrogramKey })
-      .from(trackAudios)
-      .where(isNotNull(trackAudios.spectrogramKey)),
-    db.select({ hash: objects.hash }).from(objects),
-  ]);
+  const { assetRows, imageRows, spectrograms, objectRows } = await withTrash(
+    async (tx) => ({
+      assetRows: await tx
+        .select({ key: assets.assetPath, type: assets.type })
+        .from(assets),
+      imageRows: await tx.select({ key: images.assetPath }).from(images),
+      spectrograms: await tx
+        .select({ key: trackAudios.spectrogramKey })
+        .from(trackAudios)
+        .where(isNotNull(trackAudios.spectrogramKey)),
+      objectRows: await tx.select({ hash: objects.hash }).from(objects),
+    })
+  );
 
   return {
     keys: new Set([
@@ -184,25 +191,27 @@ async function reconcileVariantsReady(
       .where(eq(images.id, id));
   }
 
-  const assetRows = await db
-    .select({
-      id: assets.id,
-      key: assets.assetPath,
-      type: assets.type,
-      variantBytes: assets.variantBytes,
-    })
-    .from(assets);
-  for (const row of assetRows) {
-    const diskBytes = isSafeInlineImageMime(row.type)
-      ? (bytesByStem.get(imageKeyStem(row.key)) ?? 0)
-      : 0;
-    if (diskBytes !== row.variantBytes) {
-      await db
-        .update(assets)
-        .set({ variantBytes: diskBytes })
-        .where(eq(assets.id, row.id));
+  await withTrash(async (tx) => {
+    const assetRows = await tx
+      .select({
+        id: assets.id,
+        key: assets.assetPath,
+        type: assets.type,
+        variantBytes: assets.variantBytes,
+      })
+      .from(assets);
+    for (const row of assetRows) {
+      const diskBytes = isSafeInlineImageMime(row.type)
+        ? (bytesByStem.get(imageKeyStem(row.key)) ?? 0)
+        : 0;
+      if (diskBytes !== row.variantBytes) {
+        await tx
+          .update(assets)
+          .set({ variantBytes: diskBytes })
+          .where(eq(assets.id, row.id));
+      }
     }
-  }
+  });
 
   return ready.length;
 }

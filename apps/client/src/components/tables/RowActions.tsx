@@ -173,11 +173,12 @@ function PlaybackMenuItems({
   playback: PlaybackSubject;
   Item: ActionPrimitives["Item"];
 }) {
-  const { playInContext, queueNext, queueLast } = usePlayback(playback);
+  const { playsOn, playInContext, queueNext, queueLast } =
+    usePlayback(playback);
   const playLabel =
     playback.kind === "collection"
       ? "Play collection"
-      : playback.collectionId !== undefined
+      : playsOn
         ? "Play from here"
         : "Play";
   const queueLabel =
@@ -262,7 +263,7 @@ export function ActionItems({
 
   // A bulk target has no single row to play, open, rename or link to.
   const single = target.count === 1;
-  const hasPlayback = Boolean(playback && single);
+  const hasPlayback = Boolean(playback && !playback.noAudio && single);
   const hasStatus = Boolean(onSetStatus && statuses && statuses.length > 0);
   const hasPriority = Boolean(
     onSetPriority && priorityLevels && priorityLevels.length > 0

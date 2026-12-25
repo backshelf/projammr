@@ -29,6 +29,7 @@ import type {
   Session,
   SessionCommit,
   SessionSave,
+  TrackSession,
   SessionSaveDiff,
 } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
@@ -45,6 +46,16 @@ function createSearchParams() {
   return new URLSearchParams(currentSearch);
 }
 
+const { ProjectProvider } = await import("@/hooks/use-project-role");
+const { AppThemeProvider } =
+  await import("@/components/theme/AppThemeProvider");
+mock.module("server-only", () => ({}));
+mock.module("@/components/attachments/AssetActionsMenu", () => ({
+  AssetActionsMenu: () => null,
+}));
+mock.module("@/components/uploads/use-upload-limit", () => ({
+  useUploadLimit: () => null,
+}));
 mock.module("next/navigation", () => ({
   useRouter: () => ({
     replace: (href: string) => {
@@ -107,9 +118,12 @@ mock.module("@/components/product-linking/pickers", () => ({
     <div data-testid="session-picker">
       SessionPicker:{trackId}
       <button type="button" onClick={() => onPicked?.()}>
-        Pick session
+        Pick set
       </button>
     </div>
+  ),
+  TrackPickerForSession: ({ set }: { set: { name: string } }) => (
+    <div>Track for {set.name}</div>
   ),
 }));
 
@@ -327,7 +341,9 @@ const MOCK_REPOS: Repo[] = [
   } as unknown as Repo,
 ];
 
-const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
+const getTrackSessionsMock = mock<() => Promise<Session[] | TrackSession[]>>(
+  async () => [BASE_SESSION_ROW]
+);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
 const getSessionMock = mock<() => Promise<GetSession | ActionError>>(
   async () => SESSION_DETAIL
@@ -484,17 +500,24 @@ const STUDIO_PROP: GetTrack["studio"] = {
 function Wrapper({ children }: { children: ReactNode }) {
   return (
     <PoliciesProvider policies={DEFAULT_POLICIES}>
-      <CopyTextProvider>
-        <TooltipProvider>
-          <CommandRegistry commands={ENTITY_COMMANDS} context={COMMAND_CONTEXT}>
-            <ModalScopeBridge>
-              <EntitySurfaceProvider previousHref={null} nextHref={null}>
-                {children}
-              </EntitySurfaceProvider>
-            </ModalScopeBridge>
-          </CommandRegistry>
-        </TooltipProvider>
-      </CopyTextProvider>
+      <AppThemeProvider bindThemeHotkey={false}>
+        <ProjectProvider project={{ id: 5, name: "P", role: "editor" }}>
+          <CopyTextProvider>
+            <TooltipProvider>
+              <CommandRegistry
+                commands={ENTITY_COMMANDS}
+                context={COMMAND_CONTEXT}
+              >
+                <ModalScopeBridge>
+                  <EntitySurfaceProvider previousHref={null} nextHref={null}>
+                    {children}
+                  </EntitySurfaceProvider>
+                </ModalScopeBridge>
+              </CommandRegistry>
+            </TooltipProvider>
+          </CopyTextProvider>
+        </ProjectProvider>
+      </AppThemeProvider>
     </PoliciesProvider>
   );
 }
@@ -638,7 +661,7 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("renders overview metadata, repository, and ?standalone=1 escape hatch", async () => {
+  it("renders overview metadata, repository, and its own page", async () => {
     renderDrawer({ search: "studio=overview&session=812" });
 
     await waitFor(() => {
@@ -648,14 +671,17 @@ describe("TrackStudioDrawer", () => {
     expect(screen.getByText("4/4")).toBeTruthy();
     expect(screen.getByText("14")).toBeTruthy();
     expect(screen.getByText("REPOSITORY")).toBeTruthy();
+    // When and where it was last saved lead, then what the set holds.
+    const labels = [...document.querySelectorAll("section.grid p")]
+      .map((label) => label.textContent)
+      .filter((text) => text === text?.toUpperCase());
+    expect(labels.slice(0, 2)).toEqual(["LAST SAVED", "MACHINE"]);
+    expect(labels).toContain("SCENES");
+    expect(screen.getByText("Ableton Live 12.1")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
-    const standaloneLink = await screen.findByRole("menuitem", {
-      name: /Open full session page/,
-    });
-    expect(standaloneLink.getAttribute("href")).toBe(
-      "/project/5/track/10/session/812?standalone=1"
-    );
+    expect(
+      screen.getByRole("link", { name: "Open full page" }).getAttribute("href")
+    ).toBe("/project/5/track/10/session/812");
   });
 
   it("shows the set's comments and takes the reader to the one asked for", async () => {
@@ -665,7 +691,7 @@ describe("TrackStudioDrawer", () => {
 
       const comment = await screen.findByText("printing them tonight");
       expect(commentsMock).toHaveBeenCalledWith("session", 812);
-      expect(scrolled).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
       expect((scrolled.mock.contexts[0] as Element).contains(comment)).toBe(
         true
       );
@@ -808,7 +834,7 @@ describe("TrackStudioDrawer", () => {
     expect("clientGetProjectSamples" in clientApi).toBe(false);
   });
 
-  it("gates editing actions for viewers while keeping standalone navigation", async () => {
+  it("gates editing actions for viewers while keeping the way to its page", async () => {
     renderDrawer({ search: "studio=overview&session=812", canEdit: false });
 
     await waitFor(() => {
@@ -818,16 +844,11 @@ describe("TrackStudioDrawer", () => {
       screen.queryByRole("button", { name: /Make main|Main set/ })
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
-    const standaloneLink = await screen.findByRole("menuitem", {
-      name: /Open full session page/,
-    });
-    expect(standaloneLink.getAttribute("href")).toBe(
-      "/project/5/track/10/session/812?standalone=1"
-    );
-    expect(screen.queryByText("Edit set details")).toBeNull();
-    expect(screen.queryByText("Unlink from this track")).toBeNull();
-    expect(screen.queryByText("Delete session")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open full page" }).getAttribute("href")
+    ).toBe("/project/5/track/10/session/812");
+    expect(screen.queryByRole("button", { name: "Set actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set" })).toBeNull();
   });
 
   it("does not render previous session's saves or commits while new session's saves load", async () => {
@@ -1057,10 +1078,13 @@ describe("TrackStudioDrawer", () => {
       expect(openBtn.getAttribute("data-holder")).toBe("");
       expect(openBtn.getAttribute("data-branch")).toBe("alt");
 
-      const restoreBtn = screen.getByRole("button", {
-        name: "Restore on this computer",
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /More actions for commit/ })[0]!
+      );
+      const restore = await screen.findByRole("menuitem", {
+        name: /Restore on this computer/,
       });
-      expect(restoreBtn.getAttribute("aria-disabled")).toBeNull();
+      expect(restore.textContent).toContain("Restores on ");
     } finally {
       getSessionBranchesMock.mockImplementation(async () => []);
       getSessionPresenceMock.mockImplementation(async () => []);
@@ -1424,10 +1448,8 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=overview&session=812" });
       await screen.findByText("128 BPM");
 
-      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: /Edit set details/ })
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Set actions" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /Rename/ }));
 
       const input = await screen.findByPlaceholderText("Set name");
       fireEvent.change(input, { target: { value: "TypedName_v5.als" } });
@@ -1482,7 +1504,7 @@ describe("TrackStudioDrawer", () => {
       await screen.findByText("128 BPM");
       expect(getSessionMock).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Set actions" }));
       fireEvent.click(
         await screen.findByRole("menuitem", { name: /Unlink from this track/ })
       );
@@ -1528,12 +1550,12 @@ describe("TrackStudioDrawer", () => {
       await screen.findByText("128 BPM");
       expect(getSessionMock).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Set actions" }));
       fireEvent.click(
-        await screen.findByRole("menuitem", { name: /Delete session/ })
+        await screen.findByRole("menuitem", { name: /Delete set/ })
       );
       const confirmBtn = await screen.findByRole("button", {
-        name: "Delete session",
+        name: "Delete",
       });
       fireEvent.click(confirmBtn);
 
@@ -1552,10 +1574,72 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
+  it("offers another set beside a lone one, and tells several apart by their last save", async () => {
+    renderDrawer({ search: "studio=overview&session=812" });
+    await screen.findByText("128 BPM");
+    fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Link existing set…" })
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("menuitem", { name: "Add a set by hand" })
+        .getAttribute("href")
+    ).toBe("/project/5/track/10/session/new");
+    expect(screen.queryByRole("combobox", { name: "Set" })).toBeNull();
+    cleanup();
+
+    getTrackSessionsMock.mockResolvedValueOnce([
+      {
+        ...BASE_SESSION_ROW,
+        lastSaveAt: "2026-09-14T10:00:00Z",
+        saveCount: 3,
+      } as TrackSession,
+      {
+        ...BASE_SESSION_ROW,
+        id: 813,
+        main: false,
+        lastSaveAt: null,
+        saveCount: 0,
+      } as TrackSession,
+    ]);
+    renderDrawer({ search: "studio=overview&session=812" });
+    const picker = await screen.findByRole("combobox", { name: "Set" });
+    fireEvent.click(picker);
+    const options = await screen.findAllByRole("option");
+    expect(options[0]!.textContent).toMatch(
+      /^Midnight_v4\.als \(Main\)saved .+ · 3 saves$/
+    );
+    expect(options[1]!.textContent).toBe("Midnight_v4.alsno saves yet");
+  });
+
+  it("shows a set added by hand as only what someone typed, and lets them add to it", async () => {
+    getSessionMock.mockResolvedValueOnce({
+      ...SESSION_DETAIL,
+      daw: "manual",
+      dawName: null,
+      dawVersion: null,
+      dawCapabilities: [],
+      localFilepath: null,
+      structure: null,
+      samples: [],
+      repoId: null,
+      saveCount: 0,
+      history: { ...SESSION_DETAIL.history, commits: 0, saves: 0 },
+    });
+    renderDrawer({ search: "studio=history&session=812" });
+
+    expect(await screen.findByText("NOTES")).toBeTruthy();
+    expect(screen.getByText("Added by hand")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in DAW" })).toBeNull();
+    expect(screen.queryByText(/no structure|not scanned/i)).toBeNull();
+  });
+
   it("renders ReadErrorState when loading a session fails and recovers on Try again", async () => {
     getSessionMock
       .mockImplementationOnce(async () => ({
-        error: "Session not found",
+        error: "Set not found",
         status: 404,
       }))
       .mockImplementationOnce(async () => SESSION_DETAIL);
@@ -1564,7 +1648,7 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=overview&session=812" });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load session details.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load this set.")).toBeTruthy();
       });
       expect(screen.getByRole("alert")).toBeTruthy();
 
@@ -1638,7 +1722,7 @@ describe("TrackStudioDrawer", () => {
     });
     fireEvent.click(linkBtn);
 
-    const pickBtn = await screen.findByRole("button", { name: "Pick session" });
+    const pickBtn = await screen.findByRole("button", { name: "Pick set" });
     const dialog = pickBtn.closest("[data-slot='dialog-content']")!;
     expect(dialog.hasAttribute("data-open")).toBe(true);
 
@@ -1672,7 +1756,7 @@ describe("TrackStudioDrawer", () => {
     );
   });
 
-  it("pluralizes commit counts cleanly and links drawer attachments for download", async () => {
+  it("pluralizes commit counts, and shows a set's files with somewhere to drop more", async () => {
     getSessionMock.mockResolvedValueOnce({
       ...SESSION_DETAIL,
       attachments: [
@@ -1688,14 +1772,8 @@ describe("TrackStudioDrawer", () => {
     renderDrawer({ search: "studio=overview&session=812" });
     await screen.findByText("128 BPM");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Session notes & attachments/ })
-    );
-    const attLink = await screen.findByRole("link", { name: "stem-pack.zip" });
-    expect(attLink.getAttribute("download")).toBe("stem-pack.zip");
-    expect(attLink.getAttribute("href")).toBe(
-      "/media/assets/stem-pack.zip?download"
-    );
+    expect(screen.getByText("stem-pack.zip")).toBeTruthy();
+    expect(document.querySelector("input[type=file]")).toBeTruthy();
 
     // History header shows "1 commit · 3 saves" (not "1 commits").
     cleanup();
@@ -1867,7 +1945,7 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=history&session=812" });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       });
       expect(
         screen.getByText(
@@ -1881,7 +1959,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(getSessionCommitsMock).toHaveBeenCalledTimes(2);
       });
-      expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+      expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       expect(screen.queryByText("No saves recorded yet.")).toBeNull();
 
       // Second retry succeeds and renders the real commit log without re-fetching session/branches/repos/sessions.
@@ -1889,7 +1967,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(screen.getByText("added strings")).toBeTruthy();
       });
-      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+      expect(screen.queryByText("Couldn't load set history.")).toBeNull();
       expect(getSessionMock).toHaveBeenCalledTimes(1);
       expect(getSessionBranchesMock).toHaveBeenCalledTimes(1);
       expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
@@ -1951,7 +2029,7 @@ describe("TrackStudioDrawer", () => {
     getTrackSessionsMock
       .mockImplementationOnce(
         async () =>
-          ({ error: "Sessions failed", status: 500 }) as unknown as Session[]
+          ({ error: "Sets failed", status: 500 }) as unknown as Session[]
       )
       .mockImplementationOnce(async () => [BASE_SESSION_ROW]);
     getTrackReposMock
@@ -1973,7 +2051,7 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=overview&session=812" });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load linked DAW sets.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load linked sets.")).toBeTruthy();
         expect(screen.getByText("Couldn't load branches.")).toBeTruthy();
         expect(
           screen.getByText("Couldn't load repository details.")
@@ -2018,14 +2096,14 @@ describe("TrackStudioDrawer", () => {
 
       // Retry Sessions.
       const sessionsAlert = screen
-        .getByText("Couldn't load linked DAW sets.")
+        .getByText("Couldn't load linked sets.")
         .closest('[role="alert"]')!;
       fireEvent.click(
         sessionsAlert.querySelector("button") as HTMLButtonElement
       );
 
       await waitFor(() => {
-        expect(screen.queryByText("Couldn't load linked DAW sets.")).toBeNull();
+        expect(screen.queryByText("Couldn't load linked sets.")).toBeNull();
       });
       expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
     } finally {
@@ -2104,7 +2182,7 @@ describe("TrackStudioDrawer", () => {
   for (const { tab, errorText, loaded } of [
     {
       tab: "history",
-      errorText: "Couldn't load session history.",
+      errorText: "Couldn't load set history.",
       loaded: "added strings",
     },
     {
@@ -2201,7 +2279,7 @@ describe("TrackStudioDrawer", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       });
 
       // Switch to Overview, then back to History -> automatically retries History!
@@ -2238,7 +2316,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(screen.getByText("added strings")).toBeTruthy();
       });
-      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+      expect(screen.queryByText("Couldn't load set history.")).toBeNull();
     } finally {
       getSessionSavesMock.mockImplementation(async () => mockSaves);
     }

@@ -161,6 +161,8 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   hasRows: boolean;
   /** What the empty state says when the table holds no rows. */
   emptyText: string;
+  /** What a row of this table is, said under `emptyText`. */
+  emptyDescription: string | undefined;
   /** What it says when the search or the filters leave none. */
   noMatchText: string;
   /** Undefined when the table cannot move rows, which includes a viewer. */

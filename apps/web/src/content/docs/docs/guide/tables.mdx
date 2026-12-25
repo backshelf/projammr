@@ -1,6 +1,6 @@
 ---
 title: Tables and views
-description: Sort, filter, search and group the tables of collections, tracks and sessions, save the views you use, and switch to a board.
+description: Sort, filter, search and group the tables of collections, tracks and sets, save the views you use, and switch to a board.
 sidebar:
   order: 15
 ---
@@ -17,25 +17,25 @@ filter, search and group any of them, save the arrangement as a view, and see tr
 | ----------- | --------------------------------------- |
 | Collections | the project page, as its collections    |
 | Tracks      | a collection page, as its running order |
-| Sessions    | a track page, as its sessions           |
+| Sets        | a track page, as its sets               |
 
 Those offer search, sorting and **Columns**. On a collection of more than 20 tracks, **Filter or group in All tracks**
 opens the same tracks in the full table, which has filters, grouping, saved views and the board.
 
 To open a table on its own page, select the group's name in the sidebar (**Collections**, **Tracks** or
-**Sessions**), or **Show all tracks** and **Show all sessions** under the recent ones.
+**Sets**), or **Show all tracks** and **Show all sets** under the recent ones.
 
 <Screenshot
   id="tracks-table"
   alt="The tracks table, with status chips, priorities, collections and labels on each row"
 />
 
-A row with more under it has an arrow to open it: a collection opens to show its tracks, and a track its sessions.
+A row with more under it has an arrow to open it: a collection opens to show its tracks, and a track its sets.
 
 ### The columns
 
 Every row starts with a button (play on tracks and collections, [Open in DAW](/docs/guide/sessions/#open-in-daw)
-on sessions). After it, each table shows some columns to begin with and keeps the rest hidden until you ask for them.
+on sets). After it, each table shows some columns to begin with and keeps the rest hidden until you ask for them.
 
 - **Tracks:** Title, Artists, Status, Priority, Collections, Key, BPM, LUFS, Labels and Last activity. You can also
   show the release date, ISRC, ISWC, Explicit, Relations, Last save, Saves, the ID and the dates its details were
@@ -43,8 +43,8 @@ on sessions). After it, each table shows some columns to begin with and keeps th
   numbers its tracks.
 - **Collections:** Title, Status, Tracks, Finished, Last activity, Last save, the release date and Labels, with Priority,
   UPC, the ID and more dates to show.
-- **Sessions:** Name, Last activity, Track, Collection, DAW (when the project has more than one), Labels, Key, BPM,
-  Priority, DAW tracks and Saves, with Scenes, In dit, Last save, the ID and more dates to show.
+- **Sets:** Name, Last activity, Track, Collection, DAW (when the project has more than one), Labels, Key, BPM,
+  Priority, Set tracks and Saves, with Scenes, In dit, Last save, the ID and more dates to show.
 
 A table starts with the most recently worked on at the top; a collection's tracks start in running order.
 
@@ -70,7 +70,7 @@ The filter menus narrow it to rows with one value, each showing how many rows ha
 | ----------- | ---------------------------------------------------------------------------------------------------- |
 | Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit, Key, BPM, LUFS, Release date, Audio |
 | Collections | Status, Priority                                                                                     |
-| Sessions    | DAW, In dit, Track, Priority                                                                         |
+| Sets        | DAW, In dit, Track, Priority                                                                         |
 
 BPM, LUFS and Release date take a **From** and a **To**; leave either empty for no limit that way. **Audio** finds the
 tracks with no audio yet.
@@ -81,7 +81,7 @@ tracks with no audio yet.
 
 - **Tracks:** Status, Priority, Collection, Label or Artist. A track in two collections is under both.
 - **Collections:** Status or Priority.
-- **Sessions:** DAW, Priority or Track.
+- **Sets:** DAW, Priority or Track.
 
 Each section header shows how many rows it holds. A group shows its first 10 rows; when there are more,
 **Show all** takes you to the whole group on its own. Choose **None** to go back to one list.
@@ -141,7 +141,7 @@ collection. Switch between **List** and **Board** at the top of the table.
 - **Sort** in the toolbar orders the cards in every column. The latest activity comes first until you choose.
 - On a computer each column scrolls on its own, so its name stays in view, and shows more cards as you reach the end.
 
-Sessions have no status, so they have no board.
+Sets have no status, so they have no board.
 
 <Aside>
   A saved view does not remember whether you were on the list or the board. The

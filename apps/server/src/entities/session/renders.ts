@@ -46,12 +46,12 @@ export async function acceptRender(
       .where(eq(sessions.id, sessionId))
       .for("update");
     if (!session) {
-      throw new HTTPException(404, { message: "Session not found" });
+      throw new HTTPException(404, { message: "Set not found" });
     }
     if (session.trackId === null) {
       throw new ApiError(409, {
         code: "session_has_no_track",
-        message: "The session has no track to render into",
+        message: "The set has no track to add a version to",
       });
     }
 
@@ -65,7 +65,7 @@ export async function acceptRender(
     if (!isAudioName(asset.name)) {
       throw new ApiError(400, {
         code: "not_audio",
-        message: "A render must be an audio file",
+        message: "A bounce must be an audio file",
       });
     }
 
@@ -77,7 +77,7 @@ export async function acceptRender(
       if (!save || save.sessionId !== sessionId) {
         throw new ApiError(400, {
           code: "save_not_in_session",
-          message: "The bounced save is not a save of this session",
+          message: "The bounced save is not a save of this set",
         });
       }
     }

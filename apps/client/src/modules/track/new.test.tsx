@@ -62,6 +62,7 @@ mock.module("@/modules/project/plugins", () => ({ default: () => null }));
 mock.module("@/modules/project/repo", () => ({ default: () => null }));
 mock.module("@/modules/project/repos", () => ({ default: () => null }));
 mock.module("@/modules/project/samples", () => ({ default: () => null }));
+mock.module("@/modules/project/trash", () => ({ default: () => null }));
 mock.module("@/actions/collections", () => ({ getCollection }));
 mock.module("@/actions/tracks", () => ({ getTrack }));
 mock.module("@/actions/statuses", () => ({ getStatuses }));
@@ -85,17 +86,21 @@ afterEach(() => {
   getTrack.mockReset();
 });
 
+const { ViewerCannotAdd } =
+  await import("@/components/project/ViewerCannotAdd");
+
 describe("cross-project ownership and editor gates on /new modules and loadTitle", () => {
-  it("calls notFound() when a viewer visits NewTrack, NewSession, or NewCollection", async () => {
+  it("tells a viewer why they cannot add a track, a session or a collection", async () => {
     cachedProject.mockResolvedValue({ id: 1, name: "P1", role: "viewer" });
 
-    await expect(NewTrack({ projectId: 1 })).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(NewSession({ projectId: 1 })).rejects.toThrow(
-      "NEXT_NOT_FOUND"
-    );
-    await expect(NewCollection({ projectId: 1 })).rejects.toThrow(
-      "NEXT_NOT_FOUND"
-    );
+    for (const [page, kind] of [
+      [await NewTrack({ projectId: 1 }), "track"],
+      [await NewSession({ projectId: 1 }), "session"],
+      [await NewCollection({ projectId: 1 }), "collection"],
+    ] as const) {
+      expect(page.type).toBe(ViewerCannotAdd);
+      expect(page.props).toEqual({ kind, projectId: 1 });
+    }
   });
 
   it("calls notFound() when NewTrack or NewSession receives a collection or track from another project or mismatched collection", async () => {

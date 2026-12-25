@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { auth } from "../auth.js";
 import { db } from "../db/index.js";
+import { hasAppAccess } from "../db/queries/connected-apps.js";
 import { users } from "../db/schema/auth.js";
 import type { McpScope } from "@workspace/settings/groups/instance-integrations";
 
@@ -40,6 +41,9 @@ function stringClaim(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+const clientIdOf = (claims: McpClaims): string =>
+  stringClaim(claims.client_id) || stringClaim(claims.azp);
+
 function parseScopes(scopeClaim: unknown): ReadonlySet<Scope> {
   const granted = new Set(stringClaim(scopeClaim).split(" "));
   return new Set(SCOPES.filter((scope) => granted.has(scope)));
@@ -51,7 +55,8 @@ function parseScopes(scopeClaim: unknown): ReadonlySet<Scope> {
  * only checks the JWT's signature and claims and never whether the row behind
  * `sub` is still active. A share-page guest's anonymous session is refused with
  * the same 403 the `authenticated` middleware answers a cookie caller with —
- * MCP has no guest-facing surface for it to reach.
+ * MCP has no guest-facing surface for it to reach. An app the
+ * account has disconnected is 401 too, however long its token still has.
  */
 export async function loadActor(claims: McpClaims): Promise<Actor> {
   const id = stringClaim(claims.sub);
@@ -62,6 +67,10 @@ export async function loadActor(claims: McpClaims): Promise<Actor> {
   }
   if (user.isAnonymous) {
     throw new HTTPException(403, { message: "This needs an account" });
+  }
+  const clientId = clientIdOf(claims);
+  if (clientId !== "" && !(await hasAppAccess(user.id, clientId))) {
+    throw new HTTPException(401, { message: "This app was disconnected" });
   }
   return {
     id: user.id,
@@ -84,7 +93,7 @@ export function authInfoFor(
 ): AuthInfo {
   return {
     token,
-    clientId: stringClaim(claims.client_id) || stringClaim(claims.azp),
+    clientId: clientIdOf(claims),
     scopes: [...actor.scopes],
     extra: { actor },
   };

@@ -14,12 +14,14 @@ export function TableRowPlay({
   id,
   title,
   collectionId,
+  noAudio,
 }: {
   kind: "track" | "collection";
   id: number;
   title: string;
   /** The collection a track is listed inside, for contextual playback. */
   collectionId?: number;
+  noAudio: boolean;
 }) {
   const hoverPlay = useSetting("tables.hoverPlay");
   return (
@@ -28,6 +30,7 @@ export function TableRowPlay({
       id={id}
       title={title}
       collectionId={collectionId}
+      noAudio={noAudio}
       hideMenu
       className={hoverPlay === "always" ? rowPlayAlways : rowPlay}
     />

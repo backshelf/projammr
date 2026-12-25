@@ -43,7 +43,7 @@ export function ProjectQuickstart({
     return (
       <section aria-label="Empty project" className="border-t border-rule pt-5">
         <p className="text-body text-ink-soft">
-          No tracks or sessions in this project yet
+          No tracks or sets in this project yet
         </p>
       </section>
     );
@@ -87,7 +87,7 @@ export function ProjectQuickstart({
               action={
                 <Button variant={variant("dit")} asChild>
                   <AppLink href={settingsHref({ section: "devices" })}>
-                    Manage devices
+                    Manage machines
                   </AppLink>
                 </Button>
               }

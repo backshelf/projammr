@@ -1,6 +1,7 @@
 "use client";
 
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
+import { useAfterHydration } from "@/hooks/use-after-hydration";
 import { browserApi } from "@/lib/browser-api";
 import { onInvalidated } from "@/lib/mutation";
 import { roleSatisfies } from "@/lib/roles";
@@ -17,6 +18,7 @@ import {
   toActionResult,
   type ActionError,
 } from "@workspace/api/lib/action-result";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useRouter } from "next/navigation";
 import {
@@ -26,14 +28,14 @@ import {
   useEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
 type LoadedSidebarData =
   | {
       kind: "workspace";
-      projectId: null;
+      /** Null with no project; a number for one that is gone or closed to the reader. */
+      projectId: number | null;
       notes: NoteSummary[] | ActionError;
     }
   | {
@@ -48,21 +50,14 @@ type LoadedSidebarData =
       statuses: Status[];
       unassignedCount: number;
       missingSampleCount: number;
+      hasSets: boolean;
     };
 
-const subscribeNoop = () => () => {};
-
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    subscribeNoop,
-    () => true,
-    () => false
-  );
+function failedWith(value: unknown, status: number): boolean {
+  return isActionError(value) && value.status === status;
 }
 
-function isUnauthorized(value: unknown): boolean {
-  return isActionError(value) && value.status === 401;
-}
+const isUnauthorized = (value: unknown) => failedWith(value, 401);
 
 async function safeGet<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
@@ -89,7 +84,10 @@ const SidebarDataContext = createContext<SidebarData>({
   retry: () => {},
 });
 
-export const useSidebarData = (): SidebarData => use(SidebarDataContext);
+export function useSidebarData(): SidebarData {
+  const data = use(SidebarDataContext);
+  return { ...data, loaded: useAfterHydration(data.loaded, null) };
+}
 
 /**
  * Reads what the desktop sidebar shows for the shell's project (or the personal
@@ -212,6 +210,17 @@ export function SidebarDataProvider({
         return;
       }
 
+      // The page says the project is not found; its lists would only say they
+      // failed, and trying again cannot help.
+      if (failedWith(project, 404)) {
+        setState({
+          kind: "workspace",
+          projectId: activeProjectId,
+          notes: allNotes,
+        });
+        return;
+      }
+
       const canEdit =
         !isActionError(project) && roleSatisfies(project.role, "editor");
       const projectImage = isActionError(project) ? null : project.image;
@@ -229,6 +238,7 @@ export function SidebarDataProvider({
           today && !isActionError(today) ? today.unassignedSets.total : 0,
         missingSampleCount:
           today && !isActionError(today) ? today.missingSamples : 0,
+        hasSets: today != null && !isActionError(today) && today.hasSets,
       });
     }
 

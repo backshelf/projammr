@@ -285,8 +285,6 @@ describe("FilterMenu controls", () => {
         onGroupChange={mock()}
         onApplyView={mock()}
         viewQuery={() => ""}
-        selectMode={false}
-        onToggleSelectMode={mock()}
       />,
       { wrapper: MotionProvider }
     );

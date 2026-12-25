@@ -5,7 +5,12 @@ import { LastPushLine } from "@/components/repo/LastPush";
 import { RepoPushSamples } from "@/components/repo/RepoPushSamples";
 import { cachedFormatters } from "@/lib/formatters";
 import { loaded, loadedInProject } from "@/lib/loaded";
-import { storageLine } from "@/lib/repo-copy";
+import {
+  repoTitle,
+  storageLine,
+  unstoredNote,
+  uploadEstimate,
+} from "@/lib/repo-copy";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedProject, cachedRepo } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
@@ -42,6 +47,7 @@ export default async function RepoPage({
   const repo = loadedInProject(repoResult, projectId);
 
   const href = hrefFromParsedRoute({ kind: "repo", repoId }, projectId);
+  const unstored = unstoredNote(repo);
 
   return (
     <ScrollRoot className={PAGE}>
@@ -54,26 +60,17 @@ export default async function RepoPage({
                 label: "Repositories",
                 href: hrefFromParsedRoute({ kind: "repos" }, projectId),
               },
-              { label: repo.name, href },
+              { label: repoTitle(repo.name), href },
             ]}
           />
         }
-        title={repo.name}
+        title={repoTitle(repo.name)}
         lede={
-          <>
-            <LastPushLine
-              repo={repo}
-              format={format}
-              viewerId={sessionUser(session)?.id ?? null}
-            />{" "}
-            ·{" "}
-            <AppLink
-              href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?inDit=false`}
-              className="text-ink underline-offset-4 hover:underline focus-visible:underline"
-            >
-              Sessions not in dit
-            </AppLink>
-          </>
+          <LastPushLine
+            repo={repo}
+            format={format}
+            viewerId={sessionUser(session)?.id ?? null}
+          />
         }
         action={
           <RepoPushSamples
@@ -81,6 +78,7 @@ export default async function RepoPage({
             pushSamples={repo.pushSamples}
             forced={repo.pushSamplesForced}
             canEdit={roleSatisfies(project.role, "editor")}
+            estimate={uploadEstimate(repo.unstoredSamples, format)}
           />
         }
       />
@@ -121,6 +119,11 @@ export default async function RepoPage({
           >
             SETS
           </SectionHead>
+          {unstored && (
+            <p className="mb-3 text-small text-pretty text-ink-soft">
+              {unstored}
+            </p>
+          )}
           <Rows as="ul">
             {repo.sets.map((set) => {
               const sessionHref = hrefFromParsedRoute(
@@ -139,6 +142,21 @@ export default async function RepoPage({
                   >
                     {set.sessionName}
                   </AppLink>
+                  <RowMeta>
+                    {set.trackId == null ? (
+                      "No track linked"
+                    ) : (
+                      <AppLink
+                        href={hrefFromParsedRoute(
+                          { kind: "track", trackId: set.trackId },
+                          projectId
+                        )}
+                        className="motion-ink hover:text-ink"
+                      >
+                        {set.trackTitle}
+                      </AppLink>
+                    )}
+                  </RowMeta>
                   {set.branches.length === 0 ? (
                     <RowMeta>No commits yet</RowMeta>
                   ) : (

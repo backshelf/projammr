@@ -364,6 +364,7 @@ function TypedFilterMenu({
 export type FilterControlProps<C extends FilterColumnConfig> = {
   config: C;
   value: string | null;
+  /** Rows per option. Left out where nobody counted them, as on a board. */
   counts?: Record<string, number>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -380,7 +381,7 @@ export type FilterControlProps<C extends FilterColumnConfig> = {
 function ChoiceFilterMenu({
   config,
   value,
-  counts = {},
+  counts,
   open,
   onOpenChange,
   onChange,
@@ -416,7 +417,7 @@ function ChoiceFilterMenu({
             }
           >
             {option.label}
-            {config.counted !== false && (
+            {counts && config.counted !== false && (
               <span className="ml-auto pl-4 text-micro text-ink-soft tabular-nums">
                 {counts[option.value] ?? 0}
               </span>

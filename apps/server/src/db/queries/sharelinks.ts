@@ -1,15 +1,34 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { COMMENT_TARGETS, ENTITIES } from "../../entities/index.js";
 import { DAY_MS } from "../../lib/duration.js";
 import { ApiError } from "../../lib/http.js";
+import {
+  hashSharePassword,
+  isUnlocked,
+  signUnlock,
+  verifySharePassword,
+} from "../../lib/share-password.js";
 import { db, type Tx } from "../index.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import { isForeignKeyViolation } from "../unique-violation.js";
 import { type Asset, assets } from "../schema/assets.js";
+import { users } from "../schema/auth.js";
 import { collections, collectionTracks } from "../schema/collections.js";
+import { type Comment, comments } from "../schema/comments.js";
+import { projects } from "../schema/projects.js";
 import {
   SHARELINK_ENTITIES,
   SHARELINK_TYPES,
@@ -38,7 +57,6 @@ import {
   createComment,
   deleteComment,
   getCommentsForTarget,
-  getCommentTarget,
   updateComment,
 } from "./comments.js";
 import { isOutstandingAnalysis } from "./track-audio-queue.js";
@@ -74,12 +92,14 @@ function shallowNullsToUndefined<T extends Record<string, unknown>>(obj: T) {
 function mapSharelinkTrackRow(row: {
   id: number;
   title: string | null;
+  artists: string[] | null;
   position?: number | null;
   trackAudio: Record<string, unknown> | null;
 }): SharelinkTrack {
   return {
     id: row.id,
     title: row.title ?? undefined,
+    artists: row.artists ?? [],
     ...(row.position !== undefined && {
       position: row.position ?? undefined,
     }),
@@ -117,6 +137,7 @@ async function getSharelinkTracksInCollection(
     .select({
       id: tracks.id,
       title: tracks.title,
+      artists: tracks.artists,
       position: collectionTracks.trackNumber,
       trackAudio: sharelinkTrackAudioSelection(options),
     })
@@ -134,31 +155,33 @@ async function getSharelinkTracksInCollection(
   return preLinks.map(mapSharelinkTrackRow);
 }
 
+/** A shared track's primary version, or nothing while it has no audio. */
 async function getSharelinkTrack(
   trackId: number,
   options?: SharelinkTrackQueryOptions
-): Promise<SharelinkTrack> {
+): Promise<SharelinkTrack[]> {
   // A standalone track share has nothing to order against — `position` only
   // means something inside a collection, which `getSharelinkTracksInCollection`
   // handles separately.
-  const [result] = await db
+  const rows = await db
     .select({
       id: tracks.id,
       title: tracks.title,
+      artists: tracks.artists,
       trackAudio: sharelinkTrackAudioSelection(options),
     })
     .from(tracks)
     .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
     .leftJoin(assets, eq(trackAudios.assetId, assets.id))
     .where(and(eq(trackAudios.isPrimary, true), eq(tracks.id, trackId)));
-  if (!result) throw new HTTPException(404);
 
-  return mapSharelinkTrackRow(result);
+  return rows.map(mapSharelinkTrackRow);
 }
 
 type SharelinkTrack = {
   id: number;
   title?: string;
+  artists: string[];
   position?: number;
   trackAudio: Partial<SharelinkTrackAudio>;
 };
@@ -192,20 +215,63 @@ const sharelinkTrackAudioSchema = trackAudioSchema
 const sharelinkTrackSchema = z.object({
   id: z.number(),
   title: z.string().optional(),
+  artists: z.array(z.string()),
   position: z.number().optional(),
   trackAudio: sharelinkTrackAudioSchema,
   artwork: artworkSchema.nullable(),
 });
 
-/** The response for `GET /share/:token`: the row, plus a resolved display
- * title and the tracks it currently grants access to. */
-export const sharelinkWithTracksSchema = sharelinkSchema.extend({
+const readableSharelinkSchema = sharelinkSchema.extend({
   title: z.string().optional(),
+  /** The artists everything shared is credited to, or else the project's name. */
+  by: z.string(),
   tracks: z.array(sharelinkTrackSchema),
 });
 
-/** The row for a token whatever state it is in, revoked or expired included. */
-async function readSharelinkRow(token: string) {
+/** The response for `GET /share/:token`: the row, plus a resolved display
+ * title, whose music it is, and the tracks it currently grants access to. What
+ * a file was uploaded as and where it is stored are left out. */
+export const sharelinkWithTracksSchema = readableSharelinkSchema.extend({
+  tracks: z.array(
+    sharelinkTrackSchema.extend({
+      trackAudio: sharelinkTrackAudioSchema.omit({
+        name: true,
+        assetPath: true,
+      }),
+    })
+  ),
+});
+
+/** A link as the people managing it read it: what a guest reads, and what is
+ * the team's alone. The password itself is never among it. */
+export const managedSharelinkSchema = readableSharelinkSchema.extend({
+  /** What the shared track or collection is called in the project. */
+  entityTitle: z.string(),
+  label: z.string().nullable(),
+  createdByName: z.string().nullable(),
+  hasPassword: z.boolean(),
+  /** False while the link is turned off. */
+  enabled: z.boolean(),
+  openCount: z.number().int(),
+  lastOpenedAt: z.date().nullable(),
+  /** Comments written through this link. */
+  commentCount: z.number().int(),
+});
+
+export type ManagedSharelink = z.infer<typeof managedSharelinkSchema>;
+
+/**
+ * Who is asking for a share: their user id when they hold a session, and the
+ * unlock cookie when they sent one. Neither is a stranger, whom a link with a
+ * password turns away.
+ */
+export type ShareVisitor = { userId?: string | null; unlock?: string };
+
+/**
+ * The row for a token whatever state it is in, turned off or expired included:
+ * what managing a link reads, since an editor may turn one back on or extend it.
+ */
+async function findSharelinkRow(token: string) {
   const [result] = await db
     .select()
     .from(sharelinks)
@@ -214,22 +280,21 @@ async function readSharelinkRow(token: string) {
   return result;
 }
 
-/**
- * The row as managing a link (editing, converting, extending, turning off)
- * reads it. It has no opinion on expiry, since an editor must be able to
- * revive an expired link rather than being locked out of the row that names
- * its own new `expiresAt`; a revoked link is gone, as if it never existed.
- */
-async function findSharelinkRow(token: string) {
-  const result = await readSharelinkRow(token);
-  if (result.revokedAt) throw new HTTPException(404);
-  return result;
+/** Whether `userId` is on the team of the project the link shares from. */
+async function isTeamMember(
+  sharelink: Sharelink,
+  userId: string | null | undefined
+): Promise<boolean> {
+  if (!userId) return false;
+  const projectId = await ENTITIES[sharelink.entityType].projectIdFor(
+    sharelink.entityId
+  );
+  return projectId != null && isMemberAtLeast(userId, projectId, "viewer");
 }
 
-/** What a guest's request reads: the row, rejecting a revoked link and then
- * an expired one before anything else looks at it. */
-async function getSharelinkRow(token: string) {
-  const result = await readSharelinkRow(token);
+/** The row of a link that works, rejecting one turned off and then an expired one. */
+async function workingSharelinkRow(token: string) {
+  const result = await findSharelinkRow(token);
   if (result.revokedAt) {
     throw new ApiError(410, {
       code: "revoked",
@@ -243,6 +308,60 @@ async function getSharelinkRow(token: string) {
     });
   }
   return result;
+}
+
+/**
+ * What every guest-facing request reads first, the page and each file and
+ * comment behind it alike. A link with a password answers 403
+ * `password_required` until the visitor has unlocked it; the team, who can
+ * play everything in the app anyway, are not asked.
+ */
+async function getSharelinkRow(token: string, visitor: ShareVisitor) {
+  const sharelink = await workingSharelinkRow(token);
+  if (
+    sharelink.passwordHash &&
+    !isUnlocked(token, sharelink.passwordHash, visitor.unlock) &&
+    !(await isTeamMember(sharelink, visitor.userId))
+  ) {
+    throw new ApiError(403, {
+      code: "password_required",
+      message: "This share link asks for a password",
+    });
+  }
+  return sharelink;
+}
+
+/**
+ * Checks a visitor's password and answers with the unlock to keep in their
+ * cookie, or null for a link that asks for none.
+ */
+export async function unlockSharelink(
+  token: string,
+  password: string
+): Promise<string | null> {
+  const { passwordHash } = await workingSharelinkRow(token);
+  if (!passwordHash) return null;
+  if (!(await verifySharePassword(passwordHash, password))) {
+    throw new ApiError(403, {
+      code: "wrong_password",
+      message: "That password isn't right",
+    });
+  }
+  return signUnlock(token, passwordHash);
+}
+
+/** Counts a visit from outside the team. Who it was is not kept. */
+export async function recordShareOpen(token: string, visitor: ShareVisitor) {
+  const sharelink = await getSharelinkRow(token, visitor);
+  if (await isTeamMember(sharelink, visitor.userId)) return;
+  await db
+    .update(sharelinks)
+    .set({
+      openCount: sql`${sharelinks.openCount} + 1`,
+      lastOpenedAt: new Date(),
+      updatedAt: sql`${sharelinks.updatedAt}`,
+    })
+    .where(eq(sharelinks.id, sharelink.id));
 }
 
 async function liveEntityTitle(
@@ -269,7 +388,37 @@ async function liveEntityTracks(
 ): Promise<SharelinkTrack[]> {
   return entityType === "collection"
     ? getSharelinkTracksInCollection(entityId, options)
-    : [await getSharelinkTrack(entityId, options)];
+    : getSharelinkTrack(entityId, options);
+}
+
+/** The name of the project a track or collection is in. */
+async function projectNameOf(
+  entityType: SharelinkEntity,
+  entityId: number
+): Promise<string> {
+  const table = entityType === "track" ? tracks : collections;
+  const [row] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .innerJoin(table, eq(table.projectId, projects.id))
+    .where(eq(table.id, entityId));
+  return row?.name ?? "";
+}
+
+/**
+ * Whose music a share is: the artists when every track is credited to the same
+ * ones, and otherwise the project it comes from.
+ */
+async function shareByline(
+  entityType: SharelinkEntity,
+  entityId: number,
+  trackList: { artists: string[] }[]
+): Promise<string> {
+  const credits = new Set(trackList.map(({ artists }) => artists.join(", ")));
+  const [only] = credits;
+  return credits.size === 1 && only
+    ? only
+    : projectNameOf(entityType, entityId);
 }
 
 /** Whoever created the link must have been able to edit the entity it shares. */
@@ -294,13 +443,9 @@ async function assertMayManageSharelink(sharelink: Sharelink, actorId: string) {
   await assertMayManage(sharelink.entityType, sharelink.entityId, actorId);
 }
 
-/** The revoke timestamp is server-side only; parsing through the response
- *  schema, which omits it, keeps it out of every body. */
-function withoutRevokedAt(sharelink: Sharelink) {
-  return sharelinkSchema.parse(sharelink);
-}
-
-async function buildSharelinkResponse(
+/** What anyone who may read the link is told; parsing through the schema keeps
+ *  the columns it omits (the password hash, the label) out of every body. */
+async function readableSharelink(
   sharelink: Sharelink,
   options?: SharelinkTrackQueryOptions
 ) {
@@ -311,72 +456,170 @@ async function buildSharelinkResponse(
       ? await liveEntityTitle(sharelink.entityType, sharelink.entityId)
       : undefined);
 
-  return { ...withoutRevokedAt(sharelink), title, tracks: trackList };
-}
-
-/**
- * What a guest reads. A snapshot drops the uploaded filename from every track:
- * it is the live name of the file on disk, which the frozen titles exist to
- * stand in for, and it would otherwise travel in the response and in the name
- * a download is saved under. The editor-facing reads keep it.
- */
-export async function getSharelink(token: string) {
-  const sharelink = await getSharelinkRow(token);
-  const response = await buildSharelinkResponse(sharelink, {
-    includeAudioPeaks: true,
-  });
-  if (sharelink.shareType !== "snapshot") return response;
-
   return {
-    ...response,
-    tracks: response.tracks.map((track) => ({
-      ...track,
-      trackAudio: { ...track.trackAudio, name: undefined },
-    })),
+    ...sharelinkSchema.parse(sharelink),
+    title,
+    by: await shareByline(sharelink.entityType, sharelink.entityId, trackList),
+    tracks: trackList,
   };
 }
 
 /**
- * A link as the editor managing it sees it. Expanding the tracks can fail —
- * a connected link whose track has lost its primary audio has nothing live to
- * resolve — and a link that cannot be expanded is still one they must be able
- * to see, edit and delete, so it is listed with an empty track list rather
- * than taking the whole list down with it.
+ * What a guest reads. A track's file goes without the name it was uploaded
+ * under, which can say what the title does not, and its stored key, which only
+ * the team can use. The editor-facing reads keep both.
  */
-async function manageableSharelinkResponse(sharelink: Sharelink) {
-  try {
-    return await buildSharelinkResponse(sharelink);
-  } catch {
-    return { ...withoutRevokedAt(sharelink), title: undefined, tracks: [] };
-  }
+export async function getSharelink(token: string, visitor: ShareVisitor = {}) {
+  const sharelink = await getSharelinkRow(token, visitor);
+  const response = await readableSharelink(sharelink, {
+    includeAudioPeaks: true,
+  });
+  return {
+    ...response,
+    tracks: response.tracks.map((track) => ({
+      ...track,
+      trackAudio: {
+        ...track.trackAudio,
+        name: undefined,
+        assetPath: undefined,
+      },
+    })),
+  };
 }
 
+/** The links matching `where`, oldest first, as the people managing them see them. */
+async function managedSharelinks(
+  where: SQL | undefined
+): Promise<ManagedSharelink[]> {
+  const written = db
+    .select({
+      sharelinkId: comments.sharelinkId,
+      commentCount: count().as("comment_count"),
+    })
+    .from(comments)
+    .groupBy(comments.sharelinkId)
+    .as("written");
+  const rows = await db
+    .select({
+      sharelink: sharelinks,
+      createdByName: users.name,
+      commentCount: written.commentCount,
+      entityTitle: sql<string | null>`case ${sharelinks.entityType}
+        when 'track' then (select ${tracks.title} from ${tracks} where ${tracks.id} = ${sharelinks.entityId})
+        else (select ${collections.title} from ${collections} where ${collections.id} = ${sharelinks.entityId})
+      end`,
+    })
+    .from(sharelinks)
+    .leftJoin(users, eq(users.id, sharelinks.createdBy))
+    .leftJoin(written, eq(written.sharelinkId, sharelinks.id))
+    .where(where)
+    .orderBy(sharelinks.createdAt, sharelinks.id);
+
+  return Promise.all(
+    rows.map(
+      async ({ sharelink, createdByName, commentCount, entityTitle }) => ({
+        ...(await readableSharelink(sharelink)),
+        entityTitle: entityTitle ?? "",
+        label: sharelink.label,
+        createdByName,
+        hasPassword: sharelink.passwordHash !== null,
+        enabled: sharelink.revokedAt === null,
+        openCount: sharelink.openCount,
+        lastOpenedAt: sharelink.lastOpenedAt,
+        commentCount: commentCount ?? 0,
+      })
+    )
+  );
+}
+
+async function managedSharelink(id: number): Promise<ManagedSharelink> {
+  const [link] = await managedSharelinks(eq(sharelinks.id, id));
+  if (!link) throw new HTTPException(404);
+  return link;
+}
+
+/** The working collection links in `projectId` a track is played through. */
+const reachesTrack = (trackId: number, projectId: number) =>
+  and(
+    eq(sharelinks.entityType, "collection"),
+    isNull(sharelinks.revokedAt),
+    gt(sharelinks.expiresAt, new Date()),
+    // A track moved here can still be in a snapshot of its old project's.
+    inArray(
+      sharelinks.entityId,
+      db
+        .select({ id: collections.id })
+        .from(collections)
+        .where(eq(collections.projectId, projectId))
+    ),
+    or(
+      and(
+        eq(sharelinks.shareType, "connected"),
+        inArray(
+          sharelinks.entityId,
+          db
+            .select({ id: collectionTracks.collectionId })
+            .from(collectionTracks)
+            .where(eq(collectionTracks.trackId, trackId))
+        )
+      ),
+      inArray(
+        sharelinks.id,
+        db
+          .select({ id: sharelinkSnapshotTrackAudios.sharelinkId })
+          .from(sharelinkSnapshotTrackAudios)
+          .innerJoin(
+            trackAudios,
+            eq(trackAudios.id, sharelinkSnapshotTrackAudios.trackAudioId)
+          )
+          .where(eq(trackAudios.trackId, trackId))
+      )
+    )
+  );
+
 /**
- * Every link an entity has that is still turned on, expired ones included: a
- * token is only handed back once, at creation, so a link an editor cannot see
- * here is a link they can never reach again — and an expired one is exactly
- * what they came to extend. A revoked link is gone.
+ * Every link an entity has, turned off and expired ones included, since those
+ * are what an editor comes to turn back on or extend. A track's list also has
+ * the working links of the collections it is shared through.
  */
 export async function listSharelinks(
   entityType: SharelinkEntity,
   entityId: number,
   actorId: string
 ) {
-  await assertMayManage(entityType, entityId, actorId);
+  const projectId = await assertMayManage(entityType, entityId, actorId);
 
-  const rows = await db
-    .select()
-    .from(sharelinks)
-    .where(
+  return managedSharelinks(
+    or(
       and(
         eq(sharelinks.entityType, entityType),
-        eq(sharelinks.entityId, entityId),
-        isNull(sharelinks.revokedAt)
+        eq(sharelinks.entityId, entityId)
+      ),
+      entityType === "track" ? reachesTrack(entityId, projectId) : undefined
+    )
+  );
+}
+
+/** Every link to anything in a project. The caller has checked the role. */
+export async function listProjectSharelinks(projectId: number) {
+  const inProject = (table: typeof tracks | typeof collections) =>
+    db
+      .select({ id: table.id })
+      .from(table)
+      .where(eq(table.projectId, projectId));
+
+  return managedSharelinks(
+    or(
+      and(
+        eq(sharelinks.entityType, "track"),
+        inArray(sharelinks.entityId, inProject(tracks))
+      ),
+      and(
+        eq(sharelinks.entityType, "collection"),
+        inArray(sharelinks.entityId, inProject(collections))
       )
     )
-    .orderBy(sharelinks.createdAt);
-
-  return Promise.all(rows.map(manageableSharelinkResponse));
+  );
 }
 
 /**
@@ -459,6 +702,7 @@ async function getSharelinkTracks(
       id: sharelinkSnapshotTrackAudios.trackAudioId,
       position: sharelinkSnapshotTrackAudios.position,
       title: sharelinkSnapshotTrackAudios.title,
+      artists: sharelinkSnapshotTrackAudios.artists,
       artwork: artworkJsonFromPath(sharelinkSnapshotTrackAudios.image),
       trackAudio: sharelinkTrackAudioSelection(options),
     })
@@ -491,9 +735,10 @@ const NOT_IN_SHARE_MESSAGE = "That track is not part of this share";
  */
 export async function resolveSharelinkStreamTrack(
   token: string,
-  trackAudioId: number
+  trackAudioId: number,
+  visitor: ShareVisitor = {}
 ) {
-  const sharelink = await getSharelinkRow(token);
+  const sharelink = await getSharelinkRow(token, visitor);
 
   const [row] =
     sharelink.shareType === "snapshot"
@@ -579,9 +824,10 @@ export async function resolveSharelinkStreamTrack(
  */
 export async function resolveSharelinkCoverTrack(
   token: string,
-  trackAudioId: number
+  trackAudioId: number,
+  visitor: ShareVisitor = {}
 ) {
-  const sharelink = await getSharelinkRow(token);
+  const sharelink = await getSharelinkRow(token, visitor);
 
   const [row] =
     sharelink.shareType === "snapshot"
@@ -694,11 +940,47 @@ async function assertSharelinkContainsTrackAudio(
   }
 }
 
+/**
+ * Everything a share plays, in its order, to be downloaded together. Refused
+ * like a single download when the link does not allow them.
+ */
+export async function resolveSharelinkDownloads(
+  token: string,
+  visitor: ShareVisitor = {}
+) {
+  const sharelink = await getSharelinkRow(token, visitor);
+  assertDownloads(sharelink);
+  const { title, tracks: trackList } = await readableSharelink(sharelink);
+  return {
+    title: title ?? "Shared audio",
+    files: trackList.flatMap(({ title: name, trackAudio }) =>
+      trackAudio.assetPath
+        ? [
+            {
+              title: name ?? "Untitled",
+              assetPath: trackAudio.assetPath,
+              fileName: trackAudio.name ?? "",
+            },
+          ]
+        : []
+    ),
+  };
+}
+
+export function assertDownloads(sharelink: Sharelink) {
+  if (!sharelink.isDownloadsEnabled) {
+    throw new HTTPException(403, {
+      message: "Downloads are not enabled for this share",
+    });
+  }
+}
+
 async function resolveSharelinkMembership(
   token: string,
-  trackAudioId: number
+  trackAudioId: number,
+  visitor: ShareVisitor
 ): Promise<Sharelink> {
-  const sharelink = await getSharelinkRow(token);
+  const sharelink = await getSharelinkRow(token, visitor);
   await assertSharelinkContainsTrackAudio(sharelink, trackAudioId);
   return sharelink;
 }
@@ -718,9 +1000,15 @@ async function eligibleTrackAudios(
       trackAudioId: trackAudios.id,
       trackId: tracks.id,
       title: tracks.title,
+      artists: tracks.artists,
       version: trackAudios.version,
       isPrimary: trackAudios.isPrimary,
       fileName: assets.name,
+      teamComments: sql<number>`(select count(*)::int from ${comments}
+        where ${comments.targetType} = 'track_audio'
+          and ${comments.targetId} = ${trackAudios.id}
+          and ${comments.sharelinkId} is null
+          and not ${comments.fromGuest})`,
       position:
         entityType === "collection"
           ? sql<number | null>`(select ${collectionTracks.trackNumber}
@@ -745,29 +1033,37 @@ async function eligibleTrackAudios(
     );
 }
 
-export const shareOptionsSchema = z.array(
-  z.object({
-    id: z.number(),
-    title: z.string().nullable(),
-    position: z.number().nullable(),
-    audios: z.array(
-      z.object({
-        id: z.number(),
-        version: z.number(),
-        isPrimary: z.boolean(),
-        fileName: z.string().nullable(),
-      })
-    ),
-  })
-);
+export const shareOptionsSchema = z.object({
+  /** Whose music a guest is told it is. */
+  by: z.string(),
+  /** Every track with a version to share; one with no audio is left out. */
+  tracks: z.array(
+    z.object({
+      id: z.number(),
+      title: z.string().nullable(),
+      position: z.number().nullable(),
+      audios: z.array(
+        z.object({
+          id: z.number(),
+          version: z.number(),
+          isPrimary: z.boolean(),
+          fileName: z.string().nullable(),
+          /** Comments on it that were not written through a share link. */
+          teamComments: z.number().int(),
+        })
+      ),
+    })
+  ),
+});
 
 export type ShareOptions = z.infer<typeof shareOptionsSchema>;
 
 /**
- * What a snapshot's track list can be built from: every track the entity
- * covers, in the order it plays, each carrying all of its versions. A picker
- * needs the versions the create and convert routes will accept, and nothing
- * else lists them — the collection's own audio route serves primaries only.
+ * What a new link can say and play: whose music guests will read it as, and
+ * every track the entity covers, in the order it plays, each carrying all of
+ * its versions. A picker needs the versions the create and convert routes will
+ * accept, and nothing else lists them — the collection's own audio route serves
+ * primaries only.
  */
 export async function getShareOptions(
   entityType: SharelinkEntity,
@@ -776,9 +1072,10 @@ export async function getShareOptions(
 ): Promise<ShareOptions> {
   await assertMayManage(entityType, entityId, actorId);
 
-  const byTrack = new Map<number, ShareOptions[number]>();
+  const byTrack = new Map<number, ShareOptions["tracks"][number]>();
+  const rows = await eligibleTrackAudios(entityType, entityId);
 
-  for (const row of await eligibleTrackAudios(entityType, entityId)) {
+  for (const row of rows) {
     let track = byTrack.get(row.trackId);
     if (!track) {
       track = {
@@ -794,6 +1091,7 @@ export async function getShareOptions(
       version: row.version,
       isPrimary: row.isPrimary,
       fileName: row.fileName,
+      teamComments: row.teamComments,
     });
   }
 
@@ -803,11 +1101,14 @@ export async function getShareOptions(
 
   // An unnumbered track sits after the numbered ones rather than at the front,
   // which is where a null would otherwise sort.
-  return [...byTrack.values()].sort(
-    (a, b) =>
-      (a.position ?? Number.MAX_SAFE_INTEGER) -
-        (b.position ?? Number.MAX_SAFE_INTEGER) || a.id - b.id
-  );
+  return {
+    by: await shareByline(entityType, entityId, rows),
+    tracks: [...byTrack.values()].sort(
+      (a, b) =>
+        (a.position ?? Number.MAX_SAFE_INTEGER) -
+          (b.position ?? Number.MAX_SAFE_INTEGER) || a.id - b.id
+    ),
+  };
 }
 
 /**
@@ -830,17 +1131,21 @@ function snapshotTrackTitle(
   );
 }
 
+type TrackFace = { artists: string[]; image: string | null };
+
 /**
- * The cover each track resolves to right now, by track id, walking the same
- * own -> collection -> project chain the rest of the app uses.
+ * The artists each track is credited to and the cover it resolves to right
+ * now, by track id, the cover walking the same own -> collection -> project
+ * chain the rest of the app uses.
  */
-async function trackImagePaths(trackIds: number[]) {
+async function trackFaces(trackIds: number[]) {
   const ids = [...new Set(trackIds)];
-  if (ids.length === 0) return new Map<number, string | null>();
+  if (ids.length === 0) return new Map<number, TrackFace>();
 
   const rows = await db
     .select({
       id: tracks.id,
+      artists: tracks.artists,
       image: sql<string | null>`${trackImagePathSql(
         tracks.image,
         tracks.id,
@@ -850,7 +1155,7 @@ async function trackImagePaths(trackIds: number[]) {
     .from(tracks)
     .where(inArray(tracks.id, ids));
 
-  return new Map(rows.map((row) => [row.id, row.image]));
+  return new Map(rows.map(({ id, ...face }) => [id, face]));
 }
 
 /**
@@ -927,7 +1232,7 @@ async function liveSnapshotTracks(
 
 /**
  * Writes (or rewrites) the frozen track list a snapshot link serves. The
- * title, the running order and the cover are all copied in here rather than
+ * title, the artists, the running order and the cover are all copied in here rather than
  * resolved when a guest reads: a snapshot is a promise that what was shared
  * is what stays shared, so no later edit to the track can reach whoever holds
  * the link. The reads that choose the rows run outside `tx`; the writes are
@@ -956,7 +1261,7 @@ async function writeSnapshot(
       const eligibleRow = eligible.get(chosen.id);
       if (!eligibleRow) {
         throw new HTTPException(400, {
-          message: `Track audio ${chosen.id} is not part of this ${sharelink.entityType}`,
+          message: `Version ${chosen.id} is not part of this ${sharelink.entityType}`,
         });
       }
       return {
@@ -985,7 +1290,7 @@ async function writeSnapshot(
     });
   }
 
-  const covers = await trackImagePaths(rows.map((row) => row.trackId));
+  const faces = await trackFaces(rows.map((row) => row.trackId));
 
   // A blank title is "use the live one", not a blank heading on the share page.
   const title =
@@ -1002,7 +1307,7 @@ async function writeSnapshot(
   for (const row of rows) {
     if (seenAudioIds.has(row.trackAudioId)) {
       throw new HTTPException(409, {
-        message: `Duplicate track audio ${row.trackAudioId} in snapshot`,
+        message: `Duplicate version ${row.trackAudioId} in snapshot`,
       });
     }
     seenAudioIds.add(row.trackAudioId);
@@ -1013,7 +1318,8 @@ async function writeSnapshot(
       trackAudioId: row.trackAudioId,
       sharelinkId: sharelink.id,
       title: row.title,
-      image: covers.get(row.trackId) ?? null,
+      image: faces.get(row.trackId)?.image ?? null,
+      artists: faces.get(row.trackId)?.artists ?? null,
       position: row.position,
     }));
   try {
@@ -1021,7 +1327,7 @@ async function writeSnapshot(
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new HTTPException(409, {
-        message: "Duplicate track audio in snapshot",
+        message: "Duplicate version in snapshot",
       });
     }
     throw error;
@@ -1046,17 +1352,33 @@ const snapshotOverridesSchema = z.object({
 
 type SnapshotOverrides = z.infer<typeof snapshotOverridesSchema>;
 
+/** Long enough that the attempts the unlock route allows never get anywhere. */
+const sharePasswordSchema = z.string().min(6).max(128);
+
+const shareLabelSchema = z.string().trim().max(200);
+
 export const newShareRequestSchema = z.object({
   entityType: z.enum(SHARELINK_ENTITIES),
   entityId: z.number().int().positive(),
   expiresAt: z.coerce.date().optional(),
   description: z.string().optional(),
+  label: shareLabelSchema.optional(),
+  password: sharePasswordSchema.optional(),
   privateComments: z.boolean().optional(),
+  showTeamComments: z.boolean().optional(),
   downloadsEnabled: z.boolean().optional(),
   snapshotOverrides: snapshotOverridesSchema.optional(),
 });
 
 export type NewShareRequest = z.infer<typeof newShareRequestSchema>;
+
+function assertFutureExpiry(expiresAt: Date) {
+  if (expiresAt.getTime() <= Date.now()) {
+    throw new HTTPException(400, {
+      message: "Choose an expiry date that hasn't passed",
+    });
+  }
+}
 
 export async function createSharelink(
   shareType: Sharelink["shareType"],
@@ -1074,6 +1396,7 @@ export async function createSharelink(
     input.entityId,
     actorId
   );
+  if (input.expiresAt) assertFutureExpiry(input.expiresAt);
   // What the request leaves out, the project's sharing defaults fill; a link
   // the project lets live forever takes the column's far-future expiry.
   const { sharing } = await projectPolicy(projectId);
@@ -1084,7 +1407,11 @@ export async function createSharelink(
       : new Date(Date.now() + sharing.shareExpiresDays * DAY_MS));
 
   const token = randomBytes(9).toString("base64url");
-  await inSnapshotTransaction(async (tx) => {
+  const passwordHash =
+    input.password === undefined
+      ? undefined
+      : await hashSharePassword(input.password);
+  const id = await inSnapshotTransaction(async (tx) => {
     const [sharelink] = await tx
       .insert(sharelinks)
       .values({
@@ -1093,7 +1420,11 @@ export async function createSharelink(
         entityId: input.entityId,
         shareType,
         ...(expiresAt && { expiresAt }),
+        createdBy: actorId,
         description: input.description,
+        label: input.label || null,
+        passwordHash,
+        showTeamComments: input.showTeamComments,
         isCommentsPrivate:
           input.privateComments ?? sharing.shareCommentPrivacy === "private",
         isDownloadsEnabled: input.downloadsEnabled ?? sharing.shareDownloads,
@@ -1106,21 +1437,24 @@ export async function createSharelink(
     if (shareType === "snapshot") {
       await writeSnapshot(tx, sharelink, input.snapshotOverrides);
     }
+    return sharelink.id;
   });
 
-  // Not `getSharelink`: that 410s an already-expired `expiresAt`, and a link
-  // is allowed to be born expired (a share meant for a fixed window in the
-  // past makes no sense, but nothing stops it, and the creator still needs to
-  // see what they made).
-  return buildSharelinkResponse(await findSharelinkRow(token));
+  return managedSharelink(id);
 }
 
 export const editSharelinkSchema = z.object({
   title: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
+  label: shareLabelSchema.nullable().optional(),
+  /** A new password, or null to stop asking for one. Left out, it stays. */
+  password: sharePasswordSchema.nullable().optional(),
   expiresAt: z.coerce.date().optional(),
   privateComments: z.boolean().optional(),
+  showTeamComments: z.boolean().optional(),
   downloadsEnabled: z.boolean().optional(),
+  /** False turns the link off, true turns it back on. */
+  enabled: z.boolean().optional(),
 });
 
 export async function updateSharelink(
@@ -1130,13 +1464,31 @@ export async function updateSharelink(
 ) {
   const sharelink = await findSharelinkRow(token);
   await assertMayManageSharelink(sharelink, actorId);
+  if (
+    patch.expiresAt &&
+    patch.expiresAt.getTime() !== sharelink.expiresAt.getTime()
+  ) {
+    assertFutureExpiry(patch.expiresAt);
+  }
+  const passwordHash =
+    typeof patch.password === "string"
+      ? await hashSharePassword(patch.password)
+      : patch.password;
 
-  const [updated] = await db
+  await db
     .update(sharelinks)
     .set({
       ...(patch.title !== undefined && { snapshotTitle: patch.title }),
       ...(patch.description !== undefined && {
         description: patch.description,
+      }),
+      ...(patch.label !== undefined && { label: patch.label || null }),
+      ...(passwordHash !== undefined && { passwordHash }),
+      ...(patch.showTeamComments !== undefined && {
+        showTeamComments: patch.showTeamComments,
+      }),
+      ...(patch.enabled !== undefined && {
+        revokedAt: patch.enabled ? null : (sharelink.revokedAt ?? new Date()),
       }),
       ...(patch.expiresAt !== undefined && { expiresAt: patch.expiresAt }),
       ...(patch.privateComments !== undefined && {
@@ -1146,11 +1498,9 @@ export async function updateSharelink(
         isDownloadsEnabled: patch.downloadsEnabled,
       }),
     })
-    .where(eq(sharelinks.id, sharelink.id))
-    .returning();
-  if (!updated) throw new HTTPException(404);
+    .where(eq(sharelinks.id, sharelink.id));
 
-  return buildSharelinkResponse(updated);
+  return managedSharelink(sharelink.id);
 }
 
 export const updateSharelinkTracksSchema = z.object({
@@ -1179,7 +1529,7 @@ export async function updateSharelinkTracks(
     })
   );
 
-  return buildSharelinkResponse(await findSharelinkRow(token));
+  return managedSharelink(sharelink.id);
 }
 
 export const convertSharelinkSchema = z.object({
@@ -1201,7 +1551,7 @@ export async function convertSharelink(
   await assertMayManageSharelink(sharelink, actorId);
 
   if (body.shareType === sharelink.shareType) {
-    return buildSharelinkResponse(sharelink);
+    return managedSharelink(sharelink.id);
   }
 
   await inSnapshotTransaction(async (tx) => {
@@ -1219,23 +1569,82 @@ export async function convertSharelink(
       .where(eq(sharelinks.id, sharelink.id));
   });
 
-  return buildSharelinkResponse(await findSharelinkRow(token));
+  return managedSharelink(sharelink.id);
 }
 
 /**
- * Turns a link off for good: the row stays, stamped, so a guest holding the
- * token is told it was turned off rather than that it never existed, and the
- * comments written through it stay. Revoking a link already revoked leaves
- * its first timestamp alone and succeeds.
+ * Deletes a link for good: whoever holds it is told it was never valid, and it
+ * cannot come back. The comments written through it stay with the team.
  */
-export async function revokeSharelink(token: string, actorId: string) {
-  const sharelink = await readSharelinkRow(token);
+export async function deleteSharelink(token: string, actorId: string) {
+  const sharelink = await findSharelinkRow(token);
   await assertMayManageSharelink(sharelink, actorId);
+  await db.delete(sharelinks).where(eq(sharelinks.id, sharelink.id));
+}
 
-  await db
-    .update(sharelinks)
-    .set({ revokedAt: new Date() })
-    .where(and(eq(sharelinks.id, sharelink.id), isNull(sharelinks.revokedAt)));
+/** What decides who a comment is shown to on a share page. */
+type Attributed = Pick<Comment, "userId" | "sharelinkId" | "fromGuest">;
+
+/**
+ * Whether a comment by someone else may be read through the link. One written
+ * through this link may, unless the link keeps its guests apart; one written
+ * in the app may only when the sharer shows the team's comments; one written
+ * through another link never may, nor may a guest's whose link was deleted.
+ */
+const isShown = (sharelink: Sharelink, comment: Attributed) =>
+  comment.sharelinkId === null
+    ? sharelink.showTeamComments && !comment.fromGuest
+    : comment.sharelinkId === sharelink.id && !sharelink.isCommentsPrivate;
+
+const isOwn = (comment: Pick<Comment, "userId">, userId: string | null) =>
+  userId !== null && comment.userId === userId;
+
+/** Who resolved a comment is the team's business until the team is shown. */
+const withoutResolver = <T extends { resolver: unknown; resolvedBy: unknown }>(
+  sharelink: Sharelink,
+  comment: T
+): T =>
+  sharelink.showTeamComments
+    ? comment
+    : { ...comment, resolver: null, resolvedBy: null };
+
+const HIDDEN_PARENT_MESSAGE = "Parent comment not found on this target";
+
+/**
+ * A comment and the top-level one it hangs under, as long as `userId` can see
+ * it through the link; otherwise 404, the same as one that does not exist.
+ */
+async function visibleComment(
+  sharelink: Sharelink,
+  commentId: number,
+  userId: string,
+  notFoundMessage?: string
+) {
+  const read = async (id: number) => {
+    const [row] = await db
+      .select({
+        userId: comments.userId,
+        sharelinkId: comments.sharelinkId,
+        fromGuest: comments.fromGuest,
+        parentId: comments.parentId,
+        targetType: comments.targetType,
+        targetId: comments.targetId,
+      })
+      .from(comments)
+      .where(eq(comments.id, id));
+    if (!row) throw new HTTPException(404, { message: notFoundMessage });
+    return row;
+  };
+  const comment = await read(commentId);
+  if (isOwn(comment, userId)) return comment;
+
+  const root =
+    comment.parentId === null ? comment : await read(comment.parentId);
+  const visible =
+    isOwn(root, userId) ||
+    (isShown(sharelink, root) && isShown(sharelink, comment));
+  if (!visible) throw new HTTPException(404, { message: notFoundMessage });
+  return comment;
 }
 
 export const newShareCommentSchema = z.object({
@@ -1262,9 +1671,13 @@ export const editShareCommentSchema = z.object({
 export async function createShareComment(
   token: string,
   userId: string,
-  body: z.infer<typeof newShareCommentSchema>
+  body: z.infer<typeof newShareCommentSchema>,
+  unlock?: string
 ) {
-  const sharelink = await resolveSharelinkMembership(token, body.trackAudioId);
+  const sharelink = await resolveSharelinkMembership(token, body.trackAudioId, {
+    userId,
+    unlock,
+  });
   const projectId = await COMMENT_TARGETS.track_audio.projectIdFor(
     body.trackAudioId
   );
@@ -1275,84 +1688,142 @@ export async function createShareComment(
     });
   }
 
-  // On a private-comments share, a guest may only reply to their own root
-  // thread; project members may still reply to any guest thread on the share.
-  const privateRootUserId =
-    sharelink.isCommentsPrivate &&
-    body.parentId != null &&
-    !(await isMemberAtLeast(userId, projectId, "viewer"))
-      ? userId
-      : undefined;
+  const fromGuest = !(await isMemberAtLeast(userId, projectId, "viewer"));
 
-  return createComment(
+  // A guest replies only to what the link shows them; the team may answer
+  // anything on the version.
+  if (body.parentId != null && fromGuest) {
+    await visibleComment(
+      sharelink,
+      body.parentId,
+      userId,
+      HIDDEN_PARENT_MESSAGE
+    );
+  }
+
+  const comment = await createComment(
     {
       targetType: "track_audio",
       targetId: body.trackAudioId,
       content: body.content,
       positionMs: body.positionMs ?? null,
       parentId: body.parentId ?? null,
+      fromGuest,
+      sharelinkId: sharelink.id,
     },
     { userId, role: null },
-    projectId,
-    { privateRootUserId }
+    projectId
   );
+  return withoutResolver(sharelink, comment);
 }
 
 /**
  * The gate on editing or deleting through a share: the token is validated
  * before looking up the comment so revoked/expired links answer uniformly 410
- * without revealing comment existence, and the comment has to sit on a track
- * audio this token grants. Authorship is enforced by the comment queries.
+ * without revealing comment existence, and the comment has to be one the
+ * reader can see, on a track audio this token grants. Authorship is enforced
+ * by the comment queries.
  */
-async function assertShareComment(token: string, commentId: number) {
-  const sharelink = await getSharelinkRow(token);
-  const comment = await getCommentTarget(commentId);
+async function assertShareComment(
+  token: string,
+  commentId: number,
+  visitor: { userId: string; unlock?: string }
+): Promise<Sharelink> {
+  const sharelink = await getSharelinkRow(token, visitor);
+  const comment = await visibleComment(sharelink, commentId, visitor.userId);
   if (comment.targetType !== "track_audio") throw new HTTPException(404);
   await assertSharelinkContainsTrackAudio(sharelink, comment.targetId);
+  return sharelink;
 }
 
 export async function updateShareComment(
   token: string,
   userId: string,
   commentId: number,
-  body: z.infer<typeof editShareCommentSchema>
+  body: z.infer<typeof editShareCommentSchema>,
+  unlock?: string
 ) {
-  await assertShareComment(token, commentId);
-  return updateComment(
-    commentId,
-    { content: body.content },
-    { userId, role: null }
+  const sharelink = await assertShareComment(token, commentId, {
+    userId,
+    unlock,
+  });
+  return withoutResolver(
+    sharelink,
+    await updateComment(
+      commentId,
+      { content: body.content },
+      { userId, role: null }
+    )
   );
 }
 
 export async function deleteShareComment(
   token: string,
   userId: string,
-  commentId: number
+  commentId: number,
+  unlock?: string
 ) {
-  await assertShareComment(token, commentId);
+  await assertShareComment(token, commentId, { userId, unlock });
   return deleteComment(commentId, userId);
 }
 
 /**
- * `isCommentsPrivate` narrows the thread to the reader's own conversation: a
- * top-level comment is visible only if they wrote it, and everything replying
- * to it stays visible so an answer from the team still reaches the person who
- * asked. A comment they did not write is never shown, and nor is anything
- * hanging off it.
+ * The thread as the link shows it (`isShown`), to the team as to anyone else,
+ * so a sharer opening their own link sees what they sent. A reader's own
+ * thread comes with every reply, so an answer from the team reaches the person
+ * who asked; in anyone else's, a reply the link hides is left out. A reader's
+ * own reply under a comment they can no longer see stands on its own.
  */
 export async function getShareComments(
   token: string,
   trackAudioId: number,
-  requesterId: string | null
+  requesterId: string | null,
+  unlock?: string
 ) {
-  const sharelink = await resolveSharelinkMembership(token, trackAudioId);
-  const thread = await getCommentsForTarget("track_audio", trackAudioId, {
+  const sharelink = await resolveSharelinkMembership(token, trackAudioId, {
     userId: requesterId,
-    role: null,
+    unlock,
   });
-  if (!sharelink.isCommentsPrivate) return thread;
-  if (requesterId == null) return [];
+  const [thread, sources] = await Promise.all([
+    getCommentsForTarget("track_audio", trackAudioId, {
+      userId: requesterId,
+      role: null,
+    }),
+    db
+      .select({ id: comments.id, sharelinkId: comments.sharelinkId })
+      .from(comments)
+      .where(
+        and(
+          eq(comments.targetType, "track_audio"),
+          eq(comments.targetId, trackAudioId)
+        )
+      ),
+  ]);
+  const linkOf = new Map(sources.map((row) => [row.id, row.sharelinkId]));
+  type Read = Omit<(typeof thread)[number], "replies">;
+  const own = (comment: Read) => isOwn(comment, requesterId);
+  const shownToAll = (comment: Read) => {
+    // One written between the two reads waits for the next.
+    const sharelinkId = linkOf.get(comment.id);
+    return (
+      sharelinkId !== undefined &&
+      isShown(sharelink, { ...comment, sharelinkId })
+    );
+  };
+  const shown = (comment: Read) => own(comment) || shownToAll(comment);
 
-  return thread.filter((comment) => comment.user?.id === requesterId);
+  return thread
+    .flatMap((root) => {
+      if (own(root)) return [root];
+      if (shownToAll(root)) {
+        return [{ ...root, replies: root.replies.filter(shown) }];
+      }
+      return root.replies
+        .filter(own)
+        .map((reply) => ({ ...reply, replies: [] as typeof root.replies }));
+    })
+    .map((root) => ({
+      ...withoutResolver(sharelink, root),
+      replies: root.replies.map((reply) => withoutResolver(sharelink, reply)),
+    }));
 }

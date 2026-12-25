@@ -173,7 +173,6 @@ export const config = {
     "/project/:path*",
     "/projects",
     "/notes/:path*",
-    "/profile/:path*",
     "/admin/:path*",
     "/settings/:path*",
     // What `forwardToApi` sends on to the API.

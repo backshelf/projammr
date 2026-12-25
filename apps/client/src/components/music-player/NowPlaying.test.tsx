@@ -16,6 +16,7 @@ import type {
   PlayerStore,
 } from "@/components/music-player/player-store";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
@@ -54,6 +55,7 @@ mock.module("@/components/navigation/AppLink", () => ({
 mock.module("@/components/commands/provider", () => ({
   useCommandScope: () => {},
   useInCommandRegistry: () => false,
+  useCommandKey: () => undefined,
 }));
 mock.module("@workspace/ui/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
@@ -90,6 +92,7 @@ const { CommentBackendProvider } =
   await import("@/components/comments/comment-backend");
 const { PlayerStoreContext, showsRoutedNotice } =
   await import("@/components/music-player/player-hooks");
+const { resetDrafts } = await import("@/components/comments/comment-drafts");
 const { NowPlayingComments } =
   await import("@/components/music-player/NowPlayingComments");
 const { KeyboardMiniBar } =
@@ -109,17 +112,19 @@ function makeStore(
     current?: MusicPlayerTrack | null;
     isPlaying?: boolean;
     routed?: boolean;
+    compare?: PlayerSnapshot["compare"];
   } = {}
 ): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: overrides.current ?? null,
     upcoming: [],
+    origin: null,
     isPlaying: overrides.isPlaying ?? true,
     duration,
     loadError: null,
     prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
     volumeControllable: true,
-    compare: null,
+    compare: overrides.compare ?? null,
     analyser: null,
     routed: overrides.routed ?? false,
     lab: {
@@ -145,6 +150,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       seek,
       togglePlay,
@@ -162,6 +168,7 @@ function makeStore(
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };
@@ -184,6 +191,7 @@ function Wrapper({
   isPlaying = true,
   routed = false,
   lavaField = true,
+  compare = null,
 }: {
   children: ReactNode;
   duration?: number;
@@ -191,25 +199,33 @@ function Wrapper({
   isPlaying?: boolean;
   routed?: boolean;
   lavaField?: boolean;
+  compare?: PlayerSnapshot["compare"];
 }) {
   return (
     <MotionProvider>
-      <TooltipProvider>
-        <PoliciesProvider
-          policies={{
-            ...DEFAULT_POLICIES,
-            visuals: { ...DEFAULT_POLICIES.visuals, lavaField },
-          }}
-        >
-          <PlayerStoreContext
-            value={makeStore(duration, { current, isPlaying, routed })}
+      <CopyTextProvider>
+        <TooltipProvider>
+          <PoliciesProvider
+            policies={{
+              ...DEFAULT_POLICIES,
+              visuals: { ...DEFAULT_POLICIES.visuals, lavaField },
+            }}
           >
-            <CommentBackendProvider backend={backend}>
-              {children}
-            </CommentBackendProvider>
-          </PlayerStoreContext>
-        </PoliciesProvider>
-      </TooltipProvider>
+            <PlayerStoreContext
+              value={makeStore(duration, {
+                current,
+                isPlaying,
+                routed,
+                compare,
+              })}
+            >
+              <CommentBackendProvider backend={backend}>
+                {children}
+              </CommentBackendProvider>
+            </PlayerStoreContext>
+          </PoliciesProvider>
+        </TooltipProvider>
+      </CopyTextProvider>
     </MotionProvider>
   );
 }
@@ -258,6 +274,105 @@ beforeEach(() => {
 afterEach(() => {
   document.body.removeAttribute("data-keyboard");
   cleanup();
+  resetDrafts();
+});
+
+describe("NowPlaying during a comparison", () => {
+  it("names both versions, and gives the loudness and the comments of the one that sounds", async () => {
+    mockNowPlayingView = "player";
+    const listed: number[] = [];
+    const compare: NonNullable<PlayerSnapshot["compare"]> = {
+      b: {
+        ...TRACK,
+        asset: { id: 40, name: "midnight-v2.wav", assetPath: "/media/40" },
+        trackAudio: { id: 66, version: 2, isPrimary: false, lufs: -9.5 },
+      },
+      active: "b",
+      matched: true,
+      unmatched: false,
+      phase: "ready",
+      reason: null,
+      retryable: false,
+      diff: null,
+    };
+    render(
+      <Wrapper current={TRACK} compare={compare}>
+        <CommentBackendProvider
+          backend={{
+            ...backend,
+            list: async (_type: string, id: number) => {
+              listed.push(id);
+              return [];
+            },
+          }}
+        >
+          <NowPlaying />
+        </CommentBackendProvider>
+      </Wrapper>
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Hear A, v3" }).textContent
+    ).toContain("A v3");
+    expect(
+      screen
+        .getByRole("button", { name: "Hear B, v2" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(
+      screen.getByLabelText(/Integrated loudness .9\.5 LUFS/)
+    ).toBeTruthy();
+    await waitFor(() => expect(listed).toEqual([66]));
+  });
+});
+
+describe("the player pane on a small screen", () => {
+  it("scrolls on its own, and takes the cover's size from the room it has left", () => {
+    mockNowPlayingView = "player";
+    render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    const slot = (name: string) =>
+      document.querySelector(`[data-slot="${name}"]`)?.classList;
+    expect(slot("now-playing-pane")?.contains("overflow-y-auto")).toBe(true);
+    const cover = slot("now-playing-cover");
+    expect(cover?.contains("@container-size")).toBe(true);
+    // A height of its own is what ran it over the header and the seek bar.
+    expect(cover?.contains("shrink-0")).toBe(false);
+  });
+});
+
+describe("the loudness block on a touchscreen", () => {
+  const matchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = matchMedia;
+  });
+
+  it("gives the measured level instead of live readouts that could never move", () => {
+    mockNowPlayingView = "player";
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+
+    const view = render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.queryByText("Peak")).toBeNull();
+    expect(screen.getByText(/^.14\.0$/)).toBeTruthy();
+
+    view.rerender(
+      <Wrapper current={TRACK} routed>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.getByText("Peak")).toBeTruthy();
+  });
 });
 
 describe("showsRoutedNotice", () => {
@@ -271,10 +386,10 @@ describe("showsRoutedNotice", () => {
 });
 
 describe("NowPlayingComments", () => {
-  it("renders version comments, seeks on timestamp click, and stamps current playback position in one tap", async () => {
+  it("renders version comments, seeks on timestamp click, and takes the playback position as the composer opens", async () => {
     const reload = mock();
     render(
-      <Wrapper>
+      <Wrapper current={TRACK}>
         <NowPlayingComments
           current={TRACK}
           thread={{
@@ -308,12 +423,13 @@ describe("NowPlayingComments", () => {
     fireEvent.click(screen.getByRole("button", { name: "0:15" }));
     expect(seek).toHaveBeenCalledWith(15);
 
-    // One-tap "Stamp at 0:42" captures the current playhead and focuses the composer.
+    // One row and no time until somebody writes.
+    expect(screen.queryByRole("button", { name: /^At / })).toBeNull();
     progressSeconds = 65;
-    fireEvent.click(screen.getByRole("button", { name: /Stamp at/ }));
     const textarea = screen.getByPlaceholderText("Write a comment…");
-    expect(document.activeElement).toBe(textarea);
-    expect(screen.getByText("At 1:05")).toBeTruthy();
+    act(() => textarea.focus());
+    progressSeconds = 70;
+    expect(screen.getAllByRole("button", { name: /^At 1:05/ })).toHaveLength(1);
 
     fireEvent.change(textarea, { target: { value: "Lift the vocal 1 dB" } });
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
@@ -464,7 +580,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     );
     expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
@@ -492,7 +608,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     );
     expect(screen.queryByRole("slider", { name: "Seek" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Shuffle" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Stamp at/ })).toBeNull();
+    expect(screen.queryByText("Comments (1)")).toBeNull();
 
     // Tapping Pause in the mini-bar toggles playback without blurring the textarea.
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
@@ -505,7 +621,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     )!;
     progressSeconds = 95;
     fireEvent.click(within(miniBar).getByRole("button", { name: /Stamp / }));
-    expect(screen.getByText("At 1:35")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^At 1:35/ })).toBeTruthy();
     expect(textarea.value).toBe("Vocal reverb tail feels slightly muddy");
     expect(document.activeElement).toBe(textarea);
 
@@ -518,7 +634,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
       expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy()
     );
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();
@@ -539,7 +655,7 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
       expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy()
     );
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Stamp at/ })).toBeTruthy();
+    expect(screen.getByText("Comments (1)")).toBeTruthy();
     expect(
       document.querySelector('[data-slot="now-playing-keyboard-mini-bar"]')
     ).toBeNull();

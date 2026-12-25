@@ -41,18 +41,18 @@ test("a guest opens a share link signed out, comments, and the owner sees it", a
       guest.getByRole("heading", { name: "Shared track" })
     ).toBeVisible();
     await expect(
-      guest
-        .getByRole("main")
-        .getByText("Sign in as a guest to leave a comment.")
+      guest.getByRole("main").getByText("Add your name to leave a comment.")
     ).toBeVisible();
 
     await guest.getByLabel("Your name").fill("Guest Listener");
-    await guest.getByRole("button", { name: "Continue as guest" }).click();
+    await guest.getByRole("button", { name: "Start commenting" }).click();
     const composer = guest.getByPlaceholder("Write a comment…");
     await composer.fill("Love the low end");
     await guest.getByRole("button", { name: "Comment", exact: true }).click();
     await expect(guest.getByText("Love the low end")).toBeVisible();
-    await expect(guest.getByText("Guest Listener")).toBeVisible();
+    await expect(
+      guest.getByText("Guest Listener", { exact: true }).last()
+    ).toBeVisible();
 
     // The guest's page is one a reader can land on, so axe reads it as well as
     // the owner's final page.
@@ -63,7 +63,7 @@ test("a guest opens a share link signed out, comments, and the owner sees it", a
 
   // The owner's own page carries the guest's comment on the audio.
   await page.goto(`/project/${projectId}/track/${trackId}`);
-  await page.getByRole("button", { name: "1 comment on v1" }).click();
+  await page.getByRole("button", { name: "1 comment 1 new on v1" }).click();
   const comments = page.getByRole("dialog", { name: /on v1$/ });
   await expect(comments.getByText("Love the low end")).toBeVisible();
   await expect(comments.getByText("Guest Listener")).toBeVisible();

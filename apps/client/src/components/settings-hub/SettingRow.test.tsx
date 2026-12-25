@@ -333,7 +333,8 @@ describe("SettingRow's locks", () => {
       { scope: "instance" }
     );
     expect(input().value).toBe("d");
-    expect(facts()).toContain("Default");
+    // Nobody chose a value there, so there is no one to name.
+    expect(facts()).not.toContain("Value from");
   });
 
   it("locks a member default for everyone, then re-reads the caller's settings", async () => {

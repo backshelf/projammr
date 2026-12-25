@@ -13,7 +13,7 @@ const createSession = mock<
     name: string;
     trackId: number | null;
   }>
->(async () => ({ id: 1, name: "Session", trackId: null }));
+>(async () => ({ id: 1, name: "Set", trackId: null }));
 mock.module("@/actions/sessions", () => ({ createSession }));
 
 const push = mock();
@@ -27,11 +27,9 @@ mock.module("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
-// The block editor only mounts once hydrated; keeping it unhydrated in tests
-// avoids pulling BlockNote's browser-only editor into happy-dom.
-mock.module("@workspace/ui/hooks/use-hydrated", () => ({
-  useHydrated: () => false,
-}));
+// The block editor is the forms' one lazy part; leaving it out keeps
+// BlockNote's browser-only code out of happy-dom.
+mock.module("next/dynamic", () => ({ default: () => () => null }));
 
 const { SessionForm } = await import("./SessionForm");
 
@@ -51,7 +49,7 @@ async function renderSessionForm() {
 
 const submit = () =>
   act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Create session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create set" }));
   });
 
 describe("SessionForm", () => {

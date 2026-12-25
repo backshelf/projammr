@@ -199,7 +199,7 @@
     { "id": 9, "name": "Collabs" }
   ],
   "storage": { "bytes": 9019431321, "remaining": 33285996544 },
-  "hubError": "Can't reach projammr.example to check your sessions.",
+  "hubError": "Can't reach projammr.example to check your sets.",
   "canStart": false,
   "run": {
     "running": true,

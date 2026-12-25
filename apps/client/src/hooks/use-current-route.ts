@@ -9,16 +9,17 @@ export type CurrentRoute = { projectId: number; route: ParsedRoute };
 
 /**
  * The project the URL is scoped to and the route within it, or `null`
- * everywhere outside `/project/:id` — `/`, `/profile`, `/invite/*` and
+ * everywhere outside `/project/:id` — `/`, `/settings`, `/invite/*` and
  * `/project/new`, none of which belong to a project.
  */
 export function useCurrentRoute(): CurrentRoute | null {
-  const params = useParams<{ projectId?: string; route?: string[] }>();
+  // Null outside any route, which the types leave out: the root not-found page.
+  const params: { projectId?: string; route?: string[] } | null = useParams();
 
   return useMemo(() => {
-    const projectId = parseId(params.projectId);
+    const projectId = parseId(params?.projectId);
     if (projectId === null) return null;
 
-    return { projectId, route: parseRoute(params.route ?? []) };
+    return { projectId, route: parseRoute(params?.route ?? []) };
   }, [params]);
 }

@@ -10,8 +10,8 @@ Full references: `docs/agents/server-api.md` (wiring, route table, entity regist
 bun run dev              # bun --watch src/server.ts (:8080); check nothing already holds the port
 bun run test             # bun test — needs a live Postgres (apps/server/.env DATABASE_URL); no port bound
 bun run test:smoke       # eight core route files; the upgrade job runs them on a migrated release baseline
-bun test src/routes/notes.test.ts          # one file
-bun test -t "returns 403"                  # by name
+bun run test ./src/routes/notes.test.ts    # one file
+bun run test -t "returns 403"              # by name
 bun run typecheck        # bun check -p tsconfig.typecheck.json (stricter than the build: noUncheckedIndexedAccess)
 bun run generate         # drizzle-kit generate — after any src/db/schema/ change
 bun run migrate          # src/db/migrate.ts — drizzle-orm's migrator; the api container runs it before listening
@@ -61,13 +61,15 @@ bun run typegen          # rebuild packages/api types from the in-process OpenAP
 
 ## Gotchas
 
+- What is in the trash is hidden by Postgres views the pool's `search_path` puts in front of the tables, so no query
+  filters for it. Work that must see trashed rows uses `withTrash`/`everyRowOf`; a table that references a track,
+  collection, note or version needs a view (`db/live-views.ts`; see `db.md`, The trash).
 - A raw `sql` timestamp is a bare UTC string that `new Date()` reads in the process zone: `.mapWith(<column>)` in a
   `db.select`; in `db.execute` select `to_char(col, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')` (see `db.md`, Raw-SQL gotchas).
 - A `sql` fragment with an interpolated value cannot be repeated across SELECT/GROUP BY/ORDER BY; alias it.
 - `Pool.prototype.query` spies see nothing inside `db.transaction`; spy `Client.prototype.query`.
-- Files that touch process-wide or instance-wide state (`db/migrator.test.ts`, `db/queries/jobs.test.ts`,
-  `storage-audit.test.ts`, `save-retention.test.ts`, `routes/settings*.test.ts`, `static.test.ts`, etc. — the
-  full list is `test:serial` in `package.json`) run serially last under `--isolate`; everything else runs in
-  parallel, which is why every file needs its own `setupSuite` project.
+- `bun run test` gives every file a database and a `STATIC_ROOT` of its own (`scripts/run-tests.ts`,
+  `test/isolate-file.ts`): instance rows and table definitions are a file's to change, and it finds no rows but its
+  own and one claimed administrator. A bare `bun test` runs on `DATABASE_URL` itself, where rows pile up.
 - Dictionaries (CMU, WordNet) load lazily from the listen callback; never at module scope.
 - Deleting an asset removes the file after the row commits; a crash between the two leaves an orphan file.

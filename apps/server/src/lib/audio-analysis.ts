@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { setPriority } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { AnalysisSession } from "@workspace/dsp/analysis";
 import type { OfflineAnalyses } from "@workspace/dsp/offline";
@@ -8,11 +7,9 @@ import {
   MediaTimeoutError,
   type MediaProgress,
   maxMediaSeconds,
+  yieldToServer,
 } from "./media.js";
 
-/** Lowest CPU scheduling priority on Linux (`nice -n 19`) so background audio
- *  analysis never preempts HTTP requests or database work. */
-const WORKER_NICE_PRIORITY = 19;
 /** Grace period after sending an abort IPC before force-killing the worker. */
 const ABORT_KILL_GRACE_MS = 1_000;
 
@@ -202,13 +199,7 @@ export async function analyseAudioInWorker(
       return tail;
     })();
 
-    if (process.platform === "linux" && proc.pid > 0) {
-      try {
-        setPriority(proc.pid, WORKER_NICE_PRIORITY);
-      } catch {
-        // Worker may have exited or container policy may disallow renicing.
-      }
-    }
+    yieldToServer(proc.pid);
 
     const onAbort = () => {
       try {

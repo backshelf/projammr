@@ -194,7 +194,7 @@ export async function verifyStorage(
 async function collectDatabaseKeys(): Promise<string[]> {
   const [
     { isNotNull },
-    { db },
+    { db, withTrash },
     { assets },
     { images },
     { objects },
@@ -210,12 +210,14 @@ async function collectDatabaseKeys(): Promise<string[]> {
 
   try {
     const [assetRows, imageRows, spectrograms, objectRows] = await Promise.all([
-      db.select({ key: assets.assetPath }).from(assets),
+      withTrash((tx) => tx.select({ key: assets.assetPath }).from(assets)),
       db.select({ key: images.assetPath }).from(images),
-      db
-        .select({ key: trackAudios.spectrogramKey })
-        .from(trackAudios)
-        .where(isNotNull(trackAudios.spectrogramKey)),
+      withTrash((tx) =>
+        tx
+          .select({ key: trackAudios.spectrogramKey })
+          .from(trackAudios)
+          .where(isNotNull(trackAudios.spectrogramKey))
+      ),
       db.select({ hash: objects.hash }).from(objects),
     ]);
 

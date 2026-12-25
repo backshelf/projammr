@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../index.js";
-import { authSessions } from "../schema/auth.js";
+import { authSessions, users } from "../schema/auth.js";
 import { oauthAccessTokens, oauthRefreshTokens } from "../schema/oauth.js";
 
 /** The pool, or a transaction on it. */
@@ -29,4 +29,16 @@ export async function revokeUserSessions(
     .delete(oauthRefreshTokens)
     .where(eq(oauthRefreshTokens.userId, userId));
   return removed.length;
+}
+
+/**
+ * Notes on the account that a session of theirs was just opened or refreshed.
+ * `updatedAt` stays put: the session cookie's version is made from it, and
+ * being seen is not a change to the account.
+ */
+export async function markSeen(userId: string): Promise<void> {
+  await db
+    .update(users)
+    .set({ lastSeenAt: new Date(), updatedAt: sql`${users.updatedAt}` })
+    .where(eq(users.id, userId));
 }

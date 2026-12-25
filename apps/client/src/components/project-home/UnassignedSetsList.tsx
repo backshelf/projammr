@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   assignSession,
@@ -58,7 +59,7 @@ function setMetaParts(
   format: ReturnType<typeof useFormat>
 ): string[] {
   const parts: string[] = [];
-  const daw = item.dawName ?? item.daw;
+  const daw = dawNameOf(item);
   if (daw) parts.push(daw);
   if (item.saveCount > 0) parts.push(pluralizeCount(item.saveCount, "save"));
   const lastActivity =
@@ -399,7 +400,7 @@ export function UnassignedSetsList({
           action={
             visibleCount > visibleSessions.length ? (
               <AppLink
-                href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
+                href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?unassigned=true`}
                 className="text-micro text-ink-soft hover:text-ink"
               >
                 View all
@@ -407,7 +408,7 @@ export function UnassignedSetsList({
             ) : undefined
           }
         >
-          UNASSIGNED DAW SETS
+          UNASSIGNED SETS
         </SectionHead>
         <Rows>
           {visibleSessions.map((item) => {

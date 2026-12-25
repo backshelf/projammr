@@ -15,12 +15,14 @@ mock.module("@/lib/session", () => ({
 }));
 mock.module("@/actions/instance", () => ({ getInstance: mock() }));
 
-const { default: SharePage } = await import("./page");
+const { default: SharePage, generateMetadata } = await import("./page");
 const { SignInPrompt } = await import("@/components/auth/SignInPrompt");
 const { CenteredPageShell } =
   await import("@/components/auth/CenteredPageShell");
 const { ShareBackBar } = await import("@/components/share/ShareBackBar");
 const { ShareRoomProvider } = await import("@/components/share/ShareRoom");
+
+const { ShareUnlock } = await import("@/components/share/ShareUnlock");
 
 const activeSharelink = {
   id: 1,
@@ -43,6 +45,22 @@ describe("the share page", () => {
     const page = await SharePage({ params: Promise.resolve({ token: "tok" }) });
 
     expect((page as React.ReactElement).type).toBe(SignInPrompt);
+  });
+
+  it("asks for the password of a locked link, naming nothing in it", async () => {
+    loadSharelink.mockResolvedValue({
+      error: "This share link asks for a password",
+      status: 403,
+      code: "password_required",
+    });
+    const params = Promise.resolve({ token: "tok" });
+    const page = (await SharePage({ params })) as React.ReactElement;
+
+    expect(page.type).toBe(ShareUnlock);
+    expect(page.props).toEqual({ token: "tok" });
+    expect((await generateMetadata({ params })).title).toBe(
+      "This share link needs a password"
+    );
   });
 
   it("omits ShareBackBar for signed-out and guest visitors on unavailable share pages", async () => {

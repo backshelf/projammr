@@ -19,6 +19,23 @@ import {
  */
 const run = promisify(execFile);
 
+/**
+ * Puts a media child process behind everything else on the machine (`nice -n
+ * 19`, Linux only), so analysis never takes time from a request. Under test it
+ * keeps its own priority: a suite that fills every core would leave it none,
+ * and whatever waits on it would time out.
+ */
+export function yieldToServer(pid: number | undefined): void {
+  if (process.platform !== "linux" || !pid || process.env.NODE_ENV === "test") {
+    return;
+  }
+  try {
+    setPriority(pid, 19);
+  } catch {
+    // It may have exited, or the container may not allow renicing.
+  }
+}
+
 /** What a file we produced in each format is served as. */
 export const AUDIO_MIME_TYPES: Record<AudioExtension, string> = {
   ".wav": "audio/wav",
@@ -456,13 +473,7 @@ function spawnFfmpeg(
   const child = spawn(bin!, [...prefixArgs, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
-  if (process.platform === "linux" && child.pid !== undefined) {
-    try {
-      setPriority(child.pid, 19);
-    } catch {
-      // Child may have already exited or the container policy may disallow renicing.
-    }
-  }
+  yieldToServer(child.pid);
   const onAbort = () => {
     child.kill("SIGKILL");
     // Destroying both pipes unblocks `for await (const chunk of child.stdout)`

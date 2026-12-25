@@ -1,6 +1,9 @@
 "use client";
 
-import type { TableAction } from "@/components/tables/generic-table-types";
+import type {
+  TableAction,
+  TableActionResult,
+} from "@/components/tables/generic-table-types";
 import type { MoveTarget } from "@/components/tables/data-table-context";
 import type { EntityTableRootProps } from "@/components/tables/entity-table-props";
 import { useRowActions } from "@/components/tables/use-row-actions";
@@ -38,16 +41,24 @@ function refreshing<Row>(
       const result = await action.run(selection);
       if (!result.ok) return result;
       refresh();
-      const { undo } = result;
-      if (!undo) return result;
-      return {
-        ...result,
-        undo: async () => {
-          const undone = await undo();
-          if (undone.ok) refresh();
-          return undone;
-        },
-      };
+      return undoRefreshing(result, refresh);
+    },
+  };
+}
+
+/** `result` with an Undo that reads the board again once it has gone through. */
+function undoRefreshing<R extends { undo?: () => Promise<TableActionResult> }>(
+  result: R,
+  refresh: () => void
+): R {
+  const { undo } = result;
+  if (!undo) return result;
+  return {
+    ...result,
+    undo: async () => {
+      const undone = await undo();
+      if (undone.ok) refresh();
+      return undone;
     },
   };
 }
@@ -75,14 +86,18 @@ export function useBoardCards<K extends TableEntityKind>({
   const refresh = useCallback(() => board.current?.refresh(), [board]);
   // Runs `change` and, once it has gone through, reads the board again.
   const thenRefresh = useCallback(
-    <Args extends unknown[], R extends { ok: boolean }>(
+    <
+      Args extends unknown[],
+      R extends { ok: boolean; undo?: () => Promise<TableActionResult> },
+    >(
       change: ((...args: Args) => Promise<R>) | undefined
     ) =>
       change &&
       (async (...args: Args) => {
         const result = await change(...args);
-        if (result.ok) refresh();
-        return result;
+        if (!result.ok) return result;
+        refresh();
+        return undoRefreshing(result, refresh);
       }),
     [refresh]
   );

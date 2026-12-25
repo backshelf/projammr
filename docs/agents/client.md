@@ -31,8 +31,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   `sidebar_state` cookie; `--sidebar-width` from the shell policy's
                                   `sidebarWidthRem`) > RailStateProvider (initialCollapsed from the
                                   `rail_collapsed` cookie) > CommandProvider > DockBridgeProvider (bridges project
-                                  role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay)
-                                  [AppSidebar, MusicPlayer, Dock, CommandPaletteMount, <main h-dvh> with
+                                  role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay,
+                                  InstallSheet) [AppSidebar, MusicPlayer, Dock, CommandPaletteMount, <main h-dvh> with
                                   AppPullToRefresh].
 (app)/page.tsx                    "/": shells only. `unavailable` session → "Can't reach Projammr" shell; signed
                                   out → SignInPrompt (CenteredPageShell + AuthWrapper, shared with
@@ -110,10 +110,10 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   pane of that id; deeper is a 404. The hub's Instance page is the admin gate.
 (app)/not-found.tsx               `notFound()` under the shell: CenteredPageShell "Not found" + "Back to projects".
 not-found.tsx                     An address no route matches, outside the shell: the same page.
+global-error.tsx                  An error in the root layout itself: a document of its own, with its own styles.
 (app)/error.tsx                   Client component (error boundaries must be); CenteredPageShell + "Try again"
                                   (calls the `retry` prop — the Next 16.3 replacement for `reset` that re-fetches
                                   the segment) and a link back to "/".
-(app)/profile/page.tsx            getCachedSession + cachedMe → ProfilePage; TopStrip back.
 (app)/settings/page.tsx           The settings hub (see Settings → The hub): redirects to `/settings/personal`.
 (app)/settings/personal/[[...group]]/page.tsx, instance/[[...group]]/page.tsx, project/[[...rest]]/page.tsx,
 devices/page.tsx                  One `HubPage` each; Instance is `notFound()` for anyone `cachedIsInstanceAdmin()`
@@ -123,11 +123,12 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   project's. `loading.tsx` beside them is the hub's skeleton. Reached from the
                                   sidebar's Settings item, the account menu, the phone account sheet, `g ,` and the
                                   palette on every signed-in page. TopStrip back.
-(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a 401 preview (guest access off) → SignInPrompt.
+(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a used or expired invite takes a member of its project (`memberOf`) there and offers anyone else a way on; a 401 preview (guest access off) → SignInPrompt.
 (app)/notes/layout.tsx            Redirects signed-out to "/"; cachedMyNotes + the
                                   `currentProject` cookie → LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
 (app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note (only once hydrated, since the server's viewport is a guess) or prompts "Start a note" (hidden below `md:`).
 (app)/notes/new/page.tsx          Blank NotebookNote (static segment so `/notes/new` never hits `[id]` as NaN).
+(app)/notes/trash/page.tsx        "Recently deleted": cachedTrashedNotes → `NoteTrash` (static segment, like `new`).
 (app)/notes/[id]/page.tsx         cachedNote(id) → notFound() on error → NotebookNote.
 (app)/project/new/page.tsx        Renders modules/project/new directly; TopStrip back.
 (app)/share-target/page.tsx       Web Share Target landing page (`ShareTargetClient`, `share-target-store.ts`):
@@ -150,17 +151,21 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   RouteNotFound reads useCurrentRoute() for notFoundCopy(route) and renders
                                   CenteredPageShell inShell inside the layout below, the same way; a `notFound()`
                                   thrown by the layout itself is above this file and still reaches `(app)/not-found.tsx`.
+                                  It asks whether the project still opens for the reader: refused, it says they no longer
+                                  have access to it, by name, rather than that the page is missing.
 (app)/project/[projectId]/page.tsx
                                   projectRoutes.project.Page({route:{kind:"project"}, searchParams}) — forwards
                                   searchParams, so `?view=board` works on the project root. The page is the today
-                                  page: `TodayReadout` in the masthead, then `NEW`, `UNASSIGNED DAW SETS`
+                                  page: `TodayReadout` in the masthead, then `NEW` beside `CONTINUE`, `ACTIVITY`, `OPEN FEEDBACK` (`FeedbackSection`), `UNASSIGNED DAW SETS`
                                   (`UnassignedSetsSection`), `GONE QUIET`, `JOBS`, and `DESCRIPTION` ahead of the remaining sections (`components/project-home/`).
 (app)/project/[projectId]/[...route]/page.tsx
                                   CUSTOM ROUTER: parseRoute(segments) → routeModuleFor(kind) → entry.Page({route,
                                   searchParams}); no module → notFound(). generateMetadata: title ?? loadTitle(route).
 offline/page.tsx                  Outside `(app)`, so no session dependency: CenteredPageShell "You're offline" +
-                                  a ghost "Try again" that reloads. `public/sw.js` precaches it on install and
-                                  serves it for any navigation that cannot reach the network.
+                                  a ghost "Try again" that reloads. `public/sw.js` precaches it on install, without
+                                  the framework's scripts, and serves it for any navigation that cannot reach the
+                                  network, so an inline script (`lib/offline-reload.ts`, allowed by its hash) works
+                                  the button and presses it when the connection returns.
 media/[...path]/route.ts          GET/HEAD proxy to `${serverApiBaseUrl()}/static/<path>` forwarding cookie,
                                   Range, If-None-Match and If-Modified-Since (so the API's 304 path fires),
                                   `?download` passthrough. Every uploaded-file URL goes through mediaProxyUrl()/
@@ -171,7 +176,8 @@ share/[token]/layout.tsx          Public, outside (app): MusicPlayerProvider onl
 share/[token]/page.tsx            getSharelink + session → ShareRoomProvider around the share parts (or a dead-link shell by status/code; a 401 — the instance keeps share links to accounts — renders SignInPrompt).
                                   generateMetadata: lib/request-origin.ts requestOrigin(headers) (host + requestProtocol), then lib/share-metadata.ts —
                                   shareMetadata (facts description, OG/Twitter, noindex, no `images`), posterCover, and
-                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link. The page, its metadata
+                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link, SHARE_LOCKED_METADATA for one
+                                  whose password has not been given (the page is then ShareUnlock, and there is no poster). The page, its metadata
                                   and the poster's generateImageMetadata read the share through lib/share-read.ts's one
                                   `cache()`d `loadSharelink`, so a page view reads it once.
 share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-image/poster` (`generateImageMetadata`: one
@@ -189,6 +195,7 @@ share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-i
 share/[token]/loading.tsx         Skeleton streamed while the share is read.
 share/[token]/error.tsx           "Can't reach Projammr" boundary for a read that is not a dead link.
 share/[token]/stream/route.ts     Same-origin proxies to /api/share/{token}/stream and /cover/{id} via
+share/[token]/download/route.ts   (the whole share as a zip) and
 share/[token]/cover/[id]/route.ts lib/share-proxy.ts proxyShareMedia — forwards Range, X-Forwarded-For and the session cookie (a member's pass while guest access is off), nothing else.
 manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   PWA manifest + icons (`/icon/default`, `/icon/maskable` at 512px, `/icon/small`
@@ -202,8 +209,8 @@ manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
 public/sw.js                      The service worker (not a route): cache-first `/_next/static/**`,
                                   stale-while-revalidate icons (including `/icon/small`) and the manifest (they follow the brand; one entry
                                   per route in `pj-shell-v1`) and `/media/images/**` in `pj-images-v1` capped at
-                                  200 entries, network-first navigations falling back to `/offline` (warming `/offline`'s CSS/WOFF2
-                                  assets on install), `POST /share-target` stashed into `pj-share-target-v1` with `303` redirect,
+                                  200 entries, network-first navigations falling back to `/offline` (kept without its framework
+                                  scripts, its CSS/WOFF2 assets warmed on install), `POST /share-target` stashed into `pj-share-target-v1` with `303` redirect,
                                   and `SKIP_WAITING` message handling triggered only when the user clicks Reload on the update toast.
 ```
 
@@ -222,9 +229,9 @@ The root view-transition is opted out
 (`packages/ui/src/styles/globals.css`), so the only navigation morph is the running-order step between adjacent
 tracks (`ArtMorph`, `name="masthead-art"`); a `loading.tsx` on the catch-all would break it.
 `src/proxy.ts` (Next 16's middleware file)
-exports `proxy`, matcher `["/project/:path*", "/projects", "/notes/:path*", "/profile/:path*", "/admin/:path*",
+exports `proxy`, matcher `["/project/:path*", "/projects", "/notes/:path*", "/admin/:path*",
 "/settings/:path*", "/api/:path*", "/.well-known/:path*"]`. Two unrelated jobs share the file because both need
-to run this early: on `/project`, `/projects`, `/notes`, `/profile`, `/admin` and `/settings` it is the session gate — `isSignedOut(session)`
+to run this early: on `/project`, `/projects`, `/notes`, `/admin` and `/settings` it is the session gate — `isSignedOut(session)`
 (true for `signed-out` and `guest`) → redirect "/"; an `unavailable` session is let through for the route
 to reject. The Instance section's admin-or-404 check lives in its own page (`/admin` only redirects there), not
 here — this gate only rules out a caller who is not signed in at all. `/forgot-password` and `/reset-password` are
@@ -271,9 +278,9 @@ which the report-only CSP would report on every load), and rules sending `/sw.js
 
 `src/lib/route-parser.ts` `parseRoute(segments): ParsedRoute`, kinds:
 `project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | collection-archived | session |
-session-new | session-all | session-history | plugins | samples | repos | repo | not-found`. URL shapes under `/project/:projectId`:
+session-new | session-all | session-history | plugins | samples | repos | repo | trash | not-found`. URL shapes under `/project/:projectId`:
 `/collection/:id|new|all|archived`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
-`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`. A project's
+`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`, `/trash`. A project's
 settings are the settings hub's (`/settings/project/:id`): the `[...route]` page redirects `settings[/<pane>]` there
 before it parses anything (`page.test.ts` beside it), so no route kind covers them. Reverse: `routeSegments(route)` (round-tripped in
 `route-parser.test.ts`), wrapped by `hrefFromParsedRoute(route, projectId)` in `lib/utils.ts`. Both `parseRoute` and `routeSegments` are total and
@@ -306,6 +313,7 @@ declaring it there, not by editing a shared matcher:
 |                                 | `samples`             | `samples`                                                                | —                 |
 |                                 | `repos`               | `repos`                                                                  | —                 |
 |                                 | `repo`                | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
+|                                 | `trash`               | `trash`                                                                  | —                 |
 | `entities/collection/routes.ts` | `collection`          | `collection/:collectionId`                                               | collection / row  |
 |                                 | `collection-new`      | `collection/new`                                                         | collection / row  |
 |                                 | `collection-all`      | `collection/all`                                                         | collection / list |
@@ -324,7 +332,7 @@ entity (plugins, samples, repo, settings) omits both. A repo is not an `EntityKi
 exposes `routeDeclaration(kind)`, the lookup `route-parser.ts` builds `parseRoute`/`routeSegments` from.
 
 Modules are async server components in `src/modules/{project,collection,track,session,settings}/`: `page.tsx`
-(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repos.tsx`, `project/repo.tsx` and `session/history.tsx`; the "All …" list pages are
+(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repos.tsx`, `project/repo.tsx`, `project/trash.tsx` and `session/history.tsx`; the "All …" list pages are
 `modules/entity-list`, not a per-module file. Each folder's `index.tsx`
 exports route entries (`title` | `loadTitle`, `Page`) built with `routeModule<K>()` from `modules/route-module.ts`;
 `modules/routes.ts` merges them into `routeModuleFor(kind)`. The registry is server-only (it imports the pages);
@@ -443,6 +451,16 @@ those ids, and a result where nothing changed ("No tracks to archive" / "No trac
 `title` names the row only when exactly one changed. `ArchivedFlag` (`components/track/ArchivedFlag.tsx`) is
 the one "Archived" `StatusChip` flag, in `ExplicitMark`'s colour.
 
+Deleting a track or a collection moves it to the project's trash. `undoDelete` (`entities/trash.ts`) builds the
+Undo of a delete from the ids the server took, and answers `undefined` for a session, which is deleted for good; an
+`undo` on a `DeleteResult` is what makes `useTableDelete` and `DeleteEntityAction` say "Moved … to the trash" rather than
+"Deleted …". `restoreTrash` and `purgeTrash` are the two trash mutations (split into requests of 1000), and
+`restoreOutcome` words what came back and what could not. `DELETE_CONFIRM` (`entities/deletion-copy.ts`) is every
+kind's confirm (`destructive: false` for the two that go to the trash), `PURGE_LOSS` the one before deleting for good.
+`useRemoveOwnedAudio` (`player-hooks.ts`) takes the deleted rows' audio out of the player's queue. `components/trash/`
+holds `TrashList` (rows with Restore and Delete for good, shared), `ProjectTrash` and `NoteTrash` over it, and
+`trash-row.ts`, which words the rows on the server so relative times match when they hydrate.
+
 The track table declares Archive (offered on a live row) and Unarchive (on an archived one) as `actions` through
 `trackTableActions(projectId, rows, router)` (`entities/track/table.tsx`), which `useParts` memoises with
 `useRouter()`; a one-id run passes that row's title. Its archived scope is `EntityTableScope["track"].archived`,
@@ -509,7 +527,7 @@ component; every consumer (the cell editor, the draft row, paste, peek and card 
 `types.ts`, `scalar.ts` and `custom-field.ts` hold no components and are safe anywhere. A module a server
 component reads from must not import the registry either: that is why the custom field columns live in
 `tables/custom-field-columns.tsx` rather than `tables/columns.tsx` (whose `TABLE_THUMB_WIDTH` a server component
-imports), and why the activity feed words a custom value in the client `CustomFieldChange`.
+imports), and why the activity feed is worded in the client (`activity/wording.ts`).
 
 The contract is `FieldKind` in `src/fields/types.ts`:
 
@@ -591,7 +609,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   tables, summaries) either awaited in `<Suspense>`-wrapped async subcomponents or handed to client components
   that `use()` them. The project page starts `getProjectToday` (`GET /api/projects/{id}/today`) once and hands
   the one promise to `TodayReadout` (a client component that `use()`s it under its own `Suspense`, beside an
-  `WeekStrip` that mounts once the project has had a save), `NewSection` and `QuietSection` (async RSCs, each in `Suspense fallback={null}`);
+  `WeekStrip` that mounts once the project has had a save, whose caption `use()`s it too), `NewSection`, `ContinueSection` and `QuietSection` (async RSCs);
   `RecentActivitySection` reads its own eight rows and `JobsSection` reads the jobs stream.
   `CommentSection`, `ActivityFeed`, `SharingRail`, `PluginInventory` are async RSCs behind `Suspense`.
   Page anatomy: DESIGN.md Layout, Entity page anatomy (`CANVAS` grid → `Masthead className={MASTHEAD_AREA}` + `BODY` + `RightSideBlur`).
@@ -601,8 +619,9 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   table page's `rowCount` or `totalStatus.trackCount`, `saveCount`. `BODY`'s children sit inside one
   `SectionFold`, laid out by `PageSections` from the shell policy's list for the page (`projectHomeSections`,
   `entityPageSections.collection|track|session`, read through `cachedPolicies()`): the page hands every section by
-  id, the list picks the order and which show. By default `<AddLine label="Add to this track" />`
-  (…project/collection/session, the `add` entry) goes after `CommentSection` and before `ActivityFeed`; the line
+  id, the list picks the order and which show. In the shipped order a collection's page puts its tracks first on a phone
+  (`leadingOnPhone`, by the request's viewport tier). By default `<AddLine label="Add to this track" />`
+  (…project/collection/session, the `add` entry) goes after `CommentSection` and before `ActivityFeed` (on a project's home, whose activity is near the top, it closes the list); the line
   gathers the empty sections in document order wherever they stand. An empty section with an add renders nothing in place and joins
   the line: `add` is the noun the line offers (`"Session"`, shown as `+ Session`) and reveals the content in
   place with focus inside; `addControl` is a caller-supplied `SectionAdd`/`SectionAction` (dialog-driven adds:
@@ -618,7 +637,7 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   `ActivityFeed`, `SharingRail`, `TrackLyrics`, and the project page's byline counts, plugin inventory and
   work heatmap.
   `ActivityFeed` renders a
-  `CollapsibleSection` collapsed by default. On the track page `CommentSection` takes a `hint` line
+  `CollapsibleSection` collapsed by default (`defaultOpen` on a project's home). On the track page `CommentSection` takes a `hint` line
   distinguishing track comments from version comments; `AudioCommentPanel`'s pill text is
   `versionCommentsLabel(count, version)` (`track-audio/audio-ui.ts`, "3 comments on v2"), which is also its
   accessible name. The WORK heatmap (`getProjectHeatmap`) and the profile
@@ -666,11 +685,10 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   (`getAssetsForProject(projectId, { page: 1, q, sort })`, one page of `{rows,rowCount,page,pageSize}`) and its
   storage counter together (`Promise.all`) and heads the pane with `SettingsStorage` (`components/settings/`), a
   `SectionHead` reading used bytes — and, only where the instance caps a project, used of cap over a `Meter`. A
-  failed storage read simply omits the readout rather than failing the pane. `SettingsStorage` also reads the part of
-  the used bytes the project's repositories take (`repositoryBytes`) under it as "Repositories 1.4 GB", left out at
-  zero. Above the uploader `ProjectRepos` (`components/settings/`, in a `Suspense` with no fallback) lists the
-  project's dit repos (`getProjectRepos`) as `Rows`, each a `Row as={AppLink}` to its repo page with the `lastPushLine`
-  and the repo's `storageLine` under its name, and renders nothing while the project has none. Under the uploader, editors and above
+  failed storage read says so and leaves the rest of the pane. Under the figure, `StoragePartsLine` says what it is
+  made of, biggest first ("Audio 1.2 GB · 3 repositories 640 MB · Images 4 MB", from the report's `parts`; a part that
+  takes nothing is left out), its repositories part counting them and leading to the Repositories page, which is where
+  they are listed. `AdminStorageSection` puts the same line under each project. Under the uploader, editors and above
   get `DuplicateAudioAudit` (`components/settings/`): a "Find duplicates" button that reads
   `getDuplicateAudio` (`lib/asset-queries.ts`) into an `AlertDialog` listing each bounce's kept, removable and
   skipped files (with the skip reason) and sizes. Its "Remove N files" sends exactly the listed `remove` ids
@@ -795,7 +813,7 @@ kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argu
   `authServerClient` forwards only
   `better-auth.*`/`__Secure-better-auth.*` cookies and carries the `anonymousClient` plugin (guest sessions for
   share/invite). No client session hook: session data is read server-side and passed as props; the only per-user
-  surface is `/profile` (`authClient.updateUser` etc.). `lib/sign-out.ts` `signOut()` = `authClient.signOut()` +
+  surface is the hub's Account page (`authClient.updateUser` etc.). `lib/sign-out.ts` `signOut()` = `authClient.signOut()` +
   full reload. The `currentProject` cookie is a hint for the server's next render, never the shell's own state: `proxy.ts`
   sets it on a page load of `/project/:id` (not on the router's fetches, which include hover prefetches), and
   `CurrentProjectProvider` writes it when a client navigation lands on another project.
@@ -968,7 +986,10 @@ projects })`, read by `(app)/page.tsx` from the `navigation.landing`/`navigation
   `{ theme, resolvedTheme, setTheme }`; signed in `setTheme` writes `appearance.theme` through
   `useUserSettingsWrite()` and toasts a refusal with `toastRefusedWrite`, the store's rollback flowing back through
   the effect. `bindThemeHotkey` (off in the root layout) binds `d` with ui's `useThemeHotkey`. `SettingsToaster` passes
-  `resolvedTheme` to the `Toaster`. `useSettingsUserId()` (`provider.tsx`) is the member's id or `null`.
+  `resolvedTheme` to the `Toaster`. The context itself holds only the choice; each `useTheme()` resolves the scheme for
+  itself, because **a context above the page must not change right after hydration**: React drops the server's markup of
+  every page still hydrating below it, with any file chosen or text typed in it, and draws the page again.
+  `useSettingsUserId()` (`provider.tsx`) is the member's id or `null`.
 
 ### Brand (`src/lib/brand.ts`, `src/lib/brand-context.tsx`, `src/lib/brand-defaults.ts`)
 
@@ -1010,38 +1031,38 @@ the same public, signed-out-safe read `cachedInstance` already makes — there i
   404); `devices/page.tsx` takes none. `loading.tsx` is the skeleton (nav and rows) while a section loads. URLs come
   from `lib/settings/href.ts`'s `settingsHref({ section, projectId?, group?, key? })`; a row anchors as `#<key>`, and a machine's row on the Devices page as `#machine-<id>` (`machineHref(id)` builds it).
   Every entry point opens `SETTINGS_HREF` (`/settings/personal`) from any signed-in page: the sidebar's Settings
-  item, the account menu and the phone account sheet (Profile · Settings), `g ,` and the palette's "Go to
-  settings"; the palette also offers every setting as a result (Components → Command palette). The old URLs
+  item, the account menu and the phone account sheet (Account → `ACCOUNT_HREF` · Settings), `g ,` and the palette's "Go to
+  settings"; the palette also offers every setting and every page as a result (Components → Command palette). The old URLs
   redirect: `/project/:id/settings[/<pane>]` (the `[...route]` page) to the Project section, `/admin[/<tab>]`
   (`app/(app)/admin/[[...tab]]`) to the Instance section, `registration` to its `instance-access` group.
 - **The page** — `HubPage` (server) reads the session, `cachedShellData()` and `cachedIsInstanceAdmin()`, then the
   page's project (the URL's in the Project section, through `loaded()`, so a non-member 404s; the current project
   elsewhere, dropped if it cannot be read), then one `cachedSettingsHub(project)`. Every row on the page, and the
   search, render from that one read, so the Personal rows show what applies inside the current project (its
-  member defaults and its locks), and a personal Reset there falls back to the project's value. A group or pane the
-  section does not have for this caller is a 404; a section with no groups opens on its first pane. The Project
-  section mounts `ProjectProvider` and a nested `SettingsProvider` for its own id, as the project layout does. The
-  frame is `TopStrip back` over a `ScrollRoot` `PAGE`. Under a section's head, `RestartNotice` (client) takes the
-  section's restart-required keys and, while any row's `running` differs from its `effective`
-  (`row-view.ts`'s `waitsOnRestart`, compared as JSON), shows one quiet `role="status"` notice naming them; it
-  renders nothing otherwise, so it takes no gap in the page's rhythm, and it goes when every value matches again.
+  member defaults and its locks), and a personal Reset there falls back to the project's value. Every group and every
+  pane is a page of its own at `/settings/<section>[/<projectId>]/<id>`; a section's own URL opens its first entry, and
+  an entry the section does not have for this caller is a 404. The Project section mounts `ProjectProvider` and a nested
+  `SettingsProvider` for its own id, as the project layout does. The frame is `TopStrip back` over a `ScrollRoot`
+  `PAGE`; the page's `PageHead` is the section (or the project's name) as the crumb, the entry's label as the title and
+  its description as the lede. Under it `RestartNotice` (client) takes the section's restart-required keys and, while
+  any row's `running` differs from its `effective` (`row-view.ts`'s `waitsOnRestart`, compared as JSON), shows one
+  quiet `role="status"` notice naming them; it renders nothing otherwise, and it goes when every value matches again.
 - **The shape** — `layout.ts`'s `hubLayout({ visible, isAdmin, project, panes })` (pure; the server calls it) turns
-  the registry into sections, each a spec with its label, heading, the scope its rows write (`personal` → `user`,
-  `project` → `project`, `instance` → `instance`; Devices writes none yet) and whether it is shown: Personal and
-  Devices always, Project with a project, Instance for admins. A section's entries are its declared groups
-  (`GROUPS` of that section; a key is a row there when the caller receives it and it takes a value at the section's
-  scope), the generated **Member defaults** group (`member-defaults.ts`'s `memberDefaultsGroup`, Project and
-  Instance only: every Personal setting that takes a value at that scope, order 1000) and its panes, sorted by
-  `order`, ids unique per section. Instance also lists the four Project groups (`project-defaults`, `-sharing`,
-  `-conventions`, `-audio`) as its own groups at `instance` scope, ordered after Member defaults (`1000 + order`),
-  without the per-project `trackStatusId`, `collectionStatusId` and `labelIds` keys (`PER_PROJECT_KEYS`; their
-  controls read a project the Instance section has none of). A group with no rows is left out; a section with nothing shows "Nothing to set
-  here yet". It also returns the search index: every row of every section the caller can open. A declared group's
-  `advanced` flag carries through: `SettingGroupView` folds such a group under a `CollapsibleSection` head with its
-  row count, open from the start only when the URL names the group (`opened`, from `HubPage`'s named entry, so a
-  search result's group link lands on its rows), with the section's group action (below) in the head, so it shows
-  while the group is folded. `GroupHead` and `GroupDescription` (`GroupHead.tsx`) are the head and the "what it is
-  for" line every group and hub block uses.
+  the registry into sections, each a spec with its label, the scope its rows write (`personal` → `user`,
+  `project` → `project`, `instance` → `instance`; Machines writes none) and whether it is shown: Personal and
+  Machines always, Project with a project (named under the section's label), Instance for admins. A section's entries
+  are its declared groups (`GROUPS` of that section; a key is a row there when the caller receives it and it takes a
+  value at the section's scope), the groups `generated-groups.ts` makes and its panes, sorted by `order`, ids unique
+  per section. Personal's generated group is **Common** (`commonGroup`, order 0, so `/settings/personal` opens on it):
+  the settings the registry marks `common`, `gathered`, which keeps them out of the search index here because they are
+  found in the group they belong to. Project and Instance have **Member defaults** (`memberDefaultsGroup`, order 1000:
+  every Personal setting that takes a value at that scope, in `parts`, one per Personal group). Instance also lists the
+  four Project groups (`project-defaults`, `-sharing`, `-conventions`, `-audio`) as its own at `instance` scope,
+  ordered after Member defaults (`1000 + order`), without the per-project `trackStatusId`, `collectionStatusId` and
+  `labelIds` keys (`PER_PROJECT_KEYS`; their controls read a project the Instance section has none of). A group with no
+  rows is left out. A group's `advanced` flag puts it last, folded under **Advanced** in the nav and ranked last by the
+  search. `hubLayout` also returns what a search can find: `index`, every row of every section the caller can open, and
+  `pages`, every pane they can open with its `topics` (the parts of Account).
 - **Rows** — `HubRowsProvider` (`hub-rows.tsx`) holds the page's hub rows in a `HubRowsStore`, subscribed per key
   (`useHubRow`), and takes `write` and `refresh` once for every row. The rows change only by the server's own
   answers, and not only to the hub's own writes: `HubRowsStore.attach` observes the shared `SettingsWriteQueue`
@@ -1132,7 +1153,9 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   each derive `kind` from `definition.key` (`table-kind.ts`'s `tableKindOf`) and call
   `entityTable(kind).useParts(emptyTableCtx(kind, useHub().projectId))` — an empty context (no rows, no custom
   fields even inside a project, so the pickers offer built-in columns only) — for `parts.columns` and
-  `parts.groupByOptions`. `table-columns` is one switch per hideable column (`enableHiding !== false`),
+  `parts.groupByOptions`. `locale` and `time-zone` are one `SearchPickerControl` (a searchable `ResponsivePicker` in a
+  select's clothes) over `lib/locales.ts`'s languages, each shown with today's date and a number written its way, and the
+  runtime's time zones with their present offset; both offer "Match the browser" first. `table-columns` is one switch per hideable column (`enableHiding !== false`),
   ungrouped first then each `meta.group`'s, writing the full `Record<id, boolean>` (a missing id is visible, as
   `DataTable`'s own `initiallyHiddenColumns` reads it); `table-sort` and `table-grouping` are a "pick one column
   or None" menu mirroring the toolbar's own (`GroupByMenu`), `table-sort` writing a single `` `${id}.${asc|desc}` ``
@@ -1145,67 +1168,83 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   labels, fetched once with `actions/labels.ts`'s `getLabels(projectId)`; an id the project no longer has is
   listed on its own with a way to remove it, rather than dropped from the value. Both read the project id off
   `useProject()`.
-- **Panes** — `panes/index.ts`'s `HUB_PANES`, one line per pane, alphabetical, nothing else in the file; a pane is
-  `{ id, section, label, order, minRole?, Content }` (`panes/types.ts`; `minRole` counts in the Project section).
-  A pane is a page of its own in its section (`/settings/<section>/<id>`, the id after the project's), listed in the
-  nav with the groups; Devices, whose URL has no segment, stacks its panes on its one page. `Content` is a server
-  component taking `{ project, searchParams }`. The Project section's panes are Statuses, Labels, Priorities (25),
-  Fields (27), Images, Assets, Members (orders 10 to 50, any member), Export (55, any member: `ApiDownloadLink` to
-  `GET /api/projects/:id/export`, the catalogue as a zip) and Danger
-  zone (60, the owner); the Project section's groups (`packages.md`, Groups, Project groups) order from 70, after
-  every pane, so the section still opens on Statuses. Fields is two `ColourList`s, Tracks and
+- **Panes** — `panes/catalogue.ts`'s `PANE_CATALOGUE`, keyed `<section>/<id>`, says what each pane is called, what it
+  is for, its `order`, `minRole` (counts in the Project section), search `keywords`, `topics` and the palette `command`
+  that already opens it. It holds no component, so the palette can read it in the browser; `panes/index.ts`'s
+  `PANE_CONTENT` maps the same keys to what each shows, a server component taking `{ project, searchParams }`.
+  Personal has Account (5) and Export and import (100). The Project section's panes are Statuses, Labels, Relation
+  types, Priorities, Fields, Images, Assets, Members (orders 10 to 50, any member), Export (55, any member:
+  `ApiDownloadLink` to
+  `GET /api/projects/:id/export`, the catalogue as a zip), Share links (85, editors), Recent changes (1100, admins) and
+  Danger zone (2000, the owner), so the section opens on Statuses and ends on Danger zone; the Project section's groups
+  (`packages.md`, Groups, Project groups) order from 70. Fields is two `ColourList`s, Tracks and
   Collections, of `CustomFieldItem` rows (`components/settings/SettingsFields.tsx`): up/down buttons and a
   `@dnd-kit/sortable` drag handle reorder a kind's fields, each move sending every id of that kind once through
   `PUT .../fields/order`; `CustomFieldForm` adds or renames a field and, for `select`, opens `FieldOptionsEditor`
   (a select's options, up/down only, no drag); a field's type is fixed after creation, so an edit shows it as text
   with why. `DeleteFieldDialog` names how many values a field's delete would lose, or asks plainly at zero.
-  The Instance section's are Users, Machines and Storage and About (20, 25, 30 and 40, after its Access group); the
-  Devices section's one pane is Machines (100). Orders leave gaps so a pane slots in between two without
-  renumbering; `panes/index.test.ts` checks the order each role sees. What each loads is Data loading pattern →
+  The Instance section's are Users, Everyone's machines, Storage and About (20, 25, 30 and 40, after its Access group)
+  and Recent changes (2100); the Machines section's one pane is Machines. Orders leave gaps so a pane slots in between
+  two without renumbering; `panes/index.test.ts` checks the order each role sees. What each loads is Data loading
+  pattern →
   Settings panes.
+- **Personal → Account** (`panes/AccountPane.tsx` → `account/AccountSections`) — name and photo (`ProfileSection`,
+  `AvatarUploader` over `useFileDrop` + `uploadImage`), email (`ChangeEmailSection`: Better Auth's own `changeEmail`
+  with mail, `PATCH /me/email` behind a current-password field without), password (`ChangePasswordSection`, held to the
+  instance's rule), signed-in devices (`SignedInDevicesSection`: `authClient.listSessions()` with a per-row
+  `revokeSession`; `account/devices.ts`'s `describeDevice`/`sortByLastActive`/`revokeDeviceSession` are testable
+  without a DOM), connected apps (`ConnectedAppsSection`: `GET /me/apps`, a Disconnect per app through `DELETE
+/me/apps/:clientId`, absent with none) and deletion (`DeleteAccountSection`: `GET /me/deletion-plan`, behind
+  `ConfirmDeleteDialog`, left out while the instance's `selfDeletion` is off). An unreadable instance is assumed to have
+  mail, the widest password rule and deletion on; the server refuses what its own policy does not allow either way.
+  Each section carries `data-setting-row` and its topic's anchor (`#account-password`), so a search lands on it.
 - **Devices → Machines** (`panes/DevicesPane.tsx`, pane `devices`, URL `/settings/devices`) — the caller's machines.
   The pane reads `getMyMachines()` (`GET /api/machines`, via `lib/shared-reads.ts`'s `myMachines`) for the first
   render and hands it to `devices/MachinesSection`, which keeps it current with `devices/machine-poll.ts`'s
   `createMachinePoll` (a generic list poll: every 30 s while the page is visible, at once on show, and on
   `onInvalidated("machines")`, never two reads at a time; `useMachinePoll` in the section wires it to
   `clientGetMyMachines`). A list that could not be read says so and reads again at the next poll. Under a
-  `Machines` head with the count: the user's "Not a bounce" files, once and first, as a `RejectionList` (the files
-  are the user's and shared by every machine; each entry is the file name, else its fingerprint, with a Remove named
-  "Remove <file> from Not a bounce"), then one `MachineRow` per machine as a hairline `Row` (`<li
+  `Machines` head with the count: one `MachineRow` per machine as a hairline `Row` (`<li
 id="machine-<id>">`, `lib/settings/href.ts`'s `machineAnchor`): the name, a facts line in `LABEL` caps (platform,
   `dit <version>`, `online` in full ink, else "Last seen <relative>"), "Open: <set>" when a set is open on it, its
-  "Never here" folders as a `RejectionList`, and the repos it has pushed ("Pushed") as links to their pages
-  (`hrefFromParsedRoute` with the repo's own project). Remove is a ghost button named "Remove <machine>" behind a
+  "Never here" folders as a `RejectionList` ("Folders you told dit to ignore"), and the repos it has pushed ("Pushed")
+  as links to their pages (`hrefFromParsedRoute` with the repo's own project). Remove machine is a ghost button behind a
   `useDeleteGate("machine", …)` confirm ("Remove Studio Mac?" / "It's signed out of dit; its saves and commits
-  stay."); removing a rejection asks nothing. Both go through `lib/machine-mutations.ts`
-  (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and `/api/machines/rejections/:id`, each
-  invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the outcome. A user with no
-  machine sees "No machines yet.", what dit is and a Connect dit button; a list of machines ends in "Connect another
-  computer". Both go to the setup page (`DIT_SETUP_HREF`).
+  stay."). Under the rows, "Connect another machine" leads to the setup page (`DIT_SETUP_HREF`), and last come the
+  user's "Not a bounce" files as a `RejectionList` ("Files you told dit to ignore"; they are shared by every machine,
+  so listed once; each entry is the file name, else its fingerprint). A `RejectionList` is a `Collapsible`, folded, with
+  its count, a line saying what ignoring does and a "Stop ignoring" per entry, which asks nothing. Both go through
+  `lib/machine-mutations.ts` (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and
+  `/api/machines/rejections/:id`, each invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the
+  outcome. A user with no machine sees "No machines yet.", what dit is and a Connect dit button to the same page.
 - **Instance → Machines** (`panes/MachinesPane.tsx`, order 25, `/settings/instance/machines`) — every account's
   machines for the instance admin, read-only: `getAdminMachines(page, 20)` (`GET /api/admin/machines`) into
   `components/admin/AdminMachinesTable` (Owner, Machine, Platform, Version, Last seen; `PageLinks` over `total`).
-- **Search and nav** — `HubShell` (`max-w-[68rem]`) puts `HubSearchField` and `HubNav` in a sticky column beside the page (desktop `HubNav` expands/collapses group lists; phones show `SettingsTabNav` plus a `"Jump to section"` `ResponsivePicker` whenever the active scope has entries). While the box holds a query, `HubSearchResults` stands in for the page (kept alive under
-  `<Activity>`): `search.ts`'s `searchSettings` matches every word against a setting's label, description and
-  keywords, and the matches render as live rows under their group and section, or "No settings match" with a
+- **Search and nav** — `HubShell` (`max-w-[68rem]`) puts `HubSearchField` and `HubNav` in a sticky column beside the
+  page (desktop `HubNav` opens the current section's list and folds the others, with the advanced groups under
+  Advanced; phones show `SettingsTabNav` for the sections and a `ResponsivePicker` for the section's pages). While the
+  box holds a query, `HubSearchResults` stands in for the page (kept alive under `<Activity>`): `search.ts`'s
+  `searchPages` lists the panes and topics whose label or keywords match, and `searchSettings` matches every word
+  against a setting's label, description and keywords, advanced ones last; the matches render as live rows under their
+  group and section, a setting that also shows as a member default folded behind its reader's own row, or "No settings
+  match" with a
   way to clear it. On arrival the shell scrolls to the `#<key>` row (marking it for a moment) or the group the URL
   names; a `#machine-<id>` hash names a machine's row on the Devices page (`data-machine-row`), which it also
   focuses (the row is `tabIndex={-1}`), so a keyboard or screen reader user lands on the machine.
-- **Settings file, group reset and recent changes** — `SectionPage` takes what a section adds to its registry
-  groups from `SECTION_EXTRAS` (`HubPage.tsx`): an action beside each group's label and what ends the page. Personal
-  ends with `export/PersonalFooter`: `ExportButton` downloads `GET /api/settings/user/:id/export` (the user's own
+- **Settings file, group reset and recent changes** — Personal → Export and import (`panes/SettingsFilePane`):
+  `ExportButton` downloads `GET /api/settings/user/:id/export` (the user's own
   rows, not effective values) as `projammr-settings-<YYYY-MM-DD>.json` through `lib/download.ts`; `ImportFlow` reads
   the chosen file, asks `POST …/import?dryRun=true`, and `ImportPreview` shows the answer against the page's rows
   (changes as `from → to`, keys already the same, skipped keys with their reason), then Import posts the real import
   and awaits `store.reread()` and `refresh()` before the toast. Every failure stays in the dialog: not JSON, a 400
   (not an export, or a `version` it does not read), a dry run or an import that failed (a server refusal changed
   nothing; no answer at all may have landed, so the rows are read again), and an import that applied a different set
-  than the preview (a lock between the two) lists the difference. `ResetGroupButton` sits on each Personal group's
-  head, and on each advanced Instance group's (`HubPage`'s `SECTION_EXTRAS[…].groupAction`), while the group holds
+  than the preview (a lock between the two) lists the difference. `ResetGroupButton` sits in the page head of
+  each Personal group but Common, and of each advanced Instance group (`HubPage`'s `resetsWhole`), while the group holds
   a value at the scope its rows write: after a confirm that says what each value goes back to at that scope, one
   write of `null` for every key in the group (a locked key's inert row goes too; the server lets a clearing write
-  through any lock), then `store.landed`. Instance, and Project for its owner and admins, end with `audit/RecentChanges`: folded until opened,
-  then `GET /api/settings/audit` a page of 20 at a time (`before` the last id shown), each change as actor · setting ·
+  through any lock), then `store.landed`. Recent changes (`panes/ChangesPanes`, a page of the Instance section and, for its admins, of the
+  Project section) is `audit/RecentChanges`: `GET /api/settings/audit` a page of 20 at a time (`before` the last id shown), each change as actor · setting ·
   `from → to` or "locked"/"unlocked" · relative time in the `Chronology` rows `ActivityList` also uses. Values read
   through `format.ts`'s `formatSettingValue` (by control kind; a key the registry no longer knows prints raw) and
   `ValueChange`, cut to 40 characters or "<n> items" with the whole in the title.
@@ -1235,7 +1274,7 @@ arrival has settled, so the entrance and the scroll never write the same propert
 `music-player`, `navigation` (`DocsLink`, a link to one of the public docs' pages in `DOCS`, `@workspace/ui/lib/site`; `AppLink`, the one link component the client uses — wraps `next/link`,
 forwarding every prop untouched, and marks itself `data-pending` via `useLinkStatus` so `link-pending`
 (`packages/ui/src/styles/globals.css`) can fade and pulse its content while a navigation it started is
-still in flight), `notebook`,
+still in flight; with no connection a click keeps the page and says so, `hold-offline.ts`), `notebook`,
 `product-linking`, `project`, `pwa` (`ServiceWorkerRegistration` registers `/sw.js` in production only with
 `{ scope: "/", updateViaCache: "none" }`; `OfflineBanner` reads `useOffline` — both render in the **root**
 layout so signed-out and share pages get them too), `session`, `settings`, `settings-hub` (the `/settings` hub; see
@@ -1260,8 +1299,9 @@ gesture constraints and stays on `navigator.clipboard` directly.
 `BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
-collection page's `CollectionPlay` sits there: the hero `PlayAffordance`, or Upload audio while `playableTrackCount` is 0), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
-on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
+collection page's `CollectionPlay` sits there: the hero `PlayAffordance`, or Upload audio for an editor while `hasPlayableAudio` is false), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
+once the rail is stacked, `phoneMore` what also folds on a phone, as the collection page's progress, release date and
+sharing do; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of
 blocks is transparent to it),
 `MetadataItem` (`pending` = quiet italic), `Breadcrumbs` (renders a `Crumb[]` — `{label, href}` a caller already
@@ -1303,17 +1343,40 @@ comment and reply as `viewerCan: { amend, resolve }`: `canAmend(backend, comment
 panel, the share page). A root row with `canResolve` gets a `Resolve`/`Reopen` button (the verb carries the state, so no `aria-pressed`) in
 `COMMENT_ACTIONS`; a failed toggle is a `toast.error` and leaves the row as it was. Delete goes through the
 `comment` delete gate: "Delete this comment?" (or "…reply?"), saying the replies go with a root that has them; on
-the share page, with no policies provider, it always asks. `AudioCommentSection` starts a new comment pinned to the
-playhead when the shell policy's `audioCommentPinned` holds and its audio is the one loaded. A resolved thread's author
+the share page, with no policies provider, it always asks. A resolved thread's author
 names go to `text-ink-soft` (replies take it from a `parentResolved` prop) and the root row gains a `<span>` chip
-on `compose-ui.tsx`'s `STAMP_SHAPE`, `Resolved · <resolver or "Unknown"> · <relative time>`. `ActivityFeed` (RSC) owns the read (`getProjectActivity` with `limit` default 15, folding to `null` on error or no rows) and the
-`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`). The rows are `ActivityList.tsx`: create/update/delete/comment/resolve/reopen rows with before→after diffs, hiding `notes`/`description`/timestamps, through the pure row-text helpers `headline`/`detail`. `ActivityList`'s
-`ACTION_VERB` is an exhaustive `Record` over the generated action enum, so a new server action fails the client
-typecheck until it has a verb. A `statusId` or `priorityId` change prints the status or level name from the
-`vocabularies` prop (`ActivityVocabularies`), which both callers read through `activity-vocabularies.ts`
-`loadActivityVocabularies(projectId)` in parallel with the activity; an id the vocabulary no longer has prints as
-the id. Its rows are `Chronology.tsx`'s `Chronology`/`ChronologyEntry` (the hairline list, one event a line, a
+on `compose-ui.tsx`'s `STAMP_SHAPE`, `Resolved · <resolver or "Unknown"> · <relative time>`. `ActivityFeed` (RSC) reads the first page (`getProjectFeed` over `lib/shared-reads.ts` `projectFeed`, `limit` default 15, folding to `null` on error or no entries) and owns the
+`CollapsibleSection` around the list (`TrackCommentsSection` unifies track body comments into `All`, `vN Mix notes`, and `General` tabs synced to `TrackAudioProvider`: `All` is the song's threads and every version's, from `getCommentsForTrack`, each tagged `Song` or with its `VersionBadge`; following a time there selects and plays the version it is in, and its composer says whether the comment goes "On vN" or "On the song"). The list is `ActivityList.tsx` (client): it opens on that page, asks for older ones and for one kind (`clientGetProjectFeed`, so the filter reads the whole history, never what is loaded), and puts a refresh's entries on top of what the reader had loaded. A `work` entry reads "Low Tide: 16 saves, new version v9 from Priya". A change is a sentence, and **no id, field name or raw value ever reaches the page**:
+`wording.ts` `WORDING` is the whole list of fields with words, each giving a `Clause` (`before`/`after` around the entity's name when it is all that was done, `line` under "updated …" when it is one of several); a field missing from it is left out, so give a new column an entry there if people should read about it. Ids resolve through the feed's `names` and the `vocabularies` prop (`ActivityVocabularies`, from `activity-vocabularies.ts` `loadActivityVocabularies(projectId)`); one deleted since gets plain words ("a track since deleted", "changed the status of"). `rootNote` and `scale` read as one key, and a tracklist prints only what it gained, lost or that it moved, titles behind "Show the tracks".
+A comment's time and excerpt link through `lib/comment-href.ts` `commentHref`, shared with the palette, the home's new comments and the feedback list, and a guest reads "Guest <name>". Its rows are `Chronology.tsx`'s `Chronology`/`ChronologyEntry` (the hairline list, one event a line, a
 relative `<time>` at the right with the full date in its title), which the settings hub's "Recent changes" shares.
+
+What is typed is a draft (`comment-drafts.ts`, `useCommentDraft(of)`): kept in memory per backend scope and target,
+reply or edit, until it is posted or emptied, so closing a panel, changing version or leaving the page keeps it. A
+composer for a target with a timeline is given `time` (`useComposeTime(assetId, durationMs)`): the moment is caught
+as the composer opens (when the shell policy's `audioCommentPinned` holds and that audio is loaded) and after that
+only the `TimeChip` changes it, by a tap while the audio is loaded and typed as `m:ss` (`lib/timecode.ts`) while it
+is not. `MentionInput` completes `@name` from the backend's `mentionable` (the project's members; share pages have
+none), and `CommentText` marks the mentions the server recorded. `CommentAuthor` tags a comment `fromGuest` and names
+the link it came through; `authorName` is the same in running text. A guest's name is their own choice, so never
+print one without either. `CommentList` rows take `hrefOf` (Copy link), `tagOf` (where the comment is) and
+`linkedId` (the one the address names, brought into view and marked). Pages of other things use
+`TargetCommentList`, which reads `?comment=` or, on a track, `?songComment=`.
+
+**Feedback** (`feedback/`, `modules/project/feedback.tsx`): `FeedbackProvider` (in the `(app)` layout, with a
+`renderId` new on every route refresh) holds the current project's `GET …/feedback/summary` for `useFeedback()`,
+read again on each page, each minute in view, and whenever `notifyInvalidated("feedback")` fires. `UnreadCount` and
+`UnreadMark` draw it in the sidebar, the dock, the project switcher and the title cells of the tables. A comment is
+marked read by being on screen (`use-comment-seen.ts` → `reads.ts` `markCommentsRead`, one request per batch, straight
+to the API so the page being read does not re-render) and keeps its New mark while it is up. The page
+`/project/{id}/feedback` (`feedback` route kind) lists open threads, or with `?show=unread` the reader's unread ones,
+as `FeedbackThreads`: grouped by what they are about, each linked through `lib/comment-href.ts` `commentHref` to its
+version, its moment and its first unread comment, and resolved in place.
+
+**Links to a moment**: `versionHref` and `commentHref` (`lib/comment-href.ts`) are the only builders of
+`?version=N&t=S&comment=ID`. On the track page `useLinkedMoment` cues the player at `t` without playing, once per
+address. `WaveformMenu` (right click, long press, or the menu key at the playhead) offers "Comment at 1:16" and "Copy
+link to 1:16" over any surface carrying `WAVE_SURFACE`.
 
 **Tables** — TanStack Table **v9** (`useTable({features…}, s => s)`, `createColumnHelper`, `<table.FlexRender/>`,
 `cellSelectionFeature`); config in `packages/ui/src/lib/table-config.ts`, bound once in
@@ -1462,10 +1525,11 @@ row, and "select all N" is offered once they are all ticked and the server match
 
 The parts, each in `tables/parts/`:
 
-- `Toolbar.tsx`: a desktop row of `filterPresets` pills (e.g., Session table's `All`, `Unassigned`, `Not in dit`), search, active/revealed filters (with `IconX` clear buttons), an `+ Filter` `DropdownMenu` revealing remaining filter columns, group, saved-view and column menus, plus a phone row of search and a
-  "Filter" button; both are always rendered and CSS shows one. Its `children` sit between group-by and the column
-  menu. `cards/FilterSheet.tsx` is the sheet the button opens, loaded with `next/dynamic` (`ssr: false`) behind the
-  `filterSheetLoaded` latch.
+- `Toolbar.tsx`: a desktop row of `filterPresets` pills (e.g., Session table's `All`, `Unassigned`, `Not in dit`), search, active/revealed filters (with `IconX` clear buttons), an `+ Filter` `DropdownMenu` revealing remaining filter columns, group, saved-view and column menus, plus a phone row of search and
+  `cards/FilterSheetButton.tsx`; both are always rendered and CSS shows one. Its `children` sit between group-by and
+  the column menu. The button reads "Filter & sort", or "Sort" on a table with no filters (`cards/filter-sheet.ts`),
+  and loads `cards/FilterSheet.tsx` with `next/dynamic` (`ssr: false`) on its first press. A board's phone toolbar
+  is the same button.
 - `SavedViews.tsx`: the saved-views picker, placed inside `Toolbar`.
 - `ExportCsvButton.tsx`: "Export CSV", placed inside `Toolbar`, so on the desktop row only. `tables/csv-export.ts` reads
   every page of the current search, filters and sort (`everyMatchingRow`, ungrouped) and writes the visible columns in
@@ -1608,7 +1672,7 @@ peek.titleField, title)` — the grid cell and the panel header read the same ro
 `PeekPanel` also calls when the peeked row changes or the panel closes. The panel leaves empty fields out; a
 `PeekField` with an `edit` (release date, ISRC, ISWC, UPC) is an `InlinePropertyEditor` saved through
 `fieldEdit.onSave` (`handleCellSave` in the grid), and the empty ones wait behind one "Add details". `PeekActivity`
-is the panel's only request: the row's four latest activity entries, comments among them, asked for 250ms after it
+is the panel's only request: the row's four latest activity entries (`ActivityList excerpt`), comments among them, asked for 250ms after it
 opens. `RowDeleteContext`/`useRequestRowDelete()`
 (`row-delete.ts`) so any cell can open the shared confirm dialog; `moveToProject` (`MoveToProjectDialog` over
 `move-targets.ts` `movableTargets` + the `moveEntity` mutation through `useMutate()`, then
@@ -1736,7 +1800,7 @@ empty draft as `null`); the create forms (`customFieldSpecs` / `customFieldDefau
 into the create body's bag; the collection page's "New track" dialog passes none); the palette's `set <field>
 <value>` (`command-palette/set-field.ts`: the page entity's title or one of its custom fields, a name in quotes
 reaching a custom field that shares the title's name, the value parsed by the field's kind, a select's options
-and a box's two states offered as rows); and the activity feed (`CustomFieldChange`, a client row because it
+and a box's two states offered as rows); and the activity feed (`activity/wording.ts`, client-only because it
 reads values through the field kinds, naming a `cf_<id>` change by its field from `loadActivityVocabularies`).
 
 How the table's capabilities meet, for anyone cutting into it:
@@ -1788,7 +1852,7 @@ How the table's capabilities meet, for anyone cutting into it:
   `cd apps/client && bun run build && bunx next experimental-analyze -o`; the route's
   `.next/diagnostics/analyze/data/project/[projectId]/[...route]/analyze.data` is a length-prefixed JSON of which
   chunk each module lands in, and the chunk file's own size is the number to quote. `next/dynamic` fetches on first render, so only a render gate (the
-  `filterSheetLoaded` latch) defers a chunk to first open.
+  latch in `FilterSheetButton`) defers a chunk to first open.
 - **TanStack v9 sharing.** `createTableHook` is the library's composable-tables pattern; its `AppTable` provider
   value changes identity each render, so `useTableContext()` consumers re-render with the root. `table.Subscribe`
   isolates a consumer only under a stable context value. Table `meta` cannot carry state (nothing subscribes to
@@ -1865,7 +1929,9 @@ paste's start index) writes nothing; a server with no more rows writes what exis
 wrapper, because cells stick to the nearest scroll container and a shared wrapper would be it. The head's wrapper is
 `sticky` under the sticky toolbar (`--table-toolbar-h`, measured on `[data-slot=data-table]`), `useSidewaysScroll`
 keeps the two offsets equal and sets `data-more-columns` for the right-edge fade, and the body's widths come from
-its own `<colgroup>`.
+its own `<colgroup>`. Nothing pinned paints over the page's artwork at rest: `usePinnedHead` sets
+`data-head-pinned` on `[data-slot=data-table]` while the toolbar is held at the top, which gives the toolbar and head
+their `bg-paper`, and `data-scrolled-columns` on the grid gives it to the pinned title cells (`pinned-cell.ts`).
 
 **Cell affordance and ARIA.** `role="grid"` is on the `div` holding both tables, which are `role="presentation"`, so
 assistive tech reads one grid; rows carry `role="row"`, head cells `columnheader` and every body cell
@@ -1880,6 +1946,10 @@ every row. The editable affordance is `data-editable` styling (`EDITABLE_CELL` i
 `box-shadow`) and `cursor-text`; a `data-cell-control` inside it gets `cursor-pointer` instead. There is no
 resting underline. A focused cell shows a `:focus-visible` outline in `--ring`, which suppresses the hover
 hairline.
+
+**Words.** On screen a DAW project file is a "set" and a bounce on a track is a "version" ("bounce" is the audio file
+itself). In code, URLs and the API they stay `session` and `trackAudio`; `EntityModule.nouns` (`entities/<kind>/index.ts`)
+is where a kind's word lives, and `meaning` says what one is under an empty table.
 
 Entity tables: tracks, collections and sessions all render through `<EntityTable kind=… rows=… scope=… />`
 (`tables/EntityTable.tsx`), which takes a kind rather than a definition because the pages that render it are server
@@ -1982,21 +2052,23 @@ writing/removing `?view=board`; the module page picks the surface server-side.
 **Phone cards** (`tables/cards/`): `showCards = isPhone && cards && peek` swaps the grid for `RowCardList`
 (`RowCardSection[]`; an ungrouped list is one label-less section; `selection`/`expansion` are optional capability
 objects whose presence _is_ the mode; collection track lists gain a `Reorder` mode using `@dnd-kit/sortable` + `DragOverlay` over the table's `reorder.onMove`; one shared `RowActionSheet` exposing `Set track #`, artists, status, and delete). `row-card-model.ts` `RowCardModel`
-(`fields` ≤ 2 via `card-fields.ts` `cardFieldsFrom(peekRow, keyFields)`, `children` from `cards.childCard`,
+(`fields` ≤ 3 via `card-fields.ts` `cardFieldsFrom(peekRow, keyFields)`, `children` from `cards.childCard`,
 `play`). `RowCard` (`TrackCell` thumb / checkbox in select mode / `CardPlayButton`, three-tier identity: title + flag,
 full-width single-line `MetaText`, separate `ChipRow` of status + priority, `[content-visibility:auto]` with `76px`
-intrinsic size, expand chevron, `⋯` or long-press via `hooks/use-long-press.ts` — 450 ms / 8 px / touch only, swallows
-the trailing click). `RowActionSheet` renders `ActionItems` through `sheetPrimitives` (collapsibles instead of
+intrinsic size, a downward chevron labelled with what it discloses ("4 tracks", from `cards.childNoun`), `⋯` or long-press via
+`hooks/use-long-press.ts` — 450 ms / 8 px / touch only, swallows the trailing click wherever it lands). A disclosed
+child is a line with its own status and, where `childCard` gives `play`, its own play button; a subtitle that only
+repeats the count is left off the card. `RowActionSheet` lists Move and Delete last, in a block of their own. It renders `ActionItems` through `sheetPrimitives` (collapsibles instead of
 submenus) and runs the chosen action from `SheetContent onClosed` so a follow-up dialog never fights the sheet's modal
-layer. `FilterSheet` (`next/dynamic` ssr:false, opened from the phone toolbar's Filter button with
-`activeFilterCount` badge) folds search filters, sort (`sortRowsFrom`), group-by, saved views and the select-mode
-toggle into one sheet; `selectMode` lives in the `DataTable` root and resets when the viewport leaves the phone tier.
+layer. `FilterSheet` (opened by `FilterSheetButton`, which carries the `activeFilterCount` badge) folds sort
+(`sortRowsFrom`, first, with `LEADING_SORTS` ahead of the other columns), filters, group-by, saved views and the
+select-mode toggle into one sheet; a card's own actions offer "Select" too, which starts the mode with that card
+ticked. `selectMode` lives in the `DataTable` root and resets when the viewport leaves the phone tier.
 Card `keyFields` name `PeekField.id`s (the React key too; the first of two duplicate ids wins and dev builds
 `console.error`). Each table exports a union of its ids beside its `toPeekRow` (`TrackPeekFieldId`,
 `CollectionPeekFieldId`, `SessionPeekFieldId`) and types its field list and its `keyFields` with it, so an unknown
-id does not compile: tracks `["collections","bpm"]`, collections `["releaseDate","tracks"]`, sessions
-`["daw","track"]`. A collection's track count and a session's DAW are also the card subtitle, so the meta line
-repeats them.
+id does not compile: tracks `["collections","bpm"]`, tracks on their collection's own page
+`["duration","version","openComments"]`, collections `["releaseDate"]`, sessions `["daw","track"]`.
 
 **`RowCardList` is virtualised** (sharing `parts/use-virtualized-table-rows.ts` with `GridSections`), an absolute-positioned layout rather than
 `GridSections`'s padded-spacer table rows — a list of divs has no row to pad instead. It flattens each
@@ -2079,7 +2151,7 @@ pattern before it reaches a request).
 
 **Product linking** (`product-linking/`): `EntityPicker<T>({ load, matches, renderRow, onPick, exclude })` is the
 one searchable list (loads once, scores and ranks via `matches` returning `boolean | number`, marks linked ids; `onPick` owns any refresh); `pickers.tsx` `TrackPicker`,
-`CollectionPicker`, `SessionPicker`, `TrackPickerForSession` (+ `trackMatches`, `TrackRow` with `RecordSleeve` and mono studio meta, `NoteRow`);
+`CollectionPicker`, `SessionPicker` (sets on no track first; one on another track names it and asks "Move from …?" first), `TrackPickerForSession` (both link through `components/session/use-set-place.ts`, whose toast's Undo puts the set back on the track it came from with the main flag it had; `SetActionsMenu` is the rename/move/unlink/delete menu the drawer and the set's page share) (+ `trackMatches`, `TrackRow` with `RecordSleeve` and mono studio meta, `NoteRow`);
 `RelationSelector` (reads the project's own relation types with `getRelationTypes`, a `Select` over them above
 a picker reusing `trackMatches`/`TrackRow`; exports `relationVerb`/`inverseRelationVerb`/labels — a type outside the seeded eight reads "has
 `<name>`").
@@ -2170,7 +2242,7 @@ change), with two reads of their own through `hooks/use-debounced-read.ts` `useD
 (`GET /api/notes/search`, the whole text of the caller's notes, whose matching line replaces the preview) and
 `searchOtherProjects` (`GET /api/me/search`, titles in the caller's other projects). Rows mark the searched words with
 `search/Highlight.tsx` (`<Searched query>` over `<Highlight>` text, plain where nothing is searched). A result with `archived` (the server ranks those last) shows `ArchivedFlag` after its title.
-`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label, `` `${group} ${label}` `` and `palette.keywords`) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
+`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label, `` `${group} ${label}` `` and `palette.keywords`) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and `comment` through `commentHref`), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
 `theme`, `volume`, `speed`, `pitch`, `seek`, `set` (a field on the page entity or one of its project's custom
 fields), `new track `, `new session `, `filter` (in a project), `status`/`priority`/`label`/`unlabel` on track
 pages; `priority` lists the current project's levels (`getPriorityLevels`) whose name holds the remainder, in
@@ -2181,7 +2253,7 @@ its order — by default `recent-tracks`, `recent-sessions`, `collections`, `typ
 prefix commands that work here) and `actions` (grouped by `group`, with the phone's quick jumps above them and their
 commands left out) — through
 `empty-groups.ts`'s `emptyQueryGroups(order, sizes)`, which drops a group with nothing in it.
-`CommandDialog` is full-screen below 768px. Every action row shows its bound combo, read live off
+`CommandDialog` is full-screen on the phone tier. Every action row shows its bound combo, read live off
 `useCommands()` (`commands/provider.tsx`) and formatted with `hotkeys/combo-format.ts` `comboLabel` — never
 a literal on the command, so the two can't drift. Prefix commands are kept even once the palette narrows to one:
 picking a surfaced prefix candidate (`matchPrefixCommandCandidates`) fills the input with the full prefix rather
@@ -2197,7 +2269,7 @@ stamps a list of `CommandSpec`s with that scope's name (and `alsoIn`'s scope nam
 Go to, New, Help, Table, Notebook, Lab, Track) is the heading a command sits under in the palette, the shortcuts
 overlay and the web guide's keyboard shortcuts. One file per area declares its commands with these:
 
-- `navigation.ts` (`NAVIGATION_COMMANDS`) — the `g`/`n` chords, including `g a` archived tracks, `g l` samples and
+- `navigation.ts` (`NAVIGATION_COMMANDS`) — the `g`/`n` chords, including `g f` feedback, `g a` archived tracks, `g l` samples and
   `g u` plugins, and the palette's "Go to"/"New" destinations. The ones without a key (all projects, new project,
   project settings, members, statuses, labels, Connect dit, profile) are palette only.
 - `palette.ts` (`PALETTE_COMMANDS`) — `command-palette` `mod+k`, `search` `/`, and `keyboard-shortcuts` `?`, off on
@@ -2231,8 +2303,8 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   registered under an `EntityKeyName` (`rename`, `comment`, `upload`, `delete`, on `r c a mod+Backspace`); each
   command is present only while its control has a handler registered, and `run` calls it. `InlineTitleEditor`
   registers `rename` (the viewer can edit and is not already editing), `AudioCommentPanel` registers `comment`
-  while an audio version is selected (opens its comments popover with the audio's composer focused through the
-  popup's `initialFocus`, or focuses the composer when the popover is already open), `TrackAudioSection` registers
+  while an audio version is selected (`compose()`, which opens its comments popover on the composer, or focuses the
+  composer when the popover is already open), `TrackAudioSection` registers
   `upload` (opens the manage dialog) and `LifecycleRailActions` registers `delete` (`deletion.request()`, so the delete
   gate's confirm applies). `commands/entity-surface.tsx`'s `EntitySurfaceProvider` is the one push, rendered by
   `modules/track/page.tsx` around the page with the hrefs the server page computed from `runningOrder` (null at the
@@ -2292,7 +2364,8 @@ closes the overlay rather than reaching whatever opened under it. `useModalScope
 `DIALOG_SCOPE`. `CommandProvider` renders `CommandRegistry` with `COMMANDS` and the app's `ActionContext` — the
 route, player, theme, policies, the shortcuts overlay's own open state (`useShortcutsOverlay()` → `{ open, setOpen }`,
 so `ShortcutsOverlay`'s `?` and the palette's `keyboard-shortcuts` command share one piece of state instead of a
-second key listener) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
+second key listener), the install steps' open state (`useInstallSheet()`, drawn by `pwa/InstallSheet`, opened by the
+`install-app` command, which a touchscreen offers until the app runs from its home screen: `lib/install.ts`) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
 pages) gives `canEdit`, kept after those pages unmount, and `CommandRouteTrack` (the track page) gives `routeTrack`,
 each `false`/`null` until published for the project or track in hand. `ctx.projectId` is the URL's project, else the
 shell's (`useCurrentProjectId()`), so search and the project commands work from the Notebook and Settings; `route` is
@@ -2302,7 +2375,7 @@ shell's (`useCurrentProjectId()`), so search and the project commands work from 
 for it. Hooks: `useCommand(id)`/`useCommands()` (every command, live keys and
 availability), `useRunCommand()` (runs a command by id with the current context, as its key would),
 `useKeymapState()` (the keymap's scope stack, pending chord, count and candidates), `useActionContext()`,
-`useModalScope`, `useCommandScope`, `useShortcutsOverlay`.
+`useModalScope`, `useCommandScope`, `useShortcutsOverlay`, `useInstallSheet`.
 
 `dialogs.ts`'s `DIALOG_COMMANDS` is one command in `DIALOG_SCOPE`: `confirm-dialog`, `mod+Enter`,
 `allowInInput` (so it fires while a dialog's field has focus), available while `ctx.surface.confirm` is set,
@@ -2401,11 +2474,11 @@ take its project from a server prop. The layout passes `shell={{ id }}`, a new o
 the cookie's answer (cleared by leaving or deleting a project) replaces the one held.
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
-`AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
-`SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
+`AppSidebar` (RSC) streams the project list and the invites waiting for the reader (`lib/received-invites.ts`) to `AppSidebarHeader({ projects, invites })` (client; a dot on the switcher and Accept/Decline items in it stand for the invites, answered through `invites/use-answer-invite.ts`, which `invites/ReceivedInvites` on the projects page and in the phone's `ProjectSwitcherSheet` shares; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`, and `Feedback` with the unread count; the switcher counts `unreadComments` beside each project) and renders
+`AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width (a project that answers 404 is shown as the notebook alone, since the page already says it is not found), and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
+`SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and, until the viewer folds it themselves, open for editors once the project has a set (`/today`'s `hasSets`), its folded heading keeping the unassigned count and the `--warn` dot, linking `Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
-the policy says; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/
+the policy says, or as the section's `startsCollapsed` says while the policy's `collapsed` is null; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/
 `recentSessions`/`recentNotes(items, policy)` take the policy's `recentItems`, dropping archived tracks and sessions
 of archived tracks first while `recentsSkipArchived`, so the lists stay full; the palette's recents reuse them.
 `RecentlyEdited` lists the notes, over `{ id, label, href, badge? }[]`, and renders nothing when empty.
@@ -2418,12 +2491,12 @@ unarchived: hosts hand `pinnedItems` live rows only.
 `EntityContextMenu({ entity, children })` (`components/entity-menu/`) is the tables' right-click menu for a track or
 collection listed outside a table: the sidebar and the project home's rows. It offers Set status only when given
 `statuses`, which its hosts pass for an editor.
-`CollapsibleGroup({ label, hrefNew?, newLabel?, hrefAll?, collapsed, onCollapsedChange })` is controlled: it places the label flush on the left rail with the chevron trigger beside it and the bare "+" link at the right edge (`newLabel` names what the "+"
+`CollapsibleGroup({ label, hrefNew?, newLabel?, hrefAll?, whenCollapsed?, collapsed, onCollapsedChange })` is controlled: it places the label flush on the left rail with the chevron trigger beside it and the bare "+" link at the right edge (`newLabel` names what the "+"
 creates — "New track" — since `label` names the group; it doubles as the link's `aria-label` and its Tooltip,
 and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {label}" with open state). `SidebarReveal`
 (inline reopen trigger inside the floating player deck) + `FloatingSidebarReveal` (standalone bottom-left reopen pill when the sidebar is collapsed with nothing playing). `AppSidebarHeader` wraps the project switcher in
 `LeaveProjectScope` (`LeaveProjectDropdownMenuItem.tsx`), which holds the `LeaveProjectDialog` beside the menu so it
-outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it.
+outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it, or for the project's owner is disabled and says why.
 
 **Phone chrome** (`dock/`, `md:hidden`): `Dock` (in `(app)/layout.tsx`) is the fixed bottom container: `MiniPlayer` above `TabBar`,
 safe-area padded (`hidden` when `hasKeyboard` is true alongside `body[data-keyboard]`); `TabBar`'s `<nav>` carries `data-slot="tabbar"`, which `globals.css` reads with a
@@ -2436,7 +2509,7 @@ neither row has anything to show. `tabs.ts`: `TabContext = { projectId: number
 however few. A link tab whose `href` is null is skipped; no tab lights in the settings hub.
 `hooks/use-tab-context.ts` widens `hooks/use-current-route.ts` (`{ projectId, route } | null`, `/project/:id` only) to
 `/notes`, `/projects` and `/settings` using the shell's project (`useCurrentProjectId()`). `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
-with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
+with `back` on `/settings` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Account → `ACCOUNT_HREF`, Settings → `SETTINGS_HREF`, Help and docs, "Install on this device" (the `install-app` command, while it is available), theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
 onOpenChange? })` + `SHEET_ROW` (48 px
 rows) back both sheets and `RowActionSheet`.
 
@@ -2500,7 +2573,7 @@ default. `shell.ts` holds two more. `ShellPolicy`/`DEFAULT_SHELL` lays the shell
 `sidebarCollectionOrder: "release"|"title"|"edited"`, `dockTabs` (`DOCK_TABS` ids, in order), `paletteResultCap`,
 `paletteAliases` (word → prefix command id), `paletteEmptyGroups` (`PALETTE_EMPTY_GROUPS`),
 `projectHomeSections` and `entityPageSections.{collection,track,session}` (`PageSection<Id> = { id, shown }` lists
-over `PROJECT_HOME_SECTIONS`, `COLLECTION_PAGE_SECTIONS`, `TRACK_PAGE_SECTIONS`, `SESSION_PAGE_SECTIONS`; `PROJECT_HOME_HIDDEN_SECTIONS` folds `plugins`, `samples`, and `heatmap` to `shown: false` by default while adding `unassigned-sets` and dropping `recent-activity`, `COLLECTION_PAGE_SECTIONS` drops `repositories`, and `TRACK_PAGE_SECTIONS` drops `sessions` and `repositories`, rendered by `components/layout/PageSections.tsx` through `shownSections(list)` — listed order, hidden ones out, each id once),
+over `PROJECT_HOME_SECTIONS`, `COLLECTION_PAGE_SECTIONS`, `TRACK_PAGE_SECTIONS`, `SESSION_PAGE_SECTIONS`; `PROJECT_HOME_HIDDEN_SECTIONS` folds `plugins`, `samples`, and `heatmap` to `shown: false` by default while adding `unassigned-sets` and dropping `recent-activity`, `COLLECTION_PAGE_SECTIONS` drops `repositories`, and `TRACK_PAGE_SECTIONS` drops `sessions` and `repositories`, rendered by `components/layout/PageSections.tsx` through `shownSections(list)` — listed order, hidden ones out, each id once; its `paired` ids share a two-column row where the list puts them next to each other, `new`, `continue` and `activity` on a project's home),
 `inventoryDefaults` (`plugins: { origin, stock }`, `samples: { show, library, stock }`), `afterCreate: "open"|"stay"|
 "add-another"`, `audioCommentPinned` and `commandBar` (`{ enabled, position: "bottom"|"top", mode: "always"|"pending" }`
 over the `commands` group's `COMMAND_BAR_POSITIONS` and `COMMAND_BAR_MODES`; default off, desktop only). `FeedbackPolicy`/`DEFAULT_FEEDBACK` is how the app answers back: `haptics`,
@@ -2531,15 +2604,24 @@ speed and pitch sliders in `SpeedPitch` and `SpeedSlider`; the normalise pill's 
 `loudnessRuler(reference)`); the meters' ballistics; `NowPlaying`'s lava field; `PlayingLight`'s breath; the
 store for everything else below.
 
-**Music player** (`music-player/`): `MusicPlayerProvider({ initial, perProjectTarget? })` builds the store once in a
+**Music player** (`music-player/`): `MusicPlayerProvider({ initial, listener?, perProjectTarget? })` builds the store once in a
 lazy `useState` from `initial` (with `resolveProjectTarget` unless `perProjectTarget` is `false`, as on the share
 page), binds Media Session, keeps the store's rules on the policies provider's (`store.setPolicy` from
-`usePlaybackPolicy()`/`useLabPolicy()`) and calls `store.restoreQueue()` → `PlayerStoreContext` >
-`NowPlayingProvider` > `NowPlayingHost` + children. `player-initial.ts` `PlayerInitial = { prefs, lab, policy:
+`usePlaybackPolicy()`/`useLabPolicy()`), calls `store.restoreQueue()`, and `store.keepNow()` on `pagehide` and when
+the page is hidden → `PlayerStoreContext` > `NowPlayingProvider` > `QueueNotices` + `NowPlayingHost` + children.
+`listener` is the signed-in user's id: every key below is kept as `<key>:<listener>` (`player-storage.ts`
+`scopedStorage`, which also deletes the unscoped keys an older build wrote), so nothing one account played or set
+reaches the next on the same browser. Without one (the share page, scope `visitor`) no queue is kept.
+`player-initial.ts` `PlayerInitial = { prefs, lab, policy:
 { playback, lab } }`, `playerInitial(policies)` and `DEFAULT_PLAYER_INITIAL` (plain data, built by the server
 layout): `prefs` and `lab` are what a browser with nothing stored starts with; the browser's stored live state
 (`music_player_prefs`, `music_player_lab`) overlays them field by field at construction, so the hub's defaults reach
-a fresh browser and the player's own controls keep setting live state. `player-store.ts` `createPlayerStore({
+a fresh browser and the player's own controls keep setting live state. Stored Lab settings that change the sound and
+are not the policy's own start `bypass`ed. `LabNotices` (mounted by `MusicPlayerProvider`) offers them back at the
+first play, and asks once when a Lab turned on over one track carries on to the next; `LabStrip` ("Lab on: 1.15×,
+EQ", `labSummary` in `lib/dsp/bounce-name.ts`) shows while `useLabAltering`, with "Turn off" (bypass). A control
+outside the Lab (overflow menu, keys, palette) reads `heardLab` / `useHeardLab`, plain while bypassed, and calls
+`setLabBypass(false)` before its change. `player-store.ts` `createPlayerStore({
 createEngine?, runBounce?, bounceDeps?, fetchDiff?, initial?, resolveProjectTarget?, persist?, resolveQueue? })` (tests pass fakes;
 `persist` is the `localStorage` stand-in, `null` on the server; a browser gets `lib/dsp/browser-engine.ts`
 `createBrowserEngine`): `useSyncExternalStore` shape plus a separate rAF `subscribeProgress/getProgress` channel
@@ -2564,13 +2646,31 @@ runs `queueEnd` (`stop` pauses on the last track, `rewind` loads the first stopp
 `clear` empties); queueing into an idle player plays only with `queueingStarts`; `requestAnalysis()` passes
 `analysisOnTouch` to the engine. **Keeping the queue** (`persistQueue`): once `restoreQueue` has read the kept
 queue, every queue change writes `music_player_queue` (`player-storage.ts` `queueToStored`: entries in play order
-as `{ kind: "version", trackId, trackAudioId }` or `{ kind: "asset", ownerType, ownerId, assetId }`, and the
-position) on the 300 ms debounce; `restoreQueue` reads it (`readStoredQueue` drops entries that do not parse),
-resolves every entry afresh through `queue-restore.ts` `resolveStoredQueue` (a version through the track's
-`clientGetTrackAudios` read and `play-track.ts` `audioToPlayable`, one read per track; any other file through
-`clientGetAsset`, `GET /assets/:id`), drops what no longer resolves, holds the position on its entry or the next
-one left (`keptPosition`), and loads it stopped — unless the listener started a queue meanwhile. Turning the policy
-off forgets the kept queue. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
+as `{ kind: "version", trackId, trackAudioId, projectId? }` or `{ kind: "asset", ownerType, ownerId, assetId }`, the
+position, and `byHand`/`origin` where set) on the 300 ms debounce, and `music_player_position` keeps `{ assetId,
+seconds }` every 5 s of movement, on pause, on a seek and in `keepNow`; `restoreQueue` reads them (`readStoredQueue`
+drops entries that do not parse), resolves every entry afresh through `queue-restore.ts` `resolveStoredQueue` (one
+`GET /projects/:id/audios/playable?ids=` per project; a version missing from it, or kept without a project, through
+its track's `clientGetTrackAudios`, since a track can move; any other file through `clientGetAsset`), drops what is
+gone (null), holds the position on its entry or the next one left (`keptPosition`), and loads it **paused** as far in
+as it had got — never playing by itself, and not at all if the listener started a queue meanwhile (a kept hand-built
+one is then offered back). A read that fails rejects, and what is kept stays kept. Turning the policy off forgets it.
+**Not losing the queue**: `byHand` is set by `enqueue`, `playNext` and `move` and cleared by `playNow`. When
+`playNow`, `playAt` or `playRest` replaces a hand-built queue with tracks still to come, or `clearUpcoming`/`close`
+runs, the store sends a `PlayerNotice` (`subscribeNotices`) whose `undo` puts the queue, the place and the play state
+back; queueing sends `kind: "queued"`. `QueueNotices` turns them into toasts (Undo through `toastActionResult`, or
+"Up next"). Another version of the playing track (`types.ts` `sameMusic`) takes its slot rather than replacing the
+queue. `origin: QueueOrigin | null` is the collection the queue was played from (`playNow`'s third argument): the
+sheet is headed "Playing from X", and a collection counts as loaded, only by it; `QueueEmpty` offers "Play the rest
+of X" (`playRest`) for a track played on its own. **Playing down a list** (`PlayList.tsx`): `TrackPlayList({
+projectId, collectionId?, query })` makes its children rows of one track listing, and `usePlayback` finds it through
+`usePlayList()`: Play on a row reads `GET /projects/:id/tracks/playable` with the view's own query and `from`, and
+queues the list in the order on screen from that row (at most 500 tracks; `rowPlayContext: "track"` plays the row
+alone, a row with no version plays its attached file in its place, a row the view no longer matches plays alone).
+`EntityTable` wraps the track kind's tables in it, `EntityBoard` its board (grouped by status, so column by column),
+`ids` in place of `query` names the tracks (the project home's TRACKS), and `FixedPlayList({ items })` does the same for
+a short list with its audio in hand (the project home's NEW). Its
+`play(ids?)`/`enqueue(ids?)` are the bulk bar's Play and Add to queue and the toolbar's Play all. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
 (`syncCrossfade`) — the engine is told the next source (`prepareNext`) only when a crossfade is set and only on a
 change, and a timer is armed while playing on the crossfade point: the crossfade's length before the end at the
 heard rate (the Lab's speed while live, the element's rate otherwise), never before halfway through the track.
@@ -2590,15 +2690,18 @@ currently runs through Web Audio: the Lab is live or the elements' graph is buil
 LabState` (`settings: LabSettings`, `phase: "off"|"preparing"|"live"|"unavailable"`, `fraction` rounded to
 hundredths, `reason`, `source: "original"|"copy"`, `pinned`; `useLab()` for the whole slice, `useLabSettings()` for
 settings alone, steady while the Lab prepares). `PlayerActions`: `playNow(items, start?)`,
-`playAt(item, position)`, `enqueue`, `playNext`, `next`, `prev`, `seek`, `jump`, `remove`, `move`, `clear`,
+`playRest(items, origin)`, `playAt(item, position)`, `enqueue`, `playNext`, `next`, `prev`, `seek`, `jump`, `remove`,
+`move`, `clearUpcoming` (keeps the playing track), `close` (unloads everything),
 `play`, `pause`, `togglePlay`, `retry()` (a no-op without a `loadError`; otherwise drops `loadedSrc` so
-`loadCurrent` reloads the same source, and plays it from the start), `toggleShuffle`, `cycleRepeat`, `setVolume`, `toggleMute`, the Lab's `setLabMode`,
+`loadCurrent` reloads the same source, and plays it from the start), `cue(item, position)` (paused at a moment: it
+waits for the kept queue to be restored, puts the item in it rather than replacing it, and does nothing while
+something else is playing), `toggleShuffle`, `cycleRepeat`, `setVolume`, `toggleMute`, the Lab's `setLabMode`,
 `setSpeed`, `setPitch`, `setEqBand(i, patch)`, `setEqOn`, `setEqCurve(gains|null)` (engine only, not persisted),
 `setComp`, `setReverb`, `setAudition`, `pinLab`, `resetLab`, `bounce()` (renders, encodes and downloads the
 current source locally as a 24-bit FLAC, reporting through the snapshot's `bounce: BounceState | null` — kept as
 a sibling of `lab` rather than nested in it, so a checkpoint's `publish()` leaves the `lab` object's reference
-unchanged and only `useBounce()` re-renders), `uploadBounce()` (opt-in upload and attach of the last downloaded
-bounce to the current project track),
+unchanged and only `useBounce()` re-renders), `uploadBounce("version" | "attachment")` (opt-in upload of the last
+downloaded bounce onto the current project track),
 `startCompare(b)`, `swapCompare`, `setCompareMatched`, `endCompare`, `requestAnalysis()`; `matchGains(lufsA,
 lufsB)` for loudness-matched A/B. **Comparison** (on the Lab): `startCompare(b)` engages the Lab, calls
 `engine.lab.compare.start(b's source)` and routes the matched gains, and reads the pair's diff once through the
@@ -2803,7 +2906,9 @@ and marks the slider `data-seeking`
 for the frames a tap on the bar or a keyboard seek glides over — a deadline in a ref, never state, because dropping
 the transition property mid-flight would cancel it). `ArtField` cross-fades the cover layers through
 `AnimatePresence` keyed by cover id, linear both ways, with no CSS keyframes behind it. `PlayAffordance` (play/pause + Play from here / Play next / Add to queue /
-Download; right-click opens the menu; `data-active` keeps hover-revealed row controls visible).
+Download; right-click opens the menu; `data-active` keeps hover-revealed row controls visible). With `noAudio`, set from the
+listings' `hasPlayableAudio`, it is a disabled mark with the tooltip "No audio yet"; menus, action sheets and cards given a
+`noAudio` subject leave their playback entries out.
 
 **The Lab view** (`components/lab/`): `LabView` renders while `view === "lab"`, toggled by an `IconButton` in
 `SecondaryRow` (headed by a sticky `Bypass` (`b`) + `Reset all` bar, dimming controls at 60% opacity when bypassed). Reads `useCompare()` itself and, while
@@ -2836,9 +2941,9 @@ left engaged with an old curve is never stuck once the view isn't mounted to cat
 `useLab`, so a checkpoint re-renders only this section — through `bounceView` (`bounce-view.ts`, pure) to a caption,
 buttons and a print: the version's stored peaks as `.wave` bars whose `--played` follows the render fraction, held
 whole through encode, local download and optional upload; `downloaded` names the saved file and exposes an opt-in
-`Upload` button when the current item belongs to a project track, `done` links the uploaded attachment by name to the
+`Add to track` menu ("As new version" / "As attachment") when the current item belongs to a project track, `done` links the version or attachment by name to the
 track page with `hrefFromParsedRoute(ownerRoute(current), projectId)`, a render `failed` clears the print while an
-upload `failed` keeps the print and `Upload` button for retry). `lib/dsp/bounce.ts` splits the pipeline into two
+upload `failed` keeps the print and the menu for retry). `lib/dsp/bounce.ts` splits the pipeline into two
 functions: `bounce(input, deps, onProgress, signal)` downloads and decodes its own copy of the source (independent of
 whether the Lab is engaged for live playback) straight into a throwaway `OfflineAudioContext` at a fixed 48 kHz,
 probes a main-thread `Chain` (`@workspace/dsp/chain` + `@workspace/dsp/host/browser`'s `loadDsp()`) for the current
@@ -2849,8 +2954,9 @@ libFLAC instance from the `libflacjs` package), saves it locally via `downloadBl
 the encoded `File` for optional upload; `uploadBounce(input, deps, onProgress, signal)` then reads the server's upload
 cap (`uploadLimit()` → `GET /api/uploads/limits`), stops with "This bounce is N MB; uploads are limited to M MB." when
 the encoded file's exact size passes the cap, uploads with `uploadAsset` — mapping the route's `too_big` validation
-answer (`tooBigMaximum` in `upload-client.ts`) to the same message — and attaches with `attachAssetTo` — the latter
-imported dynamically inside `bounce.ts` since it is a server action whose module reaches `server-only`, which a plain
+answer (`tooBigMaximum` in `upload-client.ts`) to the same message — and adds it by `input.as`, a version with
+`linkTrackAudios` or an attachment with `attachAssetTo` — both
+imported dynamically inside `bounce.ts` since they are server actions whose modules reach `server-only`, which a plain
 top-level import would drag into every test that imports the store. `lab-engine.ts` exports `loadSourceBytes` (the
 download-with-cap-and-copy-fallback half of `load`) so the bounce shares it rather than re-implementing the cap logic. `lib/dsp/bounce-name.ts`'s `bounceName(title,
 version, settings)` composes the attachment's name from the non-default settings alone, in the Lab's own
@@ -2871,30 +2977,39 @@ re-exports the registry's own lookup) and the `open-lab` action; hotkeys `l`, `h
 `LAB_COMMANDS`, chords rather than `shift+m`/`shift+d`, for reach (see the hotkeys section's `lab.ts` bullet).
 
 **Track audio and loudness** (`track-audio/`, `loudness/`): `GET /api/tracks/{id}` returns `audios` +
-`primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `selected`,
+`primaryAudio`; `TrackAudioProvider({ audios, primaryAudio })`/`useTrackAudio()` → `picked` (the page's version, side
+A of a comparison started there), `selected` (the version the page shows: `picked`, or side B while B is heard, so
+everything that names or measures a version reads `selected` and the wave, clock and compare controls read `picked`),
 `setSelectedAudioId`, `comments`, `reloadComments`, `commentMarks`, `registerScrollTarget`, `scrollToComment`,
-`commentsOpen`. `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
+`commentsOpen`, `linkedCommentId` (`?comment=`), `compose(positionMs?)` (opens the panel on its composer, at a time when given). `TrackAudioSection` (masthead): col 1 holds `PlayAffordance` alone while col 2 holds `TrackWaveform`, the 2-zone metadata bar (left zone: `TrackAudioDropdown`, icon-only `IconPinFilled` pin indicator, `DuplicateFlag`, `LoudnessLabel` highlighting `truePeakDb > 0` in `--warn`, the version's date; right zone: `New version` · `Analysis` toggle pill · `AudioCompareControls` · `AudioCommentPanel` (`Sheet max-h-[55dvh]` on phones, `Popover` on desktop, short `pillText` label) · overflow menu, then the version's label and note, then `FromCommitLink` and `NewerCommitsLink`), and `MeasureStack` nested in `HeightReveal` disclosed by `Analysis`. (`TrackWaveform`: comment pins seek + open the panel; hovering or keyboard-focusing a pin shows a `FloatingNote` above it with author, timecode and excerpt, from `comments/excerpt.ts` `excerptOf`; the pins are `useCommentThread`'s `commentMarks`, derived from root comments with a numeric `positionMs`, so a reply never produces a pin, and `ShareRoom` derives its own from the same hook; each pin carries `resolved` (`resolvedAt != null`) and `resolvedBy`, and `WaveMarks` draws the resolved look itself with an 8px hairline stem and `clusterMarks` count badges. The comments pill reads `versionCommentsLabel(count, version, resolvedCount)`: "3 comments on v2 · 1 resolved", then "All 3 resolved on v2" once every root is resolved (`isAllResolved`), when its outline softens to `border-rule` and the panel head takes the same label and drops the bare count). `AudioAnalysisWatcher` runs while `analysisOutstanding(selected)` (`analysis-outstanding.ts`: the
 version's `analysisVersion` is null or behind `@workspace/dsp/version`'s `ANALYSIS_VERSION`, not just `lufs ==
 null` — a version already carrying loudness can still be due a newer analysis); switching versions while playing → `playAt(swapVersion(…), store.getProgress())`.
 `TrackAudioDropdown` (also `NowPlaying` and `AudioCompareControls`) is a `DropdownMenu` under a pointer and a
 `BottomSheet` titled "Versions" below the phone breakpoint (`useIsMobile`), where
 the star is an `IconButton size="touch"` beside the row, and choosing a version closes the sheet. Both shells share
 `track-audio/version-rows.ts` (`versionRowLine` "−16.3 LUFS · 14 Sept 2026", `byNewest`, `primaryStarLabel`) and the
-`VersionRowBody` in the component; the selected row carries `aria-current`. Each row gives the badge and filename a line to themselves, then loudness, date (with the time for a version under a week old) and the set it was bounced from (`fromSetLabel`: "from Coast Road.als, 'added strings'"), then the version's label and note. "Upload new version…" comes first and "Manage versions…" last, where the caller passes `onUpload`/`onManage`; the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
+`VersionRowBody` in the component; the selected row carries `aria-current`. Each row gives the badge and filename a line to themselves, then loudness, date (with the time for a version under a week old) and the set it was bounced from (`fromSetLabel`: "from Coast Road.als, 'added strings'"), then the version's label and note; a version with open threads says "N open" (`openComments`). "Upload new version…" comes first and "Manage versions…" last, where the caller passes `onUpload`/`onManage`; `pickOnly` (the Compare menu) marks the primary without offering to change it; a change of primary shows an Undo toast; the masthead strip's `FromCommitLink` links the selected version to that commit's row (`fromCommitHref`: the session's history with `?commits=500` so the row is loaded, plus `checkpoints=1` for a checkpoint, to `#commit-<id>`; plain text for a commit on a branch the log does not show).
 `AudioCompareControls` (meta row): idle, a "Compare" `TrackAudioDropdown` of the other versions →
 `startCompare(toPlayable(other))` + `play()`; while `useCompare()`'s A side is the selected version, a visually
 hidden `role="status"` line per phase, then `ComparePhase` (a `Meter` and "Preparing comparison · v4 62%", or the
-unavailable reason; also shown in the Lab's TIME & PITCH block) until ready, then an `A · B` segmented pill
-(`swapCompare`) and, on a fine pointer, a "Match loudness" `TogglePill` (`setCompareMatched`; disabled unless both
+unavailable reason; also shown in the Lab's TIME & PITCH block) until ready, then `CompareSwitch` (a segmented pill
+naming both, `A v2 · B v1`, with the `v` key beside it; `swapCompare`; the now-playing sheet shows it in place of the
+version badge) and, on a fine pointer, a "Match loudness" `TogglePill` (`setCompareMatched`; disabled unless both
 LUFS are known) — `comparing.unmatched` shows `unmatchedCompareLine(selected.lufs,
-comparing.b.trackAudio?.lufs)` in its place instead, since there is nothing to match: "Levels not matched" alone,
-or with "· B is +1.4 LU" / "· A is +0.8 LU" naming whichever version is louder and by how much, when both carry a
-LUFS figure — and an × (`onEnd`: `TrackAudioSection` ends the comparison and selects B's version when B was
+comparing.b.trackAudio?.lufs, versions)` in its place instead, since there is nothing to match: "Levels not matched"
+alone, or with "· B v1 is +1.4 LU" naming whichever version is louder and by how much, when both carry a LUFS figure — and an × (`onEnd`: `TrackAudioSection` ends the comparison and selects B's version when B was
 heard). Pushes the `track-audio` hotkey scope and binds `v` (swap A/B) while ready. `CompareChangeStrip` renders
 `ChangeStrip` (label "Change to v4") from `compare.diff` in the section's grid under the waveform, on A's
 timeline, reading and seeking through the store — null for an unmatched comparison, which never reads a diff.
 `compare-view.ts` holds the pure view state (`compareControlsView`, `compareAnnouncement`, `loudnessMatchable`,
-`unmatchedCompareLine`, `hearSideLabel`, `compareStripProps`).
+`unmatchedCompareLine`, `sideLabel`, `hearSideLabel`, `compareStripProps`).
+**Which version is heard**: `current` stays side A for the whole comparison, and the player's clock is A's.
+`music-player/audible-side.ts` `heardTrack` / `heardOffsetSeconds` / `marksOnPlayerClock`, through the hooks
+`useHeardTrack`, `useHeardSide` and `useHeardOffset`, give the version that sounds and how far its own time is ahead
+of that clock. Player surfaces that show a version, its loudness, spectrum or comments use `useHeardTrack`, add the
+offset to the clock when they read a position in the version, and take it off when they seek to one. The queue, the
+Lab, the Bounce and load errors stay with `useCurrentTrack`. Choosing either compared version in a version picker
+swaps sides; any other version ends the comparison.
 The section hoists both versions' peaks through `measures.ts` `useTrackAudioMeasure<number[]>(id, "peaks")` (`?? []`
 at the call site) and draws them against one `peakCeiling`; the audible side is the played wave, the other sits
 behind it.
@@ -2989,7 +3104,7 @@ nothing is read from a ref during render); a mark without an `excerpt` shows no 
 legend, each pill wrapped in a `Tooltip` naming what it draws (`STRIP_EXPLAINERS`), for the three strips there
 are — Loudness, Spectrogram, Change — (`strip-legend.ts` `STRIP_IDS`/`STRIP_LABELS`/`STRIP_EXPLAINERS`/
 `DEFAULT_STRIP_IDS`/`knownStrips`/`toggleStrip`, `DEFAULT_STRIP_IDS = []` so no strip opens until asked)
-read through `use-selected-strips.ts`'s `useSelectedStrips()` — the visuals policy's `strips` (unknown ids dropped by
+read through `use-selected-strips.ts`'s `useSelectedStrips()` (whose `look`, called as Analysis opens, draws loudness for a viewer who has chosen none, without saving it) — the visuals policy's `strips` (unknown ids dropped by
 `knownStrips`), until the legend is toggled this session, a module-level `useSyncExternalStore` choice shared by
 every track page and kept nowhere — then one `StripRow`
 (16px caption eyebrow above a `px-2`-aligned seek surface driven by `useTimelineScrub` (`touch-pan-y`), hover ghost + measurement readout, and keyboard seek via `music-player/scrub-math.ts`'s
@@ -3057,7 +3172,7 @@ order), `TrackLyrics` (RSC: the linked note via `cachedNote` →
 join the add line for editors) around a `CollapsibleSection keepMounted prominence="primary"` around `NoteEditor` — existing note or
 `{ draft: { trackId } }` so the first keystroke creates one; `LinkNoteAction` links an existing unlinked note),
 `TrackRelationsSection` (edges with directional verbs, `RelationSelector`), `TrackLabelsSection` (`LabelsCell` with
-`listHref` = `track/all`, so each badge links to the tracks list filtered to that label), `TrackArtists` (the byline's artists, each an `AppLink` to `track/all?artist=<name>`; for editors the page passes `getProjectArtists`'s promise as `vocabulary` and a `ResponsivePicker` — a hover pencil, or "Add artists" when none are credited — credits and uncredits through `patchEntityFields` with `useOptimistic`; `artist-credits.ts` resolves a typed name to the project's existing spelling ignoring case, since the server's `artist` filter is an exact match), `TrackPrioritySection` (also using `ResponsivePicker`), `TrackExplicitToggle` (rail checkbox, `useOptimistic` → `patchEntityFields`, hidden for viewers). An explicit track wears an `Explicit` flag chip in the masthead byline and an `E` flag beside its title in the tracks table, which also has a hidden-by-default `explicit` checkbox column and filter. `TrackLifecycle.tsx` holds the page's write actions, all `SectionAction` text actions shown to editors only (`LinkToDialog` hides when `!canEdit`). `TrackStudioRailBlock` (`components/track/TrackStudioRailBlock.tsx`) summarises `track.studio` (`sessionCount`, `commitCount`, `saveCount`, `lastSaveAt`, `openOn`, `openSessionId`, `mainSession`) inside `more` and opens `TrackStudioDrawer` (`?studio=overview|history|gear&session=...`, which registers `track-studio-bridge.ts` commands and fetches studio session details/repos/samples on demand so `modules/track/page.tsx` skips SSR fetches for `sessionsPage`/`daws`/`machines`/`repos`; its stats line counts sets and saves, commits being the history tab's). A set on a track has no page: `modules/session/page.tsx` redirects to the track with the drawer open and `return=1` (`lib/studio-return.ts`), and `useCloseStudio`'s `dismiss` (X, Escape, Back, the hotkey) then goes back to the page the link was on, while the track's title in the drawer closes it onto the track, while `TrackStudioEmptyControl` adds `+ DAW set` to `EmptySection` for editors when `sessionCount === 0`. On `TrackPage`, Key/BPM (`DetectedMeta`) stays promoted in the primary rail while studio summary, loudness, spectrum, `TrackWorkHeatmap` (which owns its `RailBlock` and returns `null` when empty), sharing, release date, ISRC/ISWC, custom fields, timestamps, and `TrackRailActions` tuck into `more`. `CollectionPage` wraps streamed sections in `SafeStreamSection` + `.catch(actionFallback)` on unsettled promises so mid-stream errors never throw React #441, and tucks `CollectionLoudness`, `CollectionSpectrum`, `CollectionTempo`, `CollectionKeys`, `UPC`, and `CustomFieldsBlock` into `more`. Both `TrackPage` and `CollectionPage` omit the duplicate masthead `StatusDisplay`. `TrackRailActions` is the rail's last block, after CREATED·DETAILS EDITED: "Archive track" then "Delete track" for a live track, "Delete track" alone for an archived one. `UnarchiveAction` sits in the byline beside the `ArchivedFlag`, which every role sees on an archived track. Archive and Unarchive run `archiveTracks`/`unarchiveTracks` on the one id and hand the result to `toastActionResult` (Undo included); the refresh brings in the flag and the page stays. Delete is `components/editing/DeleteEntityAction`, which the collection page shares: it confirms through `ConfirmDeleteDialog` ("Delete {title}?", with `DELETION_LOSS` from `entities/deletion-copy.ts` as the body, as the tables do), then runs `removeEntity` through `applyMutation` with a router whose `refresh` pushes the project's `track-all` route, so the route invalidation is the navigation and the deleted track's page never re-renders; it toasts "Deleted {title}", and a failure toasts the error and the page stays. The track's sessions table asks for `archived: "include"` (through `entities/session/api.ts`'s `pageQueryOf` whenever `scope.trackId` is set), so an archived track still lists its own sessions.
+`listHref` = `track/all`, so each badge links to the tracks list filtered to that label), `TrackArtists` (the byline's artists, each an `AppLink` to `track/all?artist=<name>`; for editors the page passes `getProjectArtists`'s promise as `vocabulary` and a `ResponsivePicker` — a hover pencil, or "Add artists" when none are credited — credits and uncredits through `patchEntityFields` with `useOptimistic`; `artist-credits.ts` resolves a typed name to the project's existing spelling ignoring case, since the server's `artist` filter is an exact match), `TrackPrioritySection` (also using `ResponsivePicker`), `TrackExplicitToggle` (rail checkbox, `useOptimistic` → `patchEntityFields`, hidden for viewers). An explicit track wears an `Explicit` flag chip in the masthead byline and an `E` flag beside its title in the tracks table, which also has a hidden-by-default `explicit` checkbox column and filter. `TrackLifecycle.tsx` holds the page's write actions, all `SectionAction` text actions shown to editors only (`LinkToDialog` hides when `!canEdit`). `TrackStudioRailBlock` (`components/track/TrackStudioRailBlock.tsx`) summarises `track.studio` (`sessionCount`, `commitCount`, `saveCount`, `lastSaveAt`, `openOn`, `openSessionId`, `mainSession`) inside `more` and opens `TrackStudioDrawer` (`?studio=overview|history|gear&session=...`, which registers `track-studio-bridge.ts` commands and fetches studio session details/repos/samples on demand so `modules/track/page.tsx` skips SSR fetches for `sessionsPage`/`daws`/`machines`/`repos`; its stats line counts sets and saves, commits being the history tab's). `useCloseStudio` puts the drawer away and stays on the track; its header links to the set's own page. `SetSwitcher.tsx` holds the header's set select (each option with its last save) and the "+ Set" menu; the Overview edits the set's notes and files in place, telling the drawer to read the set again through `Description`'s `onSaved` and `AttachmentList`'s `onChange`; a set `isHandAdded` (`lib/daw.ts`) shows no tabs, no Open in DAW and no empty history. `TrackStudioEmptyControl` adds `+ Set` to `EmptySection` for editors when `sessionCount === 0`. On `TrackPage`, Key/BPM (`DetectedMeta`) stays promoted in the primary rail while studio summary, loudness, spectrum, `TrackWorkHeatmap` (which owns its `RailBlock` and returns `null` when empty), sharing, release date, ISRC/ISWC, custom fields, timestamps, and `TrackRailActions` tuck into `more`. `CollectionPage` wraps streamed sections in `SafeStreamSection` + `.catch(actionFallback)` on unsettled promises so mid-stream errors never throw React #441, and tucks `CollectionLoudness`, `CollectionSpectrum`, `CollectionTempo`, `CollectionKeys`, `UPC`, and `CustomFieldsBlock` into `more`. Both `TrackPage` and `CollectionPage` omit the duplicate masthead `StatusDisplay`. `TrackRailActions` is the rail's last block, after CREATED·DETAILS EDITED: "Archive track" then "Delete track" for a live track, "Delete track" alone for an archived one. `UnarchiveAction` sits in the byline beside the `ArchivedFlag`, which every role sees on an archived track. Archive and Unarchive run `archiveTracks`/`unarchiveTracks` on the one id and hand the result to `toastActionResult` (Undo included); the refresh brings in the flag and the page stays. Delete is `components/editing/DeleteEntityAction`, which the collection page shares: it confirms through `ConfirmDeleteDialog` ("Delete {title}?", with `DELETION_LOSS` from `entities/deletion-copy.ts` as the body, as the tables do), then runs `removeEntity` through `applyMutation` with a router whose `refresh` pushes the project's `track-all` route, so the route invalidation is the navigation and the deleted track's page never re-renders; it toasts "Deleted {title}", and a failure toasts the error and the page stays. The track's sessions table asks for `archived: "include"` (through `entities/session/api.ts`'s `pageQueryOf` whenever `scope.trackId` is set), so an archived track still lists its own sessions.
 
 **Project page** (`project/`): `SamplesInventory({ projectId, library })` (async RSC, mounted on the project page in its own Suspense between the plugin
 inventory and the heatmap; `project/index.tsx` reads `?library=1`/`0` with `route-module.ts`'s `flagOr(value,
@@ -3065,7 +3180,7 @@ fallback)` (`1` on, `0` off, anything else `fallback` — here `undefined`), and
 the shell policy's `inventoryDefaults.samples.library`. It reads
 `getProjectSamples`, `cachedSessionSummaries` and `cachedPolicies()` together, feeds `samplesGraph` into a compact
 `Patchbay` of 8 sets and 12 samples inside `PatchbayControls`, with the lede counts, an "All samples" link carrying
-the Library state, and `SamplesLibraryToggle`, a client `AppLink` styled with `TOGGLE_PILL` whose href flips
+the Library state, and `SamplesLibraryToggle` ("Show library samples" / "Hide library samples"), a client `AppLink` styled with `TOGGLE_PILL` whose href flips
 `?library=` on the project page (left out when the flipped state is the default);
 renders `null` with no sample at all or on an action error), `PluginInventory({ projectId, plugins, sessionCount })` (async
 RSC: awaits `cachedSessionSummaries` and `cachedPolicies()`, feeds `pluginsGraph` into the same compact `Patchbay` of 8 sets and 12 devices
@@ -3114,7 +3229,7 @@ requests.
 The **inventory recipe** (`components/inventory/`) is the page shape both pages share:
 `InventoryPage({ crumbs, title, lede, filters, web?, rows })` (a server-renderable shell: `ScrollRoot` + `PAGE`, an
 `InventorySearchProvider` around a `PageHead` whose action is `InventoryFilters`, then `InventoryWeb` inside a
-`Suspense` whose fallback is `ConstellationPlaceholder`, then `rows`; it knows nothing of what it lists; with no
+`Suspense` whose fallback is `ConstellationPlaceholder`, or the fold's head alone when it starts folded, then `rows`; it knows nothing of what it lists; with no
 `web`, as on a page with no usage at all, the rows' empty line stands alone). `filters` is `{ tabs: { param, active,
 fallback, items }, searchPlaceholder, library?: { param, on, fallback, label }, expandParam }`: `InventoryFilters`
 (client) writes the tab param and the library param (`1` or `0`), each left out when it equals its `fallback`, the
@@ -3122,10 +3237,12 @@ page's default, with `router.replace`, dropping
 `expandParam` so a filter change closes the open row and keeping every other param (`stock` included); the search
 box (labelled by its placeholder) writes only to `inventory-search-context.tsx` (`useInventorySearch()` → `{ search,
 setSearch, query }`, `query` trimmed and lower-cased). The Library toggle is `TogglePill`, a real button with
-`aria-pressed`. `web` is `InventoryWebProps` `{ layout, label, stock, toggleHref }`: `InventoryWeb` (async server
-component) calls `layout()` when it renders, after the head, awaits it and renders `InventoryConstellation` (when
-there are nodes) and `StockChainStrip` (when there is a stock chain) in a `gap-3` column, or nothing.
-`InventoryConstellation` (client) loads `@workspace/ui`'s `Constellation` through `next/dynamic` with `ssr: false`
+`aria-pressed`. `web` is `InventoryWebProps` `{ layout, label, stock, toggleHref, open, mapKey }`: `InventoryWeb` (async server
+component) calls `layout()` when it renders, after the head, awaits it and renders `InventoryConstellation` and
+`StockChainStrip` (when there is a stock chain) inside `InventoryMap`, or the strip alone when fewer than two sets are
+drawn. `InventoryMap` (client) is a controlled `CollapsibleSection` "MAP" with `mapKey`'s one-line key; it starts at
+`open` (`inventoryMapOpen()` in `lib/inventory-map.ts`, the `inventory_map` cookie, folded when unset), writes the
+cookie on a toggle (`flagCookie`, shared with the rail), and folds while a search is typed without touching the cookie. `InventoryConstellation` (client) loads `@workspace/ui`'s `Constellation` through `next/dynamic` with `ssr: false`
 and `ConstellationPlaceholder` while it loads, and hands it the search as `highlight` and an `AppLink` with
 `scroll={false}` for the note's link out. `StockChainStrip` (client, for `TOGGLE_PILL`) is a `LABEL` "Stock
 chain", one chip per item ("Echo · 476 sets", `tabular-nums`, an `AppLink` to its row, `scroll={false}`) and a text
@@ -3137,15 +3254,15 @@ and, when `open` names a new row whose `aria-current` element is outside the win
 `?library=`, `?stock=` (`1`/`0`, through `flagOr`) and `?sample=`, each view param the URL does not set taking the
 shell policy's `inventoryDefaults.samples`; awaits `cachedProject`, `cachedSamplesGraph` and, with `sample`
 set, `getSampleSessions` together; and renders `InventoryPage` with the lede "{n} samples across {m} sets · {k}
-shared by more than one · {j} missing" (also the web's `label`), tabs All · Missing, Library toggle, a `web` whose
+shared by more than one · {j} missing" (also the web's `label`), then "{h} library samples hidden" with a Show link while the toggle leaves any out (`counts.hidden`), tabs All · Missing, Library toggle, a `web` whose
 `layout` is `cachedSamplesWeb` and `SampleRows`. `SampleRows` (client, `{ projectId, samples, view, emptyLine,
 expanded? }`, `view` the show, library and stock state) filters by filename or folder against the search ("No
 samples match."), links each row through `samplesPageHref` (the open row links back without `sample`, marked
 `aria-current`) and, under the open row, lists its sets (`expanded.sessions`, read by the page) as session links; a
 missing sample shows struck through with "missing", as on the session page. A `?sample=` naming no visible row opens
 nothing. `emptyLine` is chosen by the page: the no-usage copy ("No set has reported its samples yet. Scan a project
-folder to fill this."), "Nothing missing." on the Missing tab, or "Every sample is in the Library. Turn Library on to
-see them." when only Library samples exist and the toggle is off. The plugins page (`modules/project/plugins.tsx`,
+folder to fill this."), "Nothing missing." on the Missing tab, or "Every sample comes from a library. Show library
+samples to see them." when only Library samples exist and the toggle is off. The plugins page (`modules/project/plugins.tsx`,
 `PluginsPage`) is the recipe's second instance: it parses `?origin=` (`all`, `plugin` or `builtin`), `?stock=` and
 `?device=`, the unset view params taking `inventoryDefaults.plugins`; awaits `cachedProject`, `cachedPluginsGraph`
 (given `undefined` for all) and, with `device` set, `getPluginSessions`
@@ -3164,12 +3281,12 @@ the anchor beside a pencil (edit dialog) and a bin (removes at once, an error to
 viewer's row is the anchor alone);
 `DeleteProjectButton` (named confirmation → `deleteProject` → "/"; rendered by the settings Danger zone tab). `collection/CollectionProgress` (average completion as a figure and a `Meter`, over the finished count). `lib/release-codes.ts` checks an ISRC, ISWC or UPC: the rail shows its warning as the field's `hint`, and only a code that passes becomes the masthead barcode.
 
-**History page and the commit log** (`modules/session/history.tsx`, `components/session/`). When a session is linked to a track (`session.trackId != null`) and `!standalone`, `modules/session/{page,history}.tsx` redirect straight to the track page with `?studio=overview|history&session=...` (preserving `from`, `to`, `checkpoints`, `branch`), and `FromCommitLink` targets the track drawer URL as well; an unassigned standalone `SessionPage` renders an `"Assign to a track"` banner. Otherwise the page is a `PageHead`
+**History page and the commit log** (`modules/session/history.tsx`, `components/session/`). A set's links open its own pages whether or not it is on a track; one on no track shows a "Link to a track" banner. The page is a `PageHead`
 titled with the set's name, `SessionBranchPicker` (`components/session/SessionBranchPicker.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchPicker` writing `?branch=`, defaulting via `resolveBranchName` to `session.currentBranchName` — the most recently saved branch across machines — then the first active branch, else `"main"`), the lede counted over the whole history from the session detail's `history`
 (`48 commits · 212 saves · 3 machines · first seen 14 Mar 2026 · 38h in the set`, the last only once time was counted, from `GET /sessions/:id` and never the loaded
 window; "No saves yet." with none),
 `SessionBranchGraph` (`components/session/SessionBranchGraph.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchGraph` consuming all-branch `getSessionCommits(sessionId, { limit })` with fork and merge edges, clicking branch chips to switch `?branch=` and clicking any two commits — same or different branches — to write `?from=&to=`, Escape to clear),
-then COMPARING (the `SessionSaveDiffCard` below, only with `?from=&to=`), then LOG. The page fetches the session's active branches (`getSessionBranches`), saves (500, for the
+then COMPARING (`ComparingSection` around the `SessionSaveDiffCard` below, only with `?from=&to=`; a compare started from the log scrolls to it and focuses it, one from the ruler, graph or pickers above leaves focus alone, and "Back to log" returns to the `data-compare-end="to"` row), then LOG. The page fetches the session's active branches (`getSessionBranches`), saves (500, for the
 compare pickers and the chips' baselines), commits for `activeBranchName` (`getSessionCommits(sessionId, { branch, limit })`,
 `FIRST_COMMITS` 30, or `MOST_COMMITS` 500 once `?commits=500`, which "Older commits" writes in place with its progress
 shown on the button; at 500 it says "Showing the latest 500 commits."), and all-branch commits for `SessionBranchGraph`. `?from=`/`?to=` are checked against saves across all active branches (`knownSaves(saves, [...commits, ...allCommits])`), so cross-branch comparisons and commits older than the 500th save
@@ -3179,7 +3296,7 @@ the state). The log's model is `@workspace/ui/lib/commit-log`:
 `buildCommits({ commits, saves?, capabilities?, format? })` words each commit's chips against the previous commit's
 own save and each covered save's against the save before it on its branch (a baseline beyond what was loaded leaves
 `chipsKnown` false, drawing nothing rather than a wrong diff; a commit that covers no save has no row),
-`foldLog(commits, showCheckpoints)` folds a
+`broughtIn(commit)` is the saves an import commit stands for (first on its branch, automatic message, two or more saves): the row is headed by their count and dates and its fold starts open, `foldLog(commits, showCheckpoints)` folds a
 checkpoint under the next named commit ("2 checkpoints · 14 saves", `foldLabel`) and leaves those newer than the
 latest named commit as quiet rows (newest first), `uncommittedSaves` is the saves after the newest commit (their own fold at the head
 of the log), `compareHref(historyHref, fromId, toId)`, `clearCompareHref(historyHref)`, `withBranchHref`, and `ditCheckoutCommand(hash)`
@@ -3188,11 +3305,7 @@ as it is shown (the page builds it from its own query), so a compare or a clear 
 `commits`, `checkpoints` and `branch`. `CommitLog` (`session-structure/commit-log.tsx`, server-rendered,
 native `<details>` folds) draws the rows, each with the time in the set it stands for (`format.timeInSet`; a named row sums its folded checkpoints, `foldedTimeInSet`; nothing, never "0m", when none was counted), and takes `renderCommitActions`/`renderSaveActions`; `SaveLog` draws saves with
 no commit at all ("Every save is here. Name one with dit to make it a commit."). `SessionCommitLog` /
-`SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare = the commit's save as `to` and the previous
-commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` — prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null); otherwise pressing it opens the same "This needs dit" dialog as an unanswered link (`useNeedsDit()`), and its tooltip says why;
-Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with the tooltip "12 of 15 samples included" (`samplesIncluded`, `lib/sample-state.ts`); Copy dit command, with the "Run it in the project
-folder…" tooltip and a "Copied" state). Compare and Download set carry tooltips naming what they act on ("Compare with
-the commit before it on main", "Download the set from main · studio"), as do `SaveRowActions` (Compare with the save
+`SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare on the row = the commit's save as `to` and the previous commit's as `from`, tooltip "Compare with the commit before it on main"; everything else in one "…" menu, the same on every pointer: Download set, an anchor to `/api/commits/:id/set`; Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with "12 of 15 samples included" under it (`samplesIncluded`, `lib/sample-state.ts`); Restore on this computer, for editors off touch devices, a `projammr://dit/checkout/:commitId` link with "Restores on <name>" under it whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null), otherwise the "This needs dit" dialog (`useNeedsDit()`); Copy dit command, whose toast says where to run it) and `SaveRowActions` (Compare with the save
 before; Download set at
 `/api/saves/:id/set`, tooltip "Download the set saved on studio", disabled for a `pruned` save with "Content of uncommitted saves is kept for <n> days; this one
 has expired." — `n` is the session detail's `history.contentRetentionDays`, the instance's retention setting, told to every member). A viewer gets everything but Restore.
@@ -3200,7 +3313,7 @@ The ruler sits under the head (`HistoryRuler`, a client wrapper: click scrolls t
 click + shift-click writes `?from=&to=`; Esc clears them; the rest of the query stays; `asOf` fixed at mount). The session page's HISTORY section renders the first six rows of the same log (checkpoints folded) with "All n
 commits" when the set has commits, and the first six saves as the same save rows (`SessionSaveLog`) when it has none.
 
-**A set's comments** show on its page (`CommentSection`) and in the Studio drawer's Overview (`comments/SetComments.tsx`, which reads the thread itself). `?setComment=<id>` (`lib/set-comment.ts`) names the one to bring into view; the session page passes it on when it redirects a linked set to the drawer.
+**A set's comments** show on its page (`CommentSection`) and in the Studio drawer's Overview (`comments/SetComments.tsx`, which reads the thread itself). `?setComment=<id>` (`lib/set-comment.ts`) names the one to bring into view. `lib/comment-href.ts` `commentHref` builds it.
 
 **Session page and Studio drawer deep diffs / branch state** (`modules/session/`, `components/session/`, `components/track/TrackStudioDrawer.tsx`): the diff lives in `@workspace/session-diff` and its drawing in `@workspace/ui`, so the marketing site
 renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `diffStructure`,
@@ -3209,7 +3322,7 @@ session's `dawCapabilities`. `components/session/branch-state.ts`'s `resolveBran
 Both standalone session/history pages (via `components/session/SessionSaveDiffCard.tsx`) and `TrackStudioDrawer` wire `useSessionDeepDiff(sessionId, fromRef, toRef)` (`components/session/use-session-deep-diff.ts`) into `SaveDiffCard` / `StructureOutline`: it stays `"idle"` with zero requests on mount, fetches `GET /sessions/:id/deep-diff` lazily when the user first expands a changed track row (or retries an error), caches up to 64 resolved (`"ok"` | `"pruned"` | `"unavailable"`) answers in memory keyed by `(sessionId, fromRef, toRef)`, and aborts stale in-flight requests whenever the session, branch, or compared pair changes.
 The session page's STRUCTURE uses `SessionSaveDiffCard` (`defaultMode="whole"`,
 keyed by the compared pair) with `SaveDiffModeSwitch` and `SaveDiffStepper` in its `actions`, and `daw` is the
-active branch's `dawVersion`. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by
+`dawLabel(session, version)` (`lib/daw.ts`, "Ableton Live 12.2.1" however the file spells it), with `changesHeading` set ("Since the previous save"), so the card says nothing about changes when there are none. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by
 `from:to`, since a `?from=&to=` navigation keeps the segment mounted) with `CompareControls` in its `when` slot
 in place of the save times and the `to` save's `dawVersion` as `daw`, inside a wrapper carrying the session's art
 vars (`artVarsFromArtwork`), since the history page has no `ArtProvider`. The render-only primitives under `@workspace/ui/components/session-structure/` are
@@ -3227,7 +3340,7 @@ client caller passes `link={AppLink}`, since the default is a plain `<a>`). Cont
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
-with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
+with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a client component: the missing first, with where in Live to locate them and "Copy list of missing files", then the first ten of the rest and "Show n more"; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed" linking to the repo page, "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
 `defaults` the shell policy's samples-page defaults its links are written against). Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
 `@workspace/ui/lib/sample-path`), a `status: "missing"` sample carries the `−` glyph, the struck name and the word
 "missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (from each sample's embedded `otherSessions`;
@@ -3257,47 +3370,58 @@ longest clause when it repeats `current`; filters on its own params `wc/wl/wd/wd
 caption `{n} days in the last 3 months · last save {when}` via `streaks().since`). Both ledes phrase the last
 save through `@workspace/ui/lib/day-label` `lastSaveLabel(since)` (`today`/`yesterday`/`{n} days ago`).
 
-**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): `ProjectQuickstart.tsx` (client; the Get
-started steps: audio, dit, inviting people, from `getProjectSetup`; done steps keep a ticked line, the first one left
-leads, and the invite step needs `project-sharing.whoMayInvite`; `setup.ts` `stepsToShow` decides whether it is there:
-always on an empty project, otherwise until every step is done or the viewer hides it, which writes `pages.getStarted`),
-`AddTrackAction.tsx` (the add line's "+ Track" while the project has no tracks), `TodayReadout.tsx` (client; the
-`WeekStrip`, once the project has had a save, above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for renders, saves
-and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers and appends `"· N unassigned DAW sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` +
-`week-strip.ts` (`weekStripCaption`; the trailing seven days as a strip, fetched in the viewer's zone), `NewSection.tsx` (async RSC: collapses repeated renders for the same track via `render-groups.ts` `groupTodayRenders` into one `RenderRow` carrying the newest playable and version range label, then hands the saves through `saveEntries` into
+**Project home** (`project-home/`, mounted by `modules/project/page.tsx`): everything new is counted from the viewer's last visit (`today.since`, `newSinceLabel`), or on a first one the project's `todayNewHours`. `RecordVisit.tsx` tells the server which read has been looked at (`PUT /me/visits/:projectId` with `today.readAt`) once the page has been visible for five seconds; reading never clears anything by itself.
+On an empty project it sends the project's `createdAt` instead: there was nothing to see, so everything that lands later is still new.
+`ProjectQuickstart.tsx` (client; the Get started steps: audio, dit, inviting people, from `getProjectSetup`; done steps keep a ticked line,
+the first one left leads, and the invite step needs `project-sharing.whoMayInvite`). `setup.ts` decides whether and where it shows:
+`stepsToShow` keeps it always on an empty project, otherwise until every step is done or the viewer hides it, which writes
+`pages.getStarted`; `stepsLead` puts it first until three tracks or sets have been worked on (`today.recentWork`), after which
+`splitAfterNews` places it under New, Continue and Activity, wherever the viewer's section list has them.
+`AddTrackAction.tsx` (the add line's "+ Track" while the project has no tracks),
+`TodayReadout.tsx` (client; the `WeekStrip`, once the project has had a save, above one sentence from `today-copy.ts` `todaySentence`, which reads `use(today)` for versions, comments, saves
+and `quiet.total` plus the running jobs of `useProjectJobs`; hides raw DAW save counts from viewers, links the reader's unread comments (`unreadClause`) to the feedback page, and appends `"· N unassigned sets"` `#unassigned-sets` link for editors; an `ActionError` counts as zero), `WeekStrip.tsx` (the trailing seven days cut from the page's one year read, a "last save" that opens the set it was made in, and the year itself behind "Past year"),
+`NewSection.tsx` (async RSC: `NewVersions.tsx`, a `RenderRow` per track with its versions and who added them, "Show all N" reading `clientGetNewVersions`; `NewComments.tsx`, other people's, each opening on its version and moment; and the saves through `saveEntries` into
 `NewSaves.tsx`, a client leaf that folds raw DAW saves behind a `"N DAW saves across M sets"` collapsible wrapping `SaveTimeline` in `useFormat()`'s zone against the server
 render's own clock (`asOf`), so the server's HTML and hydration group the same days),
+`FeedbackSection.tsx` (async RSC: the latest open threads as `FeedbackThreads`, with a link to the feedback page),
+`ContinueSection.tsx` + `ContinueRow.tsx` (`today.recentWork`: the title opens the track or loose set, "saved 2 days ago" the set that was saved),
+`TracksSection.tsx` + `TrackRow.tsx` (ten live tracks, those in no collection first, then a link to them all),
 `UnassignedSetsSection.tsx` + `UnassignedSetsList.tsx` + `unassigned-helpers.ts` (editor-only inbox above `Gone quiet`: suggests existing track matches via `suggestTrackMatch` + `"Match"` chip for `Link to track`, offers `+ New track` prefilled with `cleanSetTitle` + `Open`/`Undo`, and `Ignore` writing `inboxDismissedAt` + `Undo`),
 `RenderRow.tsx` (one playable render row) + `playable.ts` (`renderToPlayable`, the player's track for exactly
 the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 (async RSC: the quiet tracks, oldest first, with a trailing link to the sorted track list) + `quiet-copy.ts`
-(the since and more labels; the threshold is `project-conventions.quietAfterDays`, read by the RSC, and the "since yesterday" wording of `TodayReadout`/`NewSection` follows `project-conventions.todayNewHours` through `today-copy.ts` `newWindowLabel`), and `JobsSection.tsx` (client; running and queued jobs from the jobs
+(the since and more labels; the threshold is `project-conventions.quietAfterDays`, read by the RSC), and `JobsSection.tsx` (client; running and queued jobs from the jobs
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.
 
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →
 `LinkReachNote` (client; says, in `ShareDialog` and under `SettingsMembers`' invite form, that a link opens on this
 computer or this network only when `lib/link-reach.ts` reads that from `useOrigin()`),
-`ShareLinkRows` (copy, convert connected↔snapshot, edit, delete) → `ShareDialog` (`shareType` connected|snapshot,
-description, expiry, private comments, downloads; a new link's draft starts from the project's `project-sharing.*`
+`ShareLinkRows` (the entity's own links, and for a track an "Also shared via" line for each collection link that plays
+it) → `ShareLinkList` (one row a link: its name from `shareLinkName`, what it plays and until when, `openedLabel`,
+`shareLinkOptions`, who made it; copy, edit, convert, turn off and back on, delete), which the Share links pane of the
+project's settings (`panes/ShareLinksPane.tsx` → `ProjectShareLinks`) also renders → `ShareDialog` (`shareType`
+connected|snapshot, a private label, description, expiry, password, the team's comments, private comments, downloads;
+`version` starts it as a snapshot of the version whose menu opened it; a new link's draft starts from the project's `project-sharing.*`
 settings via `useSetting`, editing a link starts from the link) → `ShareVersionPicker` (per-track version + title when freezing
-a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_DESCRIPTIONS`,
+a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_LABELS`, `SHARE_TYPE_DESCRIPTIONS`,
 `defaultAudio`, `sharePath`, and for the public page `ShareErrorKind`, `shareErrorKind(error)` — 410 `code:
 "revoked"` → `revoked`, any other 410 → `expired`, 404 → `invalid`, anything else `null` — `SHARE_UNAVAILABLE`
-(each kind's `title`/`body`), `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
-the poster alike) and `shareFacts(sharelink)`, the "Shared collection · 4 tracks · 14 min" line).
+(each kind's `title`/`body`), `isPasswordRequired(error)`, `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
+the poster alike) and `shareFacts(sharelink, format)`, the "Shared collection · 4 tracks · 14 min" line).
 `getSharelink` passes the server's envelope through; `share/[token]/page.tsx` renders a `CenteredPageShell` with the
 kind's copy (HTTP 200, no footer) and throws a `null` kind to `share/[token]/error.tsx` ("Can't reach Projammr",
 "Try again"); `share/[token]/loading.tsx` is the skeleton streamed while the read is in flight. Public: `ShareRoom.tsx` `ShareRoomProvider` holds the page's state (`useShareRoom()`: `entries`, the
-current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
+share's `token` and `sharelink`, the current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
 `seek`, `jumpToComment` and the current entry's `thread`, a `useCommentThread`), renders `ArtProvider` as the page's
 art field and scroll container, and wraps its children in a `CommentBackendProvider` on `shareCommentBackend`. The
-page is the room around four parts, top to bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, byline of a
+page is the room around `ShareVisit` (reports the visit once a tab, `POST /share/:token/opened`) and four parts, top to
+bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, whose music it is (`sharelink.by`), byline of a
 `VersionBadge` or the audio's date, description, the play control or full `Transport` beside `TrackWaveform` with
-`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled, "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
+`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled (the zip of all of them for several tracks), "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
 `ShareTrackList` (no props; nothing under two entries; `SectionHead` "Tracks", picking a row plays immediately via `select` → `playNow`, one hairline row per entry with
-number, title, `VersionBadge` and timecode, the current row marked by a travelling band and `aria-current`),
+number, title, `VersionBadge`, timecode and its own download when enabled, the current row marked by a travelling band and `aria-current`),
 `ShareComments` (nothing without an entry; `SectionHead` "Comments", the visibility line from
-`isCommentsPrivate`, then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
+`isCommentsPrivate`, `ShareIdentity` (the name comments go under; a guest may change it or sign out), then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
 guest-sign-in lead and `ShareSignIn` (`AuthCard` guest tab, register hidden)) and `ShareFooter`;
 `share-backend.ts` `shareCommentBackend(token, viewerId)`; `share-playables.ts`
 `shareStreamUrl`/`shareCoverUrl`/`shareEntries`
@@ -3317,9 +3441,8 @@ first". A reorder (drag or an arrow) sends the whole order as `ids` and disables
 until that call answers, restoring the list on a failure; a refused reorder, default or delete also refreshes the
 route, since a refusal usually means the scale changed elsewhere), `SettingsMembers`
 (`ASSIGNABLE_ROLES` admin/editor/viewer, owner row static, invites; the invite form shows to a role satisfying
-`project-sharing.whoMayInvite` (the pending list stays admin-only), defaults its role to `project-sharing.inviteRole`,
-offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; the caller's own row carries a Leave button, in
-place of Remove, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
+`project-sharing.whoMayInvite`, and so does the pending list, which the server cuts to their own below admin; an expired or declined invite offers "Renew and copy link", the same `createInvite`, whose `renewed` says the link is the one already sent; the form defaults its role to `project-sharing.inviteRole`,
+offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; `RoleSelect` puts what each role can do (`lib/roles.ts` `ROLE_CAN`, also on the invite page) under it; a row's menu holds "Make owner" (owner only) and "Remove from project"; the caller's own row carries a Leave button, or for the only owner the reason there is none, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
 last-owner 409 inside the dialog; on success the action itself clears the `currentProject` cookie and `redirect("/")`s,
 never `written()`, whose refresh would re-render the left project's route as not-found), `SettingsStatuses` and `SettingsLabels` (the Statuses and Labels panes, both
 viewer-visible, built on one shape: `ColourList` is the section head with an Add control that opens a one-line form
@@ -3340,17 +3463,7 @@ type still in use shows its count, tied to its disabled delete button by `aria-d
 `deleteRelationType`), `SettingsImageGrid`. `auth/` `AuthWrapper`, `CenteredPageShell` (`wide`), `InviteFlow` (signed out: an `AuthCard`
 with the register child then the sign-in child, both `defaultEmail` = the preview's `email` and `lockEmail`, no guest
 tab; signed in: Accept → `acceptInvite`; the invite page's shell carries the "Join {project}"
-heading and `generateMetadata` titles the tab from the same `cache()`d `getInvitePreview`), `ProfilePage` (avatar via `useFileDrop` + `uploadImage`, name/email/
-password via `authClient`, `ProfileHeatmap`; identity only, every preference being the settings hub's; `emailEnabled`,
-`passwordRule` and `selfDeletion` are read once in `(app)/profile/page.tsx` through `actions/instance.ts`'s
-`getInstance()` and passed down (an unreadable instance is assumed to have mail, the widest password rule and
-deletion on; the server refuses what its own policy does not allow either way) — the new password is held to the
-rule, `DeleteAccountSection` is left out while `selfDeletion` is off, and `emailEnabled` decides both the change-email path
-(Better Auth's own `changeEmail` with mail, `PATCH /me/email` behind a current-password field without) and
-whether account deletion needs a password or only a mailed confirmation; `DevicesSection` lists
-`authClient.listSessions()` with a per-row `revokeSession`, `describeDevice`/`sortByLastActive`/
-`revokeDeviceSession` factored into `auth/devices.ts` so they are unit-testable without a DOM; `DeleteAccountSection`
-reads `GET /me/deletion-plan` and gates the destructive call behind the shared `ConfirmDeleteDialog`).
+heading and `generateMetadata` titles the tab from the same `cache()`d `getInvitePreview`), with `next` carried through sign-in, register and recovery).
 `AuthWrapper` reads the three sign-in states off `lib/sign-in-copy.ts`'s `signInCopy({hasUsers, registration})`
 (the wording over `@workspace/ui/lib/sign-in-state`'s `signInState`, no accounts yet → bootstrap copy, win over registration since bootstrap defaults it "open"; closed → hides
 Register; open → plain) and feeds `@workspace/ui`'s `AuthCard`/`LoginForm` a `recovery: {kind:"link",href} |
@@ -3359,12 +3472,15 @@ when the instance has mail, otherwise a line saying to ask the instance admin. I
 `AuthCard`'s tab children (`AuthCardSignIn`, `AuthCardRegister`, `AuthCardGuest`) from `auth-card-tabs`, since the
 card itself is loaded through `next/dynamic`, which drops `AuthCard.SignIn` and the rest. `ForgotPasswordForm`/
 `ResetPasswordForm` back those two pages (`authClient.requestPasswordReset`/`resetPassword`, the Better Auth
-core client methods, not a plugin); the reset page reads `getInstance()` for the password rule the form holds a
-new password to, and `AuthWrapper` passes the instance's rule to `AuthCardRegister` the same way.
+core client methods, not a plugin); the reset page checks its token as it loads (`lib/reset-token.ts`'s
+`resetTokenStands`) and shows `AskForResetLink` in place of a form that could only fail, and reads `getInstance()` for
+the password rule the form holds a new password to; `AuthWrapper` passes the instance's rule to `AuthCardRegister` the
+same way. `password-recovery.tsx`'s `passwordRecovery(instance, next)` is the one way every sign-in form (the page, an
+invite, a share link) says what to do about a forgotten password: the link when the instance has mail, else who to ask.
 
 **Admin** (`components/admin/`, instance-wide, not project-scoped; the settings hub's Users, Storage and About panes
-render them): `AdminUsersTable` (`Table variant="entity"`, row actions, the reset-link `Dialog`),
-`AdminStorageSection` (`Rows`/`Row` + `Meter`, mirrors `SettingsStorage`), `AdminAboutSection`
+render them): `AdminUsersTable` (`Table variant="entity"`; one `actionsFor` list per row, drawn as a menu, or a sheet on a phone; making an admin asks first, and a change that can be undone offers it; the reset-link `Dialog`),
+`AdminStorageSection` (`Rows`/`Row` + `Meter` + `StoragePartsLine`; a project's row leads to its Assets, biggest file first), `AdminAboutSection`
 (version + update line). Registration is the Instance section's Access group row, not a component here. Pure logic lives beside them, tested without a DOM: `admin-users-logic.ts`
 (`isOnlyEnabledAdmin`, `resetLinkDialogReducer`), `update-availability.ts`.
 
@@ -3376,7 +3492,11 @@ whichever of collection/track/session it was reached through, each linking to th
 alongside a collection keeps the collection in its href), `mediaProxyUrl`/`assetUrl`/`imageUrl`
 (`IMAGE_WIDTHS`)/`mediaDownloadUrl`, `collectionSorter`); `formatters.ts` (`server-only`: `viewerFormat(projectId?)` →
 `{ prefs, zone }`, the viewer's `FormatPrefs` from their effective settings (with the project's layer when
-given) and the zone `"auto"` reads as for this request — the zone cookie, else the server's own zone;
+given), the zone `"auto"` reads as for this request — the zone cookie, else the server's own zone — and
+`browserLocale`, the locale an `"auto"` language reads as, from `Accept-Language` (`accept-language.ts`'s
+`preferredLocale`, `en-GB` with none it knows); `policies/from-settings.ts`'s `formatPrefsFrom(values, browserLocale)`
+settles an `"auto"` clock and first day of the week by that locale (`regionDefaults` in `@workspace/ui/lib/region`), and
+both layouts hand it to `SettingsFormatProvider` so the browser derives the same;
 `cachedFormatters(projectId?)` → the `formattersFor(prefs, zone)` set every server component and share metadata
 formats with; both React `cache`d per request and project, keyed on `projectId ?? null` so a call with no
 argument and one with `undefined` share an entry) and `zone-cookie.ts` (`ZONE_COOKIE` `viewer_zone`, `zoneFromCookie`
@@ -3419,8 +3539,8 @@ Tailwind v4 CSS-first, no config file; `postcss.config.mjs` re-exports `@workspa
 layout imports `@workspace/ui/styles/globals.css` (the app has no stylesheet of its own; BlockNote `.bn-*`
 overrides live under `.doc` there, setting `--font-doc: var(--font-body)` prose following `data-font="mono | serif"` while studio tables, readouts, timestamps, and code keep `IBM Plex Mono`). Fonts: five `next/font/local` loaders — `--font-heading` (Redaction 35),
 `--font-display-clean` (Redaction 0), `--font-sub` (Departure Mono), `--font-sans` (IBM Plex Sans variable normal + italic, the default `--font-body`), and `--font-mono` (IBM Plex Mono 400/500/600). Tokens, type scale, neutral spine (`paper/ink/rule/glass` — `--color-glass`/`--color-glass-edge` are
-registered), artwork channel (`--art*`), motion: DESIGN.md. Variants: `dark`, `stack` (≤1180px), `phone` (<768px,
-matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation: `--tabbar`/`--miniplayer` are
+registered), artwork channel (`--art*`), motion: DESIGN.md. Variants: `dark`, `stack` (≤1180px), `phone` (<768px, or a
+phone on its side, matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation: `--tabbar`/`--miniplayer` are
 `0px` until `body:has([data-slot="tabbar"]):not([data-keyboard])`/`body[data-miniplayer]` under the phone query;
 `--dock` is declared on `body` (a
 `var()` inside a custom property resolves on the declaring element) and `CANVAS`/`PAGE`/`PAGE_WIDE` carry
@@ -3472,7 +3592,7 @@ inventing a second shape.
 
 ## Gotchas
 
-1. `proxy.ts` not `middleware.ts`; export `proxy`. `/notes` and `/profile` are gated like `/project`. It also
+1. `proxy.ts` not `middleware.ts`; export `proxy`. `/notes` and `/settings` are gated like `/project`. It also
    forwards `X-Forwarded-For` unchanged on `/api/*` and `/.well-known/*` — adding no hop, so both routes to the
    API agree with the server's `TRUSTED_PROXY_HOPS = 1` (`server-api.md`).
 2. All `/project/[projectId]/*` URLs are parsed by hand — extend `route-parser.ts` + `modules/` (and
@@ -3626,13 +3746,16 @@ is not the URL's project (the API gates a repo on its own project, not the URL's
 project crumb, the lede `LastPushLine` (`components/repo/LastPush.tsx`: "Last push 2h ago from studio-mac"; `lib/repo-copy.ts`'s
 `lastPushWhen` and `ownMachineHref`: the machine's name is a `MachineLink` to its row in Settings → Devices when the repo's
 `lastPushMachine.userId` is the signed-in user's, plain text for anyone else's or for a viewer with no session;
-"Nothing pushed yet." when `lastPushAt` is null; `lastPushLine` is the same line as text for `ProjectRepos`) and `RepoPushSamples` in the action slot. Body: a SETS section,
-one `Row` per set (session name linking to the session) with its branches nested, `main` first, each showing the tip
+"Nothing pushed yet." when `lastPushAt` is null; `lastPushLine` is the same line as text for `ProjectRepos`) and `RepoPushSamples` in the action slot. Titles drop the trailing " Project" (`repoTitle`). Body: a SETS section, headed by
+`unstoredNote` while `unstoredSamples.count` > 0 ("Sets only: 12 samples are not stored here, so downloads and restores leave them out."),
+one `Row` per set (session name linking to the session, its track or "No track linked" beneath) with its branches nested, `main` first, each showing the tip
 commit's message and time since and a "Download set" anchor to `/api/commits/:id/set` (same-origin through the proxy, no
 blob round trip); a branch with no tip says "No commits yet". A repo with no sets shows the head alone.
 `RepoPushSamples` (`components/repo/`) is a labelled `Switch` over the repo's effective `pushSamples`, optimistic like
 `MainToggle`: an editor's flip calls the `setRepoPushSamples` server action (`PATCH /repos/:id`, through `written()` so the
 route re-renders in its response) and a failure toasts and rolls back; a viewer sees it read-only (disabled, the setting
 visible), and when the instance forces it (`pushSamplesForced`) it is on and locked with "On for every repository on
-this instance." beneath. A STORAGE section under the head reads `storageLine` (`lib/repo-copy.ts`): "Sets 12 MB · Samples
+this instance." beneath; otherwise the line beneath says what it does, that it uses storage, and `uploadEstimate`. The
+repositories page (`modules/project/repos.tsx`) carries the same note over the list with `PushSamplesEverywhere` (`PATCH
+/projects/:id/repos`) for an editor, and "N sets are not in dit" only while there are any. A STORAGE section under the head reads `storageLine` (`lib/repo-copy.ts`): "Sets 12 MB · Samples
 1.1 GB" plus "1.2 GB saved by sharing" when `sharedBytes` > 0, in the head's action slot. The SETS head's action is **Download repository**, an anchor to `/api/repos/:id/archive` (every set's `main` tip, held samples, a manifest), shown once a set has a `main` tip.

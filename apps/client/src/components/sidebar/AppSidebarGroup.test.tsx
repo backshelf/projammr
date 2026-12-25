@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { notifyInvalidated } from "@/lib/mutation";
-import { DEFAULT_POLICIES } from "@/lib/policies/policies";
+import { DEFAULT_POLICIES, type Policies } from "@/lib/policies/policies";
 
 const browserApiGet = mock();
 const browserApiPut = mock();
@@ -140,7 +140,7 @@ function errorResponse(status: number, message = "Server error") {
   };
 }
 
-const EXPANDED_POLICIES = {
+const EXPANDED_POLICIES: Policies = {
   ...DEFAULT_POLICIES,
   shell: {
     ...DEFAULT_POLICIES.shell,
@@ -162,11 +162,12 @@ function shellProject(id: number | null) {
 function sidebarGroup(
   currentProjectId: number | null,
   renderId = "first",
-  Pins: ComponentType<{ children: ReactNode }> = Fragment
+  Pins: ComponentType<{ children: ReactNode }> = Fragment,
+  policies = EXPANDED_POLICIES
 ) {
   return (
     <TooltipProvider>
-      <PoliciesProvider policies={EXPANDED_POLICIES}>
+      <PoliciesProvider policies={policies}>
         <SettingsProvider initial={effectiveSettings({}, "test")} userId="u1">
           <SidebarProvider>
             <CurrentProjectProvider shell={shellProject(currentProjectId)}>
@@ -219,6 +220,7 @@ const SAMPLE_NOTE = {
 const SAMPLE_TODAY = {
   unassignedSets: { total: 4 },
   missingSamples: 2,
+  hasSets: true,
 };
 
 function defaultDesktopHandler(
@@ -398,6 +400,33 @@ describe("AppSidebarGroup", () => {
     });
   });
 
+  it("starts Studio open once the project has a set, and folded before", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(defaultDesktopHandler());
+    const { unmount } = render(
+      sidebarGroup(7, "first", Fragment, DEFAULT_POLICIES)
+    );
+    expect(
+      await screen.findByRole("button", { name: "Collapse Studio" })
+    ).toBeTruthy();
+    unmount();
+
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}/today": () =>
+          okResponse({ ...SAMPLE_TODAY, hasSets: false }),
+      })
+    );
+    render(sidebarGroup(7, "first", Fragment, DEFAULT_POLICIES));
+    expect(
+      await screen.findByRole("button", { name: "Expand Studio" })
+    ).toBeTruthy();
+    // The list is folded away, so its heading says what waits inside.
+    expect(screen.queryByRole("link", { name: "Repositories" })).toBeNull();
+    expect(screen.getByText("4 unassigned")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 samples missing" })).toBeTruthy();
+  });
+
   it("reloads only the notes when a note is written, without a route refresh", async () => {
     setViewportWidth(1280);
     let note = SAMPLE_NOTE;
@@ -446,6 +475,25 @@ describe("AppSidebarGroup", () => {
     await screen.findByText("High Tide");
     expect(screen.queryByText("Low Tide")).toBeNull();
     expect(screen.getByText("3 unassigned")).toBeTruthy();
+  });
+
+  it("shows the notebook alone for a project that is gone or closed to the reader", async () => {
+    setViewportWidth(1280);
+    const gone = () => errorResponse(404, "Not found");
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}": gone,
+        "/api/projects/{id}/collections/summary": gone,
+        "/api/projects/{id}/tracks/summary": gone,
+        "/api/projects/{id}/statuses": gone,
+      })
+    );
+
+    renderSidebarGroup(7);
+
+    expect(await screen.findByText("Verse 1")).toBeTruthy();
+    expect(screen.queryAllByRole("alert")).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Collections" })).toBeNull();
   });
 
   it("isolates a collections 500 error inside Collections with Try again while keeping sibling sections and header links", async () => {

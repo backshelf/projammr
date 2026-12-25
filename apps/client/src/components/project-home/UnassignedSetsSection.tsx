@@ -6,7 +6,7 @@ import {
 import { UnassignedSetsList } from "./UnassignedSetsList";
 
 /**
- * Unassigned DAW sets waiting to be triaged onto tracks. Shown only to editors
+ * Unassigned sets waiting to be triaged onto tracks. Shown only to editors
  * and hidden completely once the inbox is clear.
  */
 export async function UnassignedSetsSection({

@@ -102,7 +102,7 @@ Projammr-specific components (see `DESIGN.md` for the language they implement):
 - **`table.tsx`** — `Table variant="entity"` (the `entityTable` class set: sticky Departure-caps `th`,
   hairline rows, flat 4% ink-over-paper hover, dead below the layout breakpoint via horizontal scroll
   rather than reflow), `TableScroll` (`tabIndex={0}`, `role="region"`, `aria-label="Scrollable table"` when no `aria-labelledby`, focus ring for keyboard horizontal scrolling), `PinnedCell`/`PinnedHead`/`PINNED_CELL` (`data-slot="pinned"`),
-  `TrackCell` (thumb + title, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
+  `TrackCell` (thumb + title, a hairlined tile with `placeholder` initials where there is no image, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
   thumb alone, which the client uses to name it for a view transition),
   `RowPlay`/`rowPlay` (hover/focus-revealed, `fine:`-gated so a coarse pointer keeps it visible),
   `Meter` (0–100 progress bar, `fill` overrides the artwork accent, `showValue` prints the rounded
@@ -233,8 +233,9 @@ asOf, onReveal, onCompare, onClear })` (client, router-free) draws the session's
   `authClient.signIn.anonymous`, then sets the display name). All three non-guest forms accept an
   `authClient` override and a `submit` override (`LoginSubmit`/`RegisterSubmit` from `lib/auth-forms.ts`)
   for a caller that routes credentials somewhere other than a Better Auth client in the page. Imported as `@workspace/ui/components/forms/<file>`.
-- **`confirm-delete-dialog.tsx`** — `ConfirmDeleteDialog`, an `AlertDialog` wrapper replacing
-  `window.confirm` (blocks the event loop, unstylable); confirm button is always the destructive
+- **`confirm-delete-dialog.tsx`** — `ConfirmDeleteDialog` (`destructive={false}` gives a plain confirm button, for a
+  move to the trash), an `AlertDialog` wrapper replacing
+  `window.confirm` (blocks the event loop, unstylable); confirm button is otherwise the destructive
   `AlertDialogAction` variant (`alert-dialog.tsx`'s `AlertDialogAction` takes the same `variant`
   prop as `Button`, default `"default"`) and disables while `onConfirm` is in flight. `finalFocus` (Base UI's
   popup prop) says where focus goes on close, for a confirm whose action takes its own trigger off the page.
@@ -387,8 +388,8 @@ transition={SPRING.control}`, whose `reducedMotion` follows `data-motion` on `<h
 - **`layout/`** — `rail.tsx` (`RailIdentity`, `RailBlock` with a `grid` prop (a two-up pair, key/BPM) and a
   `rows` prop (a vertical pair of full-width fields, for values too long for a column at rail width —
   created/updated timestamps), `RailLabel`), `rail-more.tsx`
-  (`RailMore({children, more})` — folds `more`, the rail's tail, behind a "More details" toggle below `md:`, dissolves into
-  `md:contents` above it; uses the `hidden` _class_, not the `hidden` _attribute_, because Tailwind
+  (`RailMore({children, phoneMore, more})` — folds `more`, the rail's tail, behind a "More details" toggle at `stack:`,
+  and `phoneMore` with it at `phone:` alone; both are `contents` wrappers above that; uses the `hidden` _class_, not the `hidden` _attribute_, because Tailwind
   preflight's `[hidden]{display:none!important}` beats any utility), `rows.tsx` (`Rows`/`Row`/`RowMain`/
   `RowTitle`/`RowMeta`/`RowNum` — polymorphic `as` prop, hairline-divided list rows), `collapsible-section.tsx`
   (`CollapsibleSection` wraps `<CollapsibleTrigger>` in `<h2>`, `keepMounted` prop for content holding state a remount would lose, `prominence`; the
@@ -615,6 +616,9 @@ raw|integer|one-decimal, suffix}`), `keyNotation`,
   read the context in a server render, so it takes the set as a `format` prop instead (the client's RSC passes
   `cachedFormatters()`, a client caller `useFormat()`), falling back to `defaultFormatters(timeZone)` for a
   page rendered ahead of time.
+- `lib/region.ts` — `regionDefaults(locale)` → `{clock, weekStart}`: what an `"auto"` clock and first day of the week
+  mean for a locale, the clock from `Intl` and the day from a table of CLDR's week data. `zoneOffset` in
+  `lib/formatters.ts` is a zone's present offset ("UTC+9").
 - `lib/format.ts` — `formatTimecode(ms)` / `formatSeconds(s)` (`1:32`,
   clamped at `0:00`): the locale-free clock the formatter set's `timecode` and the player readout use.
 - `lib/art.ts` — `ArtVars` (the `--art-light`/`-glow-light`/`-dark`/`-glow-dark`/`--art-image` inline
@@ -667,13 +671,19 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
   coordinates, the box at three quarters of the view, never past the whole drawing).
 - `lib/day-label.ts` — `lastSaveLabel(since)`. A save's `Today`/`Yesterday` is the formatter set's `dayLabel`.
 - `lib/globals.d.ts` — `declare module "*.css"`.
-- `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768` (exported), `useIsMobile()` via
+- `hooks/use-mobile.ts` — `MOBILE_BREAKPOINT = 768`, `MOBILE_QUERY` (narrower than that, or a touchscreen on its side
+  under 31.25rem tall and 960px wide), `useIsMobile()` on it via
   `useSyncExternalStore`, server snapshot `false`. `useReducedMotion` (motion a stylesheet can't reach, e.g.
   a canvas loop) is in `lib/motion.ts`.
 - `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
 inputProps}`; drives `DropZone`. Give it `accept` rather than putting it on the input: a drop ignores the
   input's own filter, so the hook checks each file (`lib/accept.ts` `matchesAccept`) and names the refused ones in a
-  toast (`refusedFilesMessage`).
+  toast (`refusedFilesMessage`). A file already in the input when it hydrates is taken as a pick.
+- **Before hydration** a page is visible but nothing listens. `components/submit-button.tsx` (what `Button type="submit"`
+  renders) keeps a form's submit button disabled until then, because the browser would submit by itself and put every
+  field, a password included, in the address; never write a bare `<button type="submit">` in a form the server renders.
+  `hooks/use-early-input.ts` (in `Input`) plays back what was typed into a controlled field, which React would otherwise
+  wipe. `useFileDrop` takes a file already chosen. `apps/e2e/tests/early-input.spec.ts` covers sign-in end to end.
 - `hooks/use-latest-ref.ts` — `useLatestRef<T>(value)`: a ref that always holds the most recently
   committed value, for callbacks (debounced saves, unmount cleanup) that outlive the render that made
   them.
@@ -714,8 +724,8 @@ motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` an
 `@source` into `../../node_modules/@blocknote/shadcn` and into `../**/*.{ts,tsx}` (no
 tailwind.config; PostCSS via `@tailwindcss/postcss`). It is the only sheet that emits utilities: a lazily loaded
 sheet that did would land after it in the same layer and beat its responsive variants. Custom variants: `dark` (`.dark *`), `stack`
-(`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
-and JS tiers can't drift), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
+(`width <= 1180px`), `phone` (the condition `useIsMobile` reads as `MOBILE_QUERY`; a test compares
+the two) and `md`, redefined as its complement, `short` (landscape and `height < 31.25rem`), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and
 `motion-reduce`/`motion-safe`, which take over Tailwind's own names so that the OS preference is overridden
 by `data-motion` on `<html>` (`reduce` everywhere, `full` never); each branch wraps its condition in
@@ -737,7 +747,7 @@ the four font vars (injected by the client's `next/font/local`). Also here: `.wa
 `--wash-core/-deep/-lift` off `--art`, dithered via a pre-baked PNG noise mask), `body::after` grain (the same seamless PNG tile), `.on-art` (75% paper shadow) / `.on-art-soft` (90% ink), `.masthead__scrim` (48%→64%→86% light, 46%→62%→86% dark), the `.doc`
 BlockNote-output treatment (`--font-doc: var(--font-body)` following `data-font`, `--art` links, `1px solid var(--rule)` `<code>`, mono lyrics gutter counts including `.doc[data-variant="lyrics"]`'s syllable/rhyme gutter and phone `padding-right: 9rem` on `[data-section-lines]`), `.wave` bars, `.masthead__art` / `__tone` / `__field` blur and drift, the
 `motion-ink`/`-reveal`/`-move`/`-press`/`-settle` utilities, the running-order and cover-morph
-`::view-transition-*` keyframes, `@media (min-width: 1800px)`/`(width < 768px)` layout overrides, and the
+`::view-transition-*` keyframes, `@media (min-width: 1800px)`/`@variant phone` layout overrides, and the
 ambient-loop reduced-motion block.
 `@layer base`: border reset, `* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }`, `html { font-family: var(--font-body) }`, `body { touch-action: manipulation }`, pointer
 cursor on enabled buttons/`[role=button]`.
@@ -892,7 +902,7 @@ exports map:
   `SessionSave`/`SessionStructure`/`PluginUsage`, `TrackAudio*`, `HeatmapDay`/`UserHeatmapDay`,
   `WordAnalysis`/`RhymeResult`/`SynonymResult` (lyrics dictionary), `NoteSummary`/`NoteDetail`, `Instance`
   (the sign-in card's and admin About pane's public facts), `AdminSettings`/`AdminSettingsPatch`,
-  `InstanceUsersPage`/`InstanceUser`/`InstanceUserPatch`, `AdminResetLink`, `AdminStorage`/`StorageReport`
+  `InstanceUsersPage`/`InstanceUser`/`InstanceUserPatch`, `AdminResetLink`, `AdminStorage`/`StorageReport`/`StorageParts`
   — around 95 type aliases path-coupled to operation ids). Re-exports `ActionError` from `action-result.ts`
   and `EntityKind`/`TableEntityKind` from `entity.ts`.
 - **`action-result.ts`** — `ActionError = {error: string, status?: number, code?: string, details?:
@@ -1618,7 +1628,7 @@ would hand the choice back to an instance default.
 and `editor.syllableCounts` / `editor.rhymeLetters` (booleans, default `true`, control toggle, each with a
 `document` entry — `data-lyrics-syllables` / `data-lyrics-rhymes`, `"off"` when hidden — that
 `packages/ui/src/styles/block-editor-lyrics.css` reads to blank the lyrics gutter's columns).
-`groups/layout.ts` declares the song-first navigation defaults: `SIDEBAR_SECTIONS` (`collections`, `tracks`, `studio`, `notebook`, with `studio` collapsed by default) and `DOCK_TABS` (`home`, `collections`, `tracks`, `notes`, `search`, `studio`, with `studio` `shown: false` by default). `groups/pages.ts` declares each entity page's section registry: `PROJECT_HOME_SECTIONS` (adds `"unassigned-sets"`, removes `"recent-activity"`), `PROJECT_HOME_HIDDEN_SECTIONS` (`plugins`, `samples`, `heatmap`, default `shown: false`), `COLLECTION_PAGE_SECTIONS` (`overview`, `tracks`, `attachments`, `comments`, `add`, `activity`), and `TRACK_PAGE_SECTIONS` (`overview`, `lyrics`, `relations`, `attachments`, `comments`, `add`, `activity`). `groups/visuals.ts` defaults `visuals.strips` to `[]` (no strips open until the viewer clicks `Analysis`).
+`groups/layout.ts` declares the song-first navigation defaults: `SIDEBAR_SECTIONS` (`collections`, `tracks`, `studio`, `notebook`, `studio`'s `collapsed` null by default, which leaves it to the sidebar) and `DOCK_TABS` (`home`, `collections`, `tracks`, `notes`, `search`, `studio`, with `studio` `shown: false` by default). `groups/pages.ts` declares each entity page's section registry: `PROJECT_HOME_SECTIONS` (adds `"unassigned-sets"`, removes `"recent-activity"`), `PROJECT_HOME_HIDDEN_SECTIONS` (`plugins`, `samples`, `heatmap`, default `shown: false`), `COLLECTION_PAGE_SECTIONS` (`overview`, `tracks`, `attachments`, `comments`, `add`, `activity`), and `TRACK_PAGE_SECTIONS` (`overview`, `lyrics`, `relations`, `attachments`, `comments`, `add`, `activity`). `groups/visuals.ts` defaults `visuals.strips` to `[]` (no strips open until the viewer clicks `Analysis`).
 
 **`appearance.ts`** (package root, not a group file) holds `APPEARANCE`: plain data, no imports, mapping each
 appearance preference (`density`, `text`, `grain`, …) to its `<html>` attribute, its values and its default —
@@ -1633,7 +1643,7 @@ record's own order, for a `select`/`multiselect` control built from an enum rath
 `{ id, shown, ...item }`, refined so each of the app's own ids appears at most once. `allShown(ids)` builds such a
 list's default: every id, in order, all shown. `completeArrangedList(stored, defaults)` is the one rule for ids a
 stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row
-(`pinned` goes first instead, so a list stored before pins existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
+(`pinned` and `continue` go first instead, so a list stored before they existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
 both run through it.
 
 **The Instance groups** (section instance, every key `INSTANCE_ONLY`). Each key but registration and the branding
@@ -1664,12 +1674,12 @@ policy derives from this registry rather than the other way round. `project-defa
 registers under `settings-hub/controls/custom/`; a status or a label id the project no longer has is
 skipped by the reader, not by the schema here.
 
-| Group (order)                          | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Notes                                                                                                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `project-defaults` Defaults (70)       | `trackStatusId`/`collectionStatusId` (custom `project-status`), `labelIds` (custom `project-labels`), `artists` (list of text), `explicit`, `newSessionMain` (toggles)                                                                                                                                                                                                                                                                                                                                             | What a new track, collection or session starts with when its creation leaves the field out                                                                                 |
-| `project-sharing` Sharing (80)         | `shareKind` (`SHARE_KINDS`, select), `shareExpiresDays` (duration, d, nullable, placeholder "Never"), `shareCommentPrivacy` (`SHARE_COMMENT_PRIVACIES`, select), `shareDownloads`/`guestComments` (toggles), `inviteRole` (`INVITE_ROLES`, select), `inviteDays` (duration, d), `whoMayInvite` (`WHO_MAY_INVITE_ROLES`, select)                                                                                                                                                                                    | `project-sharing.ts` owns and exports the enums the server's `Sharelink["shareType"]`, `ShareCommentPrivacy` and `WhoMayInvite` mirror                                     |
-| `project-conventions` Conventions (90) | `quietAfterDays` (duration d, 0 allowed and counts nothing quiet), `todayNewHours` (duration h)                                                                                                                                                                                                                                                                                                                                                                                                                    | the only two conventions fields                                                                                                                                            |
-| `project-audio` Audio (100)            | `auditTooShortSeconds`/`auditNearSilentLufs`/`auditHotPeakDbtp`/`auditLeadSilenceSeconds`/`auditTailSilenceSeconds`/`auditNameMismatch` (number with a unit), `tempoKeyCorrection` (toggle), `tempoKeyCorrectionPercent` (number, %), `sameBounceWindowMinutes` (duration min), `duplicateKeep` (select, `DUPLICATE_KEEPS`), `mp3Kbps` (select, string enum of the bitrates `DownloadAssetDialog.tsx`'s `MP3_BITRATES` offers), `autoAnalyse` (toggle), `storageCapGb` (number GB, nullable, placeholder "No cap") | `mp3Kbps` is a string, since `SelectControl` edits strings only — the server side `Number()`s it; `storageCapGb` is `minRole: "owner"`; `DUPLICATE_KEEPS` is declared here |
+| Group (order)                           | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Notes                                                                                                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project-defaults` Defaults (70)        | `trackStatusId`/`collectionStatusId` (custom `project-status`), `labelIds` (custom `project-labels`), `artists` (list of text), `explicit`, `newSessionMain` (toggles)                                                                                                                                                                                                                                                                                                                                             | What a new track, collection or session starts with when its creation leaves the field out                                                                                 |
+| `project-sharing` Sharing (80)          | `shareKind` (`SHARE_KINDS`, select), `shareExpiresDays` (duration, d, nullable, placeholder "Never"), `shareCommentPrivacy` (`SHARE_COMMENT_PRIVACIES`, select), `shareDownloads`/`guestComments` (toggles), `inviteRole` (`INVITE_ROLES`, select), `inviteDays` (duration, d), `whoMayInvite` (`WHO_MAY_INVITE_ROLES`, select)                                                                                                                                                                                    | `project-sharing.ts` owns and exports the enums the server's `Sharelink["shareType"]`, `ShareCommentPrivacy` and `WhoMayInvite` mirror                                     |
+| `project-conventions` Project home (90) | `quietAfterDays` (duration d, 0 allowed and counts nothing quiet), `todayNewHours` (duration h, 168; what a member's first visit to a project's home counts as new)                                                                                                                                                                                                                                                                                                                                                | the only two conventions fields                                                                                                                                            |
+| `project-audio` Audio (100)             | `auditTooShortSeconds`/`auditNearSilentLufs`/`auditHotPeakDbtp`/`auditLeadSilenceSeconds`/`auditTailSilenceSeconds`/`auditNameMismatch` (number with a unit), `tempoKeyCorrection` (toggle), `tempoKeyCorrectionPercent` (number, %), `sameBounceWindowMinutes` (duration min), `duplicateKeep` (select, `DUPLICATE_KEEPS`), `mp3Kbps` (select, string enum of the bitrates `DownloadAssetDialog.tsx`'s `MP3_BITRATES` offers), `autoAnalyse` (toggle), `storageCapGb` (number GB, nullable, placeholder "No cap") | `mp3Kbps` is a string, since `SelectControl` edits strings only — the server side `Number()`s it; `storageCapGb` is `minRole: "owner"`; `DUPLICATE_KEEPS` is declared here |
 
 `packages/settings/src/registry.test.ts` and `apps/server/src/db/queries/project-policy-settings.test.ts` pin the scopes, `minRole`,
 audience, numeric bounds, and defaults against `ProjectPolicy`.

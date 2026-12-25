@@ -10,7 +10,7 @@
 # Projammr
 
 **A home for unfinished music.** Projammr keeps a producer's catalogue organised as
-**projects → collections → tracks → sessions**, reads the Ableton sets behind those tracks straight off the disk,
+**projects → collections → tracks → sets**, reads those Ableton sets straight off the disk,
 and puts every bounce, version, measurement, lyric and piece of feedback for a song in one place.
 
 It is a self-hosted web app, dit, a desktop app that watches your DAW project folders, and a public listening page
@@ -37,9 +37,9 @@ and Projammr is built around them:
 
 1. **It reads the DAW.** dit parses your `.als` files, so saves, set structure (tracks, groups, devices,
    clip counts), plugins and save-to-save diffs come from the work itself, not from anything you typed in.
-2. **Listening comes first.** Audio versions, waveforms, timecoded comments, loudness measurement, a listening queue
+2. **Listening comes first.** Versions, waveforms, timecoded comments, loudness measurement, a listening queue
    and a persistent player are the centre of how songs get reviewed, not an attachment on a card.
-3. **The whole song lifecycle.** One place from a lyric idea in the notebook, through sessions and bounces, to a
+3. **The whole song lifecycle.** One place from a lyric idea in the notebook, through sets and bounces, to a
    sequenced, mastered collection.
 4. **The music owns the identity.** Each project, collection and track is lit by its own cover art. The page accent,
    the player and the share page all take their colour from the record, so the tool feels like part of it.
@@ -48,7 +48,7 @@ and Projammr is built around them:
 
 **Catalogue**
 
-- Projects hold collections (albums, EPs, loose ends), tracks and sessions. Tracks carry artists, priority, an
+- Projects hold collections (albums, EPs, loose ends), tracks and sets. Tracks carry artists, priority, an
   explicit flag, ISRC/ISWC, notes and any number of collections; collections carry a release date and UPC.
 - Statuses are user-defined with a colour and a completion percentage, so a collection knows it is "3 of 9 done".
   Labels, track relations (remix, remaster, rework, edit, live version, cover, instrumental, acoustic) and
@@ -60,12 +60,12 @@ and Projammr is built around them:
 
 **Listening and review**
 
-- Several audio versions per track with one primary. Each version is decoded once on upload and measured:
+- Several versions per track with one primary. Each version is decoded once on upload and measured:
   integrated loudness (LUFS), loudness range, true peak, BPM, key, sections, a loudness curve, a spectrogram,
   stereo correlation, clipping, leading and trailing silence, and a long-term average spectrum.
 - Versions are compared against each other: a change map per second between consecutive versions, and duplicate
   detection when the same bounce is uploaded twice.
-- Comments pin to a position on the waveform. Threads live on projects, collections, tracks, sessions and audio
+- Comments pin to a position on the waveform. Threads live on projects, collections, tracks, sets and audio
   versions.
 - A persistent player with a queue and a now-playing sheet, a live loudness meter driven by an AudioWorklet, and
   collection-level loudness, spectrum, tempo and key summaries.
@@ -76,12 +76,12 @@ and Projammr is built around them:
 
 **Session intelligence**
 
-- A session is an Ableton set: tempo, key, time signature, track and scene counts, Live version, sample paths and
+- A set is the Ableton Live file behind a track, with its tempo, key, time signature, track and scene counts, Live version, sample paths and
   the full track/device structure, all read from the file.
 - Every save dit sees (and every file in Live's `Backup/` folder) becomes a revision. The history page
   diffs any two saves: tracks added or removed, devices added, clip and sample counts.
 - A work heatmap per track, per project and across every project; a plugin inventory that names each device, whether
-  it is Live's own or third party, and which sessions use it.
+  it is Live's own or third party, and which sets use it.
 - "Open in DAW" links (`projammr://`) open the set on the machine that has the file.
 
 **Writing**
@@ -108,7 +108,7 @@ and Projammr is built around them:
 - Long work (analysis, transcodes, image variants, backfills) runs as background jobs with real progress, streamed
   to the page over server-sent events, with retry and cancel.
 - An MCP endpoint lets an AI client (Claude Code, for example) read and write a project over OAuth with `read` and
-  `write` scopes: projects, tracks, sessions, notes, lyrics, audio versions and jobs.
+  `write` scopes: projects, tracks, sets, notes, lyrics, versions and jobs.
 - The whole API is described by OpenAPI and browsable at `/api/docs`.
 
 ## Screenshots
@@ -138,7 +138,7 @@ waveforms are so tidy.
     <td><img src="docs/screenshots/session-history.jpg" alt="Session history: a timeline of saves with tracks, devices and clips added between them"></td>
   </tr>
   <tr>
-    <td><em>A session read from the <code>.als</code>: 91 tracks, 2,452 audio clips, and the device chain per track.</em></td>
+    <td><em>A set read from the <code>.als</code>: 91 tracks, 2,452 audio clips, and the device chain per track.</em></td>
     <td><em>Its save history, diffed save to save, including backups Live wrote.</em></td>
   </tr>
   <tr>
@@ -154,7 +154,7 @@ waveforms are so tidy.
     <td><img src="docs/screenshots/collection-light.jpg" alt="The same collection page in the light theme"></td>
   </tr>
   <tr>
-    <td><em>The plugin inventory across a project's sessions.</em></td>
+    <td><em>The plugin inventory across a project's sets.</em></td>
     <td><em>The light theme. Artwork is still the only source of colour.</em></td>
   </tr>
 </table>
@@ -264,28 +264,28 @@ development checkout (`bun run dev`), see [Development](#development) and the co
 
 A Bun workspace driven by Turborepo.
 
-| Path                                                                 | Package                        | What it is                                                                                                                                                     |
-| -------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`apps/client`](apps/client/README.md)                               | `client`                       | Next.js 16 web app: App Router, React 19, server components first                                                                                              |
-| [`apps/server`](apps/server/README.md)                               | `server`                       | Hono REST API on Bun, PostgreSQL through Drizzle, Better Auth, the job runner, the MCP endpoint                                                                |
-| [`apps/desktop`](apps/desktop/CLAUDE.md)                             | `desktop`                      | Projammr Desktop: Tauri 2 menu bar app that watches DAW sets, records saves as revisions and pushes them to your instance                                       |
-| `apps/web`                                                           | `web`                          | Static Astro + Starlight site: the project website and the docs (guide, collaboration, admin, API, self-hosting, contributing), under `src/content/docs/docs/` |
-| [`apps/e2e`](apps/e2e/CLAUDE.md)                                     | `e2e`                          | Docker Compose stack driver, boot smoke check and Playwright + axe browser suite                                                                               |
-| [`packages/ui`](packages/ui/README.md)                               | `@workspace/ui`                | shadcn/ui-based component library and the design-token stylesheet every surface shares                                                                         |
-| [`packages/api`](packages/api/README.md)                             | `@workspace/api`               | Generated API types, the `openapi-fetch` client, the Better Auth client, shared enums                                                                          |
-| [`packages/dsp`](packages/dsp/README.md)                             | `@workspace/dsp`               | Audio analysis and the Lab's playback chain, in Rust compiled to WebAssembly, with its TypeScript loader                                                       |
+| Path                                                                 | Package                        | What it is                                                                                                                                                                  |
+| -------------------------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`apps/client`](apps/client/README.md)                               | `client`                       | Next.js 16 web app: App Router, React 19, server components first                                                                                                           |
+| [`apps/server`](apps/server/README.md)                               | `server`                       | Hono REST API on Bun, PostgreSQL through Drizzle, Better Auth, the job runner, the MCP endpoint                                                                             |
+| [`apps/desktop`](apps/desktop/CLAUDE.md)                             | `desktop`                      | Projammr Desktop: Tauri 2 menu bar app that watches sets, records saves as revisions and pushes them to your instance                                                       |
+| `apps/web`                                                           | `web`                          | Static Astro + Starlight site: the project website and the docs (guide, collaboration, admin, API, self-hosting, contributing), under `src/content/docs/docs/`              |
+| [`apps/e2e`](apps/e2e/CLAUDE.md)                                     | `e2e`                          | Docker Compose stack driver, boot smoke check and Playwright + axe browser suite                                                                                            |
+| [`packages/ui`](packages/ui/README.md)                               | `@workspace/ui`                | shadcn/ui-based component library and the design-token stylesheet every surface shares                                                                                      |
+| [`packages/api`](packages/api/README.md)                             | `@workspace/api`               | Generated API types, the `openapi-fetch` client, the Better Auth client, shared enums                                                                                       |
+| [`packages/dsp`](packages/dsp/README.md)                             | `@workspace/dsp`               | Audio analysis and the Lab's playback chain, in Rust compiled to WebAssembly, with its TypeScript loader                                                                    |
 | `crates/dit-projammr`                                                | `dit-projammr`                 | Projammr-specific Rust extension crate and `dit-projammr` CLI (AGPL-3.0-only) in the root Cargo workspace, depending on [`backshelf/dit`](https://github.com/backshelf/dit) |
-| `packages/session-diff`                                              | `@workspace/session-diff`      | Pure TypeScript save-to-save diff model shared by the server, client, dit app and site                                                                         |
-| `packages/settings`                                                  | `@workspace/settings`          | Settings registry (zod schemas, defaults, metadata) and cascade resolver                                                                                       |
-| `packages/media`                                                     | `@workspace/media`             | Shared audio format metadata and helpers                                                                                                                       |
-| `packages/security-headers`                                          | `@workspace/security-headers`  | Shared HTTP security response headers for the API and web client                                                                                               |
-| `packages/demo`                                                      | `@workspace/demo`              | Demo catalogue seeder, snapshot and restore tooling used for screenshots                                                                                       |
-| `packages/release`                                                   | `@workspace/release`           | Version sync (`version:sync`/`version:check`), changelog/tag verification and release scripts                                                                  |
-| [`packages/test`](packages/test/README.md)                           | `@workspace/test`              | The few helpers `bun:test` lacks, shared by every suite                                                                                                        |
-| [`packages/eslint-config`](packages/eslint-config/README.md)         | `@workspace/eslint-config`     | Shared ESLint 10 flat configs                                                                                                                                  |
-| [`packages/typescript-config`](packages/typescript-config/README.md) | `@workspace/typescript-config` | Shared tsconfig presets                                                                                                                                        |
-| `docs/screenshots`                                                   |                                | The images in this file                                                                                                                                        |
-| `samples`                                                            |                                | A real Ableton project used as a dit fixture (gitignored)                                                                                                      |
+| `packages/session-diff`                                              | `@workspace/session-diff`      | Pure TypeScript save-to-save diff model shared by the server, client, dit app and site                                                                                      |
+| `packages/settings`                                                  | `@workspace/settings`          | Settings registry (zod schemas, defaults, metadata) and cascade resolver                                                                                                    |
+| `packages/media`                                                     | `@workspace/media`             | Shared audio format metadata and helpers                                                                                                                                    |
+| `packages/security-headers`                                          | `@workspace/security-headers`  | Shared HTTP security response headers for the API and web client                                                                                                            |
+| `packages/demo`                                                      | `@workspace/demo`              | Demo catalogue seeder, snapshot and restore tooling used for screenshots                                                                                                    |
+| `packages/release`                                                   | `@workspace/release`           | Version sync (`version:sync`/`version:check`), changelog/tag verification and release scripts                                                                               |
+| [`packages/test`](packages/test/README.md)                           | `@workspace/test`              | The few helpers `bun:test` lacks, shared by every suite                                                                                                                     |
+| [`packages/eslint-config`](packages/eslint-config/README.md)         | `@workspace/eslint-config`     | Shared ESLint 10 flat configs                                                                                                                                               |
+| [`packages/typescript-config`](packages/typescript-config/README.md) | `@workspace/typescript-config` | Shared tsconfig presets                                                                                                                                                     |
+| `docs/screenshots`                                                   |                                | The images in this file                                                                                                                                                     |
+| `samples`                                                            |                                | A real Ableton project used as a dit fixture (gitignored)                                                                                                                   |
 
 ## Development
 
@@ -307,10 +307,10 @@ Every root script is a thin Turborepo wrapper that fans out to the workspaces.
 
 The server suite needs a live database and runs on its own: `cd apps/server && bun run test`.
 
-In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs `test-build` (the full workspace
-build, all workspace test suites and the server suite against a PostgreSQL 17 service). Release tags
-(`.github/workflows/release.yml`) run the remaining static gates (`lint`, `format`, `typecheck`/`knip`, `audit`), the
-multi-arch Docker images and smoke check, and the signed macOS dit package.
+In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs the build (`build`), every
+workspace's tests (`test`), the server suite against a PostgreSQL 17 service (`server`), the live dit checks (`dit`,
+`desktop-rust`) and the static gates (`lint`, `format`, `typecheck`/`knip`, `audit`). Release tags
+(`.github/workflows/release.yml`) add the multi-arch Docker images and smoke check, and the signed macOS dit package.
 
 ### Regenerating API types
 

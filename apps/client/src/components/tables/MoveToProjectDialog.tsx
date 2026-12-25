@@ -48,10 +48,10 @@ export type MoveDialogTarget =
  * (there is none today) falls back to nothing rather than throwing.
  */
 const SELECTION_RULES: Record<TableEntityKind, string> = {
-  track: "Sessions and audio only these tracks use move with them.",
+  track: "Sets and audio only these tracks use move with them.",
   collection:
     "Tracks only in this collection move; shared tracks stay and leave the collection.",
-  session: "Track links are cleared; attachments only these sessions use move.",
+  session: "Track links are cleared; attachments only these sets use move.",
 };
 
 /** What the server said a move to one destination would drop, or that it is still asking. */

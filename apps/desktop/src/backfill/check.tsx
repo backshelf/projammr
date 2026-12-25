@@ -140,7 +140,7 @@ const SetRow = memo(function SetRow({
               />
               {track.locked && (
                 <p className="mt-1 text-micro text-ink-soft">
-                  {"Uses the matched session\u2019s track."}
+                  {"Uses the matched set\u2019s track."}
                 </p>
               )}
             </div>
@@ -148,9 +148,9 @@ const SetRow = memo(function SetRow({
               role="cell"
               className="col-span-full min-w-0 @xl/sets:col-span-1"
             >
-              <StackedLabel>Session</StackedLabel>
+              <StackedLabel>Matches</StackedLabel>
               <Picker
-                label={`Session for ${set.name}`}
+                label={`Match for ${set.name}`}
                 options={sessions}
                 value={sessionValue(set)}
                 onChange={(value) =>
@@ -192,7 +192,7 @@ function ColumnHeads(): JSX.Element {
       <div role="columnheader">Set</div>
       <div role="columnheader">Backups</div>
       <div role="columnheader">Track</div>
-      <div role="columnheader">Session</div>
+      <div role="columnheader">Matches</div>
     </div>
   );
 }

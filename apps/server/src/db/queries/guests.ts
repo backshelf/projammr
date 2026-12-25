@@ -4,6 +4,7 @@ import { instancePolicy } from "../../lib/instance-policy.js";
 import { errorFields, log } from "../../lib/log.js";
 import { startPolicyTimer } from "../../lib/policy-timer.js";
 import { authSessions, users } from "../schema/auth.js";
+import { activity } from "../schema/activity.js";
 import { comments } from "../schema/comments.js";
 import { invalidateMembershipCache } from "./authorization.js";
 
@@ -16,7 +17,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const REAP_INTERVAL_MS = DAY_MS;
 
 /**
- * Moves a linking guest's comments onto the account they just registered, so
+ * Moves a linking guest's comments, and the activity that records them, onto
+ * the account they just registered, so
  * commenting anonymously and then signing up keeps the name on what was
  * already said instead of orphaning it. Called from `auth.ts`'s
  * `onLinkAccount` before the anonymous plugin deletes the guest's own row —
@@ -26,10 +28,16 @@ export async function reassignGuestComments(
   anonymousUserId: string,
   newUserId: string
 ): Promise<void> {
-  await db
-    .update(comments)
-    .set({ userId: newUserId })
-    .where(eq(comments.userId, anonymousUserId));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(comments)
+      .set({ userId: newUserId })
+      .where(eq(comments.userId, anonymousUserId));
+    await tx
+      .update(activity)
+      .set({ userId: newUserId })
+      .where(eq(activity.userId, anonymousUserId));
+  });
 }
 
 /**

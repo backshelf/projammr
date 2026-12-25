@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { ApiError } from "../../lib/http.js";
 import { db, type Tx } from "../index.js";
+import { everyRowOf } from "../live-views.js";
 import {
   type RankedRelationType,
   rankedRelationTypeSchema,
@@ -330,7 +331,8 @@ export async function reorderRelationTypes(
 /**
  * Deletes a type no relation uses. While any does, the delete is refused with
  * a 409 carrying how many (`details.inUse`): a relation cannot be left without
- * a type, and a list has no default to move it to.
+ * a type, and a list has no default to move it to. A relation of a track in
+ * the trash counts, and is named as such since no list shows it.
  */
 export async function deleteRelationType(
   projectId: number,
@@ -343,7 +345,20 @@ export async function deleteRelationType(
       .select({ n: count() })
       .from(trackRelations)
       .where(eq(trackRelations.relationTypeId, typeId));
-    const inUse = usage?.n ?? 0;
+    const live = usage?.n ?? 0;
+    const { rows } = await tx.execute<{ n: number }>(sql`
+      select count(*)::int as n from ${everyRowOf(trackRelations)}
+      where ${eq(trackRelations.relationTypeId, typeId)}
+    `);
+    const inUse = rows[0]?.n ?? 0;
+    if (inUse > 0 && live === 0) {
+      throw new ApiError(409, {
+        code: "relation_type_in_use",
+        message:
+          "A track in the trash still uses this type. Restore it or delete it for good first.",
+        details: { inUse },
+      });
+    }
     if (inUse > 0) {
       throw new ApiError(409, {
         code: "relation_type_in_use",

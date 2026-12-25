@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { useInventoryQuery } from "@/components/inventory/inventory-search-context";
 import { VirtualizedInventoryRows } from "@/components/inventory/VirtualizedInventoryRows";
 import { AppLink } from "@/components/navigation/AppLink";
@@ -204,7 +205,9 @@ function SampleSessionRows({
           <RowMain>
             <RowTitle>{session.name}</RowTitle>
             <RowMeta>
-              {[session.trackTitle, session.daw].filter(Boolean).join(" · ")}
+              {[session.trackTitle, dawNameOf(session)]
+                .filter(Boolean)
+                .join(" · ")}
             </RowMeta>
           </RowMain>
           {session.status === "missing" && (

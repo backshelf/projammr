@@ -36,7 +36,7 @@ const ROW = {
   subtitle: "Alex",
   fields: [],
   play: { kind: "track" as const, id: 10, title: "Midnight Echo" },
-  children: [{ id: 101, title: "Demo session" }],
+  children: [{ id: 101, title: "Demo set" }],
   rowIndex: 0,
 };
 
@@ -73,7 +73,7 @@ describe("RowCard long-press", () => {
       name: "Play track Midnight Echo",
     });
     const expandButton = screen.getByRole("button", {
-      name: "Expand track Midnight Echo",
+      name: /^Show .* of track Midnight Echo$/,
     });
     const actionsButton = screen.getByRole("button", {
       name: "Actions for track Midnight Echo",
@@ -92,6 +92,74 @@ describe("RowCard long-press", () => {
     await waitFor(() => {
       expect(onOpenActions).toHaveBeenCalledWith(10);
     });
+    fireEvent.pointerUp(link);
+    fireEvent.click(link);
+  });
+
+  it("says what a bare number is, where the card has no label for it", () => {
+    render(
+      <div role="list">
+        <RowCard
+          row={{
+            ...ROW,
+            fields: [
+              { id: "bpm", label: "BPM", value: "120", cardValue: "120 BPM" },
+              { id: "collections", label: "Collections", value: "Longshore" },
+            ],
+          }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.getByText(/Alex/).parentElement!.textContent).toBe(
+      "Alex·120 BPM·Longshore"
+    );
+  });
+
+  it("gives a disclosed track its own play button and status", () => {
+    render(
+      <div role="list">
+        <RowCard
+          row={{
+            ...ROW,
+            childrenLabel: "2 tracks",
+            children: [
+              {
+                id: 5,
+                title: "Intro",
+                href: "/project/1/track/5",
+                status: {
+                  id: 3,
+                  name: "Mixing",
+                  percentage: 60,
+                  colourHex: "var(--ink-soft)",
+                },
+                play: { kind: "track", id: 5, title: "Intro" },
+              },
+              {
+                id: 6,
+                title: "Outro",
+                play: { kind: "track", id: 6, title: "Outro", noAudio: true },
+              },
+            ],
+          }}
+          entityLabel="collection"
+          onToggleExpand={() => {}}
+          expanded
+        />
+      </div>
+    );
+    const toggle = screen.getByRole("button", {
+      name: "Hide 2 tracks of collection Midnight Echo",
+    });
+    expect(toggle.textContent).toBe("2 tracks");
+    expect(
+      screen.getByRole("button", { name: "Play track Intro" })
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Intro/ }).textContent).toBe(
+      "IntroMIXING"
+    );
+    expect(screen.queryByRole("button", { name: /Outro/ })).toBeNull();
   });
 
   it("renders a 64px lazy-loaded thumbnail img with async decoding", () => {
@@ -212,6 +280,17 @@ describe("RowCard long-press", () => {
     expect(controls.className).toContain("coarse:gap-1");
     expect(controls.parentElement?.className).toContain("contents");
     expect(controls.parentElement?.className).toContain("sm:flex");
+
+    // Nothing to play yet: the thumb stays, with no control over it.
+    rerender(
+      <div role="list">
+        <RowCard
+          row={{ ...ROW, play: { ...ROW.play, noAudio: true } }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
 
     // Without a thumbnail, Identity starts in column 1 and drag handle in column 2.
     rerender(

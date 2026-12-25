@@ -43,6 +43,7 @@ import { SETTINGS, type SettingsValues } from "@workspace/settings";
 import { completeArrangedList } from "@workspace/settings/options";
 import type { WeekStart } from "@workspace/settings/groups/formats";
 import type { FormatPrefs } from "@workspace/ui/lib/formatters";
+import { regionDefaults } from "@workspace/ui/lib/region";
 
 /** A duration a setting holds in seconds, as the milliseconds a policy reads. */
 export const secondsToMs = (seconds: number) => seconds * 1000;
@@ -225,19 +226,35 @@ const WEEK_START_DAYS: Record<WeekStart, FormatPrefs["weekStart"]> = {
   saturday: 6,
 };
 
-export const formatPrefsFrom = (values: SettingsValues): FormatPrefs => ({
-  locale: values["formats.locale"],
-  clock: values["formats.clock"],
-  relativeWording: values["formats.relativeWording"],
-  weekStart: WEEK_START_DAYS[values["formats.weekStart"]],
-  timeZone: values["formats.timeZone"],
-  tempo: {
-    rounding: values["formats.tempoRounding"],
-    suffix: values["formats.tempoSuffix"],
-  },
-  keyNotation: values["formats.keyNotation"],
-  playerTime: values["formats.playerTime"],
-});
+/**
+ * The viewer's format preferences. `browserLocale` is what "Match the
+ * browser" resolves to, and the clock and the week follow the region of
+ * whichever locale that leaves until one is chosen for itself.
+ */
+export const formatPrefsFrom = (
+  values: SettingsValues,
+  browserLocale: string
+): FormatPrefs => {
+  const chosen = values["formats.locale"];
+  const locale = chosen === "auto" ? browserLocale : chosen;
+  const region = regionDefaults(locale);
+  const clock = values["formats.clock"];
+  const weekStart = values["formats.weekStart"];
+  return {
+    locale,
+    clock: clock === "auto" ? region.clock : clock,
+    weekStart:
+      weekStart === "auto" ? region.weekStart : WEEK_START_DAYS[weekStart],
+    relativeWording: values["formats.relativeWording"],
+    timeZone: values["formats.timeZone"],
+    tempo: {
+      rounding: values["formats.tempoRounding"],
+      suffix: values["formats.tempoSuffix"],
+    },
+    keyNotation: values["formats.keyNotation"],
+    playerTime: values["formats.playerTime"],
+  };
+};
 
 /** Every policy the signed-in shell hands down. */
 export const policiesFrom = (values: SettingsValues): Policies => ({

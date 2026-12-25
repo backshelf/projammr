@@ -23,6 +23,7 @@ import {
   useOverlayOpen,
   useOverlayPresence,
 } from "@workspace/ui/lib/overlay-presence";
+import { SELECT_TRIGGER } from "@workspace/ui/lib/menu";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
@@ -109,10 +110,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
-      className={cn(
-        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-input/20 px-2 py-1.5 text-base/relaxed whitespace-nowrap motion-ink outline-none focus-visible:border-ring focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-7 data-[size=sm]:h-6 md:text-xs/relaxed dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 coarse:h-auto coarse:min-h-11 coarse:text-base [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        className
-      )}
+      className={cn(SELECT_TRIGGER, className)}
       {...props}
     >
       {children}

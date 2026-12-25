@@ -6,7 +6,7 @@ import {
   rewrap,
   unwrap,
 } from "../../lib/notes-crypto.js";
-import { db, type Tx } from "../index.js";
+import { type Tx, withTrash } from "../index.js";
 import { notes } from "../schema/notes.js";
 
 /** How many notes `rotateNotesKeyBatch` re-wraps per call. */
@@ -18,15 +18,18 @@ const ROTATE_COMMAND = "`bun dist/scripts/rotate-notes-key.js`";
 /**
  * How many notes are still wrapped under a key version older than the
  * current one — `scripts/rotate-notes-key.ts`'s "am I done" check: at 0,
- * `NOTES_MASTER_KEY_PREVIOUS` can be unset.
+ * `NOTES_MASTER_KEY_PREVIOUS` can be unset. A note in the trash is still a
+ * note to open, here and everywhere below.
  */
 export async function countNotesOnPreviousKeyVersion(
   keys: MasterKeys = notesMasterKeys
 ): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(notes)
-    .where(lt(notes.keyVersion, keys.version));
+  const [row] = await withTrash((tx) =>
+    tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(notes)
+      .where(lt(notes.keyVersion, keys.version))
+  );
   return row?.count ?? 0;
 }
 
@@ -48,12 +51,14 @@ export async function countNotesOnPreviousKeyVersion(
 export async function assertNotesKeyOpensCurrentVersion(
   keys: MasterKeys = notesMasterKeys
 ): Promise<void> {
-  const [highest] = await db
-    .select({ version: notes.keyVersion })
-    .from(notes)
-    .where(gt(notes.keyVersion, keys.version))
-    .orderBy(desc(notes.keyVersion))
-    .limit(1);
+  const [highest] = await withTrash((tx) =>
+    tx
+      .select({ version: notes.keyVersion })
+      .from(notes)
+      .where(gt(notes.keyVersion, keys.version))
+      .orderBy(desc(notes.keyVersion))
+      .limit(1)
+  );
   if (highest) {
     throw new Error(
       `Notes are stored under NOTES_KEY_VERSION ${highest.version}, above the configured ${keys.version}. ` +
@@ -73,15 +78,17 @@ export async function assertNotesKeyOpensCurrentVersion(
     }
   }
 
-  const [row] = await db
-    .select({
-      wrappedKey: notes.wrappedKey,
-      keyScope: notes.keyScope,
-      keyVersion: notes.keyVersion,
-    })
-    .from(notes)
-    .where(eq(notes.keyVersion, keys.version))
-    .limit(1);
+  const [row] = await withTrash((tx) =>
+    tx
+      .select({
+        wrappedKey: notes.wrappedKey,
+        keyScope: notes.keyScope,
+        keyVersion: notes.keyVersion,
+      })
+      .from(notes)
+      .where(eq(notes.keyVersion, keys.version))
+      .limit(1)
+  );
   if (!row) return;
 
   try {
@@ -116,7 +123,7 @@ export async function rotateNotesKeyBatch(
   limit: number = ROTATION_BATCH_SIZE,
   keys: MasterKeys = notesMasterKeys
 ): Promise<number> {
-  return db.transaction(async (tx: Tx) => {
+  return withTrash(async (tx: Tx) => {
     const batch = await tx
       .select({
         id: notes.id,

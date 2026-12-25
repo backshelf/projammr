@@ -11,6 +11,7 @@ import {
   assertLevelsInProject,
   type DefaultableLevel,
 } from "../../db/queries/priority-levels.js";
+import { trashEntities, trashEntity } from "../../db/queries/trash.js";
 import { collectionAttachments } from "../../db/schema/attachments.js";
 import {
   collections,
@@ -23,7 +24,6 @@ import { defineEntity, defineList, projectIdOfScopedRow } from "../shared.js";
 import type { AttachmentJoin } from "../types.js";
 import { collectionFilterSchema } from "./filters.js";
 import {
-  bulkDeleteCollections,
   bulkUpdateCollections,
   collectionDetailSchema,
   collectionGroupColumns,
@@ -31,7 +31,6 @@ import {
   collectionSortColumns,
   collectionSummarySchema,
   createCollection,
-  deleteCollection,
   duplicateCollection,
   getCollection,
   getCollectionRow,
@@ -101,7 +100,8 @@ export const collection = defineEntity({
     createCollection(data, tx),
   update: (id, patch: Partial<NewCollection>, tx) =>
     updateCollection(id, patch, tx),
-  remove: deleteCollection,
+  remove: async (id, actorId) =>
+    trashEntity("collection", await getCollectionRow(id), actorId),
   projectIdOfRow: projectIdOfScopedRow,
   assertWritable: async (body, projectId) => {
     await assertStatusUsable(body.statusId, projectId);
@@ -124,7 +124,13 @@ export const collection = defineEntity({
       actorId,
       held
     ) => bulkUpdateCollections(projectId, selection, patch, actorId, held),
-    bulkDelete: bulkDeleteCollections,
+    bulkDelete: async (projectId, selection, actorId) =>
+      trashEntities(
+        "collection",
+        projectId,
+        await selectCollectionIds(projectId, selection),
+        actorId
+      ),
     selectIds: selectCollectionIds,
   }),
 });

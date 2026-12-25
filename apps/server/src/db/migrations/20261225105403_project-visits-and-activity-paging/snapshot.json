@@ -1,0 +1,301 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b9c1100d-b138-40fd-923e-b6e46c7de85e",
+  "prevIds": [
+    "94f932f1-9bc6-4070-805b-6c1dddca2f39"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
+      "writes": [
+        "s|tbl|public.project_visits",
+        "n|tbl|public.project_visits",
+        "e|tbl|public.project_visits",
+        "n|rel|public.project_visits",
+        "n|type|public.project_visits",
+        "n|rel|public.project_visits_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "activity",
+        "activity_project"
+      ],
+      "writes": [
+        "s|idx|public.activity_project",
+        "n|idx|public.activity_project",
+        "e|idx|public.activity_project",
+        "n|rel|public.activity_project"
+      ],
+      "reads": [
+        "n|tbl|public.activity",
+        "n|sch|public",
+        "n|col|public.activity.project_id",
+        "n|col|public.activity.created_at",
+        "n|col|public.activity.id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "ae83937a18acb407"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "project_visits",
+        "project_visits_project"
+      ],
+      "writes": [
+        "s|idx|public.project_visits_project",
+        "n|idx|public.project_visits_project",
+        "e|idx|public.project_visits_project",
+        "n|rel|public.project_visits_project"
+      ],
+      "reads": [
+        "n|tbl|public.project_visits",
+        "n|sch|public",
+        "n|col|public.project_visits.project_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
+      "writes": [
+        "s|fk|public.project_visits.project_visits_user_id_users_id_fkey",
+        "n|fk|public.project_visits.project_visits_user_id_users_id_fkey",
+        "e|fk|public.project_visits.project_visits_user_id_users_id_fkey",
+        "n|con|public.project_visits.project_visits_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_visits",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.project_visits.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
+      "writes": [
+        "s|fk|public.project_visits.project_visits_project_id_projects_id_fkey",
+        "n|fk|public.project_visits.project_visits_project_id_projects_id_fkey",
+        "e|fk|public.project_visits.project_visits_project_id_projects_id_fkey",
+        "n|con|public.project_visits.project_visits_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_visits",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.project_visits.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "project_visits",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "project_id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "since_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "seen_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "project_visits_project",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "project_visits_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "project_visits_project_id_projects_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "project_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "projects",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "project_visits",
+        "name": "project_visits_pkey",
+        "columns": [
+          "user_id",
+          "project_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"activity_project\"]",
+      "set": {
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ]
+      }
+    }
+  ]
+}

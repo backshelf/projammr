@@ -65,7 +65,7 @@ export async function assignSession(
 
   return toActionResult<NonNullable<typeof res.data>>(
     res,
-    "Failed to assign session"
+    "Failed to assign set"
   );
 }
 
@@ -86,6 +86,6 @@ export async function unassignSession(
 
   return toActionResult<NonNullable<typeof res.data>>(
     res,
-    "Failed to unassign session"
+    "Failed to unassign set"
   );
 }

@@ -28,6 +28,10 @@ export default defineConfig({
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }]]
     : [["list"]],
+  // A CI runner draws in software while it also runs the whole stack, and its
+  // WebKit can take seconds over one drawer.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "https://localhost",
     // The stack's certificate comes from a CA generated per stack. The smoke

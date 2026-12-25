@@ -26,7 +26,7 @@ export function TrackStudioDrawerHost(
   const { write } = useParamWriter({ shallow: true });
 
   const open = Boolean(searchParams.get("studio"));
-  const { dismiss } = useCloseStudio(open);
+  const close = useCloseStudio();
   const requestedSessionId = Number(searchParams.get("session"));
   const activeSessionId =
     Number.isInteger(requestedSessionId) && requestedSessionId > 0
@@ -35,14 +35,14 @@ export function TrackStudioDrawerHost(
 
   const toggleStudio = useCallback(() => {
     if (open) {
-      dismiss();
+      close();
     } else {
       write({
         studio: "overview",
         session: activeSessionId != null ? String(activeSessionId) : null,
       });
     }
-  }, [open, write, dismiss, activeSessionId]);
+  }, [open, write, close, activeSessionId]);
 
   useEntityKey("studio", toggleStudio);
 

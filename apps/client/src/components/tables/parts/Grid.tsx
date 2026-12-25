@@ -5,6 +5,7 @@ import { Button } from "@workspace/ui/components/button";
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@workspace/ui/components/empty";
@@ -61,6 +62,7 @@ export function Grid<TData extends RowData, TChild = never>(): ReactNode {
     showCards,
     hasRows,
     emptyText,
+    emptyDescription,
     noMatchText,
     reorder,
     urlState,
@@ -91,6 +93,9 @@ export function Grid<TData extends RowData, TChild = never>(): ReactNode {
               <EmptyTitle>
                 {searching || filtering ? noMatchText : emptyText}
               </EmptyTitle>
+              {!searching && !filtering && emptyDescription && (
+                <EmptyDescription>{emptyDescription}</EmptyDescription>
+              )}
             </EmptyHeader>
             {(searching || filtering) && (
               <EmptyContent>

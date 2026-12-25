@@ -4,6 +4,7 @@ import type { Tx } from "../../db/index.js";
 import type { ActivityCollector } from "../../db/queries/activity.js";
 import type { BlockDocument } from "../../db/schema/base.js";
 import { rawEntityKindEnum } from "../../db/schema/enums.js";
+import { TRASH_DAYS } from "../../db/schema/trash.js";
 import {
   createNote,
   deleteNote,
@@ -640,8 +641,7 @@ export const NOTES_TOOLS = [
   defineTool({
     name: "delete_note",
     title: "Delete a notebook note",
-    description:
-      "Permanently deletes one of the caller's notebook notes. Only its author may.",
+    description: `Moves one of the caller's notebook notes to their trash, where they can restore it for ${TRASH_DAYS} days. Only its author may.`,
     scope: "write",
     auth: { kind: "actor" },
     destructive: true,

@@ -16,6 +16,7 @@ import * as oauth from "./schema/oauth.js";
 import * as objects from "./schema/objects.js";
 import * as pins from "./schema/pins.js";
 import * as priorityLevels from "./schema/priority-levels.js";
+import * as projectVisits from "./schema/project-visits.js";
 import * as projects from "./schema/projects.js";
 import * as repos from "./schema/repos.js";
 import * as savedViews from "./schema/saved-views.js";
@@ -30,6 +31,7 @@ import * as storageUsage from "./schema/storage-usage.js";
 import * as trackAudioAnalysis from "./schema/track-audio-analysis.js";
 import * as trackRelationTypes from "./schema/track-relation-types.js";
 import * as tracks from "./schema/tracks.js";
+import * as trash from "./schema/trash.js";
 
 /**
  * Every model in one object, which is the shape `defineRelations` and the
@@ -56,6 +58,7 @@ export const tables = {
   ...objects,
   ...pins,
   ...priorityLevels,
+  ...projectVisits,
   ...projects,
   ...repos,
   ...savedViews,
@@ -70,4 +73,5 @@ export const tables = {
   ...trackAudioAnalysis,
   ...trackRelationTypes,
   ...tracks,
+  ...trash,
 };

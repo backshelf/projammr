@@ -7,7 +7,10 @@ import type {
 } from "@/components/command-palette/local-search";
 import type { PrefixCommand } from "@/components/command-palette/prefix/types";
 import { Highlight } from "@/components/search/Highlight";
-import type { SettingResult } from "@/components/command-palette/settings-results";
+import {
+  settingResultPlace,
+  type SettingResult,
+} from "@/components/command-palette/settings-results";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { entityModule } from "@/entities";
 import { noteTitle } from "@/lib/utils";
@@ -405,7 +408,7 @@ export function SettingSearchRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ink">{setting.label}</span>
         <CommandItemDetail className="block">
-          {setting.section} · {setting.group}
+          {settingResultPlace(setting)}
         </CommandItemDetail>
       </span>
       <CommandItemKind>Setting</CommandItemKind>

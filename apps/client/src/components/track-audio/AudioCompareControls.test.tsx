@@ -48,6 +48,7 @@ function makeStore(compare: CompareState): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: null,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 120,
     loadError: null,
@@ -79,6 +80,7 @@ function makeStore(compare: CompareState): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       retryCompare,
       swapCompare: mock(),
@@ -89,6 +91,7 @@ function makeStore(compare: CompareState): PlayerStore {
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };
@@ -135,6 +138,37 @@ describe("AudioCompareControls", () => {
 
     fireEvent.click(endButton);
     expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the version on each side, and says which one is heard", () => {
+    const comparing: CompareState = {
+      phase: "ready",
+      b: trackB,
+      active: "b",
+      matched: true,
+      unmatched: false,
+      reason: null,
+      retryable: false,
+      diff: null,
+    };
+    render(
+      <PlayerStoreContext value={makeStore(comparing)}>
+        <AudioCompareControls
+          audios={[audioA, audioB]}
+          selected={audioA}
+          toPlayable={() => trackB}
+          comparing={comparing}
+          onEnd={onEnd}
+        />
+      </PlayerStoreContext>
+    );
+    expect(screen.getByRole("button", { name: "Hear A, v1" }).textContent).toBe(
+      "A v1"
+    );
+    const heard = screen.getByRole("button", { name: "Hear B, v2" });
+    expect(heard.textContent).toBe("B v2");
+    expect(heard.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain("hearing B v2");
   });
 
   it("renders an inline Retry pill beside the error line and End comparison button for retryable failures", () => {

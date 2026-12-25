@@ -22,6 +22,15 @@ import {
   updatePriorityLevel,
   updatePriorityLevelSchema,
 } from "../../db/queries/priority-levels.js";
+import {
+  feedbackPageSchema,
+  feedbackQuerySchema,
+  feedbackSummarySchema,
+  getFeedback,
+  getFeedbackSummary,
+  markCommentsRead,
+  markReadSchema,
+} from "../../db/queries/feedback.js";
 import { getPins } from "../../db/queries/pins.js";
 import {
   createSavedView,
@@ -522,6 +531,65 @@ app.get(
       pinsSchema,
       await getPins(c.get("user").id, c.req.valid("param").id)
     )
+);
+
+app.get(
+  "/:id/feedback",
+  describe(
+    "The project's comment threads that are waiting on someone, those about " +
+      "the same thing together. Leaves out anything archived.",
+    { schema: feedbackPageSchema, description: "Feedback fetched" },
+    400
+  ),
+  idParam(),
+  validator("query", feedbackQuerySchema),
+  async (c) =>
+    respond(
+      c,
+      feedbackPageSchema,
+      await getFeedback(
+        c.req.valid("param").id,
+        c.get("user").id,
+        c.req.valid("query")
+      )
+    )
+);
+
+app.get(
+  "/:id/feedback/summary",
+  describe(
+    "How many comment threads are open in the project, and how many comments " +
+      "the caller has not read, and where. Leaves out anything archived.",
+    { schema: feedbackSummarySchema, description: "Summary fetched" },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      feedbackSummarySchema,
+      await getFeedbackSummary(c.req.valid("param").id, c.get("user").id)
+    )
+);
+
+app.post(
+  "/:id/feedback/read",
+  describeRaw(
+    "Mark comments as read by the caller: the ones named, or every one up to " +
+      "a comment. Ids outside the project are passed over.",
+    { status: 204, description: "Marked as read" },
+    400
+  ),
+  idParam(),
+  validator("json", markReadSchema),
+  async (c) => {
+    await markCommentsRead(
+      c.req.valid("param").id,
+      c.get("user").id,
+      c.req.valid("json")
+    );
+    return c.body(null, 204);
+  }
 );
 
 app.route("/", customFieldRoutes);

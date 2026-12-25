@@ -5,7 +5,6 @@ import InviteLoading from "./invite/[token]/loading";
 import AppRootLoading from "./loading";
 import NoteLoading from "./notes/[id]/loading";
 import NotesLoading from "./notes/loading";
-import ProfileLoading from "./profile/loading";
 import ProjectRouteLoading from "./project/[projectId]/[...route]/loading";
 import ProjectLoading from "./project/[projectId]/loading";
 import ProjectsLoading from "./projects/loading";
@@ -21,11 +20,6 @@ describe("route loading skeletons", () => {
       name: "(app) root",
       Component: AppRootLoading,
       label: "Loading",
-    },
-    {
-      name: "profile",
-      Component: ProfileLoading,
-      label: "Loading profile",
     },
     {
       name: "invite/[token]",
@@ -94,6 +88,8 @@ describe("route loading skeletons", () => {
       const html = renderToStaticMarkup(<Component />);
       expect(html).toContain('aria-busy="true"');
       expect(html).toContain(`aria-label="${label}"`);
+      // A label is only read out on an element with a role.
+      expect(html).toMatch(/<[^>]*role="status"[^>]*aria-busy/);
       expect(html).toContain('data-slot="skeleton"');
     });
   }

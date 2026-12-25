@@ -8,10 +8,12 @@ import {
 import { browserApi } from "@/lib/browser-api";
 import type { VersionToPlay } from "@/lib/policies/playback";
 import {
+  type FeedQuery,
   type HeatmapFilters,
   myHeatmap,
   myMachines,
   myProjects,
+  projectFeed,
   projectHeatmap,
 } from "@/lib/shared-reads";
 import {
@@ -20,7 +22,6 @@ import {
 } from "@workspace/api/lib/action-result";
 import {
   ActionError,
-  Activity,
   Asset,
   CollectionPrimaryAudios,
   CollectionTrackSummary,
@@ -30,15 +31,20 @@ import {
   MachineList,
   MachinePresence,
   MyProject,
+  PlayableAudio,
   PlayableTrackAudio,
+  PlayableTracks,
+  ProjectFeed,
+  ProjectToday,
   ProjectSave,
   Repo,
-  Session,
+  TrackSession,
   SessionCommit,
   SessionSave,
   SessionSaveDiff,
   TableEntityKind,
   TrackAudioDiff,
+  TracksPageQuery,
   TrackSummary,
   UserHeatmapDay,
 } from "@workspace/api/api";
@@ -62,12 +68,12 @@ export type { HeatmapFilters };
  */
 export const clientGetTrackSessions = async (
   trackId: number
-): Promise<Session[] | ActionError> => {
+): Promise<TrackSession[] | ActionError> => {
   const res = await browserApi.GET("/api/tracks/{id}/sessions", {
     params: { path: { id: String(trackId) } },
   });
 
-  return toActionResult(res, "Failed to load sessions");
+  return toActionResult(res, "Failed to load sets");
 };
 
 export const clientGetTrackAttachments = async (
@@ -80,21 +86,40 @@ export const clientGetTrackAttachments = async (
   return toActionResult(res, "Failed to load attachments");
 };
 
-/** The latest changes to one entity and comments on it, newest first. */
-export const clientGetEntityActivity = async (
+/** A page of what happened in a project, or to one thing in it, newest first. */
+export const clientGetProjectFeed = (
   projectId: number,
-  entityType: TableEntityKind,
-  entityId: number,
-  limit: number
-): Promise<Activity[] | ActionError> => {
-  const res = await browserApi.GET("/api/projects/{id}/activity", {
+  query: FeedQuery
+): Promise<ProjectFeed | ActionError> =>
+  projectFeed(browserApi, projectId, query);
+
+/** Every track with audio added since `since`, its newest version each. */
+export const clientGetNewVersions = async (
+  projectId: number,
+  since: string
+): Promise<ProjectToday["renders"] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/new-versions", {
     params: {
       path: { id: String(projectId) },
-      query: { entityType, entityId, limit },
+      query: { since: Date.parse(since) },
     },
   });
 
-  return toActionResult(res, "Failed to load activity");
+  return toActionResult(res, "Failed to load new versions");
+};
+
+/** Notes that the viewer has had the project home, as read at `readAt`, in
+ *  front of them. Nothing on the page waits on it, so a failure is let go. */
+export const clientRecordVisit = async (
+  projectId: number,
+  readAt: string
+): Promise<void> => {
+  await browserApi
+    .PUT("/api/me/visits/{projectId}", {
+      params: { path: { projectId } },
+      body: { readAt: Date.parse(readAt) },
+    })
+    .catch(() => undefined);
 };
 
 /** One file by id, or null once it is gone. */
@@ -117,7 +142,7 @@ export const clientGetTrackAudios = async (
     params: { path: { id: String(trackId) } },
   });
 
-  return toActionResult(res, "Failed to load track audio");
+  return toActionResult(res, "Failed to load versions");
 };
 
 /**
@@ -175,6 +200,45 @@ export const clientGetCollectionPrimaryAudios = async (
   });
 
   return toActionResult(res, "Failed to load collection audio");
+};
+
+/** A track listing as a view shows it: its filters, sort and grouping. */
+export type TrackListQuery = Omit<TracksPageQuery, "page">;
+
+/**
+ * One audio per track to play, in order: the listing `query` describes, or the
+ * tracks `ids` names. `from` is the track to start at.
+ */
+export const clientGetPlayableTracks = async (
+  projectId: number,
+  query: TrackListQuery & {
+    version: VersionToPlay;
+    ids?: string;
+    from?: number;
+  }
+): Promise<PlayableTracks | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/tracks/playable", {
+    params: { path: { id: String(projectId) }, query },
+  });
+
+  return toActionResult(res, "Failed to load the tracks to play");
+};
+
+/**
+ * Versions of a project's tracks by id, for a kept queue. One that has been
+ * removed is left out, and a project that is gone answers none.
+ */
+export const clientGetPlayableVersions = async (
+  projectId: number,
+  ids: readonly number[]
+): Promise<PlayableAudio[] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/audios/playable", {
+    params: { path: { id: String(projectId) }, query: { ids: ids.join(",") } },
+  });
+
+  if (res.response.status === 404) return [];
+
+  return toActionResult(res, "Failed to load the kept queue");
 };
 
 /**
@@ -352,7 +416,7 @@ export const clientGetSession = async (
     params: { path: { id: String(sessionId) } },
   });
 
-  return toActionResult(res, "Failed to load session");
+  return toActionResult(res, "Failed to load set");
 };
 
 /** Recorded saves for one session, newest first. Omits `meta` unless `includeMeta` is true. */
@@ -371,7 +435,7 @@ export const clientGetSessionSaves = async (
     },
   });
 
-  return toActionResult(res, "Failed to load session saves");
+  return toActionResult(res, "Failed to load set saves");
 };
 
 /** Active branches for one session, `main` first then creation order. */
@@ -382,7 +446,7 @@ export const clientGetSessionBranches = async (
     params: { path: { id: String(sessionId) } },
   });
 
-  return toActionResult(res, "Failed to load session branches");
+  return toActionResult(res, "Failed to load set branches");
 };
 
 /** dit commits for one session (all active branches or one `branch`), newest first. */
@@ -401,7 +465,7 @@ export const clientGetSessionCommits = async (
     },
   });
 
-  return toActionResult(res, "Failed to load session commits");
+  return toActionResult(res, "Failed to load set commits");
 };
 
 /**
@@ -480,7 +544,7 @@ export const clientGetSessionPresence = async (
 
   const result = await toActionResult<{ machines: MachinePresence[] }>(
     res,
-    "Failed to load session presence"
+    "Failed to load set presence"
   );
   return isActionError(result) ? [] : result.machines;
 };

@@ -4,9 +4,10 @@ import { SettingsPriorities } from "@/components/settings/SettingsPriorities";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Priorities({ project }: HubPaneProps) {
+/** The project's priority scale. */
+export async function PrioritiesPane({ project }: HubPaneProps) {
   if (!project) return null;
   const result = await getPriorityLevels(project.id);
   if (isActionError(result)) {
@@ -24,13 +25,3 @@ async function Priorities({ project }: HubPaneProps) {
 
   return <SettingsPriorities projectId={project.id} levels={result} />;
 }
-
-/** The project's priority scale. */
-export const PrioritiesPane: HubPane = {
-  id: "priorities",
-  section: "project",
-  label: "Priorities",
-  order: 25,
-  minRole: "viewer",
-  Content: Priorities,
-};

@@ -8,7 +8,6 @@ import {
 } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { CollapsibleSection } from "@workspace/ui/components/layout/collapsible-section";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { pluralizeCount } from "@workspace/session-diff/format";
@@ -111,7 +110,7 @@ function ChangesList({ target }: { target: AuditTarget }) {
   const [changes, setChanges] = useState<Changes>(FIRST);
 
   useEffect(() => {
-    // Folding the section away unmounts the list; a page it asked for then is dropped.
+    // A page that lands after the list has gone is dropped.
     let live = true;
     void readSettingsAudit({ scope, id } as AuditTarget, {
       limit: CHANGES_PAGE,
@@ -202,17 +201,14 @@ function ChangesList({ target }: { target: AuditTarget }) {
 
 /**
  * The read-only list of the latest changes to a project's or the instance's
- * settings, at the foot of its section: who changed which setting, from what
- * to what, and when, newest first, "Show more" reading older ones. Folded
- * until opened, as a page's history is; it reads nothing until then.
+ * settings: who changed which setting, from what to what, and when, newest
+ * first, "Show more" reading older ones.
  */
 export function RecentChanges({ target }: { target: AuditTarget }) {
   const targetKey = `${target.scope}:${"id" in target ? target.id : ""}`;
   return (
     <section aria-label="Recent changes">
-      <CollapsibleSection label="Recent changes" defaultOpen={false}>
-        <ChangesList key={targetKey} target={target} />
-      </CollapsibleSection>
+      <ChangesList key={targetKey} target={target} />
     </section>
   );
 }

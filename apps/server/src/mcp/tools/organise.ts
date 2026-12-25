@@ -27,6 +27,8 @@ import {
   getCustomFields,
 } from "../../db/queries/custom-fields.js";
 import { bulkSelectionSchema } from "../../db/queries/pagination.js";
+import { hasTrash } from "../../db/queries/trash.js";
+import { TRASH_DAYS } from "../../db/schema/trash.js";
 import {
   createStatus,
   deleteStatus,
@@ -438,7 +440,9 @@ function deleteTool(module: EntityModule): AnyToolSpec {
   return defineTool({
     name: `delete_${module.kind}`,
     title: `Delete ${one}`,
-    description: `Permanently deletes one ${one}.`,
+    description: hasTrash(module.kind)
+      ? `Moves one ${one} to its project's trash, where an editor can restore it for ${TRASH_DAYS} days.`
+      : `Permanently deletes one ${one}.`,
     scope: "write",
     auth: {
       kind: "entity",
@@ -450,7 +454,7 @@ function deleteTool(module: EntityModule): AnyToolSpec {
     input: z.object({ id: z.number().int() }),
     output: module.schemas.row,
     run: async (actor, { id }) => {
-      const deleted = await module.remove(id);
+      const deleted = await module.remove(id, actor.id);
       if (module.recordsDelete) {
         await logDelete(
           activityContext(actor),

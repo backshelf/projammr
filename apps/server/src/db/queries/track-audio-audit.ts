@@ -443,7 +443,7 @@ export function audioFindings(
         code: "no_audio",
         severity: "info",
         trackId,
-        message: `"${title}" has no audio version.`,
+        message: `"${title}" has no version.`,
         fix: track.unlinkedCandidates.length
           ? "link_audio_versions"
           : undefined,
@@ -480,7 +480,7 @@ export function audioFindings(
         code: "unlinked_candidate",
         severity: "info",
         trackId,
-        message: `"${title}": ${c.name} is attached to one of its sessions but is not a version.`,
+        message: `"${title}": ${c.name} is attached to one of its sets but is not a version.`,
         fix: "link_audio_versions",
       });
     }

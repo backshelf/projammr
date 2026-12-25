@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { clientGetProjectHeatmap, type HeatmapFilters } from "@/lib/client-api";
 import { isDawId } from "@/lib/daw";
 import { lastSaveLabel } from "@workspace/ui/lib/day-label";
@@ -160,7 +161,7 @@ export function WorkHeatmap({
   ];
   const dawItems = [
     { value: ALL, label: "All DAWs" },
-    ...daws.map((d) => ({ value: d.daw, label: d.dawName ?? d.daw })),
+    ...daws.map((d) => ({ value: d.daw, label: dawNameOf(d) })),
   ];
 
   return (

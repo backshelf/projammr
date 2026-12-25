@@ -16,13 +16,21 @@ it, change its status or look something up in another project.
 Anything that can play has a play button: a track's masthead, a collection's masthead, each row of the tracks and
 collections tables, and audio attachments. The **⋮** beside a play button chooses how it plays:
 
-- **Play collection** plays a whole collection in its running order. On a track opened from a collection,
-  **Play from here** plays the collection starting at this track. A track on its own just has **Play**.
+- **Play collection** plays a whole collection in its running order. On a track in a list or opened from a
+  collection, **Play from here** plays on from this track. A track on its own just has **Play**.
 - **Play next** puts it straight after what is playing now.
 - **Add to queue** (or **Queue collection**) puts it at the end of the queue.
 - **Download** saves a copy. See [Versions and uploads](/docs/guide/audio-versions/#downloading).
 
+Until a track has a version or an audio attachment, its play button is greyed out and says **No audio yet**. The same
+goes for a collection until one of its tracks has a version.
+
 Playing a collection replaces the queue with its tracks, in order.
+
+Play a track in a table or on the board and the rest of the list follows it, in the order you see, with your
+search, sort and filters applied. **Play all** above the table starts at the top. To play only some tracks, tick
+them and choose **Play** or **Add to queue**. If you would rather a row played on its own, change **Playing a track
+in a list** in your playback settings.
 
 A track plays its primary version, unless you have picked another version on its page.
 
@@ -45,18 +53,30 @@ there is only **Mute**, because iOS sets the volume itself.
 
 ## The queue
 
-Select **Queue** on the player to see what is coming up, headed with how many tracks it holds.
+Select **Up next** on the player to see what is coming up, headed with how many tracks it holds.
 
 - Drag a track by its handle to move it up or down the queue.
 - Select a track to jump to it.
 - The **×** on a track takes it out of the queue.
-- **Clear** empties the queue.
+- **Clear** drops everything still to come. The track that is playing carries on, and **Undo** in the message that
+  appears brings the rest back.
+
+**Add to queue** and **Play next** say so when they have worked, with **Up next** to see the queue. When you play
+something else, it takes the place of what was queued. If you had put that queue together yourself, by adding or
+moving tracks, the message has an **Undo** that brings it back where it was.
+
+To put the player away, open **More controls** and choose **Stop and close player**.
+
+Reload the page or come back another day and your queue is still there, paused where you left it. It never starts
+playing by itself, and anything that has been deleted since is left out. Turn this off with **Keep the queue** in
+your playback settings.
 
 ## Now playing
 
 The now-playing sheet gives the music the whole screen, with its cover behind everything. Open it with the
 **Now playing** button on the player. It is headed "Now playing", or "Playing from" and the collection's name
-when you are playing a collection.
+when you are playing a collection. For a track you played on its own, **Up next** offers to play the rest of the
+collection it is on.
 
 <Screenshot
   id="now-playing"
@@ -69,7 +89,7 @@ The sheet has three panes, switched by the buttons under the transport:
 - **The player**: the cover, the title and artists, the live **Loudness** meter and, on a tall enough screen, the
   **Spectrum**. When the track has several versions, you can switch between them here, and the menu has **Go to**
   the track.
-- **Queue**, as above.
+- **Up next**, as above.
 - **Lab**, the [listening tools](/docs/guide/the-lab/).
 
 ## Keyboard shortcuts for playback

@@ -24,11 +24,9 @@ mock.module("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
-// The block editor only mounts once hydrated; keeping it unhydrated in tests
-// avoids pulling BlockNote's browser-only editor into happy-dom.
-mock.module("@workspace/ui/hooks/use-hydrated", () => ({
-  useHydrated: () => false,
-}));
+// The block editor is the forms' one lazy part; leaving it out keeps
+// BlockNote's browser-only code out of happy-dom.
+mock.module("next/dynamic", () => ({ default: () => () => null }));
 
 const { TrackForm } = await import("./TrackForm");
 const { dropFormDraft } = await import("./components/form-drafts");

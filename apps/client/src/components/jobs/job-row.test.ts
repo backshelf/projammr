@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Job } from "@workspace/api/api";
 
-import { groupFailures, jobsAnnouncement } from "./job-row";
+import { groupFailures, jobTargetHref, jobsAnnouncement } from "./job-row";
 
 const job = (overrides: Partial<Job> = {}) =>
   ({
@@ -15,6 +15,7 @@ const job = (overrides: Partial<Job> = {}) =>
     queuePosition: null,
     label: "Analysing audio",
     subjectLabel: null,
+    trackId: null,
     startedAt: null,
     finishedAt: null,
     ...overrides,
@@ -88,5 +89,19 @@ describe("jobsAnnouncement", () => {
     );
 
     expect(said).toBeNull();
+  });
+});
+
+describe("jobTargetHref", () => {
+  it("opens the song an analysis or a conversion is about, and Assets without one", () => {
+    expect(jobTargetHref(job({ projectId: 7, trackId: 42 }))).toBe(
+      "/project/7/track/42"
+    );
+    expect(
+      jobTargetHref(job({ projectId: 7, trackId: 42, kind: "convert" }))
+    ).toBe("/project/7/track/42");
+    expect(jobTargetHref(job({ projectId: 7, trackId: null }))).toContain(
+      "/settings/"
+    );
   });
 });

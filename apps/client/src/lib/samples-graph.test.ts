@@ -17,7 +17,9 @@ const session = (
   id,
   name,
   daw: "ableton",
+  dawName: null,
   trackId,
+  trackTitle: null,
   main: false,
   updatedAt: "2026-09-01T00:00:00.000Z",
   archived: false,
@@ -61,7 +63,13 @@ describe("samplesGraph", () => {
       "/Users/demo/Samples/Lost Hat.wav",
     ]);
     expect(off.left.map((n) => n.id)).toEqual(["2", "3"]);
-    expect(off.counts).toEqual({ samples: 3, sets: 3, shared: 2, missing: 1 });
+    expect(off.counts).toEqual({
+      samples: 3,
+      sets: 3,
+      shared: 2,
+      missing: 1,
+      hidden: 1,
+    });
 
     const on = samplesGraph(USAGE, SESSIONS, {
       projectId: 7,
@@ -70,7 +78,7 @@ describe("samplesGraph", () => {
       defaults: DEFAULTS,
     });
     expect(on.samples).toHaveLength(4);
-    expect(on.counts.shared).toBe(3);
+    expect(on.counts).toMatchObject({ shared: 3, hidden: 0 });
   });
 
   it("drops unknown session ids from cables and counts", () => {
@@ -85,6 +93,7 @@ describe("samplesGraph", () => {
       sets: 1,
       shared: 0,
       missing: 0,
+      hidden: 0,
     });
   });
 });

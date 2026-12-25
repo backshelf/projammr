@@ -3,7 +3,12 @@ import {
   defineScope,
   GLOBAL,
 } from "@/components/commands/define";
-import { ExternalLink, Keyboard as KeyboardIcon } from "@backshelf/icons";
+import { runsInstalled } from "@/lib/install";
+import {
+  Download,
+  ExternalLink,
+  Keyboard as KeyboardIcon,
+} from "@backshelf/icons";
 import { DOCS } from "@workspace/ui/lib/site";
 
 /**
@@ -19,6 +24,8 @@ export const PALETTE_SCOPE = defineScope("palette");
 export const SHORTCUTS_SCOPE = defineScope("shortcuts");
 
 export const KEYBOARD_SHORTCUTS_COMMAND_ID = "keyboard-shortcuts";
+
+export const INSTALL_COMMAND_ID = "install-app";
 
 /** The palette's own keys and the shortcuts overlay's. */
 export const PALETTE_COMMANDS = [
@@ -53,6 +60,18 @@ export const PALETTE_COMMANDS = [
       when: (ctx) => !ctx.coarsePointer,
       run: (ctx) => ctx.setShortcutsOpen((open) => !open),
       palette: { icon: KeyboardIcon },
+    },
+    {
+      id: INSTALL_COMMAND_ID,
+      label: "Install on this device",
+      group: "Help",
+      when: (ctx) => ctx.coarsePointer && !runsInstalled(),
+      run: (ctx) => ctx.setInstallOpen(true),
+      palette: {
+        icon: Download,
+        hidden: true,
+        keywords: "add to home screen app phone pwa",
+      },
     },
     {
       id: "help-and-docs",

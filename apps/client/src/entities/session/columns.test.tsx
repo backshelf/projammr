@@ -33,13 +33,19 @@ describe("session table columns", () => {
     expect(renderOpenCell(null).getAttribute("aria-haspopup")).toBe("dialog");
   });
 
-  it("hides Assign to a track for viewers and shows it for editors", () => {
+  it("hides the link to a track from viewers and shows it for editors", () => {
     const column = sessionColumns(1, [], undefined, machines).find(
       (c) => c.id === "track"
     );
     const cell = column?.cell as (info: unknown) => React.ReactNode;
     const cellEl = cell({
-      row: { original: { id: 9, track: null } as unknown as ListSession },
+      row: {
+        original: {
+          id: 9,
+          name: "Dusk 3",
+          track: null,
+        } as unknown as ListSession,
+      },
     });
 
     render(
@@ -48,7 +54,7 @@ describe("session table columns", () => {
       </ProjectProvider>
     );
     expect(
-      screen.queryByRole("button", { name: "Assign to a track" })
+      screen.queryByRole("button", { name: "Link Dusk 3 to a track" })
     ).toBeNull();
 
     cleanup();
@@ -58,13 +64,15 @@ describe("session table columns", () => {
       </ProjectProvider>
     );
     expect(
-      screen.getByRole("button", { name: "Assign to a track" })
+      screen.getByRole("button", { name: "Link Dusk 3 to a track" })
     ).toBeTruthy();
   });
 
   it("tells sets apart by the folder they sit in, or by the repo holding them", () => {
-    const row = (localFilepath: string | null, repoName: string | null = null) =>
-      sessionFolder({ localFilepath, repoName });
+    const row = (
+      localFilepath: string | null,
+      repoName: string | null = null
+    ) => sessionFolder({ localFilepath, repoName });
     expect(row("D:\\Music\\Halogen Project\\Halogen 2.als")?.text).toBe(
       "Halogen Project"
     );

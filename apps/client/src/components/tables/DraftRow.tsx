@@ -6,7 +6,7 @@ import type { FieldKind } from "@/fields/types";
 import { Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Spinner } from "@workspace/ui/components/spinner";
-import { PINNED_CELL, TableCell } from "@workspace/ui/components/table";
+import { TableCell } from "@workspace/ui/components/table";
 import { FADE, LEAVE } from "@workspace/ui/lib/motion";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 
 import { MotionTableRow } from "./motion-row";
+import { GRID_PINNED_CELL } from "./pinned-cell";
 import {
   type CoercedDraft,
   type DraftValues,
@@ -458,7 +459,7 @@ export function DraftRow({
             className={cn(
               "overflow-visible",
               errors[id] && "relative z-20",
-              id === pinnedColumnId && PINNED_CELL
+              id === pinnedColumnId && GRID_PINNED_CELL
             )}
           >
             <div className="flex items-center gap-1">
@@ -483,7 +484,7 @@ export function DraftRow({
         ) : (
           <TableCell
             key={id}
-            className={id === pinnedColumnId ? PINNED_CELL : undefined}
+            className={id === pinnedColumnId ? GRID_PINNED_CELL : undefined}
           />
         )
       )}

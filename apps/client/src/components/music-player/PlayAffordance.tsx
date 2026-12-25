@@ -17,6 +17,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/ui/components/tooltip";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useState } from "react";
@@ -27,6 +32,7 @@ export function PlayAffordance({
   title,
   collectionId,
   playable,
+  noAudio = false,
   className,
   menuClassName,
   hero = false,
@@ -39,6 +45,8 @@ export function PlayAffordance({
   title?: string;
   collectionId?: number;
   playable?: MusicPlayerTrack;
+  /** Nothing in it to play: the control stays in place, disabled, and says so. */
+  noAudio?: boolean;
   className?: string;
   /** Extra classes for the options (dots) button — e.g. hover-reveal. */
   menuClassName?: string;
@@ -55,11 +63,40 @@ export function PlayAffordance({
   onDelete?: () => void;
   deleteLabel?: string;
 }) {
-  const { showPause, loading, toggle, playInContext, queueNext, queueLast } =
-    usePlayback({ kind, id, title, collectionId, playable });
+  const {
+    isLoaded,
+    showPause,
+    loading,
+    playsOn,
+    toggle,
+    playInContext,
+    queueNext,
+    queueLast,
+  } = usePlayback({ kind, id, title, collectionId, playable });
   const size = useCoarsePointer() && hero ? "touch" : "default";
   const [menuOpen, setMenuOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+
+  // What is loaded keeps its transport even once its audio is gone.
+  if (noAudio && !isLoaded) {
+    return (
+      <div className={cn("group/play flex items-center", className)}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <IconButton
+              variant="play"
+              size={size}
+              aria-label={`Play ${title ?? kind}`}
+              aria-disabled
+            >
+              <PlayGlyph playing={false} />
+            </IconButton>
+          </TooltipTrigger>
+          <TooltipContent>No audio yet</TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  }
 
   if (hideMenu) {
     return (
@@ -120,7 +157,7 @@ export function PlayAffordance({
         <DropdownMenuItem onSelect={() => void playInContext()}>
           {kind === "collection"
             ? "Play collection"
-            : collectionId !== undefined
+            : playsOn
               ? "Play from here"
               : "Play"}
         </DropdownMenuItem>

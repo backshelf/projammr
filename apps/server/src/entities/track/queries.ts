@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { db, type Tx } from "../../db/index.js";
+import { db, type Tx, withTrash } from "../../db/index.js";
 import {
   artworkForTrack,
   artworkForTracks,
@@ -36,21 +36,18 @@ import {
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
 import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
+import { openCommentsOnTrack } from "../../db/queries/feedback.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
   linkLabelsInProject,
 } from "../../db/queries/labels.js";
-import {
-  cleanupDeletedEntities,
-  deleteTrackAudioCommentsForTracks,
-} from "../../db/queries/polymorphic-cleanup.js";
+import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import {
   type ArchivedScope,
   archivedScopeSchema,
   type BulkSelection,
   createConcurrencyLimiter,
-  deleteSelected,
   type ExpandedGroupKey,
   expandedGroupedIdRows,
   expandedGroupSummaries,
@@ -83,9 +80,12 @@ import {
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
+import { trackHasPlayableAudio } from "../../db/queries/playable.js";
 import {
   latestDate,
+  sessionSaveStats,
   trackLastActivityAt,
+  trackLastTouchedAt,
   trackLastSaveAt,
   trackSaveStats,
 } from "../../db/queries/saves.js";
@@ -150,6 +150,7 @@ import {
   tracks,
   trackSchema,
 } from "../../db/schema/tracks.js";
+import { trash } from "../../db/schema/trash.js";
 import type { Range } from "../../lib/ranges.js";
 import { removeStoredFiles } from "../../lib/storage.js";
 import {
@@ -269,6 +270,10 @@ export const listTrackSchema = withFieldValues(
     trackNumber: z.number().nullable().optional(),
     /** Integrated loudness of the primary audio, null until measured. */
     lufs: z.number().nullable(),
+    /** The primary audio's version number, null with no primary audio. */
+    primaryVersion: z.number().nullable(),
+    /** How long the primary audio runs, null until measured. */
+    durationMs: z.number().nullable(),
     /** The version the primary audio's fingerprint duplicates, null when it
      *  is not a duplicate or has no primary audio. */
     duplicateOfVersion: z.number().nullable(),
@@ -284,6 +289,12 @@ export const listTrackSchema = withFieldValues(
     hasLyrics: z.boolean(),
     /** How many audio versions are linked to the track. */
     audioCount: z.number(),
+    /** Comment threads nobody has resolved, on the song and on every version. */
+    openComments: z.number(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
+    /** The newest version's number, null with no audio. */
+    latestVersion: z.number().nullable(),
   })
 );
 
@@ -322,11 +333,34 @@ export function deriveTrackMusicMeta(
  * expand-a-track fetch, so it returns whole session rows where the track
  * listing carries only `trackSessionSummarySchema`.
  */
-export async function getTrackSessions(trackId: number): Promise<Session[]> {
-  return db.query.sessions.findMany({
-    where: { trackId },
-    orderBy: { main: "desc", updatedAt: "desc" },
-  });
+export const trackSessionSchema = sessionSchema.extend({
+  /** The session's newest save, or null when it has none. */
+  lastSaveAt: z.date().nullable(),
+  saveCount: z.number(),
+});
+
+export type TrackSession = z.infer<typeof trackSessionSchema>;
+
+/** A track's sessions: the main one, then the one worked on last. */
+export async function getTrackSessions(
+  trackId: number
+): Promise<TrackSession[]> {
+  const rows = await db.query.sessions.findMany({ where: { trackId } });
+  const stats = await sessionSaveStats(rows.map((row) => row.id));
+  const workedOn = (row: TrackSession) =>
+    (row.lastSaveAt ?? row.localFileUpdatedAt ?? row.updatedAt).getTime();
+  return rows
+    .map((row) => ({
+      ...row,
+      lastSaveAt: stats.get(row.id)?.lastSaveAt ?? null,
+      saveCount: stats.get(row.id)?.saveCount ?? 0,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.main) - Number(a.main) ||
+        workedOn(b) - workedOn(a) ||
+        b.id - a.id
+    );
 }
 
 /** A track with everything its page reads. */
@@ -532,11 +566,13 @@ export async function updateTrackStatus(
 }
 
 /**
- * Deletes a track. Cascading FKs handle its attachments (track_attachments
- * onDelete: cascade) and collections; sessions point at the track via a
- * set-null FK, so unlinked sessions survive — callers that re-home sessions
- * should move them before deleting. Label links have no FK to the track and
- * are cleared explicitly.
+ * Deletes a track in the trash for good; one that is not there, or has not
+ * been since before `trashedBefore`, is a 404 and is left alone. Its entry is
+ * locked first, so a restore either comes before and keeps the track or finds
+ * it gone. Cascading FKs handle its attachments (track_attachments
+ * onDelete: cascade) and relations; its sessions were let go when it was
+ * trashed. Label links have no FK to the track and are cleared explicitly.
+ * Lyrics whose author is gone have nobody left to go back to, and go too.
  *
  * A track's versions (`track_audios`) cascade with it, taking any spectrogram
  * PNGs they named; those are read before the delete and removed once it has
@@ -545,9 +581,23 @@ export async function updateTrackStatus(
  * holds first ({@link lockTrackVersions}), so it queues behind one of them
  * rather than deadlocking against it.
  */
-export async function deleteTrack(trackId: number): Promise<Track> {
-  const { result, spectrogramKeys } = await db.transaction(async (tx) => {
+export async function purgeTrack(
+  trackId: number,
+  trashedBefore?: Date
+): Promise<Track> {
+  const { result, spectrogramKeys } = await withTrash(async (tx) => {
     await lockTrackVersions(tx, [trackId]);
+    const [entry] = await tx
+      .select({ links: trash.links })
+      .from(trash)
+      .where(
+        and(
+          eq(trash.trackId, trackId),
+          trashedBefore && lt(trash.trashedAt, trashedBefore)
+        )
+      )
+      .for("update");
+    if (!entry) throw new HTTPException(404);
     // Read spectrogram keys under the version lock so a concurrent analysis
     // committing right before delete cannot orphan its newly written PNG.
     const keys = await spectrogramKeysForTracksMatching(
@@ -561,6 +611,18 @@ export async function deleteTrack(trackId: number): Promise<Track> {
       .returning();
 
     if (!deleted) throw new HTTPException(404);
+
+    if (entry.links.lyrics) {
+      await tx
+        .delete(notes)
+        .where(
+          and(
+            eq(notes.id, entry.links.lyrics.noteId),
+            isNull(notes.authorId),
+            isNull(notes.trackId)
+          )
+        );
+    }
 
     return { result: deleted, spectrogramKeys: keys };
   });
@@ -714,6 +776,7 @@ const trackSortColumns = {
   lufs: primaryAudioLufs,
   lastSaveAt: trackLastSaveAt,
   saveCount: trackSaveCount,
+  openComments: openCommentsOnTrack,
   lastActivityAt: trackLastActivityAt,
   createdAt: tracks.createdAt,
   updatedAt: tracks.updatedAt,
@@ -839,6 +902,7 @@ type TrackFilters = {
   hasLyrics?: boolean;
   hasImage?: boolean;
   hasAudio?: boolean;
+  openComments?: boolean;
   hasSessions?: boolean;
   archived?: ArchivedScope;
 };
@@ -965,6 +1029,7 @@ const trackHasLabelsSql = sql<boolean>`exists (select 1 from ${entityLabels} whe
 const trackHasCollectionSql = sql<boolean>`exists (select 1 from ${collectionTracks} where ${collectionTracks.trackId} = ${tracks.id})`;
 const trackHasLyricsSql = sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${tracks.id})`;
 const trackHasAudioSql = sql<boolean>`exists (select 1 from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id})`;
+const trackHasOpenCommentsSql = sql<boolean>`${openCommentsOnTrack} > 0`;
 const trackHasSessionsSql = sql<boolean>`exists (select 1 from ${sessions} where ${sessions.trackId} = ${tracks.id})`;
 
 function booleanPredicateSql(
@@ -1030,15 +1095,17 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
     booleanPredicateSql(f.hasLyrics, trackHasLyricsSql),
     hasImageFilterSql(f.hasImage),
     booleanPredicateSql(f.hasAudio, trackHasAudioSql),
+    booleanPredicateSql(f.openComments, trackHasOpenCommentsSql),
     booleanPredicateSql(f.hasSessions, trackHasSessionsSql)
   );
 }
 
-export async function getTracksPage(
-  projectId: number,
-  query: TrackQuery
-): Promise<Paginated<ListTrack>> {
-  const { page, pageSize } = query;
+/**
+ * What a track listing reads before it reads any row: the filters the query
+ * names, and its rows' ids in the order it lists them. The page and the play
+ * queue made from it share this, so what plays is what is shown.
+ */
+async function trackListing(projectId: number, query: TrackQuery) {
   const fields = await fieldListing("track", projectId, query);
   const sort = parseSort(query.sort, [...trackSortKeys, ...fields.sortKeys]);
 
@@ -1093,6 +1160,10 @@ export async function getTracksPage(
       where: booleanPredicateSql(query.hasAudio, trackHasAudioSql),
     },
     {
+      dimension: "openComments",
+      where: booleanPredicateSql(query.openComments, trackHasOpenCommentsSql),
+    },
+    {
       dimension: "hasSessions",
       where: booleanPredicateSql(query.hasSessions, trackHasSessionsSql),
     },
@@ -1140,7 +1211,11 @@ export async function getTracksPage(
     newestFirst ? desc(tracks.id) : asc(tracks.id),
   ];
 
-  const pageIds = async (): Promise<number[]> => {
+  /** The ids in order, `window` of them; a grouped listing is never paged. */
+  const listIds = async (window?: {
+    limit: number;
+    offset: number;
+  }): Promise<number[]> => {
     if (expandedGroup) {
       const pairs = await expandedGroupedIdRows(
         tracks,
@@ -1155,16 +1230,40 @@ export async function getTracksPage(
     if (group) {
       return groupedIdRows(tracks, tracks.id, group, where, sortSql, sortJoins);
     }
-    const idRows = await withJoins(
+    const ordered = withJoins(
       db.select({ id: tracks.id }).from(tracks).$dynamic(),
       sortJoins
     )
       .where(where)
-      .orderBy(...sortSql)
-      .limit(pageSize)
-      .offset(offsetOf(page, pageSize));
+      .orderBy(...sortSql);
+    const idRows = await (window
+      ? ordered.limit(window.limit).offset(window.offset)
+      : ordered);
     return idRows.map((r) => r.id);
   };
+
+  return { fields, whereExcept, where, group, expandedGroup, listIds };
+}
+
+/**
+ * Every track of a listing by id, in the order the listing shows them, each
+ * once however many groups it is under.
+ */
+export async function getTrackListIds(
+  projectId: number,
+  query: TrackQuery
+): Promise<number[]> {
+  const { listIds } = await trackListing(projectId, query);
+  return listIds();
+}
+
+export async function getTracksPage(
+  projectId: number,
+  query: TrackQuery
+): Promise<Paginated<ListTrack>> {
+  const { page, pageSize } = query;
+  const { fields, whereExcept, where, group, expandedGroup, listIds } =
+    await trackListing(projectId, query);
 
   // Facet counts and group summaries depend only on the filter predicates and
   // group spec, so start them alongside page selection under a bounded
@@ -1234,6 +1333,9 @@ export async function getTracksPage(
         .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
         .where(whereExcept("hasAudio"))
     ),
+    limit(() =>
+      facetCounts(trackHasOpenCommentsSql, tracks, whereExcept("openComments"))
+    ),
     // Each field facet leaves out its own field's filter itself.
     fields.facets(whereExcept("fields"), limit),
     expandedGroup
@@ -1249,7 +1351,7 @@ export async function getTracksPage(
     // The total and the id page read the same `where` but neither needs the
     // other's result, so they go out together.
     const [ids, countRows] = await settleAll([
-      pageIds(),
+      listIds({ limit: pageSize, offset: offsetOf(page, pageSize) }),
       db.select({ value: count() }).from(tracks).where(where),
     ]);
     const rowCount = countRows[0]?.value ?? 0;
@@ -1265,6 +1367,7 @@ export async function getTracksPage(
           notes: false,
           notesText: false,
         },
+        extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
         with: {
           status: true,
           priority: { columns: priorityLevelColumns },
@@ -1282,6 +1385,8 @@ export async function getTracksPage(
           },
           primaryAudio: {
             columns: {
+              version: true,
+              durationMs: true,
               lufs: true,
               duplicateOfId: true,
               bpm: true,
@@ -1349,11 +1454,23 @@ export async function getTracksPage(
             .select({
               trackId: trackAudios.trackId,
               audioCount: count(),
+              latestVersion: max(trackAudios.version),
               lastAudioAt: max(trackAudios.createdAt),
             })
             .from(trackAudios)
             .where(inArray(trackAudios.trackId, hydratedIds))
             .groupBy(trackAudios.trackId)
+        : Promise.resolve([]);
+
+    const openCommentsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({
+              id: tracks.id,
+              open: openCommentsOnTrack.mapWith(Number),
+            })
+            .from(tracks)
+            .where(inArray(tracks.id, hydratedIds))
         : Promise.resolve([]);
 
     const [
@@ -1366,6 +1483,7 @@ export async function getTracksPage(
       hasNotesRows,
       lyricsRows,
       audioCountRows,
+      openCommentRows,
     ] = await settleAll([
       getEntityLabelsBatch("track", hydratedIds),
       numberRowsQuery,
@@ -1376,6 +1494,7 @@ export async function getTracksPage(
       hasNotesRowsQuery,
       lyricsRowsQuery,
       audioCountRowsQuery,
+      openCommentsQuery,
     ]);
 
     const trackNumbers = new Map<number, number | null>(
@@ -1389,9 +1508,12 @@ export async function getTracksPage(
       lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
     );
     const audioStats = new Map(audioCountRows.map((r) => [r.trackId, r]));
+    const openComments = new Map(openCommentRows.map((r) => [r.id, r.open]));
     const rows = hydrated.map(({ primaryAudio, ...row }) => ({
       ...row,
       lufs: primaryAudio?.lufs ?? null,
+      primaryVersion: primaryAudio?.version ?? null,
+      durationMs: primaryAudio?.durationMs ?? null,
       duplicateOfVersion:
         primaryAudio?.duplicateOfId != null
           ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)
@@ -1406,6 +1528,8 @@ export async function getTracksPage(
       hasNotes: tracksWithNotes.has(row.id),
       hasLyrics: tracksWithLyrics.has(row.id),
       audioCount: audioStats.get(row.id)?.audioCount ?? 0,
+      openComments: openComments.get(row.id) ?? 0,
+      latestVersion: audioStats.get(row.id)?.latestVersion ?? null,
       ...deriveTrackMusicMeta(row, row.sessions),
       detectedKey: primaryAudio?.musicalKey ?? null,
       detectedBpm: primaryAudio?.bpm ?? null,
@@ -1432,6 +1556,7 @@ export async function getTracksPage(
       explicit,
       key,
       audioRows,
+      openComments,
       fieldFacets,
       groups,
     ],
@@ -1465,6 +1590,7 @@ export async function getTracksPage(
       true: withAudio,
       false: Number(audioRows[0]?.total ?? 0) - withAudio,
     },
+    openComments,
     ...fieldFacets,
   };
 
@@ -1514,6 +1640,7 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
     hasLyrics: booleanFilterValue(f.hasLyrics),
     hasImage: booleanFilterValue(f.hasImage),
     hasAudio: booleanFilterValue(f.hasAudio),
+    openComments: booleanFilterValue(f.openComments),
     hasSessions: booleanFilterValue(f.hasSessions),
   };
 }
@@ -1614,45 +1741,6 @@ export async function selectTrackIds(
   return rows.map((row) => row.id);
 }
 
-export async function bulkDeleteTracks(
-  projectId: number,
-  selection: BulkSelection
-): Promise<number[]> {
-  const where = await trackSelectionWhere(projectId, selection);
-  let spectrogramKeys: string[] = [];
-
-  const ids = await deleteSelected("track", async (tx) => {
-    const selected = await tx
-      .select({ id: tracks.id })
-      .from(tracks)
-      .where(where)
-      .orderBy(asc(tracks.id));
-    const selectedIds = selected.map((row) => row.id);
-    await lockTrackVersions(tx, selectedIds);
-    spectrogramKeys =
-      selectedIds.length === 0
-        ? []
-        : await spectrogramKeysForTracksMatching(
-            inArray(tracks.id, selectedIds),
-            tx
-          );
-    await deleteTrackAudioCommentsForTracks(tx, selectedIds);
-
-    return tx
-      .delete(tracks)
-      .where(inArray(tracks.id, selectedIds))
-      .returning({ id: tracks.id });
-  });
-
-  // As in the single delete: the cascaded versions' spectrogram bytes are only
-  // recoverable by re-deriving the project's counter.
-  await recomputeUsage([projectScope(projectId)]);
-
-  await removeStoredFiles(spectrogramKeys);
-
-  return ids;
-}
-
 export const trackSummarySchema = trackSchema
   .pick({
     id: true,
@@ -1677,6 +1765,8 @@ export const trackSummarySchema = trackSchema
     lastSaveAt: z.date().nullable(),
     /** Whether a note is linked as its lyrics; a track takes only one. */
     hasLyrics: z.boolean(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
@@ -1713,6 +1803,7 @@ export async function getTrackSummaries(
       extras: {
         hasLyrics: (t, { sql }) =>
           sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${t.id})`,
+        hasPlayableAudio: (t) => trackHasPlayableAudio(t.id),
       },
     }),
     db
@@ -1751,6 +1842,7 @@ export async function getTrackSummaries(
     lastTouchedAt: row.lastTouchedAt,
     lastSaveAt: row.lastSaveAt,
     hasLyrics: row.hasLyrics,
+    hasPlayableAudio: row.hasPlayableAudio,
     ...deriveTrackMusicMeta(row, row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
@@ -1767,8 +1859,10 @@ export const quietTrackSchema = trackSchema
     status: statusSchema
       .pick({ name: true, colourHex: true, percentage: true })
       .nullable(),
-    /** See `trackLastActivityAt`. */
+    /** See `trackLastTouchedAt`. */
     lastTouchedAt: z.date(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type QuietTrack = z.infer<typeof quietTrackSchema>;
@@ -1793,7 +1887,8 @@ export async function getQuietTracks(
       statusName: statuses.name,
       statusColourHex: statuses.colourHex,
       statusPercentage: statuses.percentage,
-      lastTouchedAt: trackLastActivityAt,
+      lastTouchedAt: trackLastTouchedAt,
+      hasPlayableAudio: trackHasPlayableAudio(tracks.id),
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(tracks)
@@ -1805,10 +1900,10 @@ export async function getQuietTracks(
         sql`coalesce(${statuses.percentage}, 0) < 100`,
         // A raw expression has no column encoder, so bind `before` through one:
         // a bare Date goes out as local time and moves the cutoff by the zone.
-        lt(trackLastActivityAt, sql.param(opts.before, tracks.updatedAt))
+        lt(trackLastTouchedAt, sql.param(opts.before, tracks.updatedAt))
       )
     )
-    .orderBy(sql`${trackLastActivityAt} asc`, tracks.id)
+    .orderBy(sql`${trackLastTouchedAt} asc`, tracks.id)
     .limit(opts.limit);
 
   const withCollections = await db.query.tracks.findMany({
@@ -1845,6 +1940,7 @@ export async function getQuietTracks(
               percentage: row.statusPercentage,
             },
       lastTouchedAt: row.lastTouchedAt,
+      hasPlayableAudio: row.hasPlayableAudio,
     })),
     total: rows[0]?.total ?? 0,
   };

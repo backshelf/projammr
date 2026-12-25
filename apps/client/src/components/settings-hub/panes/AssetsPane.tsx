@@ -1,7 +1,6 @@
 import { getAssetsForProject } from "@/actions/assets";
 import { getProjectStorage } from "@/actions/storage";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
-import { ProjectRepos } from "@/components/settings/ProjectRepos";
 import { DuplicateAudioAudit } from "@/components/settings/DuplicateAudioAudit";
 import { SettingsStorage } from "@/components/settings/SettingsStorage";
 import { AssetsTable } from "@/components/tables/AssetsTable";
@@ -10,12 +9,14 @@ import { cachedFormatters } from "@/lib/formatters";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedProjectRepos } from "@/lib/server-data";
 import { parseTableQuery } from "@/lib/table-params";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { Separator } from "@workspace/ui/components/separator";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Assets({ project, searchParams }: HubPaneProps) {
+/** The project's storage, its uploads and every file it holds. */
+export async function AssetsPane({ project, searchParams }: HubPaneProps) {
   if (!project) return null;
   const query = parseTableQuery(searchParams);
   const [result, storage, repos, format] = await Promise.all([
@@ -40,9 +41,19 @@ async function Assets({ project, searchParams }: HubPaneProps) {
           />
         </section>
       ) : (
-        <SettingsStorage storage={storage} format={format} />
+        <SettingsStorage
+          storage={storage}
+          repositories={
+            isActionError(repos)
+              ? null
+              : {
+                  count: repos.length,
+                  href: hrefFromParsedRoute({ kind: "repos" }, project.id),
+                }
+          }
+          format={format}
+        />
       )}
-      <ProjectRepos projectId={project.id} repos={repos} format={format} />
       <FileUploader />
       <DuplicateAudioAudit projectId={project.id} />
       <Separator />
@@ -61,13 +72,3 @@ async function Assets({ project, searchParams }: HubPaneProps) {
     </div>
   );
 }
-
-/** The project's storage, its uploads and every file it holds. */
-export const AssetsPane: HubPane = {
-  id: "assets",
-  section: "project",
-  label: "Assets",
-  order: 40,
-  minRole: "viewer",
-  Content: Assets,
-};

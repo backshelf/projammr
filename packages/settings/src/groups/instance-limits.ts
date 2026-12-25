@@ -132,7 +132,7 @@ export const settings = [
     group: "instance-limits",
     label: "Storage audit every",
     description:
-      "How often the server recounts what each project and account stores, and looks for files no record names.",
+      "How often the server recounts what each project and account stores, and looks for files nothing uses.",
     keywords: ["audit", "storage", "orphans", "recount"],
     schema: wholeNumber(1, 30 * 24),
     default: 24,
@@ -143,9 +143,9 @@ export const settings = [
     ...INSTANCE_ONLY,
     key: "instance-limits.orphanMode",
     group: "instance-limits",
-    label: "A file no record names",
+    label: "Files nothing uses",
     description:
-      "What the storage audit does with a stored file nothing points at any more.",
+      "What the storage audit does with a stored file that nothing in the app uses any more.",
     keywords: ["audit", "orphans", "cleanup", "storage"],
     schema: z.enum(ORPHAN_MODES),
     default: "delete",

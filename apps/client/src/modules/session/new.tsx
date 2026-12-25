@@ -9,10 +9,10 @@ import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
+import { ViewerCannotAdd } from "@/components/project/ViewerCannotAdd";
 import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
-import { notFound } from "next/navigation";
 
 export default async function NewSession({
   projectId,
@@ -34,7 +34,9 @@ export default async function NewSession({
     await Promise.all([projectProm, collectionProm, trackProm, dawsProm]);
 
   const project = loaded(projectResult);
-  if (!roleSatisfies(project.role, "editor")) notFound();
+  if (!roleSatisfies(project.role, "editor")) {
+    return <ViewerCannotAdd kind="session" projectId={projectId} />;
+  }
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;
@@ -50,7 +52,7 @@ export default async function NewSession({
             crumbs={[
               ...createBreadcrumbs(project, { collection, track }),
               {
-                label: "New session",
+                label: "New set",
                 href: hrefFromParsedRoute(
                   { kind: "session-new", collectionId, trackId },
                   projectId
@@ -59,11 +61,11 @@ export default async function NewSession({
             ]}
           />
         }
-        title={"New session"}
+        title={"New set"}
         lede={
           track
-            ? `A DAW session for ${track.title}.`
-            : "A DAW session — the project file behind a track."
+            ? `A set for ${track.title}.`
+            : "A set is the file a track is made in, such as an Ableton Live set."
         }
       />
       <Loading>

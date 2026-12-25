@@ -50,11 +50,11 @@ type HappyWindow = { happyDOM: { setURL(url: string): void } };
 const happyDOM = (window as unknown as HappyWindow).happyDOM;
 const START_URL = window.location.href;
 
-const PLACE = { section: "devices" } as const;
+const PLACE = { section: "devices", entry: "devices" } as const;
 
 function mount(page: ComponentProps<typeof HubShell>["children"]) {
   return render(
-    <HubShell sections={[]} place={PLACE} index={[]}>
+    <HubShell sections={[]} place={PLACE} index={[]} pages={[]}>
       {page}
     </HubShell>
   );
@@ -122,7 +122,7 @@ describe("HubShell's anchor", () => {
     expect(document.getElementById("machine-abc")).toBeNull();
 
     rerender(
-      <HubShell sections={[]} place={PLACE} index={[]}>
+      <HubShell sections={[]} place={PLACE} index={[]} pages={[]}>
         {machineRow("abc")}
       </HubShell>
     );
@@ -186,16 +186,19 @@ describe("HubShell's search", () => {
       label: "Personal",
       href: "/settings/personal",
       entries: [
-        { id: "editor", label: "Editor", href: "/settings/personal/editor" },
+        {
+          id: "editor",
+          label: "Editor",
+          href: "/settings/personal/editor",
+          advanced: false,
+        },
       ],
-      hasPanes: false,
     },
     {
       id: "devices" as const,
       label: "Devices",
       href: "/settings/devices",
       entries: [],
-      hasPanes: true,
     },
   ];
 
@@ -203,7 +206,7 @@ describe("HubShell's search", () => {
     return render(
       <SettingsProvider initial={effectiveSettings({}, "v1")}>
         <HubRowsProvider initial={rows} projectId={null} userId="u1">
-          <HubShell sections={sections} place={place} index={index}>
+          <HubShell sections={sections} place={place} index={index} pages={[]}>
             <div>Page content</div>
           </HubShell>
         </HubRowsProvider>
@@ -215,7 +218,7 @@ describe("HubShell's search", () => {
     document.querySelector('p[role="status"]')?.textContent ?? "";
 
   it("filters settings and clears the query when clicking a result link or sidebar nav link", async () => {
-    renderHub({ section: "personal" });
+    renderHub({ section: "personal", entry: "editor" });
 
     const box = screen.getByRole("searchbox", {
       name: "Search settings",
@@ -247,7 +250,7 @@ describe("HubShell's search", () => {
   });
 
   it("clears the query when the active place changes", async () => {
-    const { rerender } = renderHub({ section: "personal" });
+    const { rerender } = renderHub({ section: "personal", entry: "editor" });
 
     const box = screen.getByRole("searchbox", {
       name: "Search settings",
@@ -263,8 +266,9 @@ describe("HubShell's search", () => {
           <HubRowsProvider initial={rows} projectId={null} userId="u1">
             <HubShell
               sections={sections}
-              place={{ section: "devices" }}
+              place={{ section: "devices", entry: "devices" }}
               index={index}
+              pages={[]}
             >
               <div>Page content</div>
             </HubShell>

@@ -16,6 +16,7 @@ export default function Loading() {
       <div className="min-h-11 md:hidden" aria-hidden />
       <div
         className={cn(SCROLL, PAGE, "min-h-0 flex-1")}
+        role="status"
         aria-busy
         aria-label="Loading projects"
       >

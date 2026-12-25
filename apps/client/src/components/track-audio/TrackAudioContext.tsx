@@ -1,6 +1,14 @@
 "use client";
 
+import { useCommentBackend } from "@/components/comments/comment-backend";
+import { readDraft, writeDraft } from "@/components/comments/comment-drafts";
+import { hearsCompared } from "@/components/music-player/audible-side";
+import {
+  useCompare,
+  useCurrentAssetId,
+} from "@/components/music-player/player-hooks";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
+import { COMMENT_PARAM } from "@/lib/comment-href";
 import type {
   ActionError,
   CommentWithReplies,
@@ -10,8 +18,9 @@ import type { CommentMark } from "@workspace/ui/components/waveform";
 import {
   createContext,
   type PropsWithChildren,
+  type RefObject,
   use,
-  useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -21,6 +30,13 @@ import { useSearchParams } from "next/navigation";
 type TrackAudioContextValue = {
   audios: TrackAudioWithAsset[];
   primaryAudio: TrackAudioWithAsset | null;
+  /** The version the page is on, which a comparison started here plays as A. */
+  picked: TrackAudioWithAsset | null;
+  /**
+   * The version the page shows: `picked`, or the one it is compared against
+   * while that is the side being heard. Everything that names, draws or
+   * comments on a version reads this.
+   */
   selected: TrackAudioWithAsset | null;
   selectedAudioId: number;
   setSelectedAudioId: (id: number) => void;
@@ -33,6 +49,14 @@ type TrackAudioContextValue = {
   scrollToComment: (id: number) => void;
   commentsOpen: boolean;
   setCommentsOpen: (open: boolean) => void;
+  /** The comment on a version a link led here for, or null. */
+  linkedCommentId: number | null;
+  /** Opens the selected version's composer, about `positionMs` when given. */
+  compose: (positionMs?: number) => void;
+  /** The open panel's composer. */
+  composerRef: RefObject<HTMLTextAreaElement | null>;
+  /** Whether the panel is opening for its composer, which then takes the focus. */
+  composingRef: RefObject<boolean>;
 };
 
 const TrackAudioContext = createContext<TrackAudioContextValue | null>(null);
@@ -59,7 +83,7 @@ export function TrackAudioProvider({
 }>) {
   const searchParams = useSearchParams();
   const requestedVersionParam = searchParams?.get("version") ?? null;
-  const requestedCommentParam = searchParams?.get("comment") ?? null;
+  const requestedCommentParam = searchParams?.get(COMMENT_PARAM) ?? null;
   const requestedVersion = Number(requestedVersionParam);
   const requestedCommentId = Number(requestedCommentParam);
   const initialAudio =
@@ -107,8 +131,15 @@ export function TrackAudioProvider({
     }
   }
 
-  const selected =
+  const picked =
     audios.find((audio) => audio.id === selectedAudioId) ?? primaryAudio;
+  const loadedAssetId = useCurrentAssetId();
+  const compare = useCompare();
+  const heardId =
+    hearsCompared(compare) && loadedAssetId === picked?.assetId
+      ? compare?.b.trackAudio?.id
+      : undefined;
+  const selected = audios.find((audio) => audio.id === heardId) ?? picked;
 
   const {
     comments,
@@ -120,27 +151,37 @@ export function TrackAudioProvider({
     scrollToComment,
   } = useCommentThread(selected?.id ?? 0);
 
-  const scrolledCommentRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!Number.isInteger(requestedCommentId) || requestedCommentId <= 0) {
-      scrolledCommentRef.current = null;
-      return;
-    }
-    if (scrolledCommentRef.current === requestedCommentId) return;
-    const exists = comments.some(
-      (c) =>
-        c.id === requestedCommentId ||
-        c.replies?.some((reply) => reply.id === requestedCommentId)
-    );
-    if (!exists) return;
-    scrolledCommentRef.current = requestedCommentId;
-    scrollToComment(requestedCommentId);
-  }, [comments, requestedCommentId, scrollToComment]);
+  const linkedCommentId =
+    Number.isInteger(requestedCommentId) && requestedCommentId > 0
+      ? requestedCommentId
+      : null;
+
+  const backend = useCommentBackend();
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
+  const composeFor = selected?.id;
+  const compose = useCallback(
+    (positionMs?: number) => {
+      if (composeFor === undefined) return;
+      if (positionMs !== undefined) {
+        const of = { targetType: "track_audio", targetId: composeFor };
+        writeDraft(backend, of, { ...readDraft(backend, of), positionMs });
+      }
+      if (commentsOpen && composerRef.current) {
+        composerRef.current.focus();
+        return;
+      }
+      composingRef.current = true;
+      setCommentsOpen(true);
+    },
+    [backend, composeFor, commentsOpen]
+  );
 
   const value = useMemo(
     () => ({
       audios,
       primaryAudio,
+      picked,
       selected,
       selectedAudioId,
       setSelectedAudioId,
@@ -153,10 +194,15 @@ export function TrackAudioProvider({
       scrollToComment,
       commentsOpen,
       setCommentsOpen,
+      linkedCommentId,
+      compose,
+      composerRef,
+      composingRef,
     }),
     [
       audios,
       primaryAudio,
+      picked,
       selected,
       selectedAudioId,
       comments,
@@ -167,6 +213,8 @@ export function TrackAudioProvider({
       registerScrollTarget,
       scrollToComment,
       commentsOpen,
+      linkedCommentId,
+      compose,
     ]
   );
 

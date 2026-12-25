@@ -91,13 +91,16 @@ type OutstandingFinder = () => Promise<
   { subjectId: number; projectId: number }[]
 >;
 
+/** What a job is about: its name, and the track it belongs to where it has one. */
+export type JobSubject = { label: string; trackId?: number };
+
 /**
- * Names what each job is about, keyed by job id, for a batch of jobs of one
+ * Resolves what each job is about, keyed by job id, for a batch of jobs of one
  * kind. A job it has nothing to say about maps to null or is left out.
  */
-export type SubjectLabeler = (
+export type SubjectResolver = (
   jobs: Job[]
-) => Promise<Map<number, string | null>>;
+) => Promise<Map<number, JobSubject | null>>;
 
 export type JobKindOptions = {
   /** What the kind is doing, as a person reads it: "Converting". */
@@ -110,7 +113,7 @@ export type JobKindOptions = {
    * `label`.
    */
   steps?: readonly JobStep[];
-  subjectLabels?: SubjectLabeler;
+  subjects?: SubjectResolver;
   /** Kinds with no sensible "not yet done" state register no finder. */
   outstanding?: OutstandingFinder;
 };
@@ -120,7 +123,7 @@ type JobKindRegistration = {
   label: string;
   maxAttempts: number;
   steps: readonly JobStep[];
-  subjectLabels?: SubjectLabeler;
+  subjects?: SubjectResolver;
   outstanding?: OutstandingFinder;
 };
 
@@ -160,7 +163,7 @@ const oneStepLadder = (label: string): JobStep[] => [
 export function registerJobHandler(
   kind: JobKind,
   handler: JobHandler,
-  { label, maxAttempts = 1, steps, subjectLabels, outstanding }: JobKindOptions
+  { label, maxAttempts = 1, steps, subjects, outstanding }: JobKindOptions
 ): void {
   const ladder = steps?.length ? [...steps] : oneStepLadder(label);
   if (!(ladder.reduce((sum, step) => sum + step.weight, 0) > 0)) {
@@ -172,7 +175,7 @@ export function registerJobHandler(
     label,
     maxAttempts,
     steps: ladder,
-    subjectLabels,
+    subjects,
     outstanding,
   });
 }
@@ -207,27 +210,27 @@ const clampFraction = (fraction: number) =>
   Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
 
 /**
- * A `SubjectLabeler` for a kind whose subject carries a name: `names` looks up
- * each distinct subject once, and every job takes its subject's name.
+ * A `SubjectResolver` for a kind whose jobs name a row: `read` looks up each
+ * distinct one once, and every job takes what it says.
  */
-export function labelsBySubject(
-  names: (subjectIds: number[]) => Promise<Map<number, string>>
-): SubjectLabeler {
+export function subjectsById(
+  read: (subjectIds: number[]) => Promise<Map<number, JobSubject>>
+): SubjectResolver {
   return async (rows) => {
     const subjectIds = [
       ...new Set(
         rows.flatMap((row) => (row.subjectId == null ? [] : [row.subjectId]))
       ),
     ];
-    const named =
+    const found =
       subjectIds.length > 0
-        ? await names(subjectIds)
-        : new Map<number, string>();
+        ? await read(subjectIds)
+        : new Map<number, JobSubject>();
 
     return new Map(
       rows.map((row) => [
         row.id,
-        row.subjectId == null ? null : (named.get(row.subjectId) ?? null),
+        row.subjectId == null ? null : (found.get(row.subjectId) ?? null),
       ])
     );
   };
@@ -235,7 +238,7 @@ export function labelsBySubject(
 
 /**
  * Rows as the API sends them, with the names the server derives on read. Each
- * kind's `subjectLabels` is called once, with every row of that kind.
+ * kind's `subjects` is called once, with every row of that kind.
  */
 async function describeJobs(rows: readonly Job[]): Promise<DescribedJob[]> {
   const byKind = new Map<JobKind, Job[]>();
@@ -245,13 +248,13 @@ async function describeJobs(rows: readonly Job[]): Promise<DescribedJob[]> {
     else byKind.set(row.kind, [row]);
   }
 
-  const subjectLabels = new Map<number, string | null>();
+  const subjects = new Map<number, JobSubject | null>();
   await Promise.all(
     [...byKind].map(async ([kind, group]) => {
-      const resolve = registrations.get(kind)?.subjectLabels;
+      const resolve = registrations.get(kind)?.subjects;
       if (!resolve) return;
-      for (const [id, label] of await resolve(group)) {
-        subjectLabels.set(id, label);
+      for (const [id, subject] of await resolve(group)) {
+        subjects.set(id, subject);
       }
     })
   );
@@ -259,7 +262,8 @@ async function describeJobs(rows: readonly Job[]): Promise<DescribedJob[]> {
   return rows.map((row) => ({
     ...row,
     label: kindLabel(row.kind),
-    subjectLabel: subjectLabels.get(row.id) ?? null,
+    subjectLabel: subjects.get(row.id)?.label ?? null,
+    trackId: subjects.get(row.id)?.trackId ?? null,
   }));
 }
 

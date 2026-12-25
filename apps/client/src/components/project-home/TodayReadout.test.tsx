@@ -13,28 +13,42 @@ mock.module("@/components/project-home/WeekStrip", () => ({
 mock.module("@/components/jobs/JobsProvider", () => ({
   useProjectJobs: () => [],
 }));
+let summary: { unread: number; mentions: number } | null = null;
+mock.module("@/components/feedback/FeedbackProvider", () => ({
+  useFeedback: () => ({ summary }),
+}));
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => 24,
 }));
 
 const { TodayReadout } = await import("./TodayReadout");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  summary = null;
+});
 
 function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
   return {
-    counts: { renders: 2, saves: 1 },
+    readAt: "2026-06-10T12:00:00.000Z",
+    since: "2026-06-08T12:00:00.000Z",
+    sinceLastVisit: true,
+    counts: { renders: 2, renderedTracks: 1, saves: 1, comments: 0 },
     renders: [],
     saves: [],
+    comments: [],
+    recentWork: [],
+    lastSave: null,
     quiet: { tracks: [], total: 0 },
     unassignedSets: { sessions: [], total: 0 },
     missingSamples: 0,
+    hasSets: true,
     ...overrides,
   };
 }
 
 const EMPTY_TODAY: ProjectToday = makeToday({
-  counts: { renders: 0, saves: 0 },
+  counts: { renders: 0, renderedTracks: 0, saves: 0, comments: 0 },
 });
 
 describe("TodayReadout", () => {
@@ -50,7 +64,7 @@ describe("TodayReadout", () => {
     });
 
     expect(screen.queryByTestId("week-strip")).toBeNull();
-    expect(screen.getByText(/2 renders/i)).toBeTruthy();
+    expect(screen.getByText(/2 new versions/i)).toBeTruthy();
   });
 
   it("renders a height-matched aria-hidden fallback below WeekStrip while today is pending", async () => {
@@ -94,7 +108,9 @@ describe("TodayReadout", () => {
     expect(
       container.querySelector('[data-slot="today-sentence-fallback"]')
     ).toBeNull();
-    expect(screen.getByText(/2 renders/i)).not.toBeNull();
+    expect(
+      screen.getByText("2 new versions and 1 save since your last visit")
+    ).not.toBeNull();
   });
 
   it("handles an ActionError result cleanly after suspending", async () => {
@@ -113,6 +129,37 @@ describe("TodayReadout", () => {
     expect(container.querySelector("p.text-body")).not.toBeNull();
   });
 
+  it("leads to the comments the reader has not seen, and says when some name them", async () => {
+    summary = { unread: 4, mentions: 2 };
+    await act(async () => {
+      render(
+        <TodayReadout projectId={5} today={Promise.resolve(EMPTY_TODAY)} />
+      );
+    });
+    expect(
+      screen
+        .getByRole("link", { name: "4 unread comments, 2 mentioning you" })
+        .getAttribute("href")
+    ).toBe("/project/5/feedback?show=unread");
+  });
+
+  it("does not count the same comments twice when some are unread", async () => {
+    const today = makeToday({
+      counts: { renders: 2, renderedTracks: 1, saves: 1, comments: 3 },
+    });
+    summary = { unread: 3, mentions: 0 };
+    await act(async () => {
+      render(<TodayReadout projectId={5} today={Promise.resolve(today)} />);
+    });
+    expect(screen.getAllByText(/comment/)).toHaveLength(1);
+    expect(
+      screen.getByRole("link", { name: "3 unread comments" })
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/^2 new versions and 1 save since your last visit/)
+    ).toBeTruthy();
+  });
+
   it("suppresses WeekStrip and nothing-new copy when the project is empty", () => {
     render(
       <TodayReadout
@@ -123,7 +170,7 @@ describe("TodayReadout", () => {
     );
 
     expect(
-      screen.getByText("Ready for your first session or audio version")
+      screen.getByText("Ready for your first set or version")
     ).toBeTruthy();
     expect(screen.queryByTestId("week-strip")).toBeNull();
     expect(screen.queryByText(/nothing new/i)).toBeNull();
@@ -142,10 +189,12 @@ describe("TodayReadout", () => {
 
     expect(screen.getByTestId("week-strip")).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByText("nothing new since yesterday")).toBeTruthy();
+      expect(
+        screen.getByText("nothing new since your last visit")
+      ).toBeTruthy();
     });
     expect(
-      screen.queryByText("Ready for your first session or audio version")
+      screen.queryByText("Ready for your first set or version")
     ).toBeNull();
   });
 });

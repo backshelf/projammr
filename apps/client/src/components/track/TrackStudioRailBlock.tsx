@@ -1,5 +1,6 @@
 "use client";
 
+import { dawLabel } from "@/lib/daw";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
 import { holderOfRepo, type DitHolder } from "@/components/session/open-in-daw";
 import { registerTrackStudioRepoHolder } from "@/components/track/track-studio-bridge";
@@ -54,8 +55,6 @@ export function TrackStudioRailBlock({
   }
 
   const { mainSession } = studio;
-  const dawLabel =
-    mainSession.dawVersion ?? mainSession.dawName ?? mainSession.daw;
   const stats = [
     `${studio.sessionCount} ${studio.sessionCount === 1 ? "set" : "sets"}`,
     // Saves, as every list counts them; commits are the history tab's.
@@ -89,8 +88,7 @@ export function TrackStudioRailBlock({
             />
           )}
           <span className="truncate">
-            {mainSession.name}
-            {dawLabel ? ` · ${dawLabel}` : ""}
+            {`${mainSession.name} · ${dawLabel(mainSession, mainSession.dawVersion)}`}
           </span>
         </span>
       </MetadataItem>
@@ -113,12 +111,10 @@ export function TrackStudioRailBlock({
   );
 }
 
-/** Add-line control when a track has 0 DAW sets (editors only). */
+/** Add-line control when a track has no sets (editors only). */
 export function TrackStudioEmptyControl() {
   const { write } = useParamWriter({ shallow: true });
   return (
-    <SectionAdd onClick={() => write({ studio: "overview" })}>
-      DAW set
-    </SectionAdd>
+    <SectionAdd onClick={() => write({ studio: "overview" })}>Set</SectionAdd>
   );
 }

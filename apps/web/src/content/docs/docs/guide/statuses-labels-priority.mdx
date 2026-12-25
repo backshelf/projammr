@@ -11,11 +11,11 @@ import Screenshot from "@/components/Screenshot.astro";
 Three things describe where a piece of work stands. A **status** says how far along it is, a **label** groups it
 with other work, and a **priority** says how much it matters right now.
 
-|          | Tracks | Collections | Sessions |
-| -------- | ------ | ----------- | -------- |
-| Status   | Yes    | Yes         | No       |
-| Labels   | Yes    | Yes         | Yes      |
-| Priority | Yes    | Yes         | Yes      |
+|          | Tracks | Collections | Sets |
+| -------- | ------ | ----------- | ---- |
+| Status   | Yes    | Yes         | No   |
+| Labels   | Yes    | Yes         | Yes  |
+| Priority | Yes    | Yes         | Yes  |
 
 Projects have none of the three. Changing any of them needs an editor, admin or owner.
 
@@ -91,7 +91,7 @@ So a collection with one finished track and eight at 50% reads 56%, with "1 of 9
 ## Labels
 
 Labels are tags you make up as you go: "single", "needs vocals", "sync pitch". They belong to the project, so once
-you have made one it is there to add to any track, collection or session in it.
+you have made one it is there to add to any track, collection or set in it.
 
 To add labels, open the **Labels** cell of a row in a table, or the **Labels** block in a track's rail. A small
 menu opens with "Filter or create…" at the top:
@@ -100,9 +100,9 @@ menu opens with "Filter or create…" at the top:
 - Type a new name and press <kbd>Enter</kbd>, or select **Create "…"**, to make the label and add it in one go.
 
 To rename, recolour or delete a label, open **Settings → Project → Labels** (for editors and up, the menu has a
-**Manage labels** link to it). Each label says how many tracks, collections and sessions it is on; select the tracks to
+**Manage labels** link to it). Each label says how many tracks, collections and sets it is on; select the tracks to
 see them. Editors and up get a pencil and a bin on each label; everyone else sees the list. Deleting asks first, and the label comes off
-every track, collection and session it is on. A name another label already has is refused.
+every track, collection and set it is on. A name another label already has is refused.
 
 On the tracks table, **Label** is a filter and a way to group rows. Select several rows and the bulk bar offers
 **Add label…** and **Remove label…**. On a track page, the command palette's `label` and `unlabel` commands do the
@@ -111,7 +111,7 @@ same for that track.
 ## Priority
 
 Each project has its own priority scale: an ordered list of levels, each with a name and a colour, one of them the
-default that new tracks, collections and sessions start at. A new project's scale starts with five levels, lowest
+default that new tracks, collections and sets start at. A new project's scale starts with five levels, lowest
 first: **None** (the default), **Low**, **Medium**, **High** and **Urgent**, in greys. Every level shows as a quiet
 chip in its own colour, None included.
 
@@ -120,7 +120,7 @@ at once from the bulk bar. On a track page, the [command palette](/docs/guide/se
 command sets it by the level's name. Every table can filter and group its rows by priority, and sorting by priority
 follows the scale's order.
 
-Moving a track, collection or session to another project keeps its priority when the destination's scale has a
+Moving a track, collection or set to another project keeps its priority when the destination's scale has a
 level of the same name. When it has none, the row takes the destination's default, and the message after the move
 says which levels changed, such as "High became None on 3 rows".
 
@@ -137,10 +137,10 @@ says which levels changed, such as "High became None on 3 rows".
 3. Drag a level's handle, or use its up and down arrows, to move it in the scale. The list waits for one move to
    finish before it takes another.
 
-4. Select **Make default** on a level to make it the one new tracks, collections and sessions start at. Only one
+4. Select **Make default** on a level to make it the one new tracks, collections and sets start at. Only one
    level is the default at a time.
 
-5. Select a level's bin to delete it. A dialog says how many tracks, collections and sessions hold it and asks which
+5. Select a level's bin to delete it. A dialog says how many tracks, collections and sets hold it and asks which
    level takes them, the default preselected; with only one other level, that level is named instead of picked. The
    default cannot be deleted while it is the default — its bin is disabled with a hint to make another level the
    default first.

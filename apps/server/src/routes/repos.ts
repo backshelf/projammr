@@ -12,7 +12,9 @@ import {
   listReposForCollection,
   listReposForTrack,
   newRepoSchema,
+  patchRepoSchema,
   repoWithSetsSchema,
+  setProjectPushSamples,
 } from "../db/queries/repos.js";
 import {
   describer,
@@ -77,6 +79,30 @@ export function projectRepoRoutes(): Hono<AuthedEnv> {
       respond(c, repoListSchema, await listRepos(c.req.valid("param").id))
   );
 
+  app.patch(
+    "/:id/repos",
+    describe(
+      "Switch push-samples on or off for every repo of the project. While " +
+        "the instance forces samples on, turning it off is a 409.",
+      { schema: repoListSchema, description: "The project's repos" },
+      400,
+      403,
+      404,
+      409
+    ),
+    idParam(),
+    validator("json", patchRepoSchema),
+    async (c) =>
+      respond(
+        c,
+        repoListSchema,
+        await setProjectPushSamples(
+          c.req.valid("param").id,
+          c.req.valid("json").pushSamples
+        )
+      )
+  );
+
   app.post(
     "/:id/repos/storage-check",
     describe(
@@ -113,11 +139,11 @@ export function projectRepoRoutes(): Hono<AuthedEnv> {
 const ENTITY_REPO_LISTS = {
   track: {
     list: listReposForTrack,
-    holder: "a session on the track",
+    holder: "a set on the track",
   },
   collection: {
     list: listReposForCollection,
-    holder: "a session on one of the collection's tracks",
+    holder: "a set on one of the collection's tracks",
   },
 } as const;
 

@@ -34,7 +34,7 @@ export const withDefault =
 const USAGE_NOUNS = [
   ["tracks", "track"],
   ["collections", "collection"],
-  ["sessions", "session"],
+  ["sessions", "set"],
 ] as const;
 
 // The nouns it joins are the app's English copy, so the "and" is English too,
@@ -42,7 +42,7 @@ const USAGE_NOUNS = [
 const conjunction = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 /**
- * The rows holding a level, in words: "3 tracks and 1 session", naming only
+ * The rows holding a level, in words: "3 tracks and 1 set", naming only
  * the kinds that hold it; empty when none do.
  */
 export function levelUsage(counts: PriorityScaleLevel["counts"]): {
@@ -70,11 +70,11 @@ export function fallbackLevel(
   return others.find((other) => other.isDefault) ?? others[0];
 }
 
-/** What deleting a level would move: "3 tracks and 1 session use “High”." */
+/** What deleting a level would move: "3 tracks and 1 set use “High”." */
 export function usageSentence(level: PriorityScaleLevel): string {
   const { total, words } = levelUsage(level.counts);
   if (total === 0) {
-    return `No tracks, collections or sessions use “${level.name}”.`;
+    return `No tracks, collections or sets use “${level.name}”.`;
   }
   return `${words} ${total === 1 ? "uses" : "use"} “${level.name}”.`;
 }

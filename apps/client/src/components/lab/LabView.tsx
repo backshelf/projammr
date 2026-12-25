@@ -70,7 +70,9 @@ function RegistryBypassToggle({
     >
       <span>Bypass</span>
       {primary !== undefined && (
-        <Kbd variant="bare">{formatCombo(primary, apple)}</Kbd>
+        <Kbd variant="bare" className="coarse:hidden">
+          {formatCombo(primary, apple)}
+        </Kbd>
       )}
     </TogglePill>
   );

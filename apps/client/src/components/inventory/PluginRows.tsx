@@ -166,7 +166,7 @@ function PluginRow({
             ·
           </span>
           <span className="w-16 shrink-0 text-right text-micro text-ink-soft tabular-nums phone:w-auto phone:text-left">
-            {pluralizeCount(plugin.tracks, "track")}
+            {pluralizeCount(plugin.tracks, "set track")}
           </span>
         </span>
       </Row>
@@ -188,7 +188,7 @@ function PluginSessionRows({
   if (sessions.length === 0) {
     return (
       <p className="py-2 pl-8 text-micro text-ink-soft phone:pl-4">
-        No sessions carry this device.
+        No sets carry this device.
       </p>
     );
   }

@@ -45,7 +45,18 @@ export type ThemeState = {
   setTheme: (theme: Theme) => void;
 };
 
-const ThemeContext = createContext<ThemeState | null>(null);
+type ThemeChoice = Pick<ThemeState, "theme" | "setTheme"> & {
+  signedOut: boolean;
+};
+
+/**
+ * Only what the server and the browser agree on. A value here that settled
+ * after hydration would be a change above every page still hydrating, and
+ * React answers that by dropping the page's markup, with anything already
+ * typed or chosen in it, and drawing it again. What only the browser knows is
+ * read where it is used (`useResolvedTheme`).
+ */
+const ThemeContext = createContext<ThemeChoice | null>(null);
 
 function subscribeScheme(onChange: () => void) {
   const query = window.matchMedia(DARK_SCHEME_QUERY);
@@ -64,6 +75,24 @@ const serverScheme = () => null;
 function subscribeKept(onChange: () => void) {
   window.addEventListener("storage", onChange);
   return () => window.removeEventListener("storage", onChange);
+}
+
+function useResolvedTheme(
+  theme: Theme,
+  signedOut: boolean
+): ResolvedTheme | undefined {
+  const scheme = useSyncExternalStore(
+    subscribeScheme,
+    browserScheme,
+    serverScheme
+  );
+  const kept = useSyncExternalStore(subscribeKept, storedTheme, serverScheme);
+  // A signed-out page has no theme of its own to follow: for `system` it
+  // takes the one the member kept, as `THEME_SCRIPT` did before paint. A
+  // member's saved theme is authoritative, and their `system` follows the OS.
+  return (
+    explicitTheme(theme) ?? (signedOut ? kept : null) ?? scheme ?? undefined
+  );
 }
 
 const OPPOSITE: Record<ResolvedTheme, ResolvedTheme> = {
@@ -98,8 +127,28 @@ function applyTheme(resolved: ResolvedTheme) {
   resumeTransitions();
 }
 
-function ThemeHotkey({ toggle }: { toggle: () => void }) {
-  useThemeHotkey(toggle);
+/** Writes the theme to `<html>`. */
+function ThemeClass() {
+  const { resolvedTheme } = useTheme();
+  // After every commit, not only when the theme changes: a route refresh
+  // re-renders the root layout's `<html className>`, which writes the whole
+  // class list and drops a `system` theme's class. React applies that write
+  // before it runs this commit's layout effects, so the class is back before
+  // the browser paints.
+  useLayoutEffect(() => {
+    if (resolvedTheme) applyTheme(resolvedTheme);
+  });
+  return null;
+}
+
+function ThemeHotkey() {
+  const { resolvedTheme, setTheme } = useTheme();
+  useThemeHotkey(
+    useCallback(
+      () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
+      [resolvedTheme, setTheme]
+    )
+  );
   return null;
 }
 
@@ -122,59 +171,33 @@ export function AppThemeProvider({
   const userId = useSettingsUserId();
   const write = useUserSettingsWrite();
   const [pageTheme, setPageTheme] = useState<Theme | null>(null);
-  const theme = userId === null ? (pageTheme ?? saved) : saved;
-  const scheme = useSyncExternalStore(
-    subscribeScheme,
-    browserScheme,
-    serverScheme
-  );
-  const kept = useSyncExternalStore(subscribeKept, storedTheme, serverScheme);
-  // A signed-out page has no theme of its own to follow: for `system` it
-  // takes the one the member kept, as `THEME_SCRIPT` did before paint. A
-  // member's saved theme is authoritative, and their `system` follows the OS.
-  const resolvedTheme =
-    explicitTheme(theme) ??
-    (userId === null ? kept : null) ??
-    scheme ??
-    undefined;
-
-  // After every commit, not only when the theme changes: a route refresh
-  // re-renders the root layout's `<html className>`, which writes the whole
-  // class list and drops a `system` theme's class. React applies that write
-  // before it runs this commit's layout effects, so the class is back before
-  // the browser paints.
-  useLayoutEffect(() => {
-    if (resolvedTheme) applyTheme(resolvedTheme);
-  });
+  const signedOut = userId === null;
+  const theme = signedOut ? (pageTheme ?? saved) : saved;
 
   // Only a signed-in viewer's choice is kept: a signed-out page renders from
   // the instance's theme, and the offline page, which is one, must not
   // overwrite what the viewer last chose.
   useEffect(() => {
-    if (userId !== null) storeTheme(theme);
-  }, [userId, theme]);
+    if (!signedOut) storeTheme(theme);
+  }, [signedOut, theme]);
 
   const setTheme = useCallback(
     (next: Theme) => {
-      if (userId === null) setPageTheme(next);
+      if (signedOut) setPageTheme(next);
       else write({ "appearance.theme": next }).catch(toastRefusedWrite);
     },
-    [userId, write]
+    [signedOut, write]
   );
 
-  const toggle = useCallback(
-    () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
-    [resolvedTheme, setTheme]
-  );
-
-  const state = useMemo(
-    () => ({ theme, resolvedTheme, setTheme }),
-    [theme, resolvedTheme, setTheme]
+  const choice = useMemo(
+    () => ({ theme, setTheme, signedOut }),
+    [theme, setTheme, signedOut]
   );
 
   return (
-    <ThemeContext value={state}>
-      {bindThemeHotkey ? <ThemeHotkey toggle={toggle} /> : null}
+    <ThemeContext value={choice}>
+      <ThemeClass />
+      {bindThemeHotkey ? <ThemeHotkey /> : null}
       {children}
     </ThemeContext>
   );
@@ -182,9 +205,14 @@ export function AppThemeProvider({
 
 /** The viewer's theme; see `ThemeState`. */
 export function useTheme(): ThemeState {
-  const state = use(ThemeContext);
-  if (!state) {
+  const choice = use(ThemeContext);
+  if (!choice) {
     throw new Error("useTheme is only available inside AppThemeProvider");
   }
-  return state;
+  const { theme, setTheme, signedOut } = choice;
+  const resolvedTheme = useResolvedTheme(theme, signedOut);
+  return useMemo(
+    () => ({ theme, resolvedTheme, setTheme }),
+    [theme, resolvedTheme, setTheme]
+  );
 }

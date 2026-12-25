@@ -20,7 +20,7 @@ function touch(target: Element) {
 beforeEach(() => {
   // A touch device: the primary pointer is coarse.
   stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("coarse"),
+    matches: query === "(pointer: coarse)",
     media: query,
     addEventListener() {},
     removeEventListener() {},

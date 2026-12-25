@@ -293,7 +293,7 @@ impl Backfill {
     fn hub_line(&self, error: &RemoteError) -> String {
         match error {
             RemoteError::Unreachable { host, .. } | RemoteError::TimedOut { host } => {
-                format!("Can't reach {host} to check your sessions.")
+                format!("Can't reach {host} to check your sets.")
             }
             other => other.to_string(),
         }
@@ -400,7 +400,7 @@ impl Backfill {
             match &target {
                 SetTarget::Session(id) => {
                     if !hub.is_some_and(|hub| hub.sessions.iter().any(|s| s.id == *id)) {
-                        return Err("That session isn't free to match any more.".to_string());
+                        return Err("That set isn't free to match any more.".to_string());
                     }
                     let taken = inner.entries.iter().any(|other| {
                         other.targets.iter().any(|(other_file, other_target)| {
@@ -409,7 +409,7 @@ impl Backfill {
                         })
                     });
                     if taken {
-                        return Err("That session is matched to another set already.".to_string());
+                        return Err("That set is matched to another file already.".to_string());
                     }
                 }
                 SetTarget::Track(id) => {
@@ -687,7 +687,7 @@ pub(super) fn ready(inner: &Inner) -> Result<(), String> {
             if let SetTarget::Session(id) = target
                 && !sessions.insert(*id)
             {
-                return Err("Two sets are matched to the same session.".to_string());
+                return Err("Two files are matched to the same set.".to_string());
             }
         }
     }

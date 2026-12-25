@@ -29,6 +29,7 @@ import {
 } from "../schema/repos.js";
 import { saves } from "../schema/saves.js";
 import { sessions } from "../schema/sessions.js";
+import { tracks } from "../schema/tracks.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import type { ProjectResolution } from "./authorization.js";
 import {
@@ -59,9 +60,11 @@ const repoBranchSchema = z.object({
   tip: branchTipSchema.nullable(),
 });
 
-/** An adopted set as the repo reads show it: its session by name, relative path, current branch, and active branches by tip. */
+/** An adopted set as the repo reads show it: its session by name, the track it is linked to, relative path, current branch, and active branches by tip. */
 const repoSetDetailSchema = repoSetSchema.extend({
   sessionName: z.string(),
+  trackId: rowId.nullable(),
+  trackTitle: z.string().nullable(),
   localFilepath: z.string().nullable(),
   relativePath: z.string(),
   currentBranch: z.string().nullable(),
@@ -95,7 +98,8 @@ const lastPushMachineSchema = z
  * A repo as the hub reads it, the one shape every repo read and
  * `PATCH /repos/:id` answers. `pushSamples` is the effective setting: the
  * repo's own switch, or on whenever the instance forces it (`pushSamplesForced`,
- * which also locks the switch). `storage` is what the repo's links hold.
+ * which also locks the switch). `storage` is what the repo's links hold, and
+ * `unstoredSamples` the samples its sets use that it does not hold.
  */
 export const repoWithSetsSchema = repoSchema
   .omit({ lastPushMachineId: true })
@@ -110,6 +114,7 @@ export const repoWithSetsSchema = repoSchema
       sampleBytes: z.number(),
       sharedBytes: z.number(),
     }),
+    unstoredSamples: z.object({ count: z.number(), bytes: z.number() }),
   });
 
 export type RepoWithSets = z.infer<typeof repoWithSetsSchema>;
@@ -159,7 +164,7 @@ export const adoptSetBodySchema = z
     quiet: z.boolean().optional(),
   })
   .refine((body) => body.sessionId == null || body.trackId == null, {
-    message: "Name a session to link or a track to create on, not both",
+    message: "Name a set to link or a track to create on, not both",
     path: ["trackId"],
   });
 
@@ -278,6 +283,8 @@ async function setsByRepo(
       ditSetId: sessions.ditSetId,
       sessionId: sessions.id,
       sessionName: sessions.name,
+      trackId: tracks.id,
+      trackTitle: tracks.title,
       localFilepath: sessions.localFilepath,
       currentBranchId: sessions.currentBranchId,
       branchId: branches.id,
@@ -289,6 +296,7 @@ async function setsByRepo(
       committedAt: commits.committedAt,
     })
     .from(sessions)
+    .leftJoin(tracks, eq(tracks.id, sessions.trackId))
     .leftJoin(
       branches,
       and(eq(branches.sessionId, sessions.id), isNull(branches.deletedAt))
@@ -326,6 +334,8 @@ async function setsByRepo(
         ditSetId,
         sessionId,
         sessionName: row.sessionName,
+        trackId: row.trackId,
+        trackTitle: row.trackTitle,
         localFilepath: row.localFilepath,
         currentBranch: null,
         branches: [],
@@ -417,11 +427,67 @@ async function repoPathsByRepo(
   return byRepo;
 }
 
+/**
+ * How many of the samples each repo's sets use it does not hold, and the bytes
+ * they would take as far as dit reported them. Read off each set's newest
+ * save; a sample two sets share counts once. Only samples in the project
+ * folder count, since dit pushes no other.
+ */
+async function unstoredSamples(
+  repoIds: readonly number[]
+): Promise<Map<number, { count: number; bytes: number }>> {
+  if (repoIds.length === 0) return new Map();
+  const { rows } = await db.execute<{
+    repo_id: number;
+    count: string | number;
+    bytes: string | number;
+  }>(sql`
+    with newest as (
+      select se.repo_id, latest.meta
+        from sessions se
+        cross join lateral (
+          select sv.meta from saves sv
+           where sv.session_id = se.id
+           order by sv.file_updated_at desc
+           limit 1
+        ) latest
+       where se.repo_id in (${sql.join(
+         repoIds.map((id) => sql`${id}`),
+         sql`, `
+       )})
+    ), refs as (
+      select newest.repo_id,
+             coalesce(ref->>'object', ref->>'path') as sample,
+             max((ref->>'size')::bigint) as size
+        from newest
+        cross join lateral jsonb_array_elements(
+          coalesce(newest.meta->'samples', '[]'::jsonb)
+        ) ref
+       where ref->>'kind' = 'project'
+         and not exists (
+           select 1 from repo_objects ro
+            where ro.repo_id = newest.repo_id
+              and ro.object_hash = ref->>'object'
+         )
+       group by 1, 2
+    )
+    select repo_id, count(*) as count, coalesce(sum(size), 0) as bytes
+      from refs group by repo_id
+  `);
+  return new Map(
+    rows.map((row) => [
+      row.repo_id,
+      { count: Number(row.count), bytes: Number(row.bytes) },
+    ])
+  );
+}
+
 async function withSets(rows: Repo[]): Promise<RepoWithSets[]> {
   const ids = rows.map((row) => row.id);
-  const [sets, storage, pushers, paths] = await Promise.all([
+  const [sets, storage, unstored, pushers, paths] = await Promise.all([
     setsByRepo(ids),
     repoStorages(ids),
+    unstoredSamples(ids),
     lastPushMachines(rows),
     repoPathsByRepo(ids),
   ]);
@@ -458,6 +524,7 @@ async function withSets(rows: Repo[]): Promise<RepoWithSets[]> {
         ),
       })),
       storage: storage.get(row.id) ?? emptyRepoStorage(),
+      unstoredSamples: unstored.get(row.id) ?? { count: 0, bytes: 0 },
     };
   });
 }
@@ -578,6 +645,14 @@ export async function getRepo(id: number): Promise<RepoWithSets> {
 
 export const patchRepoSchema = z.object({ pushSamples: z.boolean() });
 
+function assertPushSamplesFree(pushSamples: boolean): void {
+  if (!pushSamples && instancePolicy().limits.pushSamplesEverywhere) {
+    throw new HTTPException(409, {
+      message: "Push samples is on for every repository on this instance",
+    });
+  }
+}
+
 /**
  * Stores the repo's push-samples switch and answers the repo. While the
  * instance forces samples on, the switch is locked on and turning it off is
@@ -587,11 +662,7 @@ export async function setPushSamples(
   id: number,
   pushSamples: boolean
 ): Promise<RepoWithSets> {
-  if (!pushSamples && instancePolicy().limits.pushSamplesEverywhere) {
-    throw new HTTPException(409, {
-      message: "Push samples is on for every repository on this instance",
-    });
-  }
+  assertPushSamplesFree(pushSamples);
   const [row] = await db
     .update(repos)
     .set({ pushSamples })
@@ -600,6 +671,22 @@ export async function setPushSamples(
   if (!row) throw new HTTPException(404, { message: "Repo not found" });
   const [repo] = await withSets([row]);
   return repo!;
+}
+
+/**
+ * Stores the push-samples switch of every repo of the project and answers them
+ * all, under the same lock as {@link setPushSamples}.
+ */
+export async function setProjectPushSamples(
+  projectId: number,
+  pushSamples: boolean
+): Promise<RepoWithSets[]> {
+  assertPushSamplesFree(pushSamples);
+  await db
+    .update(repos)
+    .set({ pushSamples })
+    .where(eq(repos.projectId, projectId));
+  return listRepos(projectId);
 }
 
 /** The session holding the set `ditSetId` of the repo, if it was adopted. */
@@ -616,7 +703,7 @@ export async function sessionOfSet(
 
 const setTaken = () =>
   new HTTPException(409, {
-    message: "Session already belongs to a repo set",
+    message: "This set already belongs to a repository",
   });
 
 /**

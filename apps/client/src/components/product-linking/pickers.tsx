@@ -1,17 +1,19 @@
 "use client";
 
 import { getCollectionSummaries } from "@/actions/projects";
-import { assignSessionToTrack, getSessionSummaries } from "@/actions/sessions";
+import { getSessionSummaries } from "@/actions/sessions";
 import { getTrackSummaries } from "@/actions/tracks";
 import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
 import {
-  linkTracksToCollection,
-  trackSessionsChanged,
-} from "@/entities/mutations";
+  type PlacedSet,
+  useSetPlace,
+} from "@/components/session/use-set-place";
+import { linkTracksToCollection } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
 import { withoutArchived } from "@/lib/archived";
 import { clientGetCollectionTrackSummaries } from "@/lib/client-api";
+import { dawNameOf } from "@/lib/daw";
 import { scoreMultiField } from "@/lib/search-scoring";
 import { Disc } from "@backshelf/icons";
 import type {
@@ -20,8 +22,18 @@ import type {
   TrackSummary,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@workspace/ui/components/alert-dialog";
 import { StatusChip } from "@workspace/ui/components/status-chip";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { EntityPicker, PickerDetail, type PickerLoad } from "./EntityPicker";
@@ -139,7 +151,17 @@ export function CollectionPicker({
   );
 }
 
-/** Sessions in the project, to assign to a track. */
+/** A question asked before a pick goes through, and what to tell the picker. */
+type PendingMove = {
+  session: SessionSummary;
+  answer: (move: boolean) => void;
+};
+
+/**
+ * Sets in the project, to link to a track. Those on no track come first, and
+ * each other says which track it is on: picking one takes it from there, so it
+ * asks first.
+ */
 export function SessionPicker({
   trackId,
   onPicked,
@@ -148,82 +170,134 @@ export function SessionPicker({
   onPicked?: (session: SessionSummary) => void;
 }) {
   const { id: projectId } = useProject();
-  const mutate = useMutate();
+  const { link } = useSetPlace();
+  const [moving, setMoving] = useState<PendingMove | null>(null);
+  const [asking, setAsking] = useState(false);
   const load = useCallback<PickerLoad<SessionSummary>>(async () => {
     const result = await getSessionSummaries(projectId);
     if (isActionError(result)) return result;
     return {
-      items: result,
+      items: [
+        ...result.filter((s) => s.trackId === null),
+        ...result.filter((s) => s.trackId !== null),
+      ],
       linkedIds: result.filter((s) => s.trackId === trackId).map((s) => s.id),
     };
   }, [projectId, trackId]);
 
+  const confirmMove = (session: SessionSummary) =>
+    new Promise<boolean>((resolve) => {
+      setMoving({ session, answer: resolve });
+      setAsking(true);
+    });
+  const answer = (move: boolean) => {
+    moving?.answer(move);
+    setAsking(false);
+  };
+
   return (
-    <EntityPicker
-      load={load}
-      matches={(s, q) =>
-        scoreMultiField(
-          [
-            { text: s.name, weight: 1.0, strong: true },
-            { text: s.daw, weight: 0.6 },
-          ],
-          q
-        ).score
-      }
-      renderRow={(session) => (
-        <>
-          <SearchIconSlot>
-            <Disc />
-          </SearchIconSlot>
-          <span className="min-w-0 flex-1">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium text-ink">
-                {session.name}
-              </span>
-              {session.main && (
-                <StatusChip flag colour="var(--ink-soft)" className="flex-none">
-                  Main
-                </StatusChip>
-              )}
-            </span>
-            <PickerDetail>{session.daw}</PickerDetail>
-          </span>
-        </>
-      )}
-      placeholder="Search by name or DAW…"
-      emptyLabel="No sessions yet. Create one first."
-      onPick={async (session) => {
-        const result = await assignSessionToTrack(session.id, trackId);
-        if (isActionError(result)) {
-          toast.error(result.error);
-          return false;
+    <>
+      <EntityPicker
+        load={load}
+        matches={(s, q) =>
+          scoreMultiField(
+            [
+              { text: s.name, weight: 1.0, strong: true },
+              { text: dawNameOf(s), weight: 0.6 },
+              { text: s.trackTitle, weight: 0.6 },
+            ],
+            q
+          ).score
         }
-        await mutate(trackSessionsChanged());
-        toast.success(`Assigned "${session.name}" to track`);
-        onPicked?.(session);
-        return true;
-      }}
-    />
+        renderRow={(session) => (
+          <>
+            <SearchIconSlot>
+              <Disc />
+            </SearchIconSlot>
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-medium text-ink">
+                  {session.name}
+                </span>
+                {session.main && (
+                  <StatusChip
+                    flag
+                    colour="var(--ink-soft)"
+                    className="flex-none"
+                  >
+                    Main
+                  </StatusChip>
+                )}
+              </span>
+              <PickerDetail>
+                {[
+                  dawNameOf(session),
+                  session.trackTitle && `on ${session.trackTitle}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </PickerDetail>
+            </span>
+          </>
+        )}
+        placeholder="Search by name, track or DAW…"
+        emptyLabel="No sets yet. Create one first."
+        onPick={async (session) => {
+          if (session.trackId !== null && !(await confirmMove(session))) {
+            return false;
+          }
+          const linked = await link(session, trackId);
+          if (linked) onPicked?.(session);
+          return linked;
+        }}
+      />
+      <AlertDialog
+        open={asking}
+        onOpenChange={(open) => {
+          if (!open) answer(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Move from {moving?.session.trackTitle ?? "its track"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              A set is on one track at a time. &ldquo;{moving?.session.name}
+              &rdquo; comes here with its whole history.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => answer(true)}>
+              Move set
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
-/** Tracks in the project, to assign a session to. */
+/** Tracks in the project, to link a set to. `homeHref`: see `useSetPlace`. */
 export function TrackPickerForSession({
-  sessionId,
-  currentTrackId,
+  set,
+  homeHref,
+  onPicked,
 }: {
-  sessionId: number;
-  /** The track the session already belongs to, shown as linked. */
-  currentTrackId?: number | null;
+  set: PlacedSet;
+  homeHref?: string;
+  onPicked?: () => void;
 }) {
   const { id: projectId } = useProject();
-  const mutate = useMutate();
+  const { link } = useSetPlace(homeHref);
+  const { trackId } = set;
   const load = useCallback<PickerLoad<TrackSummary>>(async () => {
     const result = await getTrackSummaries(projectId);
     return isActionError(result)
       ? result
-      : { items: result, linkedIds: currentTrackId ? [currentTrackId] : [] };
-  }, [projectId, currentTrackId]);
+      : { items: result, linkedIds: trackId ? [trackId] : [] };
+  }, [projectId, trackId]);
 
   return (
     <EntityPicker
@@ -234,14 +308,9 @@ export function TrackPickerForSession({
       emptyLabel="No tracks yet. Create one first."
       singleSelect
       onPick={async (track) => {
-        const result = await assignSessionToTrack(sessionId, track.id);
-        if (isActionError(result)) {
-          toast.error(result.error);
-          return false;
-        }
-        await mutate(trackSessionsChanged());
-        toast.success(`Assigned session to "${track.title}"`);
-        return true;
+        const linked = await link(set, track.id);
+        if (linked) onPicked?.();
+        return linked;
       }}
     />
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import "@workspace/ui/styles/doc-prose.css";
-import { deleteNote, linkNote, unlinkNote } from "@/actions/notes";
+import { deleteNote, linkNote, restoreNote, unlinkNote } from "@/actions/notes";
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import {
   BottomSheet,
@@ -25,6 +25,8 @@ import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider"
 import { useNotebook } from "@/components/notebook/NotebookShell";
 import { NoteConflict } from "@/components/notebook/NoteConflict";
 import type { Draft, SaveState } from "@/components/notebook/save-queue";
+import { restoredNote } from "@/components/trash/note-restore";
+import { TRASH_DAYS } from "@/entities/deletion-copy";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { toastActionResult } from "@/lib/action-toast";
 import { useBrand } from "@/lib/brand-context";
@@ -569,9 +571,9 @@ function NoteEditorSession({
     author === null
       ? {
           title: "Delete these lyrics?",
-          description:
-            "The person who wrote them has left, so there is no notebook to put them back in. Unlinking deletes them for good.",
+          description: `The person who wrote them has left, so there is no notebook to put them back in. They go to your recently deleted notes, where you can restore them for ${TRASH_DAYS} days.`,
           confirmLabel: "Delete lyrics",
+          destructive: false,
           done: "Lyrics deleted",
         }
       : !rights.delete
@@ -580,6 +582,7 @@ function NoteEditorSession({
             description:
               "They go back to their writer’s own notebook. You won’t be able to read them or link them again.",
             confirmLabel: "Unlink",
+            destructive: true,
             done: "Unlinked. The lyrics are back in their writer’s notebook.",
           }
         : null;
@@ -603,14 +606,20 @@ function NoteEditorSession({
         message:
           unlinkWarning?.done ?? "Unlinked. It’s still in your notebook.",
         undo:
-          unlinkWarning || trackId === undefined
-            ? undefined
-            : async () => {
-                const linked = await linkNote(noteId, trackId);
-                return isActionError(linked)
-                  ? { ok: false, message: linked.error }
-                  : { ok: true, message: "Linked again" };
-              },
+          author === null
+            ? async () =>
+                restoredNote(
+                  noteTitle(row?.title ?? ""),
+                  await restoreNote(noteId)
+                )
+            : unlinkWarning || trackId === undefined
+              ? undefined
+              : async () => {
+                  const linked = await linkNote(noteId, trackId);
+                  return isActionError(linked)
+                    ? { ok: false, message: linked.error }
+                    : { ok: true, message: "Linked again" };
+                },
       },
       undoWindowMs
     );
@@ -631,6 +640,15 @@ function NoteEditorSession({
     notebook?.remove(noteId);
     if (surface === "notebook") router.push(NOTES_HREF);
     router.refresh();
+    const title = noteTitle(row?.title ?? "");
+    toastActionResult(
+      {
+        ok: true,
+        message: `Deleted “${title}”`,
+        undo: async () => restoredNote(title, await restoreNote(noteId)),
+      },
+      undoWindowMs
+    );
   };
   const deletion = useDeleteGate("note", remove);
 
@@ -929,6 +947,7 @@ function NoteEditorSession({
           title={unlinkWarning.title}
           description={unlinkWarning.description}
           confirmLabel={unlinkWarning.confirmLabel}
+          destructive={unlinkWarning.destructive}
           onConfirm={unlink}
         />
       )}
@@ -943,6 +962,8 @@ function NoteEditorSession({
       <ConfirmDeleteDialog
         {...deletion.dialog}
         title={`Delete "${row?.title || "this note"}"?`}
+        description={`It goes to your recently deleted notes, where you can restore it for ${TRASH_DAYS} days.${row?.track ? ` ${row.track.title} has no lyrics until then.` : ""}`}
+        destructive={false}
       />
     </>
   );

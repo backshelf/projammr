@@ -1,7 +1,9 @@
+import { type PageSection, shownSections } from "@/lib/policies/shell";
 import type {
   ActionError,
   ProjectCounts,
   ProjectSetup,
+  ProjectToday,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -61,4 +63,47 @@ export function stepsToShow({
   const done =
     setup.hasAudio && setup.hasSaves && (setup.hasCompany || !canInvite);
   return done ? null : setup;
+}
+
+/** The sections that say what has been going on, and what waits on someone. */
+export const NEWS_SECTIONS = [
+  "new",
+  "feedback",
+  "continue",
+  "activity",
+] as const;
+
+/** How many tracks and sets have been worked on once a project is under way. */
+const UNDER_WAY = 3;
+
+/**
+ * Whether the Get started steps go above what is new. They do while a project
+ * has little in it; in one that is under way, a step nobody has taken (a band
+ * that never uses dit) matters less than what happened since last time.
+ */
+export function stepsLead({
+  empty,
+  today,
+}: {
+  empty: boolean;
+  today: Pick<ProjectToday, "recentWork"> | ActionError;
+}): boolean {
+  return empty || isActionError(today) || today.recentWork.length < UNDER_WAY;
+}
+
+/**
+ * A section list cut after its first run of {@link NEWS_SECTIONS}, wherever the
+ * viewer has put them. All of it is in the second part when it shows none.
+ */
+export function splitAfterNews<Id extends string>(
+  order: readonly PageSection<Id>[]
+): [PageSection<Id>[], PageSection<Id>[]] {
+  const isNews = ({ id }: PageSection<Id>) =>
+    NEWS_SECTIONS.some((news) => news === id);
+  const shown = shownSections(order);
+  const start = shown.findIndex(isNews);
+  if (start === -1) return [[], shown];
+  const length = shown.slice(start).findIndex((section) => !isNews(section));
+  const end = length === -1 ? shown.length : start + length;
+  return [shown.slice(0, end), shown.slice(end)];
 }

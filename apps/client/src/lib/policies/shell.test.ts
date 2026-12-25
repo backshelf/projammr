@@ -4,6 +4,7 @@ import {
   DEFAULT_FEEDBACK,
   DELETE_KINDS,
   type FeedbackPolicy,
+  leadingOnPhone,
   shownSections,
 } from "./shell";
 
@@ -49,5 +50,22 @@ describe("shownSections", () => {
       { id: "b", shown: true, collapsed: true },
       { id: "c", shown: true, collapsed: false },
     ]);
+  });
+});
+
+describe("leadingOnPhone", () => {
+  const shipped = ["overview", "tracks", "comments"] as const;
+  const sections = (...ids: (typeof shipped)[number][]) =>
+    ids.map((id) => ({ id, shown: id !== "comments" }));
+
+  it("puts the lead first in the shipped order, hidden sections as they were", () => {
+    expect(leadingOnPhone(sections(...shipped), shipped, "tracks")).toEqual(
+      sections("tracks", "overview", "comments")
+    );
+  });
+
+  it("leaves an order the viewer arranged alone", () => {
+    const arranged = sections("comments", "overview", "tracks");
+    expect(leadingOnPhone(arranged, shipped, "tracks")).toEqual(arranged);
   });
 });

@@ -93,6 +93,9 @@ export function selectionScopeOf(
   return out;
 }
 
+/** The rows a bulk delete took, which is what its Undo puts back. */
+export type BulkRemoved = { deleted: number; ids: number[] };
+
 /** The generic calls every entity kind supports, each taking the client that makes it. */
 export type EntityApi<Patch = PatchOf[EntityKind]> = {
   /** Patches any subset of a row's fields; resolves to the row as the API echoes it. */
@@ -130,7 +133,7 @@ export type TableEntityApi<
     api: ApiClient,
     projectId: number,
     selection: BulkSelection
-  ) => Promise<{ deleted: number } | ActionError>;
+  ) => Promise<BulkRemoved | ActionError>;
   bulkSetLabels: (
     api: ApiClient,
     projectId: number,

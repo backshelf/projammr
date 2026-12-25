@@ -1,3 +1,4 @@
+import { useHeardSide } from "@/components/music-player/player-hooks";
 import {
   artistLabel,
   trackLabel,
@@ -14,6 +15,7 @@ import { Volume } from "@backshelf/icons";
 export function CurrentTrackRow({ track }: { track: MusicPlayerTrack }) {
   const byline = [track.album, artistLabel(track)].filter(Boolean).join(" · ");
   const cover = imageUrl(track.cover, 64);
+  const side = useHeardSide();
 
   return (
     <div
@@ -48,7 +50,11 @@ export function CurrentTrackRow({ track }: { track: MusicPlayerTrack }) {
         >
           <span className={"min-w-0 truncate"}>{trackLabel(track)}</span>
           {track.trackAudio?.version != null && (
-            <VersionBadge version={track.trackAudio.version} active />
+            <VersionBadge
+              version={track.trackAudio.version}
+              side={side}
+              active
+            />
           )}
         </p>
         {byline && (

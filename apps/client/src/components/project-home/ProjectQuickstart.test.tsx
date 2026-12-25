@@ -141,7 +141,7 @@ describe("ProjectQuickstart", () => {
     show({ canEdit: false, canInvite: false });
 
     expect(
-      screen.getByText("No tracks or sessions in this project yet")
+      screen.getByText("No tracks or sets in this project yet")
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "GET STARTED" })).toBeNull();
     expect(screen.queryAllByRole("link")).toHaveLength(0);

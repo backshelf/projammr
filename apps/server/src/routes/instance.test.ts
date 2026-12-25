@@ -4,6 +4,8 @@ import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import { desc, eq } from "drizzle-orm";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
+import { markSeen, revokeUserSessions } from "../db/queries/auth-sessions.js";
+import { getInstanceUser } from "../db/queries/instance-users.js";
 import { instanceRows, setRegistration } from "../db/queries/settings.js";
 import { checkLockout, recordFailure } from "../db/queries/signin-attempts.js";
 import { adminAudit } from "../db/schema/admin-audit.js";
@@ -313,19 +315,26 @@ describe("a disabled account", () => {
 });
 
 describe("GET /admin/storage repositories and sharing", () => {
-  it("gives each project a repositoryBytes and the instance a sharing line", async () => {
+  it("says what each project's bytes are, and gives the instance a sharing line", async () => {
     suite.requireProject();
+    // A project is listed once it stores something.
+    await suite.uploadAsset("stored.jpeg");
     await setRole(owner, "admin");
 
     const res = await suite.request("owner", "/admin/storage");
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      projects: { repositoryBytes: number }[];
+      projects: { usedBytes: number; parts: Record<string, number> }[];
       sharing: { projects: number; savedBytes: number };
     };
     expect(body.projects.length).toBeGreaterThan(0);
     for (const project of body.projects) {
-      expect(typeof project.repositoryBytes).toBe("number");
+      expect(Object.keys(project.parts).sort()).toEqual([
+        "attachmentBytes",
+        "audioBytes",
+        "imageBytes",
+        "repositoryBytes",
+      ]);
     }
     expect(typeof body.sharing.projects).toBe("number");
     expect(typeof body.sharing.savedBytes).toBe("number");
@@ -434,6 +443,32 @@ describe("the admin API", () => {
       "projectCount",
       "storageBytes",
     ]);
+  });
+
+  it("remembers when an account was last seen once it has signed out, without ending its other sessions", async () => {
+    suite.requireProject();
+    await setRole(owner, "admin");
+    const member = await signUpAndSignIn("Instance Seen");
+    const read = async () => {
+      const [row] = await db
+        .select({ lastSeenAt: users.lastSeenAt, updatedAt: users.updatedAt })
+        .from(users)
+        .where(eq(users.id, member.userId));
+      return row!;
+    };
+    const before = await read();
+    expect(before.lastSeenAt).toBeInstanceOf(Date);
+
+    await revokeUserSessions(member.userId);
+
+    const account = await getInstanceUser(member.userId);
+    expect(account.lastSeenAt).toEqual(before.lastSeenAt);
+    await markSeen(member.userId);
+    const after = await read();
+    expect(after.lastSeenAt!.getTime()).toBeGreaterThanOrEqual(
+      before.lastSeenAt!.getTime()
+    );
+    expect(after.updatedAt).toEqual(before.updatedAt);
   });
 
   it("promotes (keeping session), demotes (revoking session), disables (revoking session), and 404s unknown users", async () => {

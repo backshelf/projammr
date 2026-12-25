@@ -1,6 +1,10 @@
 import type { PeekField } from "@/components/tables/PeekPanel";
 import { Formatted } from "@workspace/ui/components/format-provider";
 
+/** Whether a field holds nothing: a `condition && …` that failed counts. */
+export const isEmptyField = ({ value }: Pick<PeekField, "value">) =>
+  value === null || value === undefined || value === "" || value === false;
+
 /** When the row's set was last saved, the first thing to know about any of the
  *  three kinds: a relative time, the full date on hover. */
 export function lastSaveField(

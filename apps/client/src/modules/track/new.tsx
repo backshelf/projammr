@@ -12,10 +12,10 @@ import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { loaded, loadedInProject } from "@/lib/loaded";
 import { namingArchived } from "@/lib/archived";
+import { ViewerCannotAdd } from "@/components/project/ViewerCannotAdd";
 import { roleSatisfies } from "@/lib/roles";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
-import { notFound } from "next/navigation";
 
 export default async function NewTrack({
   projectId,
@@ -36,7 +36,9 @@ export default async function NewTrack({
     ]);
 
   const project = loaded(projectResult);
-  if (!roleSatisfies(project.role, "editor")) notFound();
+  if (!roleSatisfies(project.role, "editor")) {
+    return <ViewerCannotAdd kind="track" projectId={projectId} />;
+  }
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;
@@ -62,7 +64,7 @@ export default async function NewTrack({
         lede={
           collection
             ? `A new track in ${collection.title}.`
-            : "A song, with its own sessions, audio and notes."
+            : "A song, with its own sets, versions and notes."
         }
       />
       <TrackForm

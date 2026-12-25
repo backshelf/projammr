@@ -57,6 +57,7 @@ mock.module("next/dynamic", () => ({
 mock.module("@/actions/notes", () => ({
   deleteNote: mock(async () => ({ ok: true })),
   linkNote: mock(async () => ({ ok: true })),
+  restoreNote: mock(async () => ({ ok: true })),
   unlinkNote: mock(async () => ({ ok: true })),
 }));
 mock.module("@/components/copy-text/CopyTextProvider", () => ({

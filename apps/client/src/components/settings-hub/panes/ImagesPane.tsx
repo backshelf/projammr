@@ -3,9 +3,10 @@ import SettingsImageGrid from "@/components/settings/SettingsImageGrid";
 import { PageLinks } from "@/components/tables/PageLinks";
 import { parsePageParam } from "@/lib/table-params";
 import { isActionError } from "@workspace/api/lib/action-result";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Images({ project, searchParams }: HubPaneProps) {
+/** Every image uploaded to the project, a page at a time. */
+export async function ImagesPane({ project, searchParams }: HubPaneProps) {
   if (!project) return null;
   const result = await getImagesForProject(
     project.id,
@@ -27,13 +28,3 @@ async function Images({ project, searchParams }: HubPaneProps) {
     </>
   );
 }
-
-/** Every image uploaded to the project, a page at a time. */
-export const ImagesPane: HubPane = {
-  id: "images",
-  section: "project",
-  label: "Images",
-  order: 30,
-  minRole: "viewer",
-  Content: Images,
-};

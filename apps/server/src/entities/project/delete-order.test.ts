@@ -2,6 +2,7 @@ import { getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "bun:test";
 import { db, type Tx } from "../../db/index.js";
+import { includeTrash } from "../../db/live-views.js";
 import {
   defaultLevelId,
   seedPriorityLevels,
@@ -184,6 +185,8 @@ describe("deleting a project whose entity cascades fire after its vocabulary cas
         toTrackId: to,
         relationTypeId: type!.id,
       });
+      // Keys belong to the tables, not to the views the app reads.
+      await includeTrash(tx);
       await fireEntityCascadesLast(tx);
 
       const deleted = await deleteProjectRow(tx, id);

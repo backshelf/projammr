@@ -1,14 +1,24 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
+import { assets } from "../../db/schema/assets.js";
+import { trackAttachments } from "../../db/schema/attachments.js";
 import { collectionTracks } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
 import { sessions, type Session } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 import {
+  collectionQuerySchema,
+  getCollection,
+  getCollectionsPage,
+  getCollectionSummaries,
+  getCollectionTrackSummaries,
+} from "../collection/queries.js";
+import {
   deriveTrackMusicMeta,
   getQuietTracks,
+  getTrackSessions,
   getTrackSummaries,
   getTracksPage,
   trackQuerySchema,
@@ -176,6 +186,31 @@ describe("getQuietTracks", () => {
     expect(summaries[1]?.lastSaveAt).toBeNull();
   });
 
+  it("lists a track's sessions main first, then by their last save, whatever was edited since", async () => {
+    const trackId = await mkQuietTrack("Many sets", { saveAt: day(1) });
+    const [main] = await getTrackSessions(trackId);
+    const add = async (name: string, savesAt: Date[], updatedAt: Date) => {
+      const { id } = await suite.mkSession({ trackId, name });
+      for (const fileUpdatedAt of savesAt) {
+        await db.insert(saves).values({
+          sessionId: id,
+          projectId: suite.projectId,
+          fileUpdatedAt,
+          source: "scan",
+        });
+      }
+      await db.update(sessions).set({ updatedAt }).where(eq(sessions.id, id));
+    };
+    await add("mix v2", [day(3), day(2)], RECENT);
+    await add("mix v3", [day(9)], LONG_AGO);
+
+    expect(await getTrackSessions(trackId)).toMatchObject([
+      { id: main!.id, main: true, saveCount: 1 },
+      { name: "mix v3", lastSaveAt: day(9), saveCount: 1 },
+      { name: "mix v2", lastSaveAt: day(3), saveCount: 2 },
+    ]);
+  });
+
   it("excludes archived and 100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {
     const archived = await mkQuietTrack("Shelved");
     await db
@@ -267,7 +302,7 @@ describe("getTracksPage audit filters and flags", () => {
     expect(await ids({ bpm: "quick.." })).toHaveLength(4);
   });
 
-  it("computes hasNotes/audioCount and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
+  it("computes hasNotes, audioCount and the primary version's length, and filters by hasNotes, hasAudio, hasImage, and hasSessions", async () => {
     const empty = await suite.mkTrack("Empty");
     const media = await suite.mkTrack("With media");
 
@@ -282,11 +317,27 @@ describe("getTracksPage audit filters and flags", () => {
       })
       .where(eq(tracks.id, media));
     await suite.mkPrimaryAudioWithLoudness(media, -12);
+    await db
+      .update(trackAudios)
+      .set({ durationMs: 221_000 })
+      .where(eq(trackAudios.trackId, media));
     await suite.mkSession({ trackId: media, main: true });
 
     const byId = new Map((await pageWith({})).rows.map((r) => [r.id, r]));
-    expect(byId.get(empty)).toMatchObject({ hasNotes: false, audioCount: 0 });
-    expect(byId.get(media)).toMatchObject({ hasNotes: true, audioCount: 1 });
+    expect(byId.get(empty)).toMatchObject({
+      hasNotes: false,
+      audioCount: 0,
+      latestVersion: null,
+      primaryVersion: null,
+      durationMs: null,
+    });
+    expect(byId.get(media)).toMatchObject({
+      hasNotes: true,
+      audioCount: 1,
+      latestVersion: 1,
+      primaryVersion: 1,
+      durationMs: 221_000,
+    });
 
     for (const key of ["hasNotes", "hasImage", "hasAudio", "hasSessions"]) {
       expect((await pageWith({ [key]: true })).rows.map((r) => r.id)).toEqual([
@@ -296,6 +347,60 @@ describe("getTracksPage audit filters and flags", () => {
         empty,
       ]);
     }
+  });
+
+  it("says what there is to play: a version or an audio attachment on a track, a version in a collection", async () => {
+    const attach = async (trackId: number, name: string) => {
+      const [asset] = await db
+        .insert(assets)
+        .values({
+          name,
+          type: "application/octet-stream",
+          size: 0,
+          assetPath: `./static/assets/playable-${trackId}`,
+          projectId: suite.projectId,
+        })
+        .returning({ id: assets.id });
+      await db.insert(trackAttachments).values({ trackId, assetId: asset!.id });
+    };
+    const collect = async (title: string, trackIds: number[]) => {
+      const id = await suite.mkCollection(title);
+      await db
+        .insert(collectionTracks)
+        .values(trackIds.map((trackId) => ({ collectionId: id, trackId })));
+      return id;
+    };
+    const versioned = await suite.mkTrack("Versioned");
+    const attached = await suite.mkTrack("Attached");
+    const papers = await suite.mkTrack("Papers");
+    await suite.mkPrimaryAudioWithLoudness(versioned, -12);
+    await attach(attached, "Rough.WAV");
+    await attach(papers, "contract.pdf");
+    const full = await collect("Full", [versioned, papers]);
+    const silent = await collect("Silent", [attached, papers]);
+
+    const playable = (rows: { id: number; hasPlayableAudio: boolean }[]) =>
+      new Set(rows.filter((r) => r.hasPlayableAudio).map((r) => r.id));
+    const ofTracks = new Set([versioned, attached]);
+    expect(playable((await pageWith({})).rows)).toEqual(ofTracks);
+    expect(playable(await getTrackSummaries(suite.projectId))).toEqual(
+      ofTracks
+    );
+    expect(playable(await getCollectionTrackSummaries(full))).toEqual(
+      new Set([versioned])
+    );
+
+    const { rows } = await getCollectionsPage(
+      suite.projectId,
+      collectionQuerySchema.parse({})
+    );
+    expect(playable(rows)).toEqual(new Set([full]));
+    expect(playable(rows.flatMap((row) => row.tracks))).toEqual(ofTracks);
+    expect(playable(await getCollectionSummaries(suite.projectId))).toEqual(
+      new Set([full])
+    );
+    expect((await getCollection(full)).hasPlayableAudio).toBe(true);
+    expect((await getCollection(silent)).hasPlayableAudio).toBe(false);
   });
 
   it("filters by key, BPM, loudness and release date, open-ended or not, and counts the keys", async () => {

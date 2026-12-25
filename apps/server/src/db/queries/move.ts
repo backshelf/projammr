@@ -13,6 +13,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
+import { everyRowOf } from "../live-views.js";
 import { assets } from "../schema/assets.js";
 import {
   collectionAttachments,
@@ -274,7 +275,7 @@ async function closeMoveSet(
       .for("update");
     const locked = new Set(rows.map((row) => row.id));
     for (const id of seed.sessions) {
-      if (!locked.has(id)) throw notInProject("Session");
+      if (!locked.has(id)) throw notInProject("Set");
     }
     for (const id of locked) set.sessions.add(id);
   }
@@ -306,7 +307,7 @@ async function assertNoRepoSessions(tx: Tx, set: MoveSet) {
       .from(repos)
       .where(eq(repos.id, held.repoId!));
     throw new HTTPException(409, {
-      message: `Session "${held.name}" is a dit set in repo "${repo!.name}"; a session in a repo can't move to another project.`,
+      message: `Set "${held.name}" belongs to the repository "${repo!.name}"; a set in a repository can't move to another project.`,
     });
   }
 }
@@ -314,7 +315,8 @@ async function assertNoRepoSessions(tx: Tx, set: MoveSet) {
 /**
  * The assets nothing outside `set` reaches, and which therefore follow the move.
  * Every reference to an asset the source project still uses elsewhere — from
- * another entity, or from the project itself — leaves that asset behind.
+ * another entity, one in the trash included, or from the project itself —
+ * leaves that asset behind.
  */
 async function exclusiveAssets(
   tx: Tx,
@@ -328,12 +330,12 @@ async function exclusiveAssets(
   const { rows } = await tx.execute<{ asset_id: number }>(sql`
     with refs as (
       select asset_id, 'track' as kind, track_id as owner
-        from track_attachments where asset_id is not null and track_id is not null
-      union all select asset_id, 'track', track_id from track_audios
+        from ${everyRowOf(trackAttachments)} where asset_id is not null and track_id is not null
+      union all select asset_id, 'track', track_id from ${everyRowOf(trackAudios)}
       union all select asset_id, 'session', session_id
         from session_attachments where asset_id is not null and session_id is not null
       union all select asset_id, 'collection', collection_id
-        from collection_attachments where asset_id is not null and collection_id is not null
+        from ${everyRowOf(collectionAttachments)} where asset_id is not null and collection_id is not null
       union all select asset_id, 'project', project_id
         from project_attachments where asset_id is not null and project_id is not null
     ),
@@ -980,8 +982,8 @@ const MAX_IMAGE_STAGE_RETRIES = 2;
 /**
  * Classifies project-scoped cover images referenced by moved tracks or
  * collections into exclusive images (safe to re-scope in place to the target)
- * and shared images (still referenced in the source project, so cloned for the
- * moved rows).
+ * and shared images (still referenced in the source project, by something in
+ * its trash included, so cloned for the moved rows).
  */
 async function planMovedImages(
   client: DbClient,
@@ -1028,30 +1030,19 @@ async function planMovedImages(
     stayingPaths.add(sourceProj.image);
   }
 
-  const stayingTracks = await client
-    .select({ image: tracks.image })
-    .from(tracks)
-    .where(
-      and(
-        eq(tracks.projectId, sourceProjectId),
-        inArray(tracks.image, candidatePaths),
-        notAmong(tracks.id, [...set.tracks])
-      )
-    );
-  for (const row of stayingTracks) if (row.image) stayingPaths.add(row.image);
-
-  const stayingCollections = await client
-    .select({ image: collections.image })
-    .from(collections)
-    .where(
-      and(
-        eq(collections.projectId, sourceProjectId),
-        inArray(collections.image, candidatePaths),
-        notAmong(collections.id, [...set.collections])
-      )
-    );
-  for (const row of stayingCollections) {
-    if (row.image) stayingPaths.add(row.image);
+  for (const [table, moved] of [
+    [tracks, set.tracks],
+    [collections, set.collections],
+  ] as const) {
+    const { rows } = await client.execute<{ image: string }>(sql`
+      select ${table.image} as image from ${everyRowOf(table)}
+      where ${and(
+        eq(table.projectId, sourceProjectId),
+        inArray(table.image, candidatePaths),
+        notAmong(table.id, [...moved])
+      )}
+    `);
+    for (const row of rows) stayingPaths.add(row.image);
   }
 
   const exclusive: MovedImageRow[] = [];

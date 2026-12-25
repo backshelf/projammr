@@ -21,7 +21,9 @@ const session = (id: number, name: string): SessionSummary => ({
   id,
   name,
   daw: "ableton",
+  dawName: null,
   trackId: null,
+  trackTitle: null,
   main: false,
   updatedAt: "2026-09-01T00:00:00.000Z",
   archived: false,
@@ -64,7 +66,7 @@ beforeEach(() => {
 describe("SamplesInventory", () => {
   test("links the Library toggle and All samples page with the current Library state", async () => {
     const off = await renderSection(false);
-    const pill = link(off.container, "Library");
+    const pill = link(off.container, "Show library samples");
     expect(pill?.getAttribute("href")).toBe("/project/7?library=1");
     expect(pill?.hasAttribute("data-pressed")).toBe(false);
     expect(link(off.container, "All samples")?.getAttribute("href")).toBe(
@@ -73,7 +75,7 @@ describe("SamplesInventory", () => {
     off.unmount();
 
     const on = await renderSection(true);
-    const pressed = link(on.container, "Library");
+    const pressed = link(on.container, "Hide library samples");
     expect(pressed?.getAttribute("href")).toBe("/project/7");
     expect(pressed?.hasAttribute("data-pressed")).toBe(true);
     expect(link(on.container, "All samples")?.getAttribute("href")).toBe(
@@ -95,18 +97,18 @@ describe("SamplesInventory", () => {
     };
 
     const on = await renderSection(true);
-    expect(link(on.container, "Library")?.getAttribute("href")).toBe(
-      "/project/7?library=0"
-    );
+    expect(
+      link(on.container, "Hide library samples")?.getAttribute("href")
+    ).toBe("/project/7?library=0");
     expect(link(on.container, "All samples")?.getAttribute("href")).toBe(
       "/project/7/samples"
     );
     on.unmount();
 
     const off = await renderSection(false);
-    expect(link(off.container, "Library")?.getAttribute("href")).toBe(
-      "/project/7"
-    );
+    expect(
+      link(off.container, "Show library samples")?.getAttribute("href")
+    ).toBe("/project/7");
     expect(link(off.container, "All samples")?.getAttribute("href")).toBe(
       "/project/7/samples?library=0"
     );

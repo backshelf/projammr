@@ -1,4 +1,5 @@
 import type { BulkSelection } from "@/entities/api";
+import type { DeleteResult } from "@/components/tables/generic-table-types";
 import type { MemberRole } from "@workspace/api/api";
 import { useRequestRowDelete } from "@/components/tables/row-delete";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
@@ -6,7 +7,8 @@ import { PoliciesProvider } from "@/lib/policies/provider";
 import type { DeleteKind } from "@/lib/policies/shell";
 import { createDataTableHelper } from "@workspace/ui/lib/table-config";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
+import { toast } from "sonner";
 import {
   columns,
   DATA,
@@ -14,6 +16,15 @@ import {
   type Row,
   TestDataTable,
 } from "./test-support";
+
+const toastSuccess = spyOn(toast, "success") as unknown as ReturnType<
+  typeof mock<
+    (
+      message: string,
+      options?: { action: { label: string; onClick: () => void } }
+    ) => void
+  >
+>;
 
 const THREE: Row = {
   id: 12,
@@ -52,10 +63,10 @@ const removeColumns = helper.columns([
 
 function handlers() {
   return {
-    onDelete: mock<(id: number) => Promise<{ ok: boolean }>>(async () => ({
-      ok: true,
-    })),
-    onBulkDelete: mock<(selection: BulkSelection) => Promise<{ ok: boolean }>>(
+    onDelete: mock<(id: number, label: string) => Promise<DeleteResult>>(
+      async () => ({ ok: true })
+    ),
+    onBulkDelete: mock<(selection: BulkSelection) => Promise<DeleteResult>>(
       async () => ({ ok: true })
     ),
   };
@@ -68,6 +79,7 @@ function renderDeleteGrid(
     role,
   }: { withRowDelete?: boolean; role?: MemberRole } = {}
 ) {
+  toastSuccess.mockClear();
   const { onDelete, onBulkDelete } = handlers();
   const result = renderGrid(role, undefined, {
     data: THREE_ROWS,
@@ -125,7 +137,7 @@ describe("DataTable row delete routing", () => {
     await chooseRowDelete(rows()[0], "Delete");
     await confirm(await dialog('Delete "One"?'));
 
-    expect(onDelete).toHaveBeenCalledWith(10);
+    expect(onDelete).toHaveBeenCalledWith(10, '"One"');
     expect(onBulkDelete).not.toHaveBeenCalled();
     expect(checkedRows()).toEqual([1]);
   });
@@ -137,7 +149,7 @@ describe("DataTable row delete routing", () => {
     await chooseRowDelete(rows()[0], "Delete");
     await confirm(await dialog('Delete "One"?'));
 
-    expect(onDelete).toHaveBeenCalledWith(10);
+    expect(onDelete).toHaveBeenCalledWith(10, '"One"');
     expect(onBulkDelete).not.toHaveBeenCalled();
     expect(checkedRows()).toEqual([0]);
   });
@@ -148,7 +160,7 @@ describe("DataTable row delete routing", () => {
 
     await chooseRowDelete(rows()[2], "Delete");
     await confirm(await dialog('Delete "Three"?'));
-    expect(onDelete).toHaveBeenCalledWith(12);
+    expect(onDelete).toHaveBeenCalledWith(12, '"Three"');
     expect(onBulkDelete).not.toHaveBeenCalled();
     expect(checkedRows()).toEqual([0, 1]);
 
@@ -227,7 +239,7 @@ describe("DataTable useRequestRowDelete", () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove Two" }))
     );
     await confirm(await dialog('Delete "Two"?'));
-    expect(withRow.onDelete).toHaveBeenCalledWith(11);
+    expect(withRow.onDelete).toHaveBeenCalledWith(11, '"Two"');
     expect(withRow.onBulkDelete).not.toHaveBeenCalled();
     withRow.unmount();
 
@@ -252,6 +264,47 @@ describe("DataTable useRequestRowDelete", () => {
 
     renderDeleteGrid({ columns: removeColumns }, { role: "viewer" });
     expect(screen.queryByRole("button", { name: REMOVE_CELL })).toBeNull();
+  });
+});
+
+describe("DataTable delete into the trash", () => {
+  it("offers one Undo for a whole batch, and none for a delete for good", async () => {
+    const undo = mock(async () => ({ ok: true as const, message: "Back" }));
+    const { rows, onBulkDelete } = renderDeleteGrid({
+      deleteCopy: () => ({
+        description: "Kept for 30 days.",
+        confirmLabel: "Move to trash",
+        destructive: false,
+      }),
+    });
+    onBulkDelete.mockImplementationOnce(async () => ({
+      ok: true,
+      deleted: 2,
+      undo,
+    }));
+    await selectRows(0, 1);
+    await chooseRowDelete(rows()[0], "Delete 2 tracks");
+    const open = await dialog("Delete 2 tracks?");
+    expect(within(open).getByText("Kept for 30 days.")).toBeTruthy();
+    await tick(() =>
+      fireEvent.click(
+        within(open).getByRole("button", { name: "Move to trash" })
+      )
+    );
+
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    const [message, options] = toastSuccess.mock.lastCall!;
+    expect(message).toBe("Moved 2 tracks to the trash");
+    expect(options!.action.label).toBe("Undo");
+    await tick(() => options!.action.onClick());
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(toastSuccess.mock.lastCall![0]).toBe("Back");
+
+    await chooseRowDelete(rows()[2], "Delete");
+    await tick(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Move to trash" }))
+    );
+    expect(toastSuccess.mock.lastCall).toEqual(['Deleted "Three"', undefined]);
   });
 });
 
@@ -292,7 +345,7 @@ describe("DataTable delete behind the feedback policy's gate", () => {
     const { rows, onDelete, onBulkDelete } = renderUnder("track");
 
     await chooseRowDelete(rows()[0], "Delete");
-    expect(onDelete).toHaveBeenCalledWith(10);
+    expect(onDelete).toHaveBeenCalledWith(10, '"One"');
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     await selectRows(0, 1);

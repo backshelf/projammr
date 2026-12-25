@@ -22,6 +22,7 @@ import { db } from "../index.js";
 import { images } from "../schema/images.js";
 import { objects } from "../schema/objects.js";
 import { storageUsage } from "../schema/storage-usage.js";
+import { trackAudios } from "../schema/tracks.js";
 import { lockObjects } from "./objects.js";
 import {
   auditStorage,
@@ -102,6 +103,31 @@ describe("the storage audit", () => {
     await auditStorage();
 
     expect(existsSync(onDiskPath(asset.assetPath))).toBe(true);
+  });
+
+  it("spares the files of a track in the trash", async () => {
+    requireProject();
+    const trackId = await suite.mkTrack("Audited In The Trash");
+    const asset = await uploadAsset("trashed.wav");
+    const spectrogramKey = "spectrograms/trashed-audit.png";
+    const picture = await put(spectrogramKey, "png", older);
+    await db
+      .insert(trackAudios)
+      .values({ trackId, assetId: asset.id, version: 1, spectrogramKey });
+    const when = new Date(Date.now() - older);
+    await utimes(onDiskPath(asset.assetPath), when, when);
+    const usage = await usageFor(projectScope(suite.projectId));
+
+    const deleted = await suite.request("owner", `/tracks/${trackId}`, {
+      method: "DELETE",
+    });
+    expect(deleted.status).toBe(204);
+    await auditStorage();
+
+    expect(existsSync(onDiskPath(asset.assetPath))).toBe(true);
+    expect(existsSync(picture)).toBe(true);
+    // Its bytes are still on the disk, so they still count.
+    expect(await usageFor(projectScope(suite.projectId))).toEqual(usage);
   });
 
   it("spares an object its table names and reaps an unnamed one and an abandoned temporary file", async () => {

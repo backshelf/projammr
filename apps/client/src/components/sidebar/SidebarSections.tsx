@@ -18,12 +18,17 @@ export type SidebarSectionContent = {
   hrefAll?: string;
   separator?: boolean;
   hint?: string;
+  /** Whether it starts folded for a viewer who has not chosen. */
+  startsCollapsed?: boolean;
+  /** What its heading still says while its list is folded away. */
+  whenCollapsed?: ReactNode;
   children: ReactNode;
 };
 
 /**
  * The sidebar's sections, in the shell policy's order and without those it
- * hides, each collapsed or open as the policy says. Folding or unfolding one
+ * hides, each collapsed or open as the policy says, or as the section says
+ * where the viewer has not chosen. Folding or unfolding one
  * writes the viewer's sidebar-sections setting, which the sidebar follows at
  * once, before the server has answered.
  *
@@ -50,13 +55,13 @@ export function SidebarSections({
   return shownSections(sidebarSections).map(({ id, collapsed }) => {
     const section = sections[id];
     if (!section) return null;
-    const { children, ...heading } = section;
+    const { children, startsCollapsed = false, ...heading } = section;
 
     return (
       <CollapsibleGroup
         key={id}
         {...heading}
-        collapsed={collapsed}
+        collapsed={collapsed ?? startsCollapsed}
         onCollapsedChange={(next) => fold(id, next)}
       >
         {children}

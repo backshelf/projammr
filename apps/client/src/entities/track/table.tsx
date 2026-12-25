@@ -1,5 +1,6 @@
 "use client";
 
+import { dawNameOf } from "@/lib/daw";
 import { updateTrackNumber } from "@/actions/tracks";
 import type { BulkSelection } from "@/entities/api";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
@@ -35,7 +36,7 @@ import {
   moveTrackInCollection,
   removeTracksFromCollection,
 } from "@/entities/collection/membership";
-import { DELETION_LOSS } from "@/entities/deletion-copy";
+import { DELETE_CONFIRM } from "@/entities/deletion-copy";
 import {
   createEntity,
   linkTracksToCollection,
@@ -64,6 +65,7 @@ import {
 } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { keyParts } from "@workspace/session-diff/musical-key";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
 import { useRouter } from "next/navigation";
@@ -80,11 +82,18 @@ import {
   TrackKey,
 } from "./columns";
 
+/** The DAW of a set under a track, once the whole row has loaded. */
+const setDaw = ({ daw, dawName = null }: SessionRow): string | undefined =>
+  daw && dawNameOf({ daw, dawName });
+
 /** The ids `trackToPeekRow` gives its fields — what a card's `keyFields` may name. */
 type TrackPeekFieldId =
   | "lastSave"
   | "bpm"
   | "key"
+  | "duration"
+  | "version"
+  | "openComments"
   | "collections"
   | "releaseDate"
   | "isrc"
@@ -101,11 +110,30 @@ function trackToPeekRow(row: ListTrack): PeekRow {
       id: "bpm",
       label: "BPM",
       value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
+      cardValue: <TrackBpm row={row} unit />,
     },
     {
       id: "key",
       label: "Key",
       value: (row.key ?? row.detectedKey) != null && <TrackKey row={row} />,
+    },
+    {
+      id: "duration",
+      label: "Duration",
+      value: row.durationMs != null && (
+        <Formatted>{(format) => format.duration(row.durationMs!)}</Formatted>
+      ),
+    },
+    {
+      id: "version",
+      label: "Version",
+      value: row.primaryVersion != null && `v${row.primaryVersion}`,
+    },
+    {
+      id: "openComments",
+      label: "Open comments",
+      value: row.openComments || null,
+      cardValue: pluralizeCount(row.openComments, "open comment"),
     },
     {
       id: "collections",
@@ -174,6 +202,14 @@ function trackToPeekRow(row: ListTrack): PeekRow {
 /** Where a track lives and its tempo: the two things a phone list can carry
  *  beside the artists. */
 const TRACK_CARD_FIELDS: TrackPeekFieldId[] = ["collections", "bpm"];
+
+/** The same card on a collection's own page, whose name it would only repeat:
+ *  how long the track runs, which version it plays, and what is unresolved. */
+export const COLLECTION_TRACK_CARD_FIELDS: TrackPeekFieldId[] = [
+  "duration",
+  "version",
+  "openComments",
+];
 
 /**
  * Duplicate, Archive on a live track, Unarchive on an archived one, and in a collection's
@@ -262,8 +298,8 @@ export function trackTableActions(
  * "Remove from collection" and does far more.
  */
 const deleteCopyInCollection = (count: number) => ({
-  description: `This deletes ${count === 1 ? "the track" : "the tracks"} from the whole project, not just this collection. ${DELETION_LOSS.track(count)}`,
-  confirmLabel: "Delete from the project",
+  ...DELETE_CONFIRM.track(count),
+  description: `This takes ${count === 1 ? "the track" : "the tracks"} out of the whole project, not just this collection. ${DELETE_CONFIRM.track(count).description}`,
 });
 
 export const trackTable = {
@@ -500,6 +536,15 @@ export const trackTable = {
           options: [
             { value: "true", label: "Has audio" },
             { value: "false", label: "No audio" },
+          ],
+        },
+        {
+          id: "openComments",
+          label: "Open comments",
+          param: "openComments",
+          options: [
+            { value: "true", label: "Has open comments" },
+            { value: "false", label: "No open comments" },
           ],
         },
         ...customFieldFilterColumns(customFields),
@@ -773,7 +818,7 @@ export const trackTable = {
                 collectionId={collectionId}
               />
             ),
-            artists: (session) => session.dawName ?? session.daw,
+            artists: (session) => setDaw(session),
             key: (session) => (
               <Formatted>
                 {(format) => format.key(session.rootNote, session.scale)}
@@ -805,23 +850,28 @@ export const trackTable = {
 
     const cards = useMemo(
       () => ({
-        keyFields: TRACK_CARD_FIELDS,
+        keyFields:
+          collectionId === undefined
+            ? TRACK_CARD_FIELDS
+            : COLLECTION_TRACK_CARD_FIELDS,
         play: (row: ListTrack) => ({
           kind: "track" as const,
           id: row.id,
           title: row.title,
+          noAudio: !row.hasPlayableAudio,
         }),
         childCard: (session: SessionRow) => ({
           id: session.id,
           title: session.name,
           subtitle: [
-            session.dawName ?? session.daw,
+            setDaw(session),
             session.tempo && format.tempo(session.tempo, { unit: true }),
           ]
             .filter(Boolean)
             .join(" · "),
           href: sessionHref(session, projectId, collectionId),
         }),
+        childNoun: "set",
       }),
       [projectId, collectionId, format]
     );
@@ -844,6 +894,7 @@ export const trackTable = {
         "explicit",
         "relations",
         "lastSaveAt",
+        "openComments",
         "saveCount",
         "updatedAt",
         "createdAt",

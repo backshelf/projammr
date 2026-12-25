@@ -30,6 +30,7 @@ import {
   isActionError,
   type ActionError,
 } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -104,6 +105,7 @@ export function AppSidebarGroup() {
     notes: allNotes,
     unassignedCount,
     missingSampleCount,
+    hasSets,
   } = state;
   const pinned = pinnedItems(
     pins?.pins ?? [],
@@ -195,6 +197,25 @@ export function AppSidebarGroup() {
                 studio: {
                   label: "Studio",
                   separator: true,
+                  startsCollapsed: !hasSets,
+                  whenCollapsed: (unassignedCount > 0 ||
+                    missingSampleCount > 0) && (
+                    <span className="ml-auto flex min-w-0 items-center gap-1.5 pr-1.5 text-micro text-ink-faint tabular-nums">
+                      {unassignedCount > 0 && (
+                        <span className="truncate">
+                          {unassignedCount} unassigned
+                        </span>
+                      )}
+                      {missingSampleCount > 0 && (
+                        <span
+                          role="img"
+                          aria-label={`${pluralizeCount(missingSampleCount, "sample")} missing`}
+                          title={`${pluralizeCount(missingSampleCount, "sample")} missing`}
+                          className="size-1.5 shrink-0 rounded-full bg-warn"
+                        />
+                      )}
+                    </span>
+                  ),
                   children: (
                     <SidebarMenu>
                       <SidebarMenuItem>
@@ -205,7 +226,7 @@ export function AppSidebarGroup() {
                           )}
                           className="flex items-center gap-2"
                         >
-                          <span>DAW Sets</span>
+                          <span>Sets</span>
                           {unassignedCount > 0 && (
                             <span className="ml-auto shrink-0 text-micro text-ink-faint tabular-nums">
                               {unassignedCount} unassigned
@@ -252,6 +273,16 @@ export function AppSidebarGroup() {
                           )}
                         >
                           Repositories
+                        </SidebarNavLink>
+                      </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarNavLink
+                          href={hrefFromParsedRoute(
+                            { kind: "trash" },
+                            projectId
+                          )}
+                        >
+                          Trash
                         </SidebarNavLink>
                       </SidebarMenuItem>
                     </SidebarMenu>

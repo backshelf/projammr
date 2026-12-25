@@ -131,7 +131,7 @@ type EntitySpec<Row extends EntityRow, Create, Edit> = Omit<
   row(id: number, tx?: Tx): Promise<Row | undefined>;
   create(data: Create, actor: { userId: string }, tx?: Tx): Promise<Row>;
   update(id: number, patch: Edit, tx?: Tx): Promise<Row>;
-  remove(id: number): Promise<Row>;
+  remove(id: number, actorId: string | null): Promise<Row>;
   projectIdOfRow(row: Row): number;
   /** Defaults to no check, for an entity whose bodies name no foreign row. */
   assertWritable?(
@@ -379,7 +379,11 @@ type ListSpec<Query, Row, Summary, Patch> = {
     actorId: string,
     held?: HeldValues
   ): Promise<{ updated: number }>;
-  bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
+  bulkDelete(
+    projectId: number,
+    selection: BulkSelection,
+    actorId: string
+  ): Promise<number[]>;
   selectIds(
     projectId: number,
     selection: BulkSelection,

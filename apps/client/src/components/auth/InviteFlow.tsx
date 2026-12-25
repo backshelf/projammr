@@ -8,6 +8,7 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent } from "@workspace/ui/components/card";
 import { AuthCard } from "@workspace/ui/components/forms/auth-card";
+import type { LoginRecovery } from "@workspace/ui/components/forms/login-card";
 import type { PasswordRule } from "@workspace/ui/lib/password-rule";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -19,6 +20,7 @@ export default function InviteFlow({
   signedIn,
   signedInEmail,
   passwordRule,
+  recovery,
 }: {
   token: string;
   /** The address the invite was sent to; accepting requires an account
@@ -31,6 +33,8 @@ export default function InviteFlow({
   /** The instance's password rule, for the register form; absent when the
    *  instance could not be read. */
   passwordRule?: PasswordRule;
+  /** What someone who has forgotten their password can do, coming back here after. */
+  recovery?: LoginRecovery;
 }) {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
@@ -94,7 +98,7 @@ export default function InviteFlow({
           lockEmail
           passwordRule={passwordRule}
         />
-        <AuthCard.SignIn defaultEmail={email} lockEmail />
+        <AuthCard.SignIn defaultEmail={email} lockEmail recovery={recovery} />
       </AuthCard>
     );
   }
@@ -138,9 +142,9 @@ export default function InviteFlow({
               size="lg"
               onClick={handleSwitchAccount}
               disabled={switching}
-              className="w-full phone:min-h-11"
+              className="h-auto min-h-9 w-full [overflow-wrap:anywhere] whitespace-normal phone:min-h-11"
             >
-              {switching ? "Signing out..." : "Sign out and switch account"}
+              {switching ? "Signing out..." : `Sign out and use ${email}`}
             </Button>
             <Button asChild variant="ghost" className="w-full phone:min-h-11">
               <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>

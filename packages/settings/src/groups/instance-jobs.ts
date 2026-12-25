@@ -21,7 +21,7 @@ export const settings = [
     group: "instance-jobs",
     label: "Jobs at once",
     description:
-      "How many background jobs run together. Each analysis runs ffmpeg, so more finish sooner but load the server harder. MEDIA_CONCURRENCY gives it until it is set here.",
+      "How many pieces of background work, such as analysing audio, run together. More finish sooner but load the server harder. MEDIA_CONCURRENCY gives it until it is set here.",
     keywords: ["concurrency", "workers", "analysis", "ffmpeg", "jobs"],
     schema: wholeNumber(1, 64),
     default: 1,

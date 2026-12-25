@@ -50,7 +50,8 @@ export const activity = pgTable(
   },
   (t) => [
     index("activity_entity").on(t.entityType, t.entityId),
-    index("activity_project").on(t.projectId, t.createdAt),
+    // The feed pages on both: a bulk write gives its rows one timestamp.
+    index("activity_project").on(t.projectId, t.createdAt, t.id),
     index("activity_comment").on(t.commentId),
     index("activity_created_id").on(t.createdAt, t.id),
     index("activity_user").on(t.userId),

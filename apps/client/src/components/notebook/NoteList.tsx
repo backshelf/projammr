@@ -15,6 +15,7 @@ import { holdKeyboard } from "@/lib/hold-keyboard";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
+  NOTES_TRASH_HREF,
   noteHref,
   noteIdFromPath,
   noteMatches,
@@ -59,7 +60,8 @@ export function NoteList() {
   const notebook = useNotebook();
   const summaries = notebook?.summaries ?? NO_NOTES;
   const loadError = notebook?.loadError ?? null;
-  const selectedId = noteIdFromPath(usePathname());
+  const pathname = usePathname();
+  const selectedId = noteIdFromPath(pathname);
   const router = useRouter();
   const [query, setQuery] = useState("");
 
@@ -184,6 +186,17 @@ export function NoteList() {
           </Searched>
         </>
       )}
+
+      <AppLink
+        href={NOTES_TRASH_HREF}
+        aria-current={pathname === NOTES_TRASH_HREF ? "page" : undefined}
+        className={cn(
+          LABEL,
+          "mt-auto flex min-h-8 items-center self-start text-ink-soft motion-ink hover:text-ink aria-[current=page]:text-ink coarse:min-h-11"
+        )}
+      >
+        Recently deleted
+      </AppLink>
     </div>
   );
 }
@@ -214,9 +227,6 @@ function NoteSection({
   return (
     <div>
       <h2 className={cn(LABEL, "mb-1 flex items-center gap-1.5 text-ink-soft")}>
-        <span aria-hidden="true" className="text-art">
-          +
-        </span>
         <span>{label}</span>
         <span
           aria-hidden="true"

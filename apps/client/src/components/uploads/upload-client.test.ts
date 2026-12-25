@@ -1,50 +1,24 @@
-import { describe, expect, it } from "bun:test";
-import { tooBigMaximum } from "./upload-client";
+import { describe, expect, it, mock } from "bun:test";
 
-describe("tooBigMaximum", () => {
-  it("reads the cap from the failure uploadMultipart hands back for a too_big refusal", () => {
-    // The API's envelope carries `error` as a string, so `uploadMultipart`
-    // hands back that string with the envelope's `code` and `details`.
-    expect(
-      tooBigMaximum({
-        error: "Invalid request",
-        status: 400,
-        code: "invalid_request",
-        details: {
-          issues: [
-            {
-              code: "too_big",
-              maximum: 41943040,
-              path: ["file"],
-              message: "File is over the 41943040-byte upload limit",
-            },
-          ],
-        },
-      })
-    ).toBe(41943040);
-  });
+const authedClient = await import("@workspace/api/lib/authed-client");
+const post = mock<(...args: unknown[]) => Promise<{ id: number }>>(
+  async () => ({ id: 1 })
+);
+mock.module("@workspace/api/lib/authed-client", () => ({
+  ...authedClient,
+  uploadMultipart: post,
+}));
+const { uploadAsset } = await import("./upload-client");
 
-  it("is null for non-too_big validation issues and non-issue failures", () => {
-    expect(
-      tooBigMaximum({
-        error: "Invalid request",
-        status: 400,
-        code: "invalid_request",
-        details: {
-          issues: [
-            { code: "invalid_type", path: ["projectId"], message: "Required" },
-          ],
-        },
-      })
-    ).toBeNull();
-    expect(tooBigMaximum({ error: "Network error" })).toBeNull();
-    expect(
-      tooBigMaximum({
-        error: "This project is at its storage limit",
-        status: 413,
-        code: "storage_limit",
-        details: { scopeKind: "project", usedBytes: 1, limitBytes: 1 },
-      })
-    ).toBeNull();
+describe("uploadAsset", () => {
+  it("sends the date the file was last changed, so an old bounce stays old", async () => {
+    const lastModified = Date.UTC(2019, 4, 2);
+    const file = new File(["a"], "Old idea.wav", { lastModified });
+    await uploadAsset(file, 7);
+    expect(post.mock.calls[0]?.slice(0, 3)).toEqual([
+      "/api/assets/upload",
+      file,
+      { projectId: 7, localFileUpdatedAt: lastModified },
+    ]);
   });
 });

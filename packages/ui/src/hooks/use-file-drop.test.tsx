@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -6,6 +7,8 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 
 const refused = mock();
 mock.module("sonner", () => ({ toast: { error: refused } }));
@@ -71,5 +74,31 @@ describe("useFileDrop", () => {
     // Leaving the drop zone entirely clears dragging state.
     dispatchDragLeave(root, document.body);
     expect(root.hasAttribute("data-drag")).toBe(false);
+  });
+
+  it("takes a file chosen before the page hydrated, once", async () => {
+    const onFiles = mock<(files: File[]) => void>();
+    const element = <DropTarget onFiles={onFiles} />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.appendChild(container);
+
+    const input = container.querySelector("input")!;
+    const mix = new File(["x"], "mix.wav", { type: "audio/wav" });
+    const chosen = new DataTransfer();
+    chosen.items.add(mix);
+    input.files = chosen.files;
+
+    const root = await act(async () => hydrateRoot(container, element));
+    try {
+      expect(onFiles.mock.calls).toEqual([[[mix]]]);
+      expect(input.value).toBe("");
+
+      await act(async () => root.render(<DropTarget onFiles={onFiles} />));
+      expect(onFiles).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

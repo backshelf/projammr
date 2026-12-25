@@ -58,7 +58,7 @@ export function archivedListCopy(
   const { singular, plural } = module.nouns;
   const hiddenFrom =
     module.kind === "track"
-      ? "from Tracks and Sessions"
+      ? "from Tracks and Sets"
       : `from ${singular} lists; their tracks are not archived`;
   return {
     title: `Archived ${plural}`,

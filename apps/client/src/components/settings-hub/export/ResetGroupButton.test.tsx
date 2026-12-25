@@ -80,10 +80,8 @@ function mount(rows: HubRows) {
   return render(
     <SettingsProvider initial={effectiveSettings({}, "v1")}>
       <HubRowsProvider initial={rows} projectId={null} userId="u1">
-        <SettingGroupView
-          group={EDITOR}
-          action={<ResetGroupButton group={EDITOR} />}
-        />
+        <ResetGroupButton group={EDITOR} />
+        <SettingGroupView group={EDITOR} />
       </HubRowsProvider>
     </SettingsProvider>,
     { wrapper: MotionProvider }

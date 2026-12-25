@@ -7,15 +7,16 @@ import {
 import type { NextConfig } from "next";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { OFFLINE_RELOAD_SCRIPT } from "./src/lib/offline-reload";
 import { THEME_SCRIPT } from "./src/lib/theme/script";
 
 /**
  * The site-wide floor the API sends too, with the inline scripts the root
- * layout renders allowed by their sha256 hashes, taken from the very strings
- * it renders.
+ * layout and the offline page render allowed by their sha256 hashes, taken
+ * from the very strings they render.
  */
 const SECURITY_HEADERS = securityHeaders({
-  scriptHashes: [THEME_SCRIPT].map((script) =>
+  scriptHashes: [THEME_SCRIPT, OFFLINE_RELOAD_SCRIPT].map((script) =>
     createHash("sha256").update(script).digest("base64")
   ),
 });

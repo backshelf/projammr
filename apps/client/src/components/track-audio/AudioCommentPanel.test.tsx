@@ -1,6 +1,7 @@
 import { ENTITY_COMMANDS } from "@/components/commands/entity";
 import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
 import type { CommentBackend } from "@/components/comments/comment-backend";
+import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import {
@@ -9,9 +10,16 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { useState } from "react";
+import type {
+  ActionError,
+  CommentWithReplies,
+  TrackAudioWithAsset,
+} from "@workspace/api/api";
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
+import { audioCommentStore } from "@/components/comments/comment-store";
 
 mock.module("@/actions/comments", () => ({
   createComment: mock(),
@@ -26,6 +34,10 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 let currentAssetId = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => currentAssetId,
+  useHeardTrack: () =>
+    currentAssetId === null ? null : { asset: { id: currentAssetId } },
+  useHeardOffset: () => 0,
+  useCompare: () => null,
   useMusicPlayerStore: () => ({
     getProgress: () => 0,
     subscribeProgress: () => () => {},
@@ -37,31 +49,49 @@ mock.module("@/components/music-player/player-hooks", () => ({
   useDuration: () => 0,
 }));
 
-let hasSelected = true;
-let panelComments: unknown[] = [];
-let panelLoading = false;
-let panelError: { error: string } | null = null;
-const reloadCommentsMock = mock();
-mock.module("@/components/track-audio/TrackAudioContext", () => ({
-  useTrackAudio: () => {
-    const [commentsOpen, setCommentsOpen] = useState(false);
-    return {
-      selected: hasSelected ? { id: 5, assetId: 9, version: 1 } : null,
-      comments: panelComments,
-      commentsLoading: panelLoading,
-      commentsError: panelError,
-      reloadComments: reloadCommentsMock,
-      registerScrollTarget: () => {},
-      commentsOpen,
-      setCommentsOpen,
-    };
-  },
-}));
-
 const { CommentBackendProvider } =
   await import("@/components/comments/comment-backend");
+const { resetDrafts } = await import("@/components/comments/comment-drafts");
 const { CommandRegistry } = await import("@/components/commands/provider");
-const { AudioCommentPanel } = await import("./AudioCommentPanel");
+const { TrackAudioProvider, useTrackAudio } =
+  await import("./TrackAudioContext");
+const { AudioCommentPanel, KEEPS_COMMENTS_OPEN } =
+  await import("./AudioCommentPanel");
+
+const version = (over: Partial<TrackAudioWithAsset>) =>
+  ({
+    id: 5,
+    assetId: 9,
+    version: 1,
+    durationMs: 200_000,
+    asset: { id: 9, projectId: 3, name: "v1.wav", assetPath: "v1.wav" },
+    ...over,
+  }) as unknown as TrackAudioWithAsset;
+
+const V1 = version({});
+const V2 = version({ id: 6, assetId: 10, version: 2, openComments: 3 });
+
+const onOther = (over: Partial<CommentWithReplies> = {}) =>
+  ({
+    id: 11,
+    content: "Snare hits late",
+    targetType: "track_audio",
+    targetId: 5,
+    projectId: 3,
+    positionMs: 112_000,
+    createdAt: "2026-09-02T00:00:00Z",
+    updatedAt: "2026-09-02T00:00:00Z",
+    resolvedAt: null,
+    resolver: null,
+    user: { id: "u1", name: "Alex", image: null },
+    viewerCan: { amend: false, resolve: false },
+    replies: [],
+    ...over,
+  }) as unknown as CommentWithReplies;
+
+const NO_THREADS = async (): Promise<CommentWithReplies[] | ActionError> => [];
+let list =
+  mock<(type: string, id: number) => ReturnType<typeof NO_THREADS>>(NO_THREADS);
 
 const originalWidth = window.innerWidth;
 function setViewportWidth(width: number) {
@@ -74,35 +104,66 @@ function setViewportWidth(width: number) {
 
 afterEach(() => {
   cleanup();
-  hasSelected = true;
+  resetDrafts();
+  audioCommentStore.reset();
   currentAssetId = 9;
-  panelComments = [];
-  panelLoading = false;
-  panelError = null;
-  reloadCommentsMock.mockClear();
+  list =
+    mock<(type: string, id: number) => ReturnType<typeof NO_THREADS>>(
+      NO_THREADS
+    );
   setViewportWidth(originalWidth);
 });
 
 const backend = {
-  list: mock(),
+  scopeKey: "test",
+  list: (_type: string, id: number) => list(_type, id),
   create: mock(),
   update: mock(),
   remove: mock(),
 } as unknown as CommentBackend;
 
+/** The panel as the track page has it: the waveform beside it, both versions known. */
+function Page({ onSeek }: { onSeek?: (positionMs: number) => void }) {
+  const { setSelectedAudioId } = useTrackAudio();
+  return (
+    <>
+      <div {...KEEPS_COMMENTS_OPEN}>
+        <button type="button">The waveform</button>
+      </div>
+      <button type="button">Elsewhere</button>
+      <AudioCommentPanel
+        trackId={1}
+        onSeek={onSeek}
+        onSelectVersion={setSelectedAudioId}
+      />
+    </>
+  );
+}
+
 function renderPage({
   withProvider = true,
+  audios = [V1],
   onSeek,
 }: {
   withProvider?: boolean;
+  audios?: TrackAudioWithAsset[];
   onSeek?: (positionMs: number) => void;
 } = {}) {
   const panel = (
-    <PoliciesProvider policies={DEFAULT_POLICIES}>
-      <CommentBackendProvider backend={backend}>
-        <AudioCommentPanel onSeek={onSeek} />
-      </CommentBackendProvider>
-    </PoliciesProvider>
+    <MotionProvider>
+      <CopyTextProvider>
+        <PoliciesProvider policies={DEFAULT_POLICIES}>
+          <CommentBackendProvider backend={backend}>
+            <TrackAudioProvider
+              audios={audios}
+              primaryAudio={audios[0] ?? null}
+            >
+              <Page onSeek={onSeek} />
+            </TrackAudioProvider>
+          </CommentBackendProvider>
+        </PoliciesProvider>
+      </CopyTextProvider>
+    </MotionProvider>
   );
   render(
     <CommandRegistry
@@ -120,6 +181,13 @@ function renderPage({
   );
 }
 
+const pill = (name: RegExp | string = /comment.* on v1/i) =>
+  screen.findByRole("button", { name });
+const openPanel = async (name?: RegExp | string) => {
+  fireEvent.click(await pill(name));
+  return screen.findByRole("dialog");
+};
+
 function pressC() {
   act(() => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
@@ -132,8 +200,7 @@ describe("the open popover", () => {
   it("opens as a named dialog on desktop and a bottom sheet on mobile", async () => {
     setViewportWidth(1024);
     renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: /comment/i }));
+    await openPanel();
     expect(
       await screen.findByRole("dialog", { name: "Comments on v1" })
     ).toBeTruthy();
@@ -141,39 +208,112 @@ describe("the open popover", () => {
     cleanup();
     setViewportWidth(390);
     renderPage();
-
-    const trigger = screen.getByRole("button", { name: "Comments on v1" });
-    fireEvent.click(trigger);
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Comments on v1",
-    });
+    const dialog = await openPanel("Comments on v1");
     expect(dialog.getAttribute("data-side")).toBe("bottom");
+  });
+
+  it("opens to be read: the heading has the focus and no time is taken", async () => {
+    setViewportWidth(390);
+    renderPage();
+    const dialog = await openPanel("Comments on v1");
+
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    );
+    expect(document.activeElement?.tagName).not.toBe("TEXTAREA");
+    expect(screen.queryByRole("button", { name: /^At / })).toBeNull();
+  });
+
+  it("puts the threads above the composer on a phone and below it elsewhere", async () => {
+    list = mock(async () => [onOther()]);
+    const commentFirst = async () => {
+      await openPanel(/1 comment/i);
+      const thread = await screen.findByText("Snare hits late");
+      return Boolean(
+        thread.compareDocumentPosition(composer()!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    };
+    setViewportWidth(390);
+    renderPage();
+    expect(await commentFirst()).toBe(true);
+
+    cleanup();
+    setViewportWidth(1024);
+    renderPage();
+    expect(await commentFirst()).toBe(false);
   });
 
   it("shows clickable timecode stamps when the version is not loaded if onSeek is supplied", async () => {
     currentAssetId = 999;
-    panelComments = [
-      {
-        id: 11,
-        content: "Snare hits late",
-        positionMs: 112_000,
-        createdAt: "2026-09-02T00:00:00Z",
-        updatedAt: "2026-09-02T00:00:00Z",
-        resolvedAt: null,
-        resolver: null,
-        user: { id: "u1", name: "Alex", image: null },
-        viewerCan: { amend: false, resolve: false },
-        replies: [],
-      },
-    ];
+    list = mock(async () => [onOther()]);
     const onSeek = mock();
     renderPage({ onSeek });
 
-    fireEvent.click(screen.getByRole("button", { name: /1 comment on v1/i }));
-    const stamp = await screen.findByRole("button", { name: /1:52/ });
-    fireEvent.click(stamp);
-    expect(onSeek).toHaveBeenCalledWith(112_000);
+    await openPanel(/1 comment on v1/i);
+    fireEvent.click(await screen.findByRole("button", { name: /1:52/ }));
+    expect(onSeek.mock.calls[0]![0]).toBe(112_000);
+  });
+
+  it("says how many comments are new, in the words the pill shows", async () => {
+    list = mock(async () => [
+      onOther({
+        unread: true,
+        replies: [onOther({ id: 12, parentId: 11, unread: true })],
+      }),
+    ]);
+    renderPage();
+    const shown = (await pill("1 comment 2 new on v1")).textContent;
+    expect(shown).toBe("1 comment 2 new");
+  });
+
+  it("leads to the comments open on another version", async () => {
+    renderPage({ audios: [V1, V2] });
+    await openPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "3 on v2" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Comments on v2" })
+    ).toBeTruthy();
+  });
+});
+
+describe("a half-written comment", () => {
+  it("is not interrupted by a press on the waveform, and outlives one that closes the panel", async () => {
+    setViewportWidth(1024);
+    renderPage();
+    await openPanel();
+    fireEvent.change(composer()!, { target: { value: "Half a tho" } });
+
+    const press = (name: string) => {
+      const target = screen.getByText(name);
+      fireEvent.pointerDown(target);
+      fireEvent.mouseDown(target);
+      fireEvent.pointerUp(target);
+      fireEvent.mouseUp(target);
+      fireEvent.click(target);
+    };
+    press("The waveform");
+    await act(async () => {});
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect((composer() as HTMLTextAreaElement).value).toBe("Half a tho");
+
+    press("Elsewhere");
+    await waitFor(() => expect(composer()).toBeNull());
+    await openPanel();
+    expect((composer() as HTMLTextAreaElement).value).toBe("Half a tho");
+  });
+
+  it("is pointed to from another version's panel", async () => {
+    renderPage({ audios: [V1, V2] });
+    await openPanel();
+    fireEvent.change(composer()!, { target: { value: "About v1" } });
+    fireEvent.click(await screen.findByRole("button", { name: "3 on v2" }));
+    expect((composer() as HTMLTextAreaElement).value).toBe("");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "your comment on v1" })
+    );
+    expect((composer() as HTMLTextAreaElement).value).toBe("About v1");
   });
 });
 
@@ -185,13 +325,12 @@ describe("the comment key", () => {
     pressC();
 
     const input = await screen.findByPlaceholderText("Write a comment…");
-    await act(async () => {});
-    expect(document.activeElement).toBe(input);
+    await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
   it("focuses the composer when the popover is already open", async () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: /comment/i }));
+    await openPanel();
     const input = await screen.findByPlaceholderText("Write a comment…");
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(document.activeElement).not.toBe(input);
@@ -202,14 +341,12 @@ describe("the comment key", () => {
   });
 
   it("is a no-op without a selected audio version or entity provider", () => {
-    hasSelected = false;
-    renderPage();
+    renderPage({ audios: [] });
     pressC();
     expect(composer()).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /comment/i })).toBeNull();
 
     cleanup();
-    hasSelected = true;
     renderPage({ withProvider: false });
     pressC();
     expect(composer()).toBeNull();
@@ -218,10 +355,9 @@ describe("the comment key", () => {
 
 describe("loading and error states", () => {
   it("renders loading skeletons inside the open panel without flashing empty copy", async () => {
-    panelLoading = true;
+    list = mock(() => new Promise(() => {}));
     renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Comments on v1" }));
+    await openPanel("Comments on v1");
     expect(
       await screen.findByRole("status", { name: "Loading comments" })
     ).toBeTruthy();
@@ -229,16 +365,16 @@ describe("loading and error states", () => {
   });
 
   it("renders an error banner with Retry while keeping the composer visible", async () => {
-    panelError = { error: "Upstream timeout" };
+    list = mock(async () => ({ error: "Upstream timeout" }));
     renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Comments on v1" }));
+    await openPanel("Comments on v1");
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText("Failed to load v1 mix notes")).toBeTruthy();
     expect(screen.getByText("Upstream timeout")).toBeTruthy();
     expect(composer()).toBeTruthy();
 
+    const before = list.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(reloadCommentsMock).toHaveBeenCalledTimes(1);
+    expect(list.mock.calls.length).toBe(before + 1);
   });
 });

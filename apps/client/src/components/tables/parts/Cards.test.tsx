@@ -53,7 +53,17 @@ const KIDS: Record<number, Kid[]> = {
 // hierarchy reaches it through the one cast that hands over the child type.
 const hierarchy: Pick<DataTableProps<Row>, "cards" | "subRows"> = {
   cards: {
-    childCard: (child: Kid) => ({ id: child.id, title: child.title }),
+    childCard: (child: Kid) => ({
+      id: child.id,
+      title: child.title,
+      status: {
+        id: 3,
+        name: "Mixing",
+        percentage: 60,
+        colourHex: "var(--ink-soft)",
+      },
+    }),
+    childNoun: "take",
   },
   subRows: {
     getRows: (row) => KIDS[row.id] as never[] | undefined,
@@ -117,9 +127,7 @@ describe("Cards", () => {
       );
     });
 
-    expect(
-      await screen.findByRole("button", { name: "Open" })
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Open" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Rename" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Open in side panel" })
@@ -151,21 +159,37 @@ describe("Cards", () => {
   });
 
   it("expands a card with children to show them, and collapses it again", async () => {
-    await renderCards(hierarchy);
+    await renderCards({
+      ...hierarchy,
+      peek: {
+        ...peek,
+        toPeekRow: (row: Row) => ({
+          ...peek.toPeekRow(row),
+          subtitle: row.id === 10 ? "2 takes" : undefined,
+        }),
+      },
+    });
 
     expect(screen.queryByText("One (demo)")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Expand row Two/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /of row Two/ })).toBeNull();
 
-    const expand = screen.getByRole("button", { name: "Expand row One" });
+    // The control counts what it opens, so the subtitle does not as well.
+    expect(screen.getAllByText("2 takes")).toHaveLength(1);
+    const expand = screen.getByRole("button", {
+      name: "Show 2 takes of row One",
+    });
     await act(async () => {
       fireEvent.click(expand);
     });
 
     expect(screen.getByText("One (demo)")).toBeTruthy();
     expect(screen.getByText("One (radio edit)")).toBeTruthy();
+    expect(screen.getAllByText("MIXING")).toHaveLength(2);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Collapse row One" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hide 2 takes of row One" })
+      );
     });
 
     expect(screen.queryByText("One (demo)")).toBeNull();
@@ -211,11 +235,9 @@ describe("Cards", () => {
   });
 
   describe("select mode", () => {
-    // The phone toolbar's Options/Filter sheet is the only way in, so the tests
-    // go through it.
     async function enterSelectMode() {
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Options" }));
+        fireEvent.click(screen.getByRole("button", { name: "Sort" }));
       });
       await act(async () => {
         fireEvent.click(
@@ -256,6 +278,25 @@ describe("Cards", () => {
       // the end, so the checkbox going is what shows the mode is over.
       expect(screen.queryByRole("checkbox")).toBeNull();
       expect(screen.getByRole("link", { name: "One" })).toBeTruthy();
+    });
+
+    it("starts from a card's action sheet, with that card ticked", async () => {
+      await renderCards({
+        enableSelection: true,
+        rowActions: { label: (row) => row.title },
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Actions for row Two" })
+        );
+      });
+      await act(async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Select" }));
+      });
+
+      expect((await screen.findByText("Done")).textContent).toBe("Done");
+      expect(checkbox("Two").checked).toBe(true);
+      expect(checkbox("One").checked).toBe(false);
     });
 
     it("ticks a card from a tap on its title", async () => {

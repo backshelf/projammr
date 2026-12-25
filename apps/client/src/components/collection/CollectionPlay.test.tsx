@@ -5,8 +5,11 @@ mock.module("@/components/audio-import/AudioImport", () => ({
   ImportAudioButton: () => <button type="button">Upload audio</button>,
 }));
 mock.module("@/components/music-player/PlayAffordance", () => ({
-  PlayAffordance: ({ title }: { title: string }) => (
-    <button type="button">Play {title}</button>
+  PlayAffordance: ({ title, noAudio }: { title: string; noAudio: boolean }) => (
+    <button type="button">
+      Play {title}
+      {noAudio && " (no audio)"}
+    </button>
   ),
 }));
 
@@ -14,12 +17,13 @@ const { CollectionPlay } = await import("./CollectionPlay");
 
 afterEach(cleanup);
 
-const names = (playableTracks: number | null) => {
+const names = (hasAudio: boolean, canEdit = true) => {
   render(
     <CollectionPlay
       collectionId={3}
       title="Side A"
-      playableTracks={playableTracks}
+      hasAudio={hasAudio}
+      canEdit={canEdit}
     />
   );
   return screen.getAllByRole("button").map((button) => button.textContent);
@@ -27,12 +31,14 @@ const names = (playableTracks: number | null) => {
 
 describe("CollectionPlay", () => {
   it("offers an upload instead of Play while nothing in it can play", () => {
-    expect(names(0)).toEqual(["Upload audio"]);
+    expect(names(false)).toEqual(["Upload audio"]);
   });
 
-  it("offers Play once something can, or when that could not be read", () => {
-    expect(names(1)).toEqual(["Play Side A"]);
-    cleanup();
-    expect(names(null)).toEqual(["Play Side A"]);
+  it("tells someone who cannot upload that there is no audio", () => {
+    expect(names(false, false)).toEqual(["Play Side A (no audio)"]);
+  });
+
+  it("offers Play once something can", () => {
+    expect(names(true)).toEqual(["Play Side A"]);
   });
 });

@@ -41,11 +41,15 @@ const attachments: AttachmentJoin = {
  * writes default to `editor`. Elevated role requirements (`admin` for invites
  * list, member writes and audio backfill; `owner` for project deletion and
  * ownership transfer) are enforced via co-located `requireRole(...)`
- * middleware on each route. Only `POST /:id/leave` lowers the write floor so a
- * viewer can leave their own membership.
+ * middleware on each route. Only `POST /:id/leave` and `POST
+ * /:id/feedback/read` lower the write floor, so a viewer can leave their own
+ * membership and mark what they have read.
  */
 function policy(c: Context): MemberRole | undefined {
-  if (c.req.method === "POST" && /\/projects\/\d+\/leave$/.test(c.req.path)) {
+  if (
+    c.req.method === "POST" &&
+    /\/projects\/\d+\/(leave|feedback\/read)$/.test(c.req.path)
+  ) {
     return "viewer";
   }
   return undefined;

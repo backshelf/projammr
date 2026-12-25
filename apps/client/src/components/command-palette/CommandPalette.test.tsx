@@ -194,6 +194,8 @@ describe("CommandPalette", () => {
       },
       settings: [
         {
+          kind: "setting",
+          advanced: false,
           key: "appearance.theme",
           label: "Theme",
           group: "Appearance",
@@ -251,6 +253,8 @@ describe("CommandPalette", () => {
 
   it("lists a setting once per section that has it, and drops both rows when the query stops matching", async () => {
     const row = (section: string, path: string): SettingResult => ({
+      kind: "setting",
+      advanced: false,
       key: "project-conventions.quietAfterDays",
       label: "Quiet after",
       group: "Quiet tracks",
@@ -320,8 +324,13 @@ describe("CommandPalette", () => {
     expect(headings()[0]).toBe("Tracks");
 
     type("memb");
-    expect(headings()).toEqual(["Commands"]);
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(headings()).toEqual(["Commands", "Commands & Settings"]);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent)
+    ).toEqual([
+      expect.stringContaining("Members"),
+      expect.stringContaining("Invite someone"),
+    ]);
   });
 
   it("lists files apart from comments, under a filter of their own", async () => {
@@ -411,7 +420,7 @@ describe("CommandPalette", () => {
     const input = await screen.findByPlaceholderText(/^Search/);
     expect(headings()).toEqual([
       "Recent tracks",
-      "Recent sessions",
+      "Recent sets",
       "Collections",
       "Type a command",
       "Go to",
@@ -606,7 +615,7 @@ describe("CommandPalette", () => {
         projectId: 99,
         canEdit: true,
         tracks: [{ id: 888, title: "Other Project Track" }],
-        sessions: [{ id: 777, name: "Other Project Session", trackId: null }],
+        sessions: [{ id: 777, name: "Other Project Set", trackId: null }],
         collections: [{ id: 666, title: "Other Project EP", trackCount: 4 }],
       },
     });
@@ -616,7 +625,7 @@ describe("CommandPalette", () => {
     );
     expect(screen.queryByText("Other Project EP")).toBeNull();
     expect(screen.queryByText("Other Project Track")).toBeNull();
-    expect(screen.queryByText("Other Project Session")).toBeNull();
+    expect(screen.queryByText("Other Project Set")).toBeNull();
   });
 
   it("executes inspect-daw-history and open-in-daw registered in ENTITY_COMMANDS when selected", async () => {

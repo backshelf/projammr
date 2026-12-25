@@ -33,7 +33,7 @@ table skill before changing table code. It is Table v9; v8 examples do not apply
   music-player, command-palette, notebook, session-structure, work-heatmap, …).
 - `src/actions/` — `"use server"` files, one per resource, calling `lib/server-api.ts`.
 - `src/lib/` — pure helpers with co-located `*.test.ts`; `src/hooks/` — hooks.
-- `src/proxy.ts` — optimistic session gate for `/project/*`, `/notes/*`, `/profile`, `/admin` and `/settings`
+- `src/proxy.ts` — optimistic session gate for `/project/*`, `/notes/*`, `/admin` and `/settings`
   (its `matcher` is the list), and the forward of `/api/*` and `/.well-known/*` to `INTERNAL_API_URL`.
 
 ## Data and auth

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import pg from "pg";
 import { waitFor } from "@workspace/test/wait-for";
 import { app } from "../app.js";
-import { db } from "../db/index.js";
+import { db, withTrash } from "../db/index.js";
 import { assets } from "../db/schema/assets.js";
 import { comments } from "../db/schema/comments.js";
 import {
@@ -492,7 +492,7 @@ describe("media spawning", () => {
     // A UUID under /static/assets, never a name derived from the upload.
     const url = job.result!.url!;
     expect(url).toMatch(/^\/static\/assets\/[0-9a-f-]{36}\.mp3$/);
-    expect(existsSync(url.slice(1))).toBe(true);
+    expect(existsSync(onDiskPath(url.slice("/static/".length)))).toBe(true);
 
     // The output is an asset in its own right, so it is listed and named ...
     const list = await request("viewer", `/assets/project/${suite.projectId}`);
@@ -1362,7 +1362,7 @@ describe("duplicate audio", () => {
     ]);
   });
 
-  it("skips copies pinned by an active snapshot share and removes copies whose share was revoked", async () => {
+  it("skips copies pinned by a snapshot share, one that is turned off included", async () => {
     requireProject();
     const f1 = bounceFolder();
     const activeWav = await scanned(f1, "Pinned.wav");
@@ -1415,8 +1415,8 @@ describe("duplicate audio", () => {
     expect(groupWith(groups, activeWav.id)?.skipped).toEqual([
       expect.objectContaining({ id: activeMp3.id, reason: "shared" }),
     ]);
-    expect(groupWith(groups, revWav.id)?.remove).toEqual([
-      expect.objectContaining({ id: revMp3.id }),
+    expect(groupWith(groups, revWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: revMp3.id, reason: "shared" }),
     ]);
   });
 
@@ -1588,7 +1588,7 @@ describe("duplicate audio", () => {
         const answer = await pin;
         expect(answer.status).toBe(400);
         expect((await answer.json()).error).toBe(
-          `Track audio ${copyVersionId} is not part of this track`
+          `Version ${copyVersionId} is not part of this track`
         );
       } finally {
         hold.release();
@@ -1871,30 +1871,18 @@ describe("duplicate audio", () => {
     RACE_TIMEOUT
   );
 
-  const trackDeletes = [
-    [
-      "a delete of a track",
-      204,
-      (trackId: number) =>
-        request("owner", `/tracks/${trackId}`, { method: "DELETE" }),
-    ],
-    [
-      "a bulk delete of tracks",
-      200,
-      (trackId: number) =>
-        request("owner", "/tracks/bulk", {
-          method: "DELETE",
-          body: JSON.stringify({
-            projectId: suite.projectId,
-            selection: { ids: [trackId] },
-          }),
-        }),
-    ],
-  ] as const;
+  /** Moves a track to the trash and deletes it there for good, which is what takes its versions. */
+  const purgeTrack = async (trackId: number) => {
+    const trashed = await request("owner", `/tracks/${trackId}`, {
+      method: "DELETE",
+    });
+    expect(trashed.status).toBe(204);
+    return suite.purge("track", [trackId]);
+  };
 
-  it.each(trackDeletes)(
-    "queues %s behind an unlink of one of its versions rather than deadlocking",
-    async (_name, deletedStatus, deleteTrack) => {
+  it(
+    "queues a delete of a track for good behind an unlink of one of its versions rather than deadlocking",
+    async () => {
       requireProject();
       const { trackId, doomed } = await trackWithKeptAndDoomedVersions(
         "Racing Track Delete"
@@ -1920,7 +1908,7 @@ describe("duplicate audio", () => {
         );
         await hold.held;
 
-        const deleted = deleteTrack(trackId);
+        const deleted = purgeTrack(trackId);
         await waitFor(
           async () =>
             expect(
@@ -1932,23 +1920,25 @@ describe("duplicate audio", () => {
         hold.release();
 
         expect((await unlinked).status).toBe(204);
-        expect((await deleted).status).toBe(deletedStatus);
+        expect((await deleted).status).toBe(200);
       } finally {
         hold.release();
       }
 
-      const left = await db
-        .select({ id: trackAudios.id })
-        .from(trackAudios)
-        .where(eq(trackAudios.trackId, trackId));
+      const left = await withTrash((tx) =>
+        tx
+          .select({ id: trackAudios.id })
+          .from(trackAudios)
+          .where(eq(trackAudios.trackId, trackId))
+      );
       expect(left).toEqual([]);
     },
     RACE_TIMEOUT
   );
 
-  it.each(trackDeletes)(
-    "queues %s behind a link of a version rather than deadlocking",
-    async (_name, deletedStatus, deleteTrack) => {
+  it(
+    "queues a delete of a track for good behind a link of a version rather than deadlocking",
+    async () => {
       requireProject();
       const { trackId, spare } =
         await trackWithKeptAndDoomedVersions("Racing Link Delete");
@@ -1966,7 +1956,7 @@ describe("duplicate audio", () => {
         });
         await hold.held;
 
-        const deleted = deleteTrack(trackId);
+        const deleted = purgeTrack(trackId);
         await waitFor(
           async () =>
             expect(
@@ -1978,15 +1968,17 @@ describe("duplicate audio", () => {
         hold.release();
 
         expect((await linked).status).toBe(201);
-        expect((await deleted).status).toBe(deletedStatus);
+        expect((await deleted).status).toBe(200);
       } finally {
         hold.release();
       }
 
-      const left = await db
-        .select({ id: trackAudios.id })
-        .from(trackAudios)
-        .where(eq(trackAudios.trackId, trackId));
+      const left = await withTrash((tx) =>
+        tx
+          .select({ id: trackAudios.id })
+          .from(trackAudios)
+          .where(eq(trackAudios.trackId, trackId))
+      );
       expect(left).toEqual([]);
     },
     RACE_TIMEOUT

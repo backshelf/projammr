@@ -23,7 +23,7 @@ const INITIAL_VISIBLE_REPOS = 8;
  * One of the caller's machines: its name, a facts line (platform, dit
  * version, online or when it was last seen), the set open on it, the folders
  * dit leaves alone there, the repos it has pushed (each a link to its page),
- * and Remove, which signs it out of dit after a confirm. The row is the
+ * and Remove machine, which signs it out of dit after a confirm. The row is the
  * target of `#machine-<id>`: the hub scrolls to it and focuses it.
  */
 export function MachineRow({ machine }: { machine: Machine }) {
@@ -97,7 +97,8 @@ export function MachineRow({ machine }: { machine: Machine }) {
         )}
         {machine.neverHere.length > 0 && (
           <RejectionList
-            heading="Never here"
+            heading="Folders you told dit to ignore"
+            hint="dit leaves the sets and bounces in these folders alone on this computer."
             items={machine.neverHere.map(({ id, folder }) => ({
               id,
               label: folder,
@@ -169,16 +170,16 @@ export function MachineRow({ machine }: { machine: Machine }) {
         variant="ghost"
         size="sm"
         className="text-ink-soft hover:text-danger"
-        aria-label={`Remove ${machine.name}`}
+        aria-label={`Remove machine ${machine.name}`}
         onClick={() => removal.request()}
       >
-        Remove
+        Remove machine
       </Button>
       <ConfirmDeleteDialog
         {...removal.dialog}
         title={`Remove ${machine.name}?`}
         description="It's signed out of dit; its saves and commits stay."
-        confirmLabel="Remove"
+        confirmLabel="Remove machine"
       />
     </Row>
   );

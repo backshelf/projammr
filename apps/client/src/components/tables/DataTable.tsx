@@ -187,8 +187,6 @@ export function DataTable<TData extends RowData, TChild = never>(
       autoResetCellSelection: false,
       autoResetExpanded: false,
       enableSubRowSelection: false,
-      enableCellSelection: (cell) =>
-        view.selectableColumnIds.has(cell.column.id),
       state: {
         ...view.tableState,
         ...(enableSelection ? { rowSelection: selection.rowSelection } : {}),
@@ -418,7 +416,7 @@ export function DataTable<TData extends RowData, TChild = never>(
           value={deletion.canDelete ? deletion.requestRowDelete : null}
         >
           <RowCursorScope {...rowCursorScope} />
-          <div data-slot="data-table">
+          <div data-slot="data-table" className="group/data-table">
             <TableSearchMatches
               query={view.urlState.state.globalFilter}
               rows={data}

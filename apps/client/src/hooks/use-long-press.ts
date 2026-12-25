@@ -21,11 +21,6 @@ export type LongPressHandlers = {
   onPointerUp: () => void;
   onPointerCancel: () => void;
   onContextMenu: (event: { preventDefault: () => void }) => void;
-  /** Swallows the click a finger leaves behind once the press has fired. */
-  onClickCapture: (event: {
-    preventDefault: () => void;
-    stopPropagation: () => void;
-  }) => void;
   /** Drops a press still counting down, for a component leaving the tree. */
   cancel: () => void;
 };
@@ -39,6 +34,38 @@ export type LongPressHandlers = {
 function dropTextSelection() {
   if (typeof window === "undefined") return;
   window.getSelection()?.removeAllRanges();
+}
+
+/** How long after the finger lifts its click can still arrive. */
+const TRAILING_CLICK_MS = 400;
+
+/**
+ * Swallows the click the finger that just completed a press leaves behind when
+ * it lifts, wherever that click lands: on the pressed element, whose link would
+ * navigate away, or on a row of the sheet the press has opened under the
+ * finger. The next touch is a choice of its own, so it ends the wait.
+ */
+function swallowTrailingClick() {
+  let expiry: ReturnType<typeof setTimeout> | null = null;
+  const stop = () => {
+    if (expiry !== null) clearTimeout(expiry);
+    document.removeEventListener("click", swallow, true);
+    document.removeEventListener("pointerdown", stop, true);
+    document.removeEventListener("pointerup", lifted, true);
+    document.removeEventListener("pointercancel", lifted, true);
+  };
+  const swallow = (event: Event) => {
+    stop();
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const lifted = () => {
+    expiry ??= setTimeout(stop, TRAILING_CLICK_MS);
+  };
+  document.addEventListener("click", swallow, true);
+  document.addEventListener("pointerdown", stop, true);
+  document.addEventListener("pointerup", lifted, true);
+  document.addEventListener("pointercancel", lifted, true);
 }
 
 /** The part of a pointer event a press is decided from. */
@@ -56,8 +83,7 @@ export type LongPressPoint = {
  * on an ordinary click. The context menu is suppressed because iOS raises it
  * at roughly the same moment the press completes, and the sheet is what
  * answers the gesture. Lifting the finger afterwards still dispatches a click
- * on whatever was under it, so that one click is swallowed too, or the card's
- * link would navigate away from the sheet it just opened.
+ * on whatever is under it by then, so that one click is swallowed too.
  */
 export function longPressHandlers(
   onLongPress: () => void,
@@ -65,7 +91,6 @@ export function longPressHandlers(
 ): LongPressHandlers {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let origin: { x: number; y: number } | null = null;
-  let fired = false;
   let pressing = false;
 
   const setPressing = (next: boolean) => {
@@ -86,11 +111,10 @@ export function longPressHandlers(
       if (event.pointerType !== "touch") return;
       if (timer !== null) clearTimeout(timer);
       origin = { x: event.clientX, y: event.clientY };
-      fired = false;
       setPressing(true);
       timer = setTimeout(() => {
         cancel();
-        fired = true;
+        swallowTrailingClick();
         dropTextSelection();
         // The card settles under the finger for the hold; the buzz marks the
         // moment it counted, before the sheet has drawn.
@@ -109,12 +133,6 @@ export function longPressHandlers(
     onPointerUp: cancel,
     onPointerCancel: cancel,
     onContextMenu: (event) => event.preventDefault(),
-    onClickCapture: (event) => {
-      if (!fired) return;
-      fired = false;
-      event.preventDefault();
-      event.stopPropagation();
-    },
     cancel,
   };
 }
@@ -132,7 +150,6 @@ export function useLongPress(onLongPress: () => void): {
     onPointerUp: () => void;
     onPointerCancel: () => void;
     onContextMenu: (event: MouseEvent) => void;
-    onClickCapture: (event: MouseEvent) => void;
   };
   /** Whether a finger is resting on the element right now, so the surface it
    *  drives can answer the hold while it lasts. */
@@ -155,7 +172,6 @@ export function useLongPress(onLongPress: () => void): {
       onPointerUp: handlers.onPointerUp,
       onPointerCancel: handlers.onPointerCancel,
       onContextMenu: handlers.onContextMenu,
-      onClickCapture: handlers.onClickCapture,
     },
     pressing,
   };

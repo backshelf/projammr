@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 
@@ -36,5 +38,44 @@ describe("Checkbox coarse touch targets", () => {
     const box = screen.getByRole("checkbox", { name: "Select row" });
     expect(box.className).toContain("relative");
     expect(box.className).toContain("coarse:after:-inset-3.5");
+  });
+});
+
+describe("Button that submits", () => {
+  it("cannot submit a form before the page hydrates, and can after", async () => {
+    const element = (
+      <form>
+        <Button type="submit">Sign in</Button>
+        <Button type="button">Cancel</Button>
+      </form>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.append(container);
+    const [submit, cancel] = container.querySelectorAll("button");
+    expect(submit!.disabled).toBe(true);
+    expect(cancel!.disabled).toBe(false);
+
+    const root = await act(async () => hydrateRoot(container, element));
+    try {
+      expect(submit!.isConnected).toBe(true);
+      expect(submit!.disabled).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("stays disabled after hydration when its form says so", async () => {
+    const element = (
+      <Button type="submit" disabled>
+        Saving
+      </Button>
+    );
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    const root = await act(async () => hydrateRoot(container, element));
+    expect(container.querySelector("button")!.disabled).toBe(true);
+    await act(async () => root.unmount());
   });
 });

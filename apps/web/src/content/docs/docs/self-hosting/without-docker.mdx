@@ -48,6 +48,9 @@ FFMPEG_PATH=ffmpeg
 BETTER_AUTH_SECRET=<the same value as the API's>
 ```
 
+If `DATABASE_URL` points at a connection pooler such as PgBouncer, it has to pass the `options` startup parameter on
+to PostgreSQL. The API refuses to start behind one that drops it, because deleted items would show up again.
+
 `BETTER_AUTH_SECRET` has to be the same in both, because the web app checks the session cookie in its own process.
 `FFMPEG_PATH` can be left out if you place an ffmpeg binary at `apps/server/deps/ffmpeg/bin/ffmpeg`, the default
 path. Everything else has a default; `apps/server/README.md` and `apps/client/README.md` list every variable.

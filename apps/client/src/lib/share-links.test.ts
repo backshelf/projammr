@@ -126,21 +126,23 @@ describe("shareFacts", () => {
     }) as Sharelink;
 
   it("counts only tracks with audio and formats collection totals across sub-minute, minute, and hour ranges", () => {
-    expect(shareFacts(share("collection", [audio(90_000), {}]))).toBe(
+    expect(shareFacts(share("collection", [audio(90_000), {}]), format)).toBe(
       "Shared collection · 1 track · 1 min"
     );
-    expect(shareFacts(share("collection", [audio(30_000)]))).toBe(
+    expect(shareFacts(share("collection", [audio(30_000)]), format)).toBe(
       "Shared collection · 1 track · <1 min"
     );
-    expect(shareFacts(share("collection", [audio(3_840_000)]))).toBe(
+    expect(shareFacts(share("collection", [audio(3_840_000)]), format)).toBe(
       "Shared collection · 1 track · 1 h 4 min"
     );
   });
 
   it("formats a track's timecode and version while omitting absent fields", () => {
-    expect(shareFacts(share("track", [audio(222_000, 3)]))).toBe(
+    expect(shareFacts(share("track", [audio(222_000, 3)]), format)).toBe(
       "Shared track · 3:42 · version 3"
     );
-    expect(shareFacts(share("track", [audio(null)]))).toBe("Shared track");
+    expect(shareFacts(share("track", [audio(null)]), format)).toBe(
+      "Shared track"
+    );
   });
 });

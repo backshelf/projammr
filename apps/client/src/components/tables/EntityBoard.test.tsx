@@ -49,6 +49,9 @@ mock.module("@/components/navigation/AppLink", () => ({
 mock.module("@/components/music-player/use-playback", () => ({
   usePlayback: () => ({}),
 }));
+mock.module("@/components/music-player/PlayList", () => ({
+  TrackPlayList: ({ children }: ComponentProps<"div">) => children,
+}));
 mock.module("@/components/music-player/PlayAffordance", () => ({
   PlayAffordance: () => null,
 }));
@@ -98,11 +101,21 @@ const fetchTracksPageMock = mock(
 // Held still, as a kind's own memos hold theirs.
 const PARTS = {
   columns: [
-    { id: "title", header: "Title" },
-    { id: "status", header: "Status" },
-    { id: "lastSaveAt", header: "Last save" },
-    { id: "lastActivityAt", header: "Last activity" },
-    { id: "labels", header: "Labels", enableSorting: false },
+    { id: "play" },
+    { id: "title", header: "Title", accessorKey: "title" },
+    { id: "status", header: "Status", accessorKey: "status" },
+    { id: "lastSaveAt", header: "Last save", accessorKey: "lastSaveAt" },
+    {
+      id: "lastActivityAt",
+      header: "Last activity",
+      accessorKey: "lastActivityAt",
+    },
+    {
+      id: "labels",
+      header: "Labels",
+      accessorKey: "labels",
+      enableSorting: false,
+    },
   ],
   newRow: {
     entityLabel: "track",
@@ -194,7 +207,8 @@ const SAVED_VIEWS: SavedView[] = [
     kind: "track",
     config: { query: "priority=1" },
     shared: false,
-    userId: "u1",
+    ownerId: "u1",
+    owner: { id: "u1", name: "Ana" },
     canShare: true,
     canDelete: true,
   } as unknown as SavedView,
@@ -442,5 +456,42 @@ describe("EntityBoard", () => {
     expect(
       screen.getAllByRole("menuitemradio").map((item) => item.textContent)
     ).toEqual(["Title", "Last save", "Last activity"]);
+  });
+
+  it("gathers a phone's controls into one sheet, the empty columns with them", async () => {
+    await renderBoard();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Filter & sort" }));
+    });
+    expect(
+      await screen.findByRole("button", {
+        name: "Sort by Last activity, descending",
+      })
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sort by Title, not sorted" })
+      );
+    });
+    await waitFor(() =>
+      expect(fetchTracksPageMock.mock.calls.at(-1)?.[1].filters).toMatchObject({
+        sort: "title.asc",
+      })
+    );
+
+    const showEmpty = await screen.findByRole("switch", {
+      name: /Show empty columns/,
+    });
+    expect(showEmpty.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      fireEvent.click(showEmpty);
+    });
+    expect(
+      screen
+        .getByRole("switch", { name: /Show empty columns/ })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+    expect(screen.getAllByText("To Do").length).toBeGreaterThan(0);
   });
 });

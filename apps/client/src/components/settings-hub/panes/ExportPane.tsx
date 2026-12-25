@@ -1,9 +1,10 @@
 import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
 import { Download } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-function Export({ project }: HubPaneProps) {
+/** The project's catalogue as one download, for any member. */
+export function ExportPane({ project }: HubPaneProps) {
   if (!project) return null;
 
   return (
@@ -33,13 +34,3 @@ function Export({ project }: HubPaneProps) {
     </section>
   );
 }
-
-/** The project's catalogue as one download, for any member. */
-export const ExportPane: HubPane = {
-  id: "export",
-  section: "project",
-  label: "Export",
-  order: 55,
-  minRole: "viewer",
-  Content: Export,
-};

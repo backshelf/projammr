@@ -22,6 +22,7 @@ export async function HomeProjectList({ projects }: { projects: MyProject[] }) {
       archived: project.archivedAt !== null,
       trackCount: project.trackCount,
       archivedTrackCount: project.archivedTrackCount,
+      unreadComments: project.unreadComments,
       activityAt,
       relativeActivity: format.relative(activityAt),
     };

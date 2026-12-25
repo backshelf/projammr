@@ -28,6 +28,11 @@ export interface ConfirmDeleteDialogProps {
   title: string;
   description?: string;
   confirmLabel?: string;
+  /**
+   * False where nothing is lost (a move to the trash): the confirm button is
+   * then a plain one.
+   */
+  destructive?: boolean;
   /** Label shown beside the spinner while `onConfirm` is in flight. */
   pendingLabel?: string;
   /**
@@ -53,8 +58,8 @@ export interface ConfirmDeleteDialogProps {
 
 /**
  * Confirmation dialog for a destructive action. Replaces `window.confirm`,
- * which blocks the event loop and cannot be styled. The confirm button is
- * always the destructive variant and stays disabled while `onConfirm` is in
+ * which blocks the event loop and cannot be styled. The confirm button is the
+ * destructive variant unless `destructive` is false, and stays disabled while `onConfirm` is in
  * flight, or until `confirmText` (when given) is typed exactly.
  */
 export function ConfirmDeleteDialog({
@@ -63,6 +68,7 @@ export function ConfirmDeleteDialog({
   title,
   description = "This cannot be undone.",
   confirmLabel = "Delete",
+  destructive = true,
   pendingLabel,
   confirmText,
   onConfirm,
@@ -176,7 +182,7 @@ export function ConfirmDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={destructive ? "destructive" : "default"}
             disabled={confirmDisabled}
             aria-busy={pending || undefined}
             onClick={(e: MouseEvent) => {

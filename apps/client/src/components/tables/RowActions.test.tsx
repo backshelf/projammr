@@ -10,6 +10,7 @@ mock.module("@/components/music-player/use-playback", () => ({
     isLoaded: false,
     showPause: false,
     loading: false,
+    playsOn: true,
     toggle: mock(async () => {}),
     playInContext,
     queueNext,
@@ -99,6 +100,21 @@ describe("ActionItems playback wiring", () => {
       { count: 2, label: "tracks" }
     );
     expect(screen.queryByRole("menuitem", { name: "Pin" })).toBeNull();
+  });
+
+  it("offers no playback on a row with no audio, and keeps the rest", () => {
+    renderMenu(
+      {
+        playback: { kind: "track", id: 1, title: "Intro", noAudio: true },
+        onOpenPage: mock(),
+      },
+      { count: 1, label: "track" }
+    );
+
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent)
+    ).toEqual(["Open"]);
+    expect(screen.queryByRole("separator")).toBeNull();
   });
 
   it("omits single-row playback items on multi-row selections", () => {

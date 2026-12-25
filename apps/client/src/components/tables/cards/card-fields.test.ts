@@ -10,19 +10,32 @@ const row: PeekRow = {
     { id: "bpm", label: "BPM", value: 128 },
     { id: "key", label: "Key", value: "" },
     { id: "isrc", label: "ISRC", value: null },
+    { id: "version", label: "Version", value: false },
     { id: "collections", label: "Collections", value: "Singles" },
     { id: "id", label: "ID", value: 1 },
   ],
 };
 
 describe("cardFieldsFrom", () => {
-  it("picks up to two non-empty fields in requested id order, skipping blanks and unknown ids", () => {
+  it("picks up to three non-empty fields in requested id order, skipping blanks and unknown ids", () => {
     expect(
-      cardFieldsFrom(row, ["daw", "key", "isrc", "collections", "bpm", "id"])
+      cardFieldsFrom(row, [
+        "daw",
+        "key",
+        "isrc",
+        "version",
+        "collections",
+        "bpm",
+        "id",
+      ])
     ).toEqual([
       { id: "collections", label: "Collections", value: "Singles" },
       { id: "bpm", label: "BPM", value: 128 },
+      { id: "id", label: "ID", value: 1 },
     ]);
+    expect(
+      cardFieldsFrom(row, ["collections", "bpm", "id", "extra"])
+    ).toHaveLength(3);
     expect(cardFieldsFrom(row, undefined)).toEqual([]);
   });
 

@@ -2,7 +2,7 @@ import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../index.js";
-import { authSessions, users, type InstanceRole } from "../schema/auth.js";
+import { users, type InstanceRole } from "../schema/auth.js";
 import { rawInstanceRoleEnum } from "../schema/enums.js";
 import { storageUsage } from "../schema/storage-usage.js";
 import { recordAdminAction } from "./admin-audit.js";
@@ -21,7 +21,7 @@ export const instanceUserSchema = z.object({
   name: z.string(),
   instanceRole: z.enum(rawInstanceRoleEnum),
   createdAt: z.date(),
-  /** The last time any session of theirs was touched; null if never signed in. */
+  /** The last time any session of theirs was opened or refreshed; null if never signed in. */
   lastSeenAt: z.date().nullable(),
   /** Everything they have uploaded, across every project, plus their avatar. */
   storageBytes: z.number(),
@@ -60,15 +60,11 @@ type Database = Pick<
 const nonAnonymous = sql`${users.isAnonymous} is not true`;
 
 /*
- * Both correlated subqueries spell their tables out by hand. A single-table
- * select renders its columns unqualified, so an interpolated `${users.id}`
- * inside a subquery over another table comes out as a bare `"id"` and resolves
- * against *that* table — `auth_sessions.id`, not the row being counted for.
+ * The correlated subquery spells its tables out by hand. A single-table select
+ * renders its columns unqualified, so an interpolated `${users.id}` inside a
+ * subquery over another table comes out as a bare `"id"` and resolves against
+ * *that* table, not the row being counted for.
  */
-const lastSeenAt = sql<Date | null>`(
-  select max(s.updated_at) from auth_sessions as s where s.user_id = users.id
-)`.mapWith(authSessions.updatedAt);
-
 const projectCount = sql<number>`(
   select count(*)::int from members as m where m.user_id = users.id
 )`;
@@ -93,7 +89,7 @@ async function readInstanceUsers(
       instanceRole: users.instanceRole,
       createdAt: users.createdAt,
       disabledAt: users.disabledAt,
-      lastSeenAt,
+      lastSeenAt: users.lastSeenAt,
       projectCount,
       storageBytes: sql<number>`coalesce(${storageUsage.bytes}, 0)`.mapWith(
         Number

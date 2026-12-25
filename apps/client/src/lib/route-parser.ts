@@ -71,6 +71,11 @@ type NotFound = {
   kind: "not-found";
 };
 
+/** Every comment thread in the project still waiting on someone. */
+type Feedback = {
+  kind: "feedback";
+};
+
 /** Every device a project's sessions use, across the whole project. */
 type Plugins = {
   kind: "plugins";
@@ -92,6 +97,11 @@ type Repo = {
   repoId: number;
 };
 
+/** The project's deleted tracks and collections that can still be restored. */
+type Trash = {
+  kind: "trash";
+};
+
 export type ParsedRoute =
   | ProjectRoot
   | Track
@@ -106,10 +116,12 @@ export type ParsedRoute =
   | SessionNew
   | SessionAll
   | SessionHistory
+  | Feedback
   | Plugins
   | Samples
   | Repos
   | Repo
+  | Trash
   | NotFound;
 
 export type RouteKind = ParsedRoute["kind"];

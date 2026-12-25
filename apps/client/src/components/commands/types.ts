@@ -49,6 +49,8 @@ export type ActionContext = {
   coarsePointer: boolean;
   /** The "Keyboard shortcuts" overlay's open state, owned by the provider. */
   setShortcutsOpen: Dispatch<SetStateAction<boolean>>;
+  /** The install steps' open state, owned by the provider. */
+  setInstallOpen: Dispatch<SetStateAction<boolean>>;
   /** The command palette's open state. */
   palette: ReturnType<typeof useCommandPalette>;
   /** The now-playing sheet: whether it shows, and which pane. */

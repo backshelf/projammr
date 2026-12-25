@@ -35,4 +35,21 @@ describe("RailMore", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fewer details" }));
     expect(foldedGroup().classList.contains("stack:hidden")).toBe(true);
   });
+
+  it("folds phoneMore with the tail on a phone alone, and opens both together", () => {
+    render(
+      <RailMore more={tail} phoneMore={["Progress"].map(block)}>
+        {lead}
+      </RailMore>
+    );
+    const group = screen.getByText("Progress").parentElement!;
+    expect(group.classList.contains("contents")).toBe(true);
+    expect(group.classList.contains("phone:hidden")).toBe(true);
+    expect(group.classList.contains("stack:hidden")).toBe(false);
+    expect(group.contains(foldedGroup())).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "More details" }));
+    expect(group.classList.contains("phone:hidden")).toBe(false);
+    expect(foldedGroup().classList.contains("stack:hidden")).toBe(false);
+  });
 });

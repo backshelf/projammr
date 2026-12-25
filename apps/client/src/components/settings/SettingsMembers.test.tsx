@@ -62,7 +62,8 @@ const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 const { PoliciesProvider } = await import("@/lib/policies/provider");
 const { DEFAULT_POLICIES } = await import("@/lib/policies/policies");
-const { createInvite, removeMember } = await import("@/actions/members");
+const { createInvite, removeMember, transferOwnership } =
+  await import("@/actions/members");
 
 afterEach(() => {
   cleanup();
@@ -94,7 +95,21 @@ const invite = {
   token: "t",
   expiresAt: "2030-01-01T00:00:00.000Z",
   invitedByName: "Ada",
+  declinedAt: null,
 } as ProjectInvite;
+
+const DAY_MS = 86_400_000;
+
+const chooseFor = async (name: string, item: string) => {
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: `Actions for ${name}` })
+    );
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  });
+};
 
 const renderMembers = async (
   members: ProjectMember[],
@@ -133,6 +148,9 @@ const renderMembers = async (
 };
 
 const createInviteMock = createInvite as unknown as Mock<typeof createInvite>;
+const transferMock = transferOwnership as unknown as Mock<
+  typeof transferOwnership
+>;
 const removeMemberMock = removeMember as unknown as Mock<typeof removeMember>;
 
 describe("SettingsMembers", () => {
@@ -145,14 +163,15 @@ describe("SettingsMembers", () => {
     ).toBe("editor");
   });
 
-  it("lets an editor invite, without the pending list, when editors may", async () => {
+  it("lets an editor invite, and see the invites the server lists for them, when editors may", async () => {
     viewerRole = "editor";
     await renderMembers([], { "project-sharing.whoMayInvite": "editor" }, [
       invite,
     ]);
 
     expect(screen.getByRole("combobox", { name: "Invite role" })).toBeDefined();
-    expect(screen.queryByText("PENDING INVITES")).toBeNull();
+    expect(screen.getByText("PENDING INVITES")).toBeDefined();
+    expect(screen.getByText("cy@example.com")).toBeDefined();
   });
 
   it("falls back to the highest role an editor may grant", async () => {
@@ -185,16 +204,129 @@ describe("SettingsMembers", () => {
     expect(screen.getByText("PENDING INVITES")).toBeDefined();
   });
 
-  it("offers Leave, not Remove, on the caller's own row", async () => {
+  it("offers Leave, and no menu, on the caller's own row", async () => {
+    viewerRole = "admin";
+    await renderMembers([
+      member(1, "u1", "Ada", "admin"),
+      member(2, "u2", "Bo", "editor"),
+    ]);
+
+    expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Actions for Ada" })
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Actions for Bo" })
+    ).toBeDefined();
+  });
+
+  it("tells the only owner why they cannot leave, instead of offering it", async () => {
     viewerRole = "owner";
     await renderMembers([
       member(1, "u1", "Ada", "owner"),
       member(2, "u2", "Bo", "editor"),
     ]);
+    expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
+    expect(screen.getByText(/make someone else the owner first/)).toBeDefined();
+    cleanup();
 
-    expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Remove Ada" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Remove Bo" })).toBeDefined();
+    await renderMembers([member(1, "u1", "Ada", "owner")]);
+    expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
+    expect(screen.getByText(/archive or delete it/)).toBeDefined();
+  });
+
+  it("hands ownership over from a worded menu, for the owner alone", async () => {
+    viewerRole = "owner";
+    transferMock.mockResolvedValue({} as never);
+    const roster = [
+      member(1, "u1", "Ada", "owner"),
+      member(2, "u2", "Bo", "editor"),
+    ];
+    await renderMembers(roster);
+    await chooseFor("Bo", "Make owner");
+    expect(transferMock).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Transfer ownership" })
+      );
+    });
+    expect(transferMock).toHaveBeenCalledWith(1, "u2");
+    cleanup();
+
+    viewerRole = "admin";
+    await renderMembers([
+      member(1, "u1", "Ada", "admin"),
+      member(2, "u2", "Bo", "editor"),
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Bo" }));
+    });
+    expect(
+      (await screen.findAllByRole("menuitem")).map((item) => item.textContent)
+    ).toEqual(["Remove from project"]);
+  });
+
+  it("shows a member's address when the server sent it", async () => {
+    viewerRole = "admin";
+    const bo = member(2, "u2", "Bo", "editor");
+    await renderMembers([
+      { ...bo, user: { ...bo.user!, email: "bo@example.com" } },
+    ]);
+    expect(screen.getByText("bo@example.com")).toBeDefined();
+  });
+
+  it("says what each role can do where one is chosen", async () => {
+    viewerRole = "owner";
+    await renderMembers([]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Invite role" }));
+    });
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "adminCan do all an editor can, and manage members",
+      "editorCan add, change and delete music, and make share links",
+      "viewerCan open, play and comment on everything",
+    ]);
+  });
+
+  it("marks an invite that is over, and renews it on the link it already has", async () => {
+    viewerRole = "admin";
+    const past = new Date(Date.now() - DAY_MS).toISOString();
+    createInviteMock.mockResolvedValue({
+      ...invite,
+      renewed: true,
+    });
+    await renderMembers([], {}, [
+      { ...invite, expiresAt: past },
+      {
+        ...invite,
+        id: 10,
+        email: "di@example.com",
+        token: "u",
+        declinedAt: past,
+      },
+      { ...invite, id: 11, email: "ed@example.com", token: "v" },
+    ]);
+
+    expect(screen.getByText(/^Expired /)).toBeDefined();
+    expect(screen.getByText("Declined")).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Copy link" })).toHaveLength(
+      1
+    );
+    const [renew] = screen.getAllByRole("button", {
+      name: "Renew and copy link",
+    });
+    await act(async () => {
+      fireEvent.click(renew!);
+    });
+    expect(createInviteMock).toHaveBeenCalledWith(1, {
+      email: "cy@example.com",
+      role: "viewer",
+    });
+    expect(copyWithDialogMock).toHaveBeenCalledWith(
+      `${window.location.origin}/invite/t`,
+      { success: "Invite link copied" }
+    );
   });
 
   describe("removing a member", () => {
@@ -208,9 +340,7 @@ describe("SettingsMembers", () => {
       removeMemberMock.mockResolvedValue({} as never);
       await renderMembers(roster());
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Remove Bo" }));
-      });
+      await chooseFor("Bo", "Remove from project");
       expect(screen.getByText("Remove Bo?")).toBeDefined();
       expect(removeMemberMock).not.toHaveBeenCalled();
 
@@ -219,9 +349,7 @@ describe("SettingsMembers", () => {
       });
       expect(removeMemberMock).not.toHaveBeenCalled();
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Remove Bo" }));
-      });
+      await chooseFor("Bo", "Remove from project");
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
       });
@@ -233,9 +361,7 @@ describe("SettingsMembers", () => {
       removeMemberMock.mockResolvedValue({} as never);
       await renderMembers(roster(), {}, [], false);
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Remove Bo" }));
-      });
+      await chooseFor("Bo", "Remove from project");
 
       expect(screen.queryByText("Remove Bo?")).toBeNull();
       expect(removeMemberMock).toHaveBeenCalledWith(1, "u2");
@@ -250,7 +376,7 @@ describe("SettingsMembers", () => {
     ]);
 
     expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for / })).toBeNull();
   });
 
   it("hides Remove on the project owner when viewed by an admin and unlocks pending state on rejected revoke/remove", async () => {
@@ -274,23 +400,23 @@ describe("SettingsMembers", () => {
           role: "viewer",
           token: "tok",
           invitedByName: "Ada",
-          expiresAt: "2026-12-31T00:00:00.000Z",
+          expiresAt: "9999-12-31T00:00:00.000Z",
+          declinedAt: null,
         } as unknown as ProjectInvite,
       ],
       false
     );
 
     expect(
-      screen.queryByRole("button", { name: "Remove Owner Person" })
+      screen.queryByRole("button", { name: "Actions for Owner Person" })
     ).toBeNull();
 
-    const removeBo = screen.getByRole("button", {
-      name: "Remove Bo",
+    await chooseFor("Bo", "Remove from project");
+    expect(removeMemberMock).toHaveBeenCalledWith(1, "u3");
+    const menuOfBo = screen.getByRole("button", {
+      name: "Actions for Bo",
     }) as HTMLButtonElement;
-    await act(async () => {
-      fireEvent.click(removeBo);
-    });
-    expect(removeBo.disabled).toBe(false);
+    expect(menuOfBo.disabled).toBe(false);
 
     const revokeBtn = screen.getByRole("button", {
       name: "Revoke invite for guest@example.com",
@@ -311,7 +437,8 @@ describe("SettingsMembers", () => {
         token: "tok-auto",
         expiresAt: "2030-01-01T00:00:00.000Z",
         invitedByName: "Ada",
-      } as ProjectInvite);
+        renewed: false,
+      } as Awaited<ReturnType<typeof createInvite>>);
 
       await renderMembers([], {}, [], true, false);
 
@@ -319,7 +446,9 @@ describe("SettingsMembers", () => {
         target: { value: "maya@example.com" },
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+        fireEvent.click(
+          screen.getByRole("button", { name: "Create invite link" })
+        );
       });
 
       expect(writeClipboardTextMock).toHaveBeenCalledWith(
@@ -327,7 +456,9 @@ describe("SettingsMembers", () => {
       );
       const status = screen.getByRole("status");
       expect(status.textContent).toContain("maya@example.com");
-      expect(status.textContent).toContain("invite link copied to clipboard");
+      expect(status.textContent).toContain(
+        "Invite link copied. Send it to them yourself."
+      );
 
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
@@ -348,7 +479,8 @@ describe("SettingsMembers", () => {
         token: "tok-blocked",
         expiresAt: "2030-01-01T00:00:00.000Z",
         invitedByName: "Ada",
-      } as ProjectInvite);
+        renewed: false,
+      } as Awaited<ReturnType<typeof createInvite>>);
 
       await renderMembers([], {}, [], true, false);
 
@@ -356,13 +488,15 @@ describe("SettingsMembers", () => {
         target: { value: "blocked@example.com" },
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+        fireEvent.click(
+          screen.getByRole("button", { name: "Create invite link" })
+        );
       });
 
       const status = screen.getByRole("status");
       expect(status.textContent).toContain("blocked@example.com");
       expect(status.textContent).toContain(
-        "Email delivery is off — copy the invite link to share it."
+        "Copy the invite link and send it to them yourself."
       );
 
       await act(async () => {
@@ -371,6 +505,26 @@ describe("SettingsMembers", () => {
       expect(copyWithDialogMock).toHaveBeenCalledWith(
         `${window.location.origin}/invite/tok-blocked`,
         { success: "Invite link copied" }
+      );
+    });
+
+    it("says an address already had an invite, and that its link is the same", async () => {
+      viewerRole = "owner";
+      createInviteMock.mockResolvedValueOnce({ ...invite, renewed: true });
+      await renderMembers([], {}, [], true, false);
+      expect(screen.getByText("INVITE SOMEONE")).toBeDefined();
+      expect(screen.getByText(/you'll send the link yourself/)).toBeDefined();
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "cy@example.com" },
+      });
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Create invite link" })
+        );
+      });
+      expect(screen.getByRole("status").textContent).toContain(
+        "They already had an invite. The link is the same as before"
       );
     });
 
@@ -383,7 +537,8 @@ describe("SettingsMembers", () => {
         token: "tok-mailed",
         expiresAt: "2030-01-01T00:00:00.000Z",
         invitedByName: "Ada",
-      } as ProjectInvite);
+        renewed: false,
+      } as Awaited<ReturnType<typeof createInvite>>);
 
       await renderMembers([], {}, [], true, true);
 
