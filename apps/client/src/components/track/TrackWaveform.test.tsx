@@ -123,6 +123,32 @@ describe("TrackWaveform", () => {
     expect(playAt).toHaveBeenCalledWith(TRACK, 30);
   });
 
+  it("shows the clock before playback as well as during it, so Play moves nothing", () => {
+    const wave = (
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />
+    );
+    const idle = render(wave, { wrapper: Wrapper });
+    expect(screen.queryByRole("slider")).toBeNull();
+    const before = [screen.getByText("0:00"), screen.getByText("-2:00")].map(
+      (time) => time.parentElement?.className
+    );
+    idle.unmount();
+
+    currentAssetId = 10;
+    render(wave, { wrapper: Wrapper });
+    expect(screen.getByRole("slider")).toBeTruthy();
+    expect(
+      [screen.getByText("0:00"), screen.getByText("-2:00")].map(
+        (time) => time.parentElement?.className
+      )
+    ).toEqual(before);
+  });
+
   it("seeks on ActiveWave click", () => {
     currentAssetId = 10;
     render(
