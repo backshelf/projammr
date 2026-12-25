@@ -973,6 +973,80 @@ describe("keeping the queue", () => {
   });
 });
 
+describe("cue", () => {
+  const [a, b, c] = [numbered(1), numbered(2), numbered(3)];
+  const srcOf = (item: MusicPlayerTrack) =>
+    expect.objectContaining({ assetId: item.asset.id });
+
+  it("puts a track at the moment without playing it, keeping the paused queue around it", () => {
+    const { store, engine, events } = fakeEngine();
+    store.restoreQueue();
+    store.actions.playNow([a, b]);
+    events().play();
+    events().pause();
+    engine.play.mockClear();
+
+    store.actions.cue(c, 74);
+    expect(store.getSnapshot().current).toBe(c);
+    expect(store.getSnapshot().upcoming.map(({ track }) => track)).toEqual([b]);
+    expect(engine.load).toHaveBeenLastCalledWith(srcOf(c));
+    events().duration(200);
+    expect(engine.seek).toHaveBeenLastCalledWith(74);
+    expect(engine.play).not.toHaveBeenCalled();
+
+    store.actions.cue(b, 5);
+    expect(store.getSnapshot().current).toBe(b);
+    expect(store.getSnapshot().upcoming).toEqual([]);
+  });
+
+  it("starts a queue of its own when there is none", () => {
+    const { store, engine } = fakeEngine();
+    store.restoreQueue();
+    store.actions.cue(a, 12);
+    expect(store.getSnapshot().current).toBe(a);
+    expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it("moves within the track that is playing, and leaves another one playing alone", () => {
+    const { store, engine, events } = fakeEngine();
+    store.restoreQueue();
+    store.actions.playNow([a]);
+    events().play();
+    events().duration(200);
+
+    store.actions.cue(b, 30);
+    expect(store.getSnapshot().current).toBe(a);
+    expect(engine.seek).not.toHaveBeenCalledWith(30);
+
+    store.actions.cue(a, 40);
+    expect(engine.seek).toHaveBeenLastCalledWith(40);
+  });
+
+  it("waits for the queue of the last visit rather than taking its place", async () => {
+    let resolve!: (tracks: (MusicPlayerTrack | null)[]) => void;
+    const persist = memoryPersist({
+      music_player_queue: {
+        entries: [{ kind: "version", trackId: 101, trackAudioId: 201 }],
+        pos: 0,
+      },
+    });
+    const { store } = fakeEngine({
+      initial: withPlayback({ persistQueue: true }),
+      persist,
+      resolveQueue: () => new Promise((settle) => (resolve = settle)),
+    });
+
+    store.actions.cue(b, 30);
+    store.restoreQueue();
+    expect(store.getSnapshot().current).toBeNull();
+
+    resolve([a]);
+    await waitFor(() => expect(store.getSnapshot().current).toBe(b));
+    store.actions.prev();
+    expect(store.getSnapshot().current).toBe(a);
+  });
+});
+
 describe("crossfade", () => {
   afterEach(() => jest.useRealTimers());
 

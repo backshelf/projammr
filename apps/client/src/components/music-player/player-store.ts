@@ -242,6 +242,12 @@ export type PlayerActions = {
    * source seeks to the start instead.
    */
   playAt: (item: MusicPlayerTrack, position: number) => void;
+  /**
+   * Put `item` at `position` seconds without playing it, for a link to a
+   * moment. Whatever else is playing plays on, and `item` is then left alone.
+   * The queue keeps its tracks: `item` goes in after the one that was current.
+   */
+  cue: (item: MusicPlayerTrack, position: number) => void;
   enqueue: (items: MusicPlayerTrack[]) => void;
   playNext: (items: MusicPlayerTrack[]) => void;
   next: () => void;
@@ -513,6 +519,10 @@ export function createPlayerStore({
    * overwrites the one it is about to bring back.
    */
   let keptQueueRead = false;
+  /** Whether the kept queue has been brought back, or there was none to bring. */
+  let queueSettled = false;
+  /** A moment asked for before then, so it joins that queue rather than replacing it. */
+  let waitingCue: (() => void) | null = null;
   let destroyed = false;
   let mediaSessionBound = false;
   let nextTrackRegistered: boolean | null = null;
@@ -1205,6 +1215,13 @@ export function createPlayerStore({
     loadCurrent({ autoplay: true });
   }
 
+  function settleQueue() {
+    queueSettled = true;
+    const cue = waitingCue;
+    waitingCue = null;
+    cue?.();
+  }
+
   function addTracks(next: Q.Queue, wasEmpty: boolean) {
     queue = next;
     loadCurrent({
@@ -1227,6 +1244,27 @@ export function createPlayerStore({
         queue = Q.replace([item], 0, prefs.shuffle);
       }
       loadCurrent({ autoplay: true, position });
+      if (!isCurrent) prefetchMetadata();
+    },
+    cue(item, position) {
+      if (!queueSettled) {
+        waitingCue = () => actions.cue(item, position);
+        return;
+      }
+      const isCurrent = Q.current(queue)?.asset.id === item.asset.id;
+      if (!isCurrent) {
+        if (isPlaying) return;
+        const queued = queue.tracks.findIndex(
+          (track) => track.asset.id === item.asset.id
+        );
+        if (queued >= 0) queue = Q.jumpTo(queue, queued);
+        else {
+          const wasEmpty = queue.pos < 0;
+          queue = Q.insertNext(queue, [item]);
+          if (!wasEmpty) queue = { ...queue, pos: queue.pos + 1 };
+        }
+      }
+      loadCurrent({ autoplay: false, position });
       if (!isCurrent) prefetchMetadata();
     },
     enqueue(items) {
@@ -1632,23 +1670,27 @@ export function createPlayerStore({
     restoreQueue() {
       if (keptQueueRead) return;
       keptQueueRead = true;
-      if (!persist || !policy.playback.persistQueue) return;
+      if (!persist || !policy.playback.persistQueue) return settleQueue();
       const kept = readStoredQueue(persist);
-      if (!kept) return;
-      void resolveQueue(kept.entries).then(
-        (resolved) => {
-          if (destroyed || queue.pos >= 0) return;
-          const tracks = resolved.filter((track) => track !== null);
-          if (tracks.length === 0) {
-            keepQueue();
-            return;
-          }
-          queue = Q.replace(tracks, keptPosition(resolved, kept.pos), false);
-          loadCurrent({ autoplay: false });
-          prefetchMetadata();
-        },
-        () => {}
-      );
+      if (!kept) return settleQueue();
+      void resolveQueue(kept.entries)
+        .then(
+          (resolved) => {
+            if (destroyed || queue.pos >= 0) return;
+            const tracks = resolved.filter((track) => track !== null);
+            if (tracks.length === 0) {
+              keepQueue();
+              return;
+            }
+            queue = Q.replace(tracks, keptPosition(resolved, kept.pos), false);
+            loadCurrent({ autoplay: false });
+            prefetchMetadata();
+          },
+          () => {}
+        )
+        .then(() => {
+          if (!destroyed) settleQueue();
+        });
     },
 
     /**
