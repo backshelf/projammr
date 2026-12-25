@@ -8,13 +8,19 @@ import { ChevronDown, ChevronUp, Trash } from "@backshelf/icons";
 import type { Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
+import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 /* Not `disabled` while a move saves: that would drop the focus a keyboard user
-   is moving the status with. */
-const MOVE_BUTTON =
-  "disabled:opacity-30 aria-disabled:cursor-default aria-disabled:opacity-30";
+   is moving the status with. An arrow that cannot move is dim, and hides with
+   the row's other actions where they wait for a hover. */
+const MOVE_BUTTON = cn(
+  "disabled:opacity-30 aria-disabled:cursor-default aria-disabled:opacity-30",
+  "fine:disabled:opacity-0 fine:aria-disabled:opacity-0",
+  "fine:group-hover:disabled:opacity-30 fine:group-hover:aria-disabled:opacity-30",
+  "fine:group-focus-within:disabled:opacity-30 fine:group-focus-within:aria-disabled:opacity-30"
+);
 
 /**
  * One status in the settings list, filled with its own colour, and for an
