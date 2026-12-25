@@ -70,6 +70,9 @@ jobs:
             apps/e2e/playwright-report
             apps/e2e/test-results
           if-no-files-found: ignore
+      - name: Show what a failed page held
+        if: failure()
+        run: find apps/e2e/test-results -name error-context.md -exec cat {} +
       - name: Stack logs
         if: failure()
         run: bun apps/e2e/src/stack.ts logs
