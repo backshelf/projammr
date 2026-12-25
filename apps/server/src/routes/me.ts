@@ -4,13 +4,18 @@ import { Hono } from "hono";
 import { deleteCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { auth, type AuthedEnv } from "../auth.js";
+import { auth, mcpServed, type AuthedEnv } from "../auth.js";
 import { db } from "../db/index.js";
 import { isUniqueViolation } from "../db/unique-violation.js";
 import {
   deletionPlan,
   deletionPlanSchema,
 } from "../db/queries/account-deletion.js";
+import {
+  connectedAppsSchema,
+  disconnectApp,
+  listConnectedApps,
+} from "../db/queries/connected-apps.js";
 import {
   acceptReceivedInvite,
   declineReceivedInvite,
@@ -132,6 +137,37 @@ app.get(
   ),
   async (c) =>
     respond(c, deletionPlanSchema, await deletionPlan(c.get("user").id))
+);
+
+app.get(
+  "/apps",
+  describe(
+    "The apps the signed-in user has let into their account through the consent page, the latest to sign in first",
+    { schema: connectedAppsSchema, description: "Connected apps fetched" }
+  ),
+  async (c) =>
+    respond(c, connectedAppsSchema, {
+      enabled: mcpServed,
+      apps: await listConnectedApps(c.get("user").id),
+    })
+);
+
+app.delete(
+  "/apps/:clientId",
+  describeRaw(
+    "Disconnect an app from the signed-in user's account. It is turned away from its next request on, and has to ask again to come back.",
+    { status: 204, description: "Disconnected" },
+    400,
+    404
+  ),
+  validator("param", z.object({ clientId: z.string().min(1) })),
+  async (c) => {
+    const { clientId } = c.req.valid("param");
+    if (!(await disconnectApp(c.get("user").id, clientId))) {
+      throw new HTTPException(404, { message: "That app is not connected" });
+    }
+    return c.body(null, 204);
+  }
 );
 
 app.get(

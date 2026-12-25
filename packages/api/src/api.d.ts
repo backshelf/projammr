@@ -26,6 +26,13 @@ export type Me =
 export type MyProject =
   operations["getApiMeProjects"]["responses"][200]["content"]["application/json"][number];
 
+/** The apps the signed-in user has let into their account, and whether any may ask. */
+export type ConnectedApps =
+  operations["getApiMeApps"]["responses"][200]["content"]["application/json"];
+
+/** One of the `ConnectedApps`. */
+export type ConnectedApp = ConnectedApps["apps"][number];
+
 /**
  * What deleting the signed-in user's own account would do: the projects that
  * block it because another member still shares them, and the projects that
