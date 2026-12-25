@@ -4,6 +4,8 @@ import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import { desc, eq } from "drizzle-orm";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
+import { markSeen, revokeUserSessions } from "../db/queries/auth-sessions.js";
+import { getInstanceUser } from "../db/queries/instance-users.js";
 import { instanceRows, setRegistration } from "../db/queries/settings.js";
 import { checkLockout, recordFailure } from "../db/queries/signin-attempts.js";
 import { adminAudit } from "../db/schema/admin-audit.js";
@@ -436,6 +438,32 @@ describe("the admin API", () => {
       "projectCount",
       "storageBytes",
     ]);
+  });
+
+  it("remembers when an account was last seen once it has signed out, without ending its other sessions", async () => {
+    suite.requireProject();
+    await setRole(owner, "admin");
+    const member = await signUpAndSignIn("Instance Seen");
+    const read = async () => {
+      const [row] = await db
+        .select({ lastSeenAt: users.lastSeenAt, updatedAt: users.updatedAt })
+        .from(users)
+        .where(eq(users.id, member.userId));
+      return row!;
+    };
+    const before = await read();
+    expect(before.lastSeenAt).toBeInstanceOf(Date);
+
+    await revokeUserSessions(member.userId);
+
+    const account = await getInstanceUser(member.userId);
+    expect(account.lastSeenAt).toEqual(before.lastSeenAt);
+    await markSeen(member.userId);
+    const after = await read();
+    expect(after.lastSeenAt!.getTime()).toBeGreaterThanOrEqual(
+      before.lastSeenAt!.getTime()
+    );
+    expect(after.updatedAt).toEqual(before.updatedAt);
   });
 
   it("promotes (keeping session), demotes (revoking session), disables (revoking session), and 404s unknown users", async () => {

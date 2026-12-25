@@ -32,6 +32,11 @@ export const users = pgTable("users", {
    * stop resolving and it cannot sign in again until the flag is cleared.
    */
   disabledAt: timestamp("disabled_at"),
+  /**
+   * The last time a session of theirs was opened or refreshed, kept here so
+   * that it outlives the session. Null until the first one.
+   */
+  lastSeenAt: timestamp("last_seen_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
     .defaultNow()
@@ -58,6 +63,7 @@ export const publicUserSchema = userSchema.omit({
   email: true,
   instanceRole: true,
   disabledAt: true,
+  lastSeenAt: true,
 });
 
 /** The `users` columns `publicUserSchema` describes, for a `select`. */
@@ -65,6 +71,7 @@ export const {
   email: _email,
   instanceRole: _instanceRole,
   disabledAt: _disabledAt,
+  lastSeenAt: _lastSeenAt,
   ...publicUserColumns
 } = getColumns(users);
 
@@ -73,6 +80,7 @@ export const publicUserMask = {
   email: false,
   instanceRole: false,
   disabledAt: false,
+  lastSeenAt: false,
 } as const;
 
 export const authSessions = pgTable(
