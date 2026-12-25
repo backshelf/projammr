@@ -86,6 +86,7 @@ import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
   latestDate,
   trackLastActivityAt,
+  trackLastTouchedAt,
   trackLastSaveAt,
   trackSaveStats,
 } from "../../db/queries/saves.js";
@@ -1767,7 +1768,7 @@ export const quietTrackSchema = trackSchema
     status: statusSchema
       .pick({ name: true, colourHex: true, percentage: true })
       .nullable(),
-    /** See `trackLastActivityAt`. */
+    /** See `trackLastTouchedAt`. */
     lastTouchedAt: z.date(),
   });
 
@@ -1793,7 +1794,7 @@ export async function getQuietTracks(
       statusName: statuses.name,
       statusColourHex: statuses.colourHex,
       statusPercentage: statuses.percentage,
-      lastTouchedAt: trackLastActivityAt,
+      lastTouchedAt: trackLastTouchedAt,
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(tracks)
@@ -1805,10 +1806,10 @@ export async function getQuietTracks(
         sql`coalesce(${statuses.percentage}, 0) < 100`,
         // A raw expression has no column encoder, so bind `before` through one:
         // a bare Date goes out as local time and moves the cutoff by the zone.
-        lt(trackLastActivityAt, sql.param(opts.before, tracks.updatedAt))
+        lt(trackLastTouchedAt, sql.param(opts.before, tracks.updatedAt))
       )
     )
-    .orderBy(sql`${trackLastActivityAt} asc`, tracks.id)
+    .orderBy(sql`${trackLastTouchedAt} asc`, tracks.id)
     .limit(opts.limit);
 
   const withCollections = await db.query.tracks.findMany({
