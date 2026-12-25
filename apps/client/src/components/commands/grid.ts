@@ -41,6 +41,7 @@ const moveCommands: CommandSpec<GridSurface>[] = DIRECTIONS.map(
     label: `Move cell selection ${direction}`,
     group: "Table",
     keys: [arrow],
+    allowRepeat: true,
     run: (ctx) => ctx.surface.move(direction),
   })
 );
@@ -51,6 +52,7 @@ const extendCommands: CommandSpec<GridSurface>[] = DIRECTIONS.map(
     label: `Extend cell selection ${direction}`,
     group: "Table",
     keys: [`shift+${arrow}` as Combo],
+    allowRepeat: true,
     run: (ctx) => ctx.surface.extend(direction),
   })
 );

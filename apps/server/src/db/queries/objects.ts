@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
+import { forEachPrefetched } from "../../lib/concurrency.js";
 import { ApiError } from "../../lib/http.js";
 import type { PackRecord } from "../../lib/object-pack.js";
 import {
@@ -626,20 +627,49 @@ export async function heldObjects(
 }
 
 /**
- * `items` in runs of `size`, the last one shorter. When `items` fails, the
- * run read before the failure is yielded first, then the failure is thrown.
+ * Maximum frame bytes accumulated in one commit group or prefetched ahead while
+ * committing. Paired with the 16 MiB verification window in `packRecords`, this
+ * keeps total buffered upload bytes within 32 MiB while still allowing a single
+ * larger object to commit on its own with prefetching paused.
+ */
+const ACCEPT_GROUP_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * `items` in runs of up to `size` items and (when `maxBytes` is set) up to
+ * `maxBytes` bytes, always permitting a single item larger than `maxBytes` in
+ * its own run. When `items` fails, the run read before the failure is yielded
+ * first, then the failure is thrown.
  */
 async function* runsOf<T>(
   items: AsyncIterable<T> | Iterable<T>,
-  size: number
+  size: number,
+  options?: { maxBytes?: number; byteSize?: (item: T) => number }
 ): AsyncGenerator<T[]> {
+  const maxBytes = options?.maxBytes;
+  const byteSize = options?.byteSize;
   let run: T[] = [];
+  let runBytes = 0;
   try {
     for await (const item of items) {
-      run.push(item);
-      if (run.length === size) {
+      const itemBytes = byteSize ? byteSize(item) : 0;
+      if (
+        maxBytes !== undefined &&
+        run.length > 0 &&
+        runBytes + itemBytes > maxBytes
+      ) {
         yield run;
         run = [];
+        runBytes = 0;
+      }
+      run.push(item);
+      runBytes += itemBytes;
+      if (
+        run.length === size ||
+        (maxBytes !== undefined && runBytes >= maxBytes)
+      ) {
+        yield run;
+        run = [];
+        runBytes = 0;
       }
     }
   } catch (error) {
@@ -649,12 +679,20 @@ async function* runsOf<T>(
   if (run.length > 0) yield run;
 }
 
+function groupFrameBytes(group: readonly PackRecord[]): number {
+  let bytes = 0;
+  for (const record of group) bytes += record.frame.byteLength;
+  return bytes;
+}
+
 /**
  * Takes a pack's verified records into a repo,
  * {@link OBJECT_LOCKS_PER_TRANSACTION} to a transaction, so a push of
  * thousands of objects costs tens of transactions and flushes its new files a
- * group at a time rather than one by one. Answers how many objects this call
- * created and how many the hub already had the bytes of.
+ * group at a time rather than one by one. Prefetches one group ahead while the
+ * current group commits (pausing prefetch when the current group exceeds the
+ * byte cap) so worker verification overlaps with database commits. Answers how
+ * many objects this call created and how many the hub already had the bytes of.
  *
  * A pack that fails part way keeps the records before the failure: a failure
  * of `records` itself (a record that does not verify, a body cut short) comes
@@ -669,15 +707,23 @@ export async function acceptObjects(
   const link = { repoId, pushedBy };
   const total = { stored: 0, known: 0 };
   let projectId: number | null | undefined;
-  for await (const group of runsOf(records, OBJECT_LOCKS_PER_TRANSACTION)) {
-    if (projectId === undefined) {
-      projectId = await repoProjectId(repoId);
+  const groups = runsOf(records, OBJECT_LOCKS_PER_TRANSACTION, {
+    maxBytes: ACCEPT_GROUP_MAX_BYTES,
+    byteSize: (record) => record.frame.byteLength,
+  });
+  await forEachPrefetched(
+    groups,
+    (group) => groupFrameBytes(group) <= ACCEPT_GROUP_MAX_BYTES,
+    async (group) => {
+      if (projectId === undefined) {
+        projectId = await repoProjectId(repoId);
+      }
+      const { counts, refusal } = await acceptGroup(link, projectId, group);
+      if (refusal) throw refusal;
+      total.stored += counts.stored;
+      total.known += counts.known;
     }
-    const { counts, refusal } = await acceptGroup(link, projectId, group);
-    if (refusal) throw refusal;
-    total.stored += counts.stored;
-    total.known += counts.known;
-  }
+  );
   return total;
 }
 
