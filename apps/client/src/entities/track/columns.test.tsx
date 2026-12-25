@@ -38,6 +38,7 @@ describe("a listed track's key and tempo", () => {
     expect(text(<TrackKey row={own} />)).toMatch(/^A major$/i);
     expect(text(<TrackBpm row={own} />)).toMatch(/^98/);
     expect(text(<TrackBpm row={own} />)).not.toContain("detected");
+    expect(text(<TrackBpm row={own} unit />)).toBe("98 BPM");
   });
 
   it("shows nothing when nothing is known", () => {

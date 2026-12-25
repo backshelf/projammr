@@ -101,6 +101,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
       id: "bpm",
       label: "BPM",
       value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
+      cardValue: <TrackBpm row={row} unit />,
     },
     {
       id: "key",

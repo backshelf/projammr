@@ -94,6 +94,26 @@ describe("RowCard long-press", () => {
     });
   });
 
+  it("says what a bare number is, where the card has no label for it", () => {
+    render(
+      <div role="list">
+        <RowCard
+          row={{
+            ...ROW,
+            fields: [
+              { id: "bpm", label: "BPM", value: "120", cardValue: "120 BPM" },
+              { id: "collections", label: "Collections", value: "Longshore" },
+            ],
+          }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.getByText(/Alex/).parentElement!.textContent).toBe(
+      "Alex·120 BPM·Longshore"
+    );
+  });
+
   it("renders a 64px lazy-loaded thumbnail img with async decoding", () => {
     const { container } = render(
       <div role="list">
