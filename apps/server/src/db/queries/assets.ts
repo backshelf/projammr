@@ -48,10 +48,7 @@ import {
 import { users } from "../schema/auth.js";
 import { images, type ImageScope } from "../schema/images.js";
 import { type Job } from "../schema/jobs.js";
-import {
-  sharelinkSnapshotTrackAudios,
-  sharelinks,
-} from "../schema/sharelinks.js";
+import { sharelinkSnapshotTrackAudios } from "../schema/sharelinks.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { entityModules } from "../../entities/index.js";
@@ -694,7 +691,8 @@ const listed = ({ id, name, size }: DuplicateFile): DuplicateFile => ({
  * Each join counts on its own, so a copy that is a track's version is in use
  * even when the kept file is only attached to that track. A copy is commented
  * when a comment targets one of its versions, and shared when a snapshot share
- * link pins one of them: deleting it would cascade that version off the share.
+ * link pins one of them, turned off or not, since it can be turned back on:
+ * deleting it would cascade that version off the share.
  */
 async function reasonsToKeep(
   executor: Pick<typeof db, "execute">,
@@ -758,9 +756,6 @@ async function reasonsToKeep(
             select 1 from ${trackAudios}
             join ${sharelinkSnapshotTrackAudios}
               on ${sharelinkSnapshotTrackAudios.trackAudioId} = ${trackAudios.id}
-            join ${sharelinks}
-              on ${sharelinks.id} = ${sharelinkSnapshotTrackAudios.sharelinkId}
-              and ${sharelinks.revokedAt} is null
             where ${trackAudios.assetId} = pair.copy_id
           ) then 'shared'
         end as reason

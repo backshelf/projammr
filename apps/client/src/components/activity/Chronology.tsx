@@ -27,7 +27,7 @@ export function ChronologyEntry({
 }) {
   return (
     <li className="flex items-start gap-2.5 py-[0.4375rem] text-micro text-ink-soft">
-      <span className="min-w-0 text-ink">{children}</span>
+      <div className="min-w-0 text-ink">{children}</div>
       <time
         dateTime={at}
         title={format.dateTime(at)}

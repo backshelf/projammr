@@ -44,6 +44,7 @@ export const getTracksPageForProject = async (
       key?: string;
       bpm?: string;
       archived?: TracksPageQuery["archived"];
+      uncollected?: TracksPageQuery["uncollected"];
     }
 ): Promise<TracksPage | ActionError> => {
   const res = await serverApi.GET("/api/projects/{id}/tracks/paginated", {
@@ -65,6 +66,7 @@ export const getTracksPageForProject = async (
         key: query.key,
         bpm: query.bpm,
         archived: query.archived,
+        uncollected: query.uncollected,
         ...customFieldFilters(query),
       } as never,
     },

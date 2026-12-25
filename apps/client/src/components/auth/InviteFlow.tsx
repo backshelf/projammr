@@ -138,9 +138,9 @@ export default function InviteFlow({
               size="lg"
               onClick={handleSwitchAccount}
               disabled={switching}
-              className="w-full phone:min-h-11"
+              className="h-auto min-h-9 w-full [overflow-wrap:anywhere] whitespace-normal phone:min-h-11"
             >
-              {switching ? "Signing out..." : "Sign out and switch account"}
+              {switching ? "Signing out..." : `Sign out and use ${email}`}
             </Button>
             <Button asChild variant="ghost" className="w-full phone:min-h-11">
               <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>

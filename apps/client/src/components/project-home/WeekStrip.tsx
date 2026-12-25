@@ -1,35 +1,75 @@
 "use client";
 
-import { weekStripCaption } from "@/components/project-home/week-strip";
+import { AppLink } from "@/components/navigation/AppLink";
 import { useHeatmapWindow } from "@/hooks/use-heatmap-window";
 import { clientGetProjectHeatmap } from "@/lib/client-api";
-import type { HeatmapDay } from "@workspace/api/api";
-import { isActionError } from "@workspace/api/lib/action-result";
+import { YEAR_WEEKS } from "@/lib/heatmap-range";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import type { HeatmapDay, ProjectToday } from "@workspace/api/api";
+import {
+  type ActionError,
+  isActionError,
+} from "@workspace/api/lib/action-result";
+import {
+  Collapsible,
+  CollapsibleChevron,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@workspace/ui/components/collapsible";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { Heatmap } from "@workspace/ui/components/heatmap";
 import { useArrivalKind } from "@workspace/ui/components/motion/arrival";
-import { useEffect, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 
 export type InitialHeatmap = Promise<{
   days: HeatmapDay[];
   query: { from: number; to: number; tz: string };
 } | null>;
 
+type Today = Promise<ProjectToday | ActionError>;
+
+const WEEK_DAYS = 7;
+const WEEK_MS = WEEK_DAYS * 24 * 60 * 60 * 1000;
+
+/** The tail of the strip's caption: how long ago the project was last saved,
+ *  opening the set that was. */
+function LastSave({ projectId, today }: { projectId: number; today: Today }) {
+  const format = useFormat();
+  const result = use(today);
+  if (isActionError(result) || result.lastSave === null) return null;
+  const { sessionId, sessionName, savedAt } = result.lastSave;
+  return (
+    <>
+      {" · "}
+      <AppLink
+        href={hrefFromParsedRoute({ kind: "session", sessionId }, projectId)}
+        title={`Open the set ${sessionName}`}
+        className="underline decoration-rule-strong underline-offset-4 motion-ink hover:text-ink hover:decoration-ink"
+      >
+        last save {format.relative(savedAt)}
+      </AppLink>
+    </>
+  );
+}
+
 /**
  * The trailing seven days of saves as one row of cells, with a caption, for
- * the project masthead. Always drawn: before the fetch settles, or if it
- * fails, every cell sits at level 0 so the masthead never reflows or errors.
+ * the project masthead, and the year behind them on request. The strip is
+ * always drawn: before the fetch settles, or if it fails, every cell sits at
+ * level 0 so the masthead never reflows or errors.
  */
 export function WeekStrip({
   projectId,
+  today,
   initialHeatmap,
 }: {
   projectId: number;
-  /** Year-window heatmap already fetched by the server for the project page;
-   *  when its window covers this strip in the same timezone, the trailing
-   *  seven days are sliced locally without an extra API round trip. */
+  today: Today;
+  /** The year the server already fetched for the page, used as it is when it
+   *  was cut in the viewer's zone. */
   initialHeatmap?: InitialHeatmap;
 }) {
-  const { from, to, today, query } = useHeatmapWindow(1);
+  const { from, to, query, weekStart } = useHeatmapWindow(YEAR_WEEKS);
   const sweep = useArrivalKind() === "load";
 
   const [days, setDays] = useState<HeatmapDay[]>([]);
@@ -37,24 +77,16 @@ export function WeekStrip({
   useEffect(() => {
     let cancelled = false;
 
-    const fromDay = from.toISOString().slice(0, 10);
-    const toDay = to.toISOString().slice(0, 10);
-
     const load = async () => {
-      if (initialHeatmap) {
-        const initial = await initialHeatmap.catch(() => null);
-        if (cancelled) return;
-        if (
-          initial &&
-          initial.query.tz === query.tz &&
-          initial.query.from <= query.from &&
-          initial.query.to >= query.to
-        ) {
-          setDays(
-            initial.days.filter((d) => d.day >= fromDay && d.day < toDay)
-          );
-          return;
-        }
+      const initial = await initialHeatmap?.catch(() => null);
+      if (cancelled) return;
+      if (
+        initial &&
+        initial.query.tz === query.tz &&
+        initial.query.to >= query.to
+      ) {
+        setDays(initial.days);
+        return;
       }
       const result = await clientGetProjectHeatmap(projectId, query);
       if (cancelled) return;
@@ -66,14 +98,45 @@ export function WeekStrip({
     return () => {
       cancelled = true;
     };
-  }, [projectId, query, from, to, initialHeatmap]);
+  }, [projectId, query, initialHeatmap]);
+
+  const weekFrom = new Date(to.getTime() - WEEK_MS);
+  const firstDay = weekFrom.toISOString().slice(0, 10);
+  const week = days.filter(({ day }) => day >= firstDay);
+  const active = week.filter(({ saves }) => saves > 0).length;
 
   return (
-    <div className="flex flex-col gap-2">
-      <Heatmap days={days} from={from} to={to} layout="strip" sweep={sweep} />
-      <p className="text-micro text-ink-soft">
-        {weekStripCaption(days, today)}
-      </p>
-    </div>
+    <Collapsible defaultOpen={false} className="flex flex-col gap-2">
+      <Heatmap
+        days={week}
+        from={weekFrom}
+        to={to}
+        layout="strip"
+        sweep={sweep}
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-ink-soft">
+        <p>
+          {active === 0
+            ? `no saves in the last ${WEEK_DAYS} days`
+            : `saved ${active} of the last ${WEEK_DAYS} days`}
+          <Suspense fallback={null}>
+            <LastSave projectId={projectId} today={today} />
+          </Suspense>
+        </p>
+        <CollapsibleTrigger className="inline-flex items-center gap-1 motion-ink hover:text-ink coarse:min-h-11">
+          <CollapsibleChevron />
+          Past year
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <Heatmap
+          days={days}
+          from={from}
+          to={to}
+          weekStart={weekStart}
+          showLegend
+        />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

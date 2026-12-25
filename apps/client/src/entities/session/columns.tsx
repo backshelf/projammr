@@ -51,10 +51,7 @@ export function sessionHref(
 export function sessionFolder(
   row: Pick<ListSession, "localFilepath" | "repoName">
 ): { text: string; title?: string } | null {
-  const folder = row.localFilepath
-    ?.split(/[\\/]/)
-    .filter(Boolean)
-    .at(-2);
+  const folder = row.localFilepath?.split(/[\\/]/).filter(Boolean).at(-2);
   if (folder) return { text: folder, title: row.localFilepath ?? undefined };
   return row.repoName ? { text: row.repoName } : null;
 }

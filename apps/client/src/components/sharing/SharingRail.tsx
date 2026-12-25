@@ -15,9 +15,11 @@ import { RailLabel } from "@workspace/ui/components/layout/rail";
 export async function SharingRail({
   entityType,
   entityId,
+  projectId,
 }: {
   entityType: NewShareRequest["entityType"];
   entityId: number;
+  projectId: number;
 }) {
   const result = await listSharelinks(entityType, entityId);
   if (isActionError(result)) {
@@ -35,6 +37,7 @@ export async function SharingRail({
       <ShareLinkRows
         entityType={entityType}
         entityId={entityId}
+        projectId={projectId}
         links={result}
       />
     </Arrive>

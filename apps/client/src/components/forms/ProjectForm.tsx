@@ -132,7 +132,7 @@ export const ProjectForm = () => {
       name: "name",
       label: "Name (required)",
       type: "title",
-      placeholder: "Name your project",
+      placeholder: "Artist or band, such as Low Tide",
     },
     {
       name: "description",

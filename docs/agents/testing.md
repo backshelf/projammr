@@ -1,6 +1,6 @@
 # Reference: Testing, env & worktrees
 
-_Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/ci.md`.
+_Updated 2026-12-25._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/ci.md`.
 
 ## Testing
 
@@ -9,13 +9,34 @@ a fresh global, so one file's `mock.module` or stubbed global never reaches anot
 uncached. A bare `bun test` at the root finds nothing on purpose (root `bunfig.toml` ignores `apps/**` and
 `packages/**`): it would skip each package's `bunfig.toml` preloads and share one global across every file. Root
 `bun run test` covers client, web (after building it), ui, api, dsp (whose script runs `cargo test` before
-its `bun test`) and demo; web and demo run plain `bun test` (neither mocks a module). The server suite needs a
-live Postgres, so it runs on its own — `cd apps/server && bun run test`; no port is bound. `packages/test`
+its `bun test`) and demo; web and demo run plain `bun test` (neither mocks a module). turbo runs with `--continue`,
+so a package that fails (dsp without a Rust toolchain, say) stops no other suite, and the summary names it. The server
+suite needs a live Postgres, so it runs on its own — `cd apps/server && bun run test`; no port is bound (see **Server
+suite**). `packages/test`
 (`@workspace/test`) holds the stubs `bun:test` lacks: `globals` (`stubGlobal`/`unstubAllGlobals`), `env` (`stubEnv`/`unstubAllEnvs`), `timers`
 (`advanceTimersByTimeAsync`, which lets promises settle between fake-timer ticks) and `wait-for` (`waitFor`).
 `bun:test` matchers are typed against the received value, so a loosely typed expectation needs
 `expect<unknown>(…)`; `expect(p).rejects` blocks until `p` settles, so under fake timers assert it after
 advancing.
+
+### Server suite
+
+`scripts/run-tests.ts` creates and migrates one database per run, claims a copy of it with an administrator, and preloads
+`src/test/isolate-file.ts` ahead of every file, which copies the claimed one (about 60 ms) and makes a storage directory
+(`STATIC_ROOT`) for that file alone. So no file sees another's rows, locks or instance settings, no run sees an earlier
+one's, and files that change the whole instance run beside the rest. `withMigratedDatabase` copies the unclaimed one.
+The database `DATABASE_URL` names is only connected to. Everything is dropped at the end; a run that was killed is
+cleaned up by the next one an hour later. Arguments pass to `bun test`: `bun run test ./src/routes/notes.test.ts`, or
+`bun run test --changed=master` for only the files a branch reaches. The slowest files start first, by the times the
+last run left in the untracked `.test-timings.json`.
+
+It uses half as many workers again as there are cores, up to eight, each with a pool of eight connections. Two runs at
+once can pass Postgres's default 100: start a shared server with `-c max_connections=300`. `STATIC_ROOT` is separate for
+a second reason: the storage audit deletes files no row names, and a run's database names none of a developer's uploads.
+A bare `bun test` skips all of this and runs on `DATABASE_URL`, where rows pile up from run to run. `test:smoke` does so
+on purpose, on a migrated release baseline.
+
+`test/directory-modes.ts` says whether a `chmod` can refuse a write; it cannot as root, which is what a container is.
 
 `apps/e2e` has no `test` script, because turbo's `test` runs on every gate and its checks need a running stack. Its
 smoke (`src/smoke.ts`) proves the shipped compose stack boots and serves the path every install takes, through the
@@ -96,7 +117,7 @@ A worktree is set up with `.claude/hooks/worktree-setup.sh <path> [--db <suffix>
 - **Database:** `pj-dev-pg`, a plain container on `localhost:5432`. Not compose's `db` service, which publishes
   no port and so cannot be reached from a dev server on the host. A worktree's database is
   `projammr_<suffix>` (`worktree-db.sh`). Run `pj-dev-pg` on the Postgres major `docker-compose.yml`'s `db`
-  service pins (17), which is what CI's `test-build` and the shipped image run: majors differ in behaviour a
+  service pins (17), which is what CI's `server` job and the shipped image run: majors differ in behaviour a
   test can pin (18 reports a refused `ON DELETE RESTRICT` as `23001`, 17 as `23503`). `worktree-db.sh` warns
   on every call when the server's major is not the pinned one. A pool under 6 connections starves the
   lock-race tests in `apps/server/src/routes/assets.test.ts`, which hold five at once.

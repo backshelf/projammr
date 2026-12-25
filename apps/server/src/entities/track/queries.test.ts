@@ -294,8 +294,16 @@ describe("getTracksPage audit filters and flags", () => {
     await suite.mkSession({ trackId: media, main: true });
 
     const byId = new Map((await pageWith({})).rows.map((r) => [r.id, r]));
-    expect(byId.get(empty)).toMatchObject({ hasNotes: false, audioCount: 0 });
-    expect(byId.get(media)).toMatchObject({ hasNotes: true, audioCount: 1 });
+    expect(byId.get(empty)).toMatchObject({
+      hasNotes: false,
+      audioCount: 0,
+      latestVersion: null,
+    });
+    expect(byId.get(media)).toMatchObject({
+      hasNotes: true,
+      audioCount: 1,
+      latestVersion: 1,
+    });
 
     for (const key of ["hasNotes", "hasImage", "hasAudio", "hasSessions"]) {
       expect((await pageWith({ [key]: true })).rows.map((r) => r.id)).toEqual([

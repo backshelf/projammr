@@ -18,7 +18,7 @@ import {
 } from "@/components/tables/columns";
 import { customFieldColumns } from "@/components/tables/custom-field-columns";
 import { TableRowPlay } from "@/components/tables/TableRowPlay";
-import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
+import { hrefFromParsedRoute, imageUrl, initials } from "@/lib/utils";
 import type { CustomField, Label, ListCollection } from "@workspace/api/api";
 import { createAppColumnHelper } from "@/components/tables/data-table-hook";
 
@@ -56,6 +56,7 @@ export function collectionColumns(
       title: (row) => row.title,
       href: (row) => collectionHref(row, projectId),
       image: (row) => imageUrl(row.image, TABLE_THUMB_WIDTH),
+      coverText: (row) => initials(row.title),
       trailing: (row) => row.archivedAt !== null && <ArchivedFlag />,
     }),
     columnHelper.accessor((row) => row.status?.rank ?? null, {

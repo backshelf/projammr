@@ -169,9 +169,9 @@ const IDS_PER_READ = 500;
 /**
  * What playing a project's track listing plays: each track's `versionToPlay`
  * version, in the order `query` lists them, and where in that `from` is. With
- * `ids`, those tracks alone, in that order. Tracks with no version are left
- * out, so the result can be empty. Null, having said why, when it cannot be
- * read.
+ * `ids`, those tracks alone, in that order, `start` being -1 when `from` has no
+ * version. Tracks with no version are left out, so the result can be empty.
+ * Null, having said why, when it cannot be read.
  */
 export async function tracksToPlayable(
   projectId: number,
@@ -181,7 +181,7 @@ export async function tracksToPlayable(
     ids,
     from,
   }: {
-    query: TrackListQuery;
+    query?: TrackListQuery;
     ids?: readonly number[];
     from?: number;
   }
@@ -211,6 +211,9 @@ export async function tracksToPlayable(
     }
     start = result.start;
     items.push(...result.audios.map(playableFromAudio));
+  }
+  if (ids && from !== undefined) {
+    start = items.findIndex((item) => item.ownerId === from);
   }
   return { items, start };
 }

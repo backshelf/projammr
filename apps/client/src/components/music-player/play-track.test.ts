@@ -143,6 +143,24 @@ describe("tracksToPlayable", () => {
     expect(getPlayable).toHaveBeenCalledTimes(2);
     expect(queue?.items.map((item) => item.ownerId)).toEqual(ids);
   });
+
+  it("starts named tracks at the one pressed, or nowhere without its audio", async () => {
+    getPlayable.mockResolvedValue({
+      start: 0,
+      audios: [4, 9].map((id) =>
+        partial<PlayableTracks["audios"][number]>({
+          id,
+          trackId: id,
+          owner: null,
+        })
+      ),
+    });
+    const startAt = async (from: number) =>
+      (await tracksToPlayable(7, "primary", { ids: [4, 5, 9], from }))?.start;
+
+    expect(await startAt(9)).toBe(1);
+    expect(await startAt(5)).toBe(-1);
+  });
 });
 
 describe("trackToPlayable", () => {

@@ -125,7 +125,7 @@ function VersionOverflowMenu({
             <DotsVertical aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="w-auto">
           {onUpload && (
             <>
               <DropdownMenuItem onSelect={onUpload}>
@@ -630,6 +630,9 @@ export function TrackAudioSection({
           <ShareDialog
             entityType="track"
             entityId={trackId}
+            version={
+              selected ? { trackId, trackAudioId: selected.id } : undefined
+            }
             open={shareOpen}
             onOpenChange={setShareOpen}
           />

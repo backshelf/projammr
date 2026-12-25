@@ -1,20 +1,63 @@
 "use client";
 
-import { CustomFieldChange } from "@/components/activity/CustomFieldChange";
 import { AppLink } from "@/components/navigation/AppLink";
 import { entityModule } from "@/entities";
-import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
+import { clientGetProjectFeed } from "@/lib/client-api";
+import { commentHref } from "@/lib/comment-href";
 import { hrefFromParsedRoute } from "@/lib/utils";
+import type {
+  EntityKind,
+  FeedChange,
+  FeedEntry,
+  ProjectFeed,
+} from "@workspace/api/api";
+import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { Button } from "@workspace/ui/components/button";
+import {
+  Collapsible,
+  CollapsibleChevron,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@workspace/ui/components/collapsible";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { NativeSelect } from "@workspace/ui/components/native-select";
 import { formatTimecode } from "@workspace/ui/lib/format";
-import type { Formatters } from "@workspace/ui/lib/formatters";
-import type { Activity, CustomField } from "@workspace/api/api";
-import { type ReactNode, useMemo, useState } from "react";
+import { keyedByContent } from "@workspace/ui/lib/keyed";
+import { type ReactNode, useRef, useState } from "react";
 import { Chronology, ChronologyEntry } from "./Chronology";
+import {
+  type ActivityVocabularies,
+  type Clause,
+  clausesOf,
+  type WordingContext,
+} from "./wording";
 
-const ACTION_VERB: Record<Activity["action"], string> = {
+export type { ActivityVocabularies } from "./wording";
+
+/** What the feed can be narrowed to; "all" is no narrowing. */
+type FeedKind = "work" | FeedCategory;
+type FeedCategory = "created" | "updated" | "comments" | "archived" | "deleted";
+
+const KIND_LABELS: Record<FeedKind, string> = {
+  work: "Saves and versions",
+  created: "Created",
+  updated: "Updates",
+  comments: "Comments",
+  archived: "Archived",
+  deleted: "Deleted",
+};
+
+/** What a set is called where people read it; the rest are their own kinds. */
+const NOUN: Record<EntityKind, string> = {
+  project: "project",
+  collection: "collection",
+  track: "track",
+  session: "set",
+};
+
+/** Every action that has no fields of its own to word. */
+const VERB: Record<FeedChange["action"], string> = {
   created: "created",
   updated: "updated",
   deleted: "deleted",
@@ -25,330 +68,342 @@ const ACTION_VERB: Record<Activity["action"], string> = {
   reopened: "reopened a comment on",
 };
 
-type FieldChange = { from: unknown; to: unknown };
-
-/** Fields whose before/after is noise in a feed — timestamps, serialized
- * rich-text blobs, and internal ids. */
-const HIDDEN_FIELDS = new Set([
-  "updatedAt",
-  "createdAt",
-  "notes",
-  "description",
-]);
-
-type Named = { id: number; name: string };
-
-/** The project vocabularies an activity row's id fields are named from. */
-export type ActivityVocabularies = {
-  statuses?: Named[];
-  priorityLevels?: Named[];
-  /** The project's custom fields, which name a `cf_<id>` change and type its values. */
-  customFields?: CustomField[];
-};
-
-/** The fields that hold a vocabulary id, and the vocabulary that names it. */
-const NAMED_BY: Record<string, keyof ActivityVocabularies> = {
-  statusId: "statuses",
-  priorityId: "priorityLevels",
-};
-
-/** The names the feed prints for the fields the server records under an id key. */
-const FIELD_LABEL: Record<string, string> = {
-  statusId: "Status",
-  priorityId: "Priority",
-};
-
-/**
- * A change's value as the feed prints it. An id the vocabulary still has
- * prints as its name; one it has lost (a deleted level or status) prints as
- * the id, the only thing left to show.
- */
-function displayValue(value: unknown, names?: readonly Named[]): string {
-  if (value === null || value === undefined || value === "") return "—";
-  const named = names?.find((entry) => entry.id === value);
-  if (named) return named.name;
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  if (Array.isArray(value)) return value.join(", ");
-  return JSON.stringify(value);
-}
-
-function FieldRow({
-  field,
-  change,
-  vocabularies,
-}: {
-  field: string;
-  change: FieldChange;
-  vocabularies: ActivityVocabularies;
-}) {
-  const vocabulary = NAMED_BY[field];
-  const names = vocabulary ? vocabularies[vocabulary] : undefined;
-  return (
-    <span className="mt-[0.1875rem] block text-ink-soft">
-      {FIELD_LABEL[field] ?? field}:{" "}
-      <span className="text-ink-soft">{displayValue(change.from, names)}</span>{" "}
-      → <span className="text-ink">{displayValue(change.to, names)}</span>
-    </span>
-  );
-}
-
-function detail(
-  entry: Activity,
-  vocabularies: ActivityVocabularies
-): ReactNode {
-  if (entry.comment) {
-    return (
-      <span className="mt-[0.1875rem] block border-l border-rule-strong pl-2.5 text-ink-soft">
-        {entry.comment.excerpt}
-      </span>
-    );
-  }
-
-  if (entry.action !== "updated" || !entry.changes) return null;
-
-  const entries = Object.entries(entry.changes).filter(
-    ([field]) => !HIDDEN_FIELDS.has(field)
-  ) as [string, FieldChange][];
-  if (entries.length === 0) return null;
-
-  // A single status change is the common case — render it as a bare from → to
-  // transition without the field label.
-  const status = entries.find(([field]) => field === "statusId");
-  if (entries.length === 1 && status) {
-    const names = vocabularies.statuses;
-    return (
-      <span className="mt-[0.1875rem] block text-ink-soft">
-        <span className="text-ink-soft">
-          {displayValue(status[1].from, names)}
-        </span>{" "}
-        → <span className="text-ink">{displayValue(status[1].to, names)}</span>
-      </span>
-    );
-  }
-
-  return (
-    <>
-      {entries.map(([field, change]) =>
-        isCustomFieldKey(field) ? (
-          <CustomFieldChange
-            key={field}
-            fieldKey={field}
-            field={vocabularies.customFields?.find(
-              (f) => f.id === customFieldIdOf(field)
-            )}
-            from={change.from}
-            to={change.to}
-          />
-        ) : (
-          <FieldRow
-            key={field}
-            field={field}
-            change={change}
-            vocabularies={vocabularies}
-          />
-        )
-      )}
-    </>
-  );
-}
-
-const ACTIVITY_LINK_CLASS =
+const LINK_CLASS =
   "underline decoration-rule-strong underline-offset-2 motion-ink hover:text-ink hover:decoration-ink";
 
-function entityHrefFor(
-  entry: Activity,
-  projectId?: number
-): string | undefined {
-  if (entry.action === "deleted" || !entry.entityName) return undefined;
-  const targetProjectId = projectId ?? entry.projectId;
-  if (!targetProjectId) return undefined;
-  const mod = entityModule(entry.entityType);
-  return hrefFromParsedRoute(
-    mod.pageRoute(entry.entityId, {}),
-    targetProjectId
-  );
-}
+const hrefOf = (entry: FeedEntry, projectId: number): string | undefined =>
+  !entry.entityName || (entry.kind === "change" && entry.action === "deleted")
+    ? undefined
+    : hrefFromParsedRoute(
+        entityModule(entry.entityType).pageRoute(entry.entityId, {}),
+        projectId
+      );
 
-function headline(entry: Activity, projectId?: number): ReactNode {
-  const who = entry.user?.name ?? "Someone";
-  const href = entityHrefFor(entry, projectId);
-  // A deleted entity has no row left to name, so it stays plain text.
-  const what: ReactNode = entry.entityName ? (
+/** The thing an entry is about, linked while it is still there to open. */
+function Subject({
+  entry,
+  href,
+}: {
+  entry: FeedEntry;
+  href: string | undefined;
+}) {
+  const noun = NOUN[entry.entityType];
+  if (!entry.entityName) {
+    return entry.kind === "change" && entry.action === "deleted" ? (
+      <>a {noun}</>
+    ) : (
+      <>a {noun} since deleted</>
+    );
+  }
+  return (
     <>
-      {entry.entityType}{" "}
+      the {noun}{" "}
       {href ? (
-        <AppLink href={href} className={ACTIVITY_LINK_CLASS}>
+        <AppLink href={href} className={LINK_CLASS}>
           {entry.entityName}
         </AppLink>
       ) : (
         entry.entityName
       )}
     </>
-  ) : (
-    `${entry.entityType} #${entry.entityId}`
   );
+}
 
-  // A comment pinned to a point in an audio says where: "at 1:52", linking to
-  // the comment when the target entity still exists.
-  const at: ReactNode =
-    entry.comment?.positionMs != null ? (
+const DETAIL = "mt-[0.1875rem] block text-ink-soft";
+
+/** The names behind "added 4 tracks", folded until asked for. */
+function Counted({ noun, names }: NonNullable<Clause["counted"]>) {
+  return (
+    <Collapsible defaultOpen={false}>
+      <CollapsibleTrigger className="flex items-center gap-1.5 text-ink-soft motion-ink hover:text-ink coarse:min-h-11">
+        <CollapsibleChevron />
+        Show the {noun}s
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="list-none py-1 pl-4.5 text-ink-soft">
+          {keyedByContent(names, (name) => name).map(({ key, item }) => (
+            <li key={key}>{item || `A ${noun} since deleted`}</li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+const versionNames = (versions: number[]) =>
+  `new version${versions.length === 1 ? "" : "s"} ${versions.map((v) => `v${v}`).join(", ")}`;
+
+/** "Low Tide: 16 saves, new version v9 from Priya" */
+function WorkSentence({
+  entry,
+  href,
+}: {
+  entry: Extract<FeedEntry, { kind: "work" }>;
+  href: string | undefined;
+}) {
+  const did = [
+    entry.saves > 0 && pluralizeCount(entry.saves, "save"),
+    entry.versions.length > 0 &&
+      [versionNames(entry.versions), entry.addedBy.join(" and ")]
+        .filter(Boolean)
+        .join(" from "),
+  ].filter(Boolean);
+  return (
+    <>
+      {href ? (
+        <AppLink href={href} className={LINK_CLASS}>
+          {entry.entityName}
+        </AppLink>
+      ) : (
+        entry.entityName
+      )}
+      : {did.join(", ")}
+    </>
+  );
+}
+
+function ChangeSentence({
+  entry,
+  href,
+  projectId,
+  context,
+}: {
+  entry: FeedChange;
+  href: string | undefined;
+  projectId: number;
+  context: WordingContext;
+}) {
+  const who = entry.user?.name ?? "Someone";
+  const clauses =
+    entry.action === "updated" ? clausesOf(entry.changes, context) : [];
+  const only: Clause | undefined =
+    clauses.length === 1 ? clauses[0] : undefined;
+
+  let at: ReactNode = null;
+  if (entry.comment?.positionMs != null) {
+    const time = formatTimecode(entry.comment.positionMs);
+    at = (
       <>
         {" "}
         at{" "}
         {href ? (
           <AppLink
             href={
-              entry.commentId != null
-                ? `${href}?comment=${entry.commentId}`
-                : href
+              entry.commentId === null
+                ? href
+                : commentHref(
+                    {
+                      id: entry.commentId,
+                      entityType: entry.entityType,
+                      entityId: entry.entityId,
+                      version: entry.comment.version,
+                      positionMs: entry.comment.positionMs,
+                    },
+                    projectId
+                  )
             }
-            className={ACTIVITY_LINK_CLASS}
+            className={LINK_CLASS}
           >
-            {formatTimecode(entry.comment.positionMs)}
+            {time}
           </AppLink>
         ) : (
-          formatTimecode(entry.comment.positionMs)
+          time
         )}
       </>
-    ) : null;
+    );
+  }
 
   return (
     <>
-      {who} {ACTION_VERB[entry.action]} {what}
+      {who} {only ? only.before : VERB[entry.action]}{" "}
+      <Subject entry={entry} href={href} />
+      {only?.after && <> {only.after}</>}
       {at}
+      {entry.comment && (
+        <span className="mt-[0.1875rem] block border-l border-rule-strong pl-2.5 text-ink-soft">
+          {entry.comment.excerpt}
+        </span>
+      )}
+      {only?.counted && <Counted {...only.counted} />}
+      {!only &&
+        clauses.map((clause) => (
+          <div key={clause.line}>
+            <span className={DETAIL}>{clause.line}</span>
+            {clause.counted && <Counted {...clause.counted} />}
+          </div>
+        ))}
     </>
   );
 }
 
-type ActivityFilter =
-  "all" | "created" | "updated" | "comments" | "archived" | "deleted";
+const keyOf = (entry: FeedEntry) =>
+  entry.kind === "change"
+    ? `change:${entry.id}`
+    : `work:${entry.entityType}:${entry.entityId}:${entry.day}`;
 
-function activityCategory(
-  action: Activity["action"]
-): Exclude<ActivityFilter, "all"> {
-  switch (action) {
-    case "commented":
-    case "resolved":
-    case "reopened":
-      return "comments";
-    case "archived":
-    case "unarchived":
-      return "archived";
-    case "created":
-      return "created";
-    case "updated":
-      return "updated";
-    case "deleted":
-      return "deleted";
-  }
+/** `page` with `held`'s entries under it, those it repeats left out. */
+function onTopOf(page: ProjectFeed, held: ProjectFeed): ProjectFeed {
+  const fresh = new Set(page.entries.map(keyOf));
+  const rest = held.entries.filter((entry) => !fresh.has(keyOf(entry)));
+  // With nothing shared there may be entries between the two that neither has.
+  if (rest.length === held.entries.length) return page;
+  return {
+    entries: [...page.entries, ...rest],
+    names: { ...held.names, ...page.names },
+    next: rest.length > 0 ? held.next : page.next,
+  };
 }
 
-const FILTER_LABELS: Record<Exclude<ActivityFilter, "all">, string> = {
-  created: "Created",
-  updated: "Updates",
-  comments: "Comments",
-  archived: "Archived",
-  deleted: "Deleted",
-};
-
-const DEFAULT_PAGE_SIZE = 15;
+const OLDER_PAGE = 20;
 
 /**
- * Activity rows, in the order given. Each row keeps the detail of what
- * changed: the name of the entity it describes, field before/after values,
- * status transitions as `from → to`, and an excerpt of the comment a
- * `commented` row quotes. A status or priority change records ids, which
- * print as names from `vocabularies` when it holds them. `format` is the
- * viewer's formatter set; when omitted it falls back to `useFormat()`.
+ * What happened, newest first, as sentences: who did what to which track, with a
+ * comment's own words under it, and a day's saves and new versions on a track as
+ * one line. It opens on `feed`, the page the server read, and asks for older
+ * entries and other kinds itself. A refresh puts what is new on top and leaves
+ * what the reader had loaded where it was.
  */
 export function ActivityList({
-  rows,
-  format: formatProp,
+  feed,
   projectId,
+  entityType,
+  entityId,
   vocabularies = {},
-  pageSize = DEFAULT_PAGE_SIZE,
-  filterable = true,
+  excerpt = false,
 }: {
-  rows: Activity[];
-  format?: Formatters;
-  projectId?: number;
+  feed: ProjectFeed;
+  projectId: number;
+  /** The one entity the feed is about, when it is not the whole project's. */
+  entityType?: EntityKind;
+  entityId?: number;
   vocabularies?: ActivityVocabularies;
-  pageSize?: number;
-  /** Offers the kinds of activity as a filter; a short excerpt goes without. */
-  filterable?: boolean;
+  /** Shows `feed` alone, with no filter and nothing older to load. */
+  excerpt?: boolean;
 }) {
-  const contextFormat = useFormat();
-  const format = formatProp ?? contextFormat;
-  const [filter, setFilter] = useState<ActivityFilter>("all");
-  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const format = useFormat();
+  const [kind, setKind] = useState<FeedKind | "all">("all");
+  const [held, setHeld] = useState(feed);
+  const [opened, setOpened] = useState(feed);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** The read whose answer is wanted; an earlier one's is dropped. */
+  const askedRef = useRef(0);
 
-  const categories = useMemo(() => {
-    const present = new Set<Exclude<ActivityFilter, "all">>();
-    for (const entry of rows) present.add(activityCategory(entry.action));
-    return (
-      ["created", "updated", "comments", "archived", "deleted"] as const
-    ).filter((category) => present.has(category));
-  }, [rows]);
+  if (opened !== feed) {
+    setOpened(feed);
+    if (kind === "all") setHeld(onTopOf(feed, held));
+  }
 
-  const activeFilter: ActivityFilter =
-    filter === "all" || categories.includes(filter) ? filter : "all";
+  const read = async (wanted: FeedKind | "all", before?: string) => {
+    const ask = ++askedRef.current;
+    setLoading(true);
+    setFailed(false);
+    const page = await clientGetProjectFeed(projectId, {
+      entityType,
+      entityId,
+      kind: wanted === "all" ? undefined : wanted,
+      before,
+      limit: OLDER_PAGE,
+      tz: format.timeZone,
+    }).catch(() => null);
+    if (ask !== askedRef.current) return;
+    setLoading(false);
+    if (page === null || isActionError(page)) {
+      setFailed(true);
+      return;
+    }
+    setHeld((current) =>
+      before === undefined
+        ? page
+        : {
+            entries: [
+              ...current.entries,
+              ...page.entries.filter(
+                (entry) =>
+                  !current.entries.some((one) => keyOf(one) === keyOf(entry))
+              ),
+            ],
+            names: { ...current.names, ...page.names },
+            next: page.next,
+          }
+    );
+  };
 
-  const filtered = useMemo(
-    () =>
-      activeFilter === "all"
-        ? rows
-        : rows.filter(
-            (entry) => activityCategory(entry.action) === activeFilter
-          ),
-    [rows, activeFilter]
+  const context: WordingContext = { vocabularies, names: held.names, format };
+  // Saves and versions belong to tracks and sets.
+  const kinds = (Object.keys(KIND_LABELS) as FeedKind[]).filter(
+    (one) =>
+      one !== "work" ||
+      (entityType !== "collection" && entityType !== "project")
   );
-
-  const visible = filtered.slice(0, visibleCount);
-  const remaining = filtered.length - visible.length;
 
   return (
     <div className="flex flex-col gap-3">
-      {filterable && categories.length > 1 && (
+      {!excerpt && (
         <div className="flex items-center gap-2">
           <NativeSelect
-            value={activeFilter}
+            value={kind}
             onChange={(event) => {
-              setFilter(event.target.value as ActivityFilter);
-              setVisibleCount(pageSize);
+              const next = event.target.value as FeedKind | "all";
+              setKind(next);
+              void read(next);
             }}
             aria-label="Filter activity"
             className="h-7 px-2 text-micro"
           >
-            <option value="all">All activity ({rows.length})</option>
-            {categories.map((category) => (
-              <option key={category} value={category}>
-                {FILTER_LABELS[category]}
+            <option value="all">Latest activity</option>
+            {kinds.map((one) => (
+              <option key={one} value={one}>
+                {KIND_LABELS[one]}
               </option>
             ))}
           </NativeSelect>
         </div>
       )}
-      <Chronology>
-        {visible.map((entry) => (
-          <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
-            {headline(entry, projectId)}
-            {detail(entry, vocabularies)}
-          </ChronologyEntry>
-        ))}
-      </Chronology>
-      {remaining > 0 && (
+      <div aria-busy={loading}>
+        <Chronology>
+          {held.entries.map((entry) => {
+            const href = hrefOf(entry, projectId);
+            return (
+              <ChronologyEntry
+                key={keyOf(entry)}
+                at={entry.createdAt}
+                format={format}
+              >
+                {entry.kind === "work" ? (
+                  <WorkSentence entry={entry} href={href} />
+                ) : (
+                  <ChangeSentence
+                    entry={entry}
+                    href={href}
+                    projectId={projectId}
+                    context={context}
+                  />
+                )}
+              </ChronologyEntry>
+            );
+          })}
+        </Chronology>
+        {held.entries.length === 0 && !loading && !failed && (
+          <p className="text-micro text-ink-soft">Nothing like that yet</p>
+        )}
+      </div>
+      {failed && (
+        <p role="alert" className="text-micro text-ink-soft">
+          Couldn&apos;t load activity
+        </p>
+      )}
+      {!excerpt && (failed || held.next !== null) && (
         <div>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setVisibleCount((count) => count + pageSize)}
+            disabled={loading}
+            onClick={() => void read(kind, held.next ?? undefined)}
             className="text-micro text-ink-soft hover:text-ink"
           >
-            Show more ({remaining} remaining)
+            {failed ? "Try again" : loading ? "Loading…" : "Show older"}
           </Button>
         </div>
       )}

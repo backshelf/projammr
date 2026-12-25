@@ -8,10 +8,12 @@ import {
 import { browserApi } from "@/lib/browser-api";
 import type { VersionToPlay } from "@/lib/policies/playback";
 import {
+  type FeedQuery,
   type HeatmapFilters,
   myHeatmap,
   myMachines,
   myProjects,
+  projectFeed,
   projectHeatmap,
 } from "@/lib/shared-reads";
 import {
@@ -20,7 +22,6 @@ import {
 } from "@workspace/api/lib/action-result";
 import {
   ActionError,
-  Activity,
   Asset,
   CollectionPrimaryAudios,
   CollectionTrackSummary,
@@ -33,6 +34,8 @@ import {
   PlayableAudio,
   PlayableTrackAudio,
   PlayableTracks,
+  ProjectFeed,
+  ProjectToday,
   ProjectSave,
   Repo,
   Session,
@@ -83,21 +86,40 @@ export const clientGetTrackAttachments = async (
   return toActionResult(res, "Failed to load attachments");
 };
 
-/** The latest changes to one entity and comments on it, newest first. */
-export const clientGetEntityActivity = async (
+/** A page of what happened in a project, or to one thing in it, newest first. */
+export const clientGetProjectFeed = (
   projectId: number,
-  entityType: TableEntityKind,
-  entityId: number,
-  limit: number
-): Promise<Activity[] | ActionError> => {
-  const res = await browserApi.GET("/api/projects/{id}/activity", {
+  query: FeedQuery
+): Promise<ProjectFeed | ActionError> =>
+  projectFeed(browserApi, projectId, query);
+
+/** Every track with audio added since `since`, its newest version each. */
+export const clientGetNewVersions = async (
+  projectId: number,
+  since: string
+): Promise<ProjectToday["renders"] | ActionError> => {
+  const res = await browserApi.GET("/api/projects/{id}/new-versions", {
     params: {
       path: { id: String(projectId) },
-      query: { entityType, entityId, limit },
+      query: { since: Date.parse(since) },
     },
   });
 
-  return toActionResult(res, "Failed to load activity");
+  return toActionResult(res, "Failed to load new versions");
+};
+
+/** Notes that the viewer has had the project home, as read at `readAt`, in
+ *  front of them. Nothing on the page waits on it, so a failure is let go. */
+export const clientRecordVisit = async (
+  projectId: number,
+  readAt: string
+): Promise<void> => {
+  await browserApi
+    .PUT("/api/me/visits/{projectId}", {
+      params: { path: { projectId } },
+      body: { readAt: Date.parse(readAt) },
+    })
+    .catch(() => undefined);
 };
 
 /** One file by id, or null once it is gone. */

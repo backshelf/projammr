@@ -69,6 +69,19 @@ async function mkSharedTrack(title: string) {
   return { trackId, trackAudioId: audio!.id };
 }
 
+/** Nothing creates a link already expired, so age one behind the API's back. */
+const expire = (token: string) =>
+  db
+    .update(sharelinks)
+    .set({ expiresAt: new Date("2020-01-01") })
+    .where(eq(sharelinks.token, token));
+
+const setEnabled = (token: string, enabled: boolean) =>
+  request("owner", `/share/${token}`, {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+
 async function mkShare(trackId: number, body: Record<string, unknown> = {}) {
   const res = await request("owner", "/share/connected", {
     method: "POST",
@@ -110,7 +123,7 @@ describe("share links", () => {
     expect(thread.status).toBe(404);
   });
 
-  it("revoking answers 204 idempotently, hides from owner management, omits revokedAt, and 410s all guest routes", async () => {
+  it("turning a link off 410s every guest route, keeps it manageable, and turning it back on restores it", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkSharedTrack("Revoked Share");
     const { token } = await mkShare(trackId);
@@ -120,16 +133,12 @@ describe("share links", () => {
       await (await request("anonymous", `/share/${token}`)).text()
     ).not.toContain("revokedAt");
 
-    expect(
-      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
-    ).toBe(204);
+    expect((await setEnabled(token, false)).status).toBe(200);
     const [first] = await db
       .select({ revokedAt: sharelinks.revokedAt })
       .from(sharelinks)
       .where(eq(sharelinks.token, token));
-    expect(
-      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
-    ).toBe(204);
+    expect((await setEnabled(token, false)).status).toBe(200);
     const [second] = await db
       .select({ revokedAt: sharelinks.revokedAt })
       .from(sharelinks)
@@ -141,33 +150,54 @@ describe("share links", () => {
       `/share/${token}/stream?id=${trackAudioId}`,
       `/share/${token}/cover/${trackAudioId}?w=64`,
       `/share/${token}/comments?id=${trackAudioId}`,
+      `/share/${token}/download`,
     ]) {
       const res = await request("anonymous", path);
       expect(res.status).toBe(410);
-      expect(await res.json()).toMatchObject({ code: "revoked" });
+      const body = await res.text();
+      expect(JSON.parse(body)).toMatchObject({ code: "revoked" });
+      expect(body).not.toContain("Revoked Share");
     }
 
-    // Revoked links leave owner lists and 404 management writes.
     const listed = await (
       await request("owner", `/share?entityType=track&entityId=${trackId}`)
     ).json();
-    expect(listed.map((l: { token: string }) => l.token)).not.toContain(token);
+    expect(listed).toEqual([
+      expect.objectContaining({ token, enabled: false }),
+    ]);
+
+    const on = await setEnabled(token, true);
+    expect(await on.json()).toMatchObject({ token, enabled: true });
+    expect((await request("anonymous", `/share/${token}`)).status).toBe(200);
+  });
+
+  it("deletes a link for good, which only an editor may do, and keeps its comments", async () => {
+    requireProject();
+    const { trackId, trackAudioId } = await mkSharedTrack("Deleted Share");
+    const { token } = await mkShare(trackId);
+    const guest = await signInAsGuest();
+    const posted = await app.request(`${baseUrl}/share/${token}/comments`, {
+      method: "POST",
+      headers: cookieHeaders(guest),
+      body: JSON.stringify({ trackAudioId, content: "Kept" }),
+    });
+    const { id } = (await posted.json()) as { id: number };
+
+    for (const actor of ["viewer", "outsider"] as const) {
+      expect(
+        (await request(actor, `/share/${token}`, { method: "DELETE" })).status
+      ).toBe(403);
+    }
     expect(
-      (
-        await request("owner", `/share/${token}`, {
-          method: "PATCH",
-          body: JSON.stringify({ description: "gone" }),
-        })
-      ).status
-    ).toBe(404);
-    expect(
-      (
-        await request("owner", `/share/${token}/convert`, {
-          method: "POST",
-          body: JSON.stringify({ shareType: "snapshot" }),
-        })
-      ).status
-    ).toBe(404);
+      (await request("editor", `/share/${token}`, { method: "DELETE" })).status
+    ).toBe(204);
+    expect((await request("anonymous", `/share/${token}`)).status).toBe(404);
+    expect((await setEnabled(token, true)).status).toBe(404);
+    const [kept] = await db
+      .select({ sharelinkId: comments.sharelinkId })
+      .from(comments)
+      .where(eq(comments.id, id));
+    expect(kept).toEqual({ sharelinkId: null });
   });
 
   it("distinguishes 404 unknown, 410 expired, and 410 revoked (revoked wins over expired)", async () => {
@@ -177,14 +207,13 @@ describe("share links", () => {
     expect((await missing.json()).code).toBeUndefined();
 
     const { trackId } = await mkSharedTrack("Expired Share");
-    const { token } = await mkShare(trackId, {
-      expiresAt: new Date("2020-01-01").toISOString(),
-    });
+    const { token } = await mkShare(trackId);
+    await expire(token);
     const expired = await request("anonymous", `/share/${token}`);
     expect(expired.status).toBe(410);
     expect((await expired.json()).code).toBe("expired");
 
-    await request("owner", `/share/${token}`, { method: "DELETE" });
+    await setEnabled(token, false);
     const both = await request("anonymous", `/share/${token}`);
     expect(both.status).toBe(410);
     expect((await both.json()).code).toBe("revoked");
@@ -374,9 +403,8 @@ describe("share links", () => {
     const { trackId } = await mkSharedTrack("Listed Share");
     const { trackId: otherTrackId } = await mkSharedTrack("Unlisted Share");
     const live = await mkShare(trackId);
-    const expired = await mkShare(trackId, {
-      expiresAt: new Date("2020-01-01").toISOString(),
-    });
+    const expired = await mkShare(trackId);
+    await expire(expired.token);
     const other = await mkShare(otherTrackId);
 
     const path = `/share?entityType=track&entityId=${trackId}`;
@@ -425,8 +453,8 @@ describe("share links", () => {
         "owner",
         `/share/options?entityType=track&entityId=${first.trackId}`
       )
-    ).json()) as { id: number; audios: { id: number; isPrimary: boolean }[] }[];
-    expect(trackOpts[0]!.audios.map((a) => a.id)).toEqual([
+    ).json()) as { tracks: { id: number; audios: { id: number }[] }[] };
+    expect(trackOpts.tracks[0]!.audios.map((a) => a.id)).toEqual([
       v2Audio!.id,
       first.trackAudioId,
     ]);
@@ -436,8 +464,8 @@ describe("share links", () => {
         "owner",
         `/share/options?entityType=collection&entityId=${collectionId}`
       )
-    ).json()) as { id: number; position: number }[];
-    expect(collOpts.map((t) => [t.id, t.position])).toEqual([
+    ).json()) as { tracks: { id: number; position: number }[] };
+    expect(collOpts.tracks.map((t) => [t.id, t.position])).toEqual([
       [second.trackId, 1],
       [first.trackId, 2],
     ]);
@@ -658,10 +686,7 @@ describe("share links", () => {
     ]);
 
     // Revoking the sharelink yields uniform 410 on PATCH/DELETE regardless of commentId existence.
-    const revokeRes = await request("owner", `/share/${token}`, {
-      method: "DELETE",
-    });
-    expect(revokeRes.status).toBe(204);
+    expect((await setEnabled(token, false)).status).toBe(200);
 
     const guestC = await signInAsGuest();
     for (const commentId of [rootId, 999999999]) {

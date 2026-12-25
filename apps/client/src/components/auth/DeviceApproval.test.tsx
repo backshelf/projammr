@@ -35,11 +35,20 @@ afterEach(cleanup);
 
 /** The closing message, which must be a live region so it is announced. */
 const settled = async () => {
-  const message = await screen.findByText(/return to your projects/);
-  expect(message.getAttribute("role")).toBe("status");
-  const backLink = screen.getByRole("link", { name: "Back to projects" });
-  expect(backLink.getAttribute("href")).toBe("/projects");
-  return message.textContent;
+  const link = await screen.findByRole("link", { name: /^Back to/ });
+  return {
+    message: screen.getByRole("status").textContent,
+    href: link.getAttribute("href"),
+  };
+};
+
+/** Signed in: what to do next in dit, and the way back to the open project. */
+const expectSignedIn = async () => {
+  expect(await settled()).toEqual({
+    message: "dit is signed in.",
+    href: "/",
+  });
+  expect(screen.getByText(/^Next: open a set in Ableton Live/)).toBeTruthy();
 };
 
 const arrive = async (code = "ABCD1234") => {
@@ -53,7 +62,7 @@ describe("DeviceApproval with a code from the link", () => {
 
     expect(lookUp).toHaveBeenCalledWith({ query: { user_code: "ABCD1234" } });
     expect(screen.getByText("ABCD1234")).toBeTruthy();
-    expect(screen.getByText(/matches the code in your terminal/)).toBeTruthy();
+    expect(screen.getByText(/matches the code dit shows/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
   });
 
@@ -62,9 +71,7 @@ describe("DeviceApproval with a code from the link", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(await settled()).toBe(
-      "dit is signed in. You can return to your projects or close this tab."
-    );
+    await expectSignedIn();
     expect(approve).toHaveBeenCalledWith({ userCode: "ABCD1234" });
     expect(deny).not.toHaveBeenCalled();
   });
@@ -74,7 +81,9 @@ describe("DeviceApproval with a code from the link", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
 
-    expect(await settled()).toContain("dit was not signed in");
+    const { message, href } = await settled();
+    expect(message).toContain("dit was not signed in");
+    expect(href).toBe("/projects");
     expect(deny).toHaveBeenCalledWith({ userCode: "ABCD1234" });
     expect(approve).not.toHaveBeenCalled();
   });
@@ -82,15 +91,13 @@ describe("DeviceApproval with a code from the link", () => {
   it("goes straight to the settled state for a code already approved or denied", async () => {
     lookUp.mockResolvedValue({ data: { ...pending, status: "approved" } });
     const { unmount } = render(<DeviceApproval initialCode="ABCD1234" />);
-    expect(await settled()).toBe(
-      "dit is signed in. You can return to your projects or close this tab."
-    );
+    await expectSignedIn();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     unmount();
 
     lookUp.mockResolvedValue({ data: { ...pending, status: "denied" } });
     render(<DeviceApproval initialCode="ABCD1234" />);
-    expect(await settled()).toContain("dit was not signed in");
+    expect((await settled()).message).toContain("dit was not signed in");
   });
 
   it("keeps the code on screen with Approve live when a retry could succeed", async () => {
@@ -137,9 +144,7 @@ describe("DeviceApproval with a code from the link", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(await settled()).toBe(
-      "dit is signed in. You can return to your projects or close this tab."
-    );
+    await expectSignedIn();
     expect(lookUp).toHaveBeenCalledTimes(2);
   });
 

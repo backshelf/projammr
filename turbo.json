@@ -33,7 +33,14 @@
     "WEB_PORT"
   ],
   "globalPassThroughEnv": [
+    "JEST_WORKER_ID",
     "PATH",
+    "STATIC_ROOT",
+    "TEST_BLANK_DATABASE",
+    "TEST_CLAIMED_DATABASE",
+    "TEST_RUN",
+    "TEST_SERVER_URL",
+    "TEST_STORAGE",
     "TZ"
   ],
   "tasks": {

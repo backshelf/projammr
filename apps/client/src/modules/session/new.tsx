@@ -9,10 +9,10 @@ import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
+import { ViewerCannotAdd } from "@/components/project/ViewerCannotAdd";
 import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
-import { notFound } from "next/navigation";
 
 export default async function NewSession({
   projectId,
@@ -34,7 +34,9 @@ export default async function NewSession({
     await Promise.all([projectProm, collectionProm, trackProm, dawsProm]);
 
   const project = loaded(projectResult);
-  if (!roleSatisfies(project.role, "editor")) notFound();
+  if (!roleSatisfies(project.role, "editor")) {
+    return <ViewerCannotAdd kind="session" projectId={projectId} />;
+  }
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;

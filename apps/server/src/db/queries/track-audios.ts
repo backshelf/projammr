@@ -6,6 +6,7 @@ import {
   gte,
   inArray,
   isNull,
+  max,
   ne,
   sql,
   type SQL,
@@ -43,6 +44,7 @@ import {
 import { db, type Tx } from "../index.js";
 import { z } from "zod";
 import { assets, assetSchema } from "../schema/assets.js";
+import { users } from "../schema/auth.js";
 import { sessionAttachments, trackAttachments } from "../schema/attachments.js";
 import { comments } from "../schema/comments.js";
 import { type JobStep } from "../schema/jobs.js";
@@ -472,21 +474,34 @@ export async function getTrackAudios(trackId: number) {
   );
 }
 
+/** A track's new versions as one row: the newest of them, which it plays. */
+export const newVersionsSchema = trackAudioWithOwnerSchema.extend({
+  /** Every version number that is new, lowest first. */
+  versions: z.array(z.number()),
+  /** Who added the newest one; null when their account is gone. */
+  addedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+});
+
 /**
- * The audios linked to a project's live tracks at or after `since`, newest
- * linked first, at most `limit` of them. The cap applies before rows whose
- * asset is gone are dropped, as `getTrackAudios` drops them. `total` counts
- * every linked audio at or after `since`, past the cap and before that drop.
+ * The live tracks of a project given an audio version at or after `since`, a
+ * row each with the newest of those versions, latest first, at most `limit` of
+ * them. `tracks` and `versions` count everything past the cap. A row whose
+ * asset is gone is dropped after the cap, as `getTrackAudios` drops it.
  */
-export async function getRecentTrackAudios(
+export async function getNewVersions(
   projectId: number,
   since: Date,
   limit: number
 ) {
+  const linkedAt = max(trackAudios.createdAt);
   const recent = await db
     .select({
-      id: trackAudios.id,
-      total: sql<number>`count(*) over ()`.mapWith(Number),
+      id: sql<number>`(array_agg(${trackAudios.id} order by ${trackAudios.version} desc))[1]`,
+      versions: sql<
+        number[]
+      >`array_agg(${trackAudios.version} order by ${trackAudios.version})`,
+      tracks: sql<number>`count(*) over ()`.mapWith(Number),
+      total: sql<number>`sum(count(*)) over ()`.mapWith(Number),
     })
     .from(trackAudios)
     .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
@@ -497,11 +512,12 @@ export async function getRecentTrackAudios(
         gte(trackAudios.createdAt, since)
       )
     )
-    .orderBy(desc(trackAudios.createdAt), desc(trackAudios.id))
+    .groupBy(trackAudios.trackId)
+    .orderBy(desc(linkedAt), desc(trackAudios.trackId))
     .limit(limit);
-  if (recent.length === 0) return { audios: [], total: 0 };
+  if (recent.length === 0) return { rows: [], tracks: 0, versions: 0 };
 
-  const total = recent[0]?.total ?? 0;
+  const versionsOf = new Map(recent.map((row) => [row.id, row.versions]));
   const ids = recent.map((row) => row.id);
   const audios = await db.query.trackAudios.findMany({
     where: { id: { in: ids } },
@@ -510,14 +526,29 @@ export async function getRecentTrackAudios(
   });
   const byId = new Map(audios.map((audio) => [audio.id, audio]));
   const ordered = ids.flatMap((id) => byId.get(id) ?? []);
-  const [owners, hydrated] = await Promise.all([
+  const uploaderIds = ordered.flatMap((a) => a.asset?.createdByUser ?? []);
+  const [owners, hydrated, uploaders] = await Promise.all([
     audioOwnersForTracks(ordered.map((a) => a.trackId)),
     hydrateTrackAudios(ordered),
+    uploaderIds.length === 0
+      ? []
+      : db
+          .select({ id: users.id, name: users.name })
+          .from(users)
+          .where(inArray(users.id, uploaderIds)),
   ]);
+  const uploaderById = new Map(uploaders.map((user) => [user.id, user]));
 
   return {
-    audios: playableWithOwners(hydrated, (id) => owners.get(id) ?? null),
-    total,
+    rows: playableWithOwners(hydrated, (id) => owners.get(id) ?? null).map(
+      (audio) => ({
+        ...audio,
+        versions: versionsOf.get(audio.id) ?? [audio.version],
+        addedBy: uploaderById.get(audio.asset.createdByUser ?? "") ?? null,
+      })
+    ),
+    tracks: recent[0]?.tracks ?? 0,
+    versions: recent[0]?.total ?? 0,
   };
 }
 

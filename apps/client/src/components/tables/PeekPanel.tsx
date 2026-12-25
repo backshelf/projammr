@@ -47,6 +47,9 @@ export type PeekField = {
   id: string;
   label: string;
   value: React.ReactNode;
+  /** What a card's meta line shows in place of `value`, where no label says
+   *  what it is. */
+  cardValue?: React.ReactNode;
   /** Columns spanned in the 3-column grid. */
   span?: 1 | 2 | 3;
   /** Renders the value in the mono face — for codes and identifiers. */

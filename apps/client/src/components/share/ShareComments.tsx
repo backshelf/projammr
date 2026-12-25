@@ -1,6 +1,7 @@
 "use client";
 
 import CommentList from "@/components/comments/CommentList";
+import { ShareIdentity } from "@/components/share/ShareIdentity";
 import { useShareRoom } from "@/components/share/ShareRoom";
 import { ShareSignIn } from "@/components/share/ShareSignIn";
 import { AudioCommentSection } from "@/components/track-audio/AudioCommentSection";
@@ -63,7 +64,12 @@ function ReadOnlyThread({ onArt }: { onArt: boolean }) {
  * The share's comments on the audio it is showing. A share with nothing to
  * play has no audio to comment on, so it draws nothing.
  */
-export function ShareComments() {
+export function ShareComments({
+  commenter = null,
+}: {
+  /** Whose name a comment would go under, once the reader has a session. */
+  commenter?: { name: string; isGuest: boolean } | null;
+}) {
   const { sharelink, viewerId, entry, artwork, thread } = useShareRoom();
   if (!entry) return null;
 
@@ -80,7 +86,12 @@ export function ShareComments() {
         className={cn("mb-3 text-micro text-ink-soft", onArt && "on-art-soft")}
       >
         {VISIBILITY[sharelink.isCommentsPrivate ? "private" : "public"]}
+        {commenter &&
+          !commenter.isGuest &&
+          !sharelink.showTeamComments &&
+          " Comments made in the app aren't shown here."}
       </p>
+      {viewerId && commenter && <ShareIdentity {...commenter} onArt={onArt} />}
       {viewerId ? <CommentThread /> : <ReadOnlyThread onArt={onArt} />}
     </section>
   );

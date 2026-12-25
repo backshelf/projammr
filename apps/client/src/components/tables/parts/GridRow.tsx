@@ -11,6 +11,7 @@ import {
   MotionTableRow,
   type MotionTableRowProps,
 } from "@/components/tables/motion-row";
+import { GRID_PINNED_CELL } from "@/components/tables/pinned-cell";
 import { rowIdOf } from "@/components/tables/row-id";
 import {
   RowActionsBar,
@@ -28,11 +29,7 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "@workspace/ui/components/context-menu";
-import {
-  PINNED_CELL,
-  TableCell,
-  TableRow,
-} from "@workspace/ui/components/table";
+import { TableCell, TableRow } from "@workspace/ui/components/table";
 import { cn } from "@workspace/ui/lib/utils";
 import { memo, type ReactNode } from "react";
 
@@ -122,7 +119,7 @@ type GridRowProps<TData extends RowData> = {
  * the pinned actions cell, so a row's actions cover it when they show.
  */
 export const MORE_COLUMNS_FADE =
-  "before:pointer-events-none before:absolute before:inset-y-0 before:right-0 before:w-10 before:bg-linear-to-l before:from-paper before:to-transparent before:opacity-0 before:motion-reveal group-data-more-columns/grid:before:opacity-100";
+  "before:pointer-events-none before:absolute before:inset-y-0 before:right-0 before:w-10 before:bg-linear-to-l before:from-paper/70 before:to-transparent before:opacity-0 before:motion-reveal group-data-more-columns/grid:before:opacity-100";
 
 /**
  * One row of the grid: its cells, the pinned actions cell, click-to-peek and
@@ -258,7 +255,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
         // its sticky cells, whose opaque backgrounds would break the ring.
         // Every row carries the ring and hides it, so `j`/`k` fade one out
         // as the next fades in and the ring reads as one thing travelling.
-        "group/row relative after:pointer-events-none after:absolute after:inset-0 after:z-3 after:border after:border-art after:opacity-0 after:motion-reveal data-cursor:after:opacity-100",
+        "group/row relative after:pointer-events-none after:absolute after:inset-0 after:z-3 after:border after:border-art after:opacity-0 after:motion-reveal hover:bg-ink/4 data-cursor:after:opacity-100",
         peekable && "cursor-pointer",
         // A left rule rather than a fill: the open row stays legible against
         // the hover and selection backgrounds it also has to coexist with.
@@ -336,7 +333,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
               EDITABLE_CELL,
               isLeadingColumn && "px-0 text-center [&>*]:mx-auto",
               cell.column.id === peek?.titleField && "relative",
-              cell.column.id === pinnedColumnId && PINNED_CELL
+              cell.column.id === pinnedColumnId && GRID_PINNED_CELL
             )}
             data-slot={cell.column.id === pinnedColumnId ? "pinned" : undefined}
           >

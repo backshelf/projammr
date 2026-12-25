@@ -17,6 +17,10 @@ import {
   writeText,
 } from "@/components/music-player/player-hooks";
 import { progressReadout } from "@/components/music-player/scrub-math";
+import {
+  shareDownloadAllUrl,
+  shareDownloadUrl,
+} from "@/components/share/share-playables";
 import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
@@ -60,7 +64,11 @@ export function DurationReadout({
   useProgressFrames((seconds) => {
     if (!live) return;
     const readout = progressReadout(seconds, playerDuration, "elapsed-total");
-    writeText(liveRef.current, `${readout.lead} / ${readout.trail}`);
+    // The total is the figure shown before it played and above the title: the
+    // player's own is a fraction of a second out, enough to round differently.
+    const total =
+      durationMs == null ? readout.trail : format.duration(durationMs);
+    writeText(liveRef.current, `${readout.lead} / ${total}`);
     writeAttribute(
       liveRef.current,
       "aria-label",
@@ -100,6 +108,7 @@ const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
  */
 export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
   const {
+    token,
     sharelink,
     viewerId,
     entries,
@@ -178,11 +187,19 @@ export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
                 <span aria-hidden="true" className="text-art">
                   +
                 </span>
-                <span>{shareFacts(sharelink)}</span>
+                <span>{shareFacts(sharelink, format)}</span>
               </m.div>
               <m.h1 {...titleArrival} className={mastheadTitle(false)}>
                 {shareTitle(sharelink)}
               </m.h1>
+              <p
+                className={cn(
+                  "text-body [overflow-wrap:anywhere] text-ink",
+                  onArt && "on-art"
+                )}
+              >
+                {sharelink.by}
+              </p>
               {(showActiveTrack || byline) && (
                 <m.div
                   {...bylineArrival}
@@ -288,14 +305,21 @@ export function ShareMasthead({ hasTopBar = false }: { hasTopBar?: boolean }) {
 
             {sharelink.isDownloadsEnabled && (
               <a
-                href={`${entry.playable.asset.assetPath}&download`}
+                href={
+                  entries.length > 1
+                    ? shareDownloadAllUrl(token)
+                    : shareDownloadUrl(token, entry.trackAudioId)
+                }
+                download
                 className={cn(
                   "inline-flex w-fit items-center gap-1.5 text-micro text-ink-soft hover:text-ink coarse:min-h-11",
                   onArt && "on-art-soft"
                 )}
               >
                 <DownloadIcon className={"size-3.5"} />
-                Download {entry.title}
+                {entries.length > 1
+                  ? `Download all ${entries.length} tracks`
+                  : `Download ${entry.title}`}
               </a>
             )}
           </>

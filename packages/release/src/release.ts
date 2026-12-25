@@ -6,6 +6,7 @@ export const VERSION_PATTERN = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
 const UNRELEASED_HEADING = /^## \[Unreleased\][ \t]*(?=\r?$)/m;
 const UNRELEASED_LINK =
   /^\[Unreleased\]: (.*)\/compare\/(v[^.\s]+\.[^.\s]+\.[^.\s]+(?:-rc\.\d+)?)\.\.\.HEAD[ \t]*(?=\r?$)/im;
+const LINK_REFERENCE = /^\[[^\]]+\]: /;
 
 /** The argument as a release version, or an error message naming what is wrong with it. */
 export function parseReleaseVersion(
@@ -18,6 +19,26 @@ export function parseReleaseVersion(
 /** The start of a release's changelog heading, up to its date: `## [1.0.0] - `. */
 export function releaseHeadingPrefix(version: string): string {
   return `## [${version}] - `;
+}
+
+/**
+ * The body of `version`'s `## [version] - date` section: from the heading to the next `## ` heading
+ * or the changelog's trailing link references, trimmed. Null when there is no such section.
+ */
+export function changelogSection(
+  changelog: string,
+  version: string
+): string | null {
+  const lines = changelog.split(/\r?\n/);
+  const prefix = releaseHeadingPrefix(version);
+  const start = lines.findIndex((line) => line.startsWith(prefix));
+  if (start === -1) return null;
+  const body: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith("## ") || LINK_REFERENCE.test(line)) break;
+    body.push(line);
+  }
+  return body.join("\n").trim();
 }
 
 export function hasUnreleasedSection(changelog: string): boolean {
@@ -75,6 +96,13 @@ export function release(root: string, version: string, date: string): void {
   if (!hasUnreleasedSection(changelog)) {
     throw new Error("CHANGELOG.md has no `## [Unreleased]` section.");
   }
+  // The section is the release's body, and `release.yml` refuses a tag whose section is empty.
+  const released = rewriteChangelog(changelog, version, date);
+  if (!changelogSection(released, version)) {
+    throw new Error(
+      "The `## [Unreleased]` section of CHANGELOG.md is empty; describe the release there first."
+    );
+  }
 
   const rootManifest = join(root, "package.json");
   writeFileSync(
@@ -82,7 +110,7 @@ export function release(root: string, version: string, date: string): void {
     setManifestVersion(readFileSync(rootManifest, "utf8"), version)
   );
   const synced = syncVersion(root);
-  writeFileSync(changelogPath, rewriteChangelog(changelog, version, date));
+  writeFileSync(changelogPath, released);
 
   git(root, "add", "--", "package.json", "CHANGELOG.md", ...synced);
   git(root, "commit", "-m", `chore(release): ${version}`);

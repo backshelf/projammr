@@ -7,10 +7,13 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     "apps/server": {
-      // Operator scripts and parallel test files
-      // (`test:parallel` runs `bun test` through `scripts/run-tests.ts`, so
-      // knip's bun-test plugin only discovers the explicit paths in `test:serial`).
-      "entry": ["scripts/*.{ts,mjs}", "src/**/*.test.ts"],
+      // Operator scripts, and the test files and the two modules
+      // `scripts/run-tests.ts` starts by path, which knip cannot see.
+      "entry": [
+        "scripts/*.{ts,mjs}",
+        "src/**/*.test.ts",
+        "src/test/{claim-instance,isolate-file}.ts",
+      ],
     },
     "apps/desktop": {
       // The theme script index.html loads before React. knip finds the Vite config,

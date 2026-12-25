@@ -17,7 +17,7 @@ export function CenteredPageShell({
 }: {
   title: string;
   /** Omitted for a state, such as an error boundary, whose copy has no body line. */
-  body?: string;
+  body?: React.ReactNode;
   children?: React.ReactNode;
   /** Wider content column, for a share page's track list and player. */
   wide?: boolean;

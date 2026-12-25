@@ -85,6 +85,7 @@ const sharelink = (over: Partial<Sharelink> = {}): Sharelink =>
   ({
     entityType: "collection",
     title: "Demo Reel",
+    by: "Marlo",
     description: null,
     isDownloadsEnabled: false,
     tracks: [
@@ -183,10 +184,43 @@ describe("ShareMasthead", () => {
     expect(screen.queryByText(/^Download /)).toBeNull();
     unmount();
 
+    renderMasthead({
+      sharelink: sharelink({ isDownloadsEnabled: true }),
+      entries: [entry(101, "First")],
+    });
+    expect(
+      screen.getByRole("link", { name: "Download First" }).getAttribute("href")
+    ).toBe("/share/tok/stream?id=1&download");
+  });
+
+  it("offers a collection's tracks together", () => {
     renderMasthead({ sharelink: sharelink({ isDownloadsEnabled: true }) });
     expect(
-      screen.getByText("Download First").closest("a")?.getAttribute("href")
-    ).toBe("/media/101?token=t&download");
+      screen
+        .getByRole("link", { name: "Download all 2 tracks" })
+        .getAttribute("href")
+    ).toBe("/share/tok/download");
+  });
+
+  it("says whose music it is", () => {
+    renderMasthead();
+    expect(screen.getByText("Marlo")).toBeTruthy();
+  });
+
+  it("gives a track the same length above the title and beside the waveform", () => {
+    renderMasthead({
+      sharelink: sharelink({
+        entityType: "track",
+        tracks: [
+          { trackAudio: { id: 1, durationMs: 401_700 } },
+        ] as Sharelink["tracks"],
+      }),
+      entries: [{ ...entry(101, "First"), durationMs: 401_700 }],
+    });
+    const beside = screen.getByLabelText(/ total$/).textContent!;
+    expect(screen.getByText(/^Shared track/).textContent).toContain(
+      ` · ${beside}`
+    );
   });
 
   it("passes entry durationSeconds to TrackWaveform and forwards tapped timestamp to start", () => {
@@ -245,7 +279,7 @@ describe("ShareMasthead", () => {
     expect(transportWrapper?.className).toContain("gap-1");
     expect(transportWrapper?.className).toContain("coarse:gap-3");
 
-    const downloadLink = screen.getByText("Download First").closest("a");
+    const downloadLink = screen.getByText("Download all 2 tracks").closest("a");
     expect(downloadLink?.className).toContain("coarse:min-h-11");
   });
 

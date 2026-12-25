@@ -818,7 +818,10 @@ Gear for the backfill window, built from `Rows`, `Progress`, `Checkbox`, `Combob
   content is unchanged. A section with nothing to add stays off the line: one with an `emptyLabel` (a session's
   Structure and History) keeps its label and that line in place; otherwise it renders nothing, so a viewer sees no add
   line at all. In the notes and artwork row, a folded column gives up its cell.
-- **Activity** is a `CollapsibleSection`, collapsed by default: the page's history, not its content.
+- **Activity** is a `CollapsibleSection`, collapsed by default: the page's history, not its content. A project's home
+  opens it, near the top: there, what happened is the content.
+- **New, Continue and Activity** on a project's home share two columns where each gets 22rem and stack where they do
+  not, New first. On a phone the home's details rail follows the body, so New sits straight under the masthead.
 
 ### Settings hub
 
@@ -961,8 +964,9 @@ moves. Under reduced motion the camera moves at once. Without WebGL the web is o
 - **Notes** (`Description` wrapping BlockNote in `.doc`): proportional sans prose (`--font-doc: var(--font-body)`, defaulting to `IBM Plex Sans` and following `data-font="mono | serif"`) at the measure in `--ink-soft`, label-shape headings, `--art` underlined links, `1px solid var(--rule)` inline `<code>` in `--font-mono`, blockquotes with an `--art` left rule, checklists ticked in `--art`, a hover surface, and a placeholder so it reads as editable. Lyrics sections reserve `padding-right: 9rem` on phones so the mono syllable/rhyme gutter never clips prose, and `EditorAccessoryBar` (`packages/ui/src/components/block-editor/accessory-bar.tsx`) pins a fixed mobile toolbar above the soft keyboard (`+ Section`, `Rhymes`, `Synonyms`, `Checklist`, `Bold`, `Italic`, `Undo/Redo`). Under a cursor the same lookups are quiet `text-micro` text buttons on a line above the lyric, each with its key, opposite the gutter's `syllables rhyme` heading. A conflict between two versions is a `--warn` left-hairline notice on sunk paper above the text (`NoteConflict`), never a lock. `.doc` is the only place the editor's tree is styled; its `!important` declarations are what it takes to beat BlockNote's stylesheet. `NotebookShell` opens a split desktop index (`DesktopNoteIndex` auto-opening the latest note) alongside `NoteList`.
 - **Comments** (`CommentList`): avatar (initials on 22% art), name, relative time, threaded replies indented,
   bare-text actions in `text-micro`.
-- **Activity** (`ActivityFeed`): a hairline down the left, one row per event, **with detail** (status `from → to`,
-  field before and after, entity names). No avatars, no bullets.
+- **Activity** (`ActivityFeed`): a hairline down the left, one sentence per event ("Ellis moved the track Intro from
+  Writing to Mixing"), a day's saves and versions on a track as one. Several edits made at once go one to a line in
+  soft ink. Never a field name, an id or `from → to`. No avatars, no bullets.
 - **Diffs** (`packages/ui/src/components/session-structure/`): additions take `--art`; removals are faint ink with a line-through;
   a scalar reads as `from → to` with `from` soft and `to` in ink. `DiffChipList` renders each `DiffChip` as a
   12px Tabler glyph plus text, never a filled or bordered chip: the glyph names the kind of change, the colour

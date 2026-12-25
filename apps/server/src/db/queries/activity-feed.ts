@@ -1,8 +1,10 @@
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { excerpt } from "../../lib/excerpt.js";
 import { db } from "../index.js";
 import { comments } from "../schema/comments.js";
 import { publicUserMask } from "../schema/auth.js";
+import { trackAudios } from "../schema/tracks.js";
 import { ENTITIES } from "../../entities/index.js";
 import { activityTargetSchema, type ActivityTarget } from "./activity.js";
 
@@ -24,7 +26,7 @@ export const activityQuerySchema = z.object({
  * nothing about the registry, so that a query module can log its own writes
  * without importing the registry that in turn imports it back.
  */
-async function resolveEntityNames(
+export async function resolveEntityNames(
   rows: { entityType: ActivityTarget; entityId: number }[]
 ): Promise<Map<string, string>> {
   const idsByType = new Map<ActivityTarget, Set<number>>();
@@ -45,7 +47,7 @@ async function resolveEntityNames(
         .where(inArray(table.id, [...ids]));
 
       for (const row of found) {
-        names.set(`${entityType}:${row.id}`, String(row.name));
+        names.set(nameKey(entityType, Number(row.id)), String(row.name));
       }
     })
   );
@@ -53,15 +55,9 @@ async function resolveEntityNames(
   return names;
 }
 
-/** How much of a comment a feed row quotes before it is cut short. */
-const EXCERPT_LENGTH = 160;
-
-function excerpt(content: string): string {
-  const text = content.trim();
-  return text.length > EXCERPT_LENGTH
-    ? `${text.slice(0, EXCERPT_LENGTH).trimEnd()}…`
-    : text;
-}
+/** The key `resolveEntityNames` files a name under. */
+export const nameKey = (entityType: ActivityTarget, entityId: number) =>
+  `${entityType}:${entityId}`;
 
 /**
  * The quoted comment for each `commented` row, keyed by comment id. Read at
@@ -70,7 +66,12 @@ function excerpt(content: string): string {
  */
 async function resolveComments(
   ids: number[]
-): Promise<Map<number, { excerpt: string; positionMs: number | null }>> {
+): Promise<
+  Map<
+    number,
+    { excerpt: string; positionMs: number | null; version: number | null }
+  >
+> {
   if (ids.length === 0) return new Map();
 
   const rows = await db
@@ -78,14 +79,22 @@ async function resolveComments(
       id: comments.id,
       content: comments.content,
       positionMs: comments.positionMs,
+      version: trackAudios.version,
     })
     .from(comments)
+    .leftJoin(
+      trackAudios,
+      and(
+        eq(comments.targetType, "track_audio"),
+        eq(trackAudios.id, comments.targetId)
+      )
+    )
     .where(inArray(comments.id, ids));
 
   return new Map(
-    rows.map((row) => [
-      row.id,
-      { excerpt: excerpt(row.content), positionMs: row.positionMs },
+    rows.map(({ id, content, ...at }) => [
+      id,
+      { excerpt: excerpt(content), ...at },
     ])
   );
 }
@@ -114,7 +123,17 @@ export async function getProjectActivity(
     orderBy: { createdAt: "desc" },
     limit,
   });
+  return withNamesAndComments(rows);
+}
 
+/** Activity rows as a feed prints them: each with its entity's name and the comment it quotes. */
+export async function withNamesAndComments<
+  Row extends {
+    entityType: ActivityTarget;
+    entityId: number;
+    commentId: number | null;
+  },
+>(rows: Row[]) {
   const [names, quoted] = await Promise.all([
     resolveEntityNames(rows),
     resolveComments(
@@ -124,7 +143,7 @@ export async function getProjectActivity(
 
   return rows.map((row) => ({
     ...row,
-    entityName: names.get(`${row.entityType}:${row.entityId}`) ?? null,
+    entityName: names.get(nameKey(row.entityType, row.entityId)) ?? null,
     comment: row.commentId ? (quoted.get(row.commentId) ?? null) : null,
   }));
 }

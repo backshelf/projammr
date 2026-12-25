@@ -1,7 +1,38 @@
 import { describe, expect, it } from "bun:test";
+import { Pool } from "pg";
+import { withThrowawayDatabase } from "../test/database.js";
 import { db } from "./index.js";
 
 describe("db", () => {
+  it("writes now() in UTC on a server set to another zone", async () => {
+    await withThrowawayDatabase(async (admin) => {
+      const { rows } = await admin.query<{ name: string }>(
+        "select current_database() as name"
+      );
+      await admin.query(
+        `alter database ${rows[0]!.name} set timezone to 'Australia/Sydney'`
+      );
+      await admin.query(
+        "create table stamped (at timestamp not null default now())"
+      );
+
+      // The app's own pool options, pointed at that database.
+      const pool = new Pool({
+        ...db.$client.options,
+        connectionString: admin.options.connectionString,
+      });
+      try {
+        const { rows: written } = await pool.query<{ utc: boolean }>(
+          `insert into stamped default values
+           returning at = now() at time zone 'UTC' as utc`
+        );
+        expect(written).toEqual([{ utc: true }]);
+      } finally {
+        await pool.end();
+      }
+    }, "zone_test");
+  }, 30_000);
+
   it("plans each foreign-key check against the referenced table as it stands", async () => {
     const client = await db.$client.connect();
     // This transaction's own scans of the parent, before they are flushed to

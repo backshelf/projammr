@@ -3,16 +3,20 @@ import SettingsMembers from "@/components/settings/SettingsMembers";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedInstance } from "@/lib/server-data";
+import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { HubPane, HubPaneProps } from "./types";
 
 async function Members({ project }: HubPaneProps) {
   if (!project) return null;
-  const canManage = roleSatisfies(project.role, "admin");
+  const { values } = await cachedEffectiveSettings(project.id);
+  const seesInvites =
+    roleSatisfies(project.role, "admin") ||
+    roleSatisfies(project.role, values["project-sharing.whoMayInvite"]);
   const [members, invites, session, instance] = await Promise.all([
     getProjectMembers(project.id),
-    canManage ? getProjectInvites(project.id) : Promise.resolve([]),
+    seesInvites ? getProjectInvites(project.id) : Promise.resolve([]),
     getCachedSession(),
     cachedInstance(),
   ]);

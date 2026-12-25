@@ -22,6 +22,8 @@ Editors, admins and the owner can create share links.
 2. In its **Sharing** section, choose the **+** (**Share**) button.
 
 3. Choose **what the link plays**:
+   To share one version, choose **Share** in that version's own menu instead: the link starts as a snapshot of it.
+
    - **Current version** always plays whatever the current primary version is. When you add a new version and
      make it primary, the link plays the new one.
    - **Snapshot** freezes the versions you pick now, whatever changes later. You choose the version of each
@@ -36,33 +38,62 @@ Editors, admins and the owner can create share links.
 
 ### Options
 
+- **Who it is for**: a name for the link that only your team sees, so you can tell links apart.
 - **Note for whoever opens it**: a message shown under the title, such as what you want them to listen for.
-- **Stops working**: off (**Never**) to begin with. Turn it on and pick a date for the link to expire on.
-- **Keep guest comments private**: each visitor sees only the comments they wrote and the replies to them.
-  Project members still see every comment.
-- **Allow downloads**: adds a download link beside each track on the share page. Off to begin with.
+- **Stops working**: off (**Never**) to begin with. Turn it on and pick a date for the link to expire on. The link
+  works through that day.
+- **Ask for a password**: visitors type it to open the link, and are asked again after a week. Changing it locks out
+  everyone who used the old one. Projammr never shows you the password again, so note it down.
+- **Show the team's comments**: off to begin with, so visitors do not see the comments your team made in the app.
+  Turn it on and they see all of them, with the names of who wrote them. The dialog says how many there are.
+- **Keep guest comments private**: visitors do not see each other's comments, only their own and the replies to
+  them. Project members still see every comment.
+- **Allow downloads**: adds a download beside each track on the share page, and one for all of them when there are
+  several. Off to begin with.
+
+## Who can open your links
+
+A link starts with the address you have Projammr open at, so it reaches the same people that address does:
+
+| The address                                                                                        | Who can open the link                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localhost` or `127.0.0.1`                                                                         | Only the computer Projammr runs on.                                                                                                                                    |
+| An address on your own network, such as `192.168.1.20`, `studio.local` or a name with no dot in it | Only devices on that network. Each also has to [trust the instance's certificate](/docs/self-hosting/https/), or its browser warns that the connection is not private. |
+| A `ts.net` name from Tailscale                                                                     | Devices on your tailnet, or anyone once [Funnel is on](/docs/self-hosting/tailscale/).                                                                                 |
+| A domain that points at your server from the internet                                              | Anyone you send it to.                                                                                                                                                 |
+
+Projammr tells you when it is open at one of the first two, in the share dialog and where you invite people. To send
+links to someone outside your network, [serve the instance through Tailscale](/docs/self-hosting/tailscale/): it needs
+no domain and no open port on your router, and every browser trusts its certificate. Open Projammr at that address
+before you copy a link, because one you already sent keeps the address it was made with.
 
 ## Manage your links
 
-Each link is listed in the **Sharing** section with its type, and for a snapshot how many tracks it holds, and
-whether it expires: "Never expires", "Expires" with a date, or "Expired" with a date.
+Each link is listed in the **Sharing** section under the name you gave it, or else its title or note. Below that are
+its type, when it expires, how often it has been opened and when it last was, what visitors can see, and who made it.
+Visits by the project's own members are not counted. A track's list also names any collection it is shared through.
+
+To see every link in the project at once, open **Settings**, choose **Project**, then **Share links**. Editors, admins
+and the owner can open it.
 
 The menu on a link offers:
 
 - **Edit**: change its options, and for a snapshot its versions and titles.
-- **Make snapshot** or **Make connected**: switch between freezing the versions and following the current one.
-- **Delete**: the link stops working immediately for everyone who has it. There is no undo; create a new link
-  to share again.
+- **Freeze to these versions** or **Follow the current version**: switch between the two types.
+- **Turn off**: the link stops working immediately for everyone who has it, until you choose **Turn back on**.
+- **Delete**: the link stops working for good, and the same address cannot be brought back. Comments made through it
+  stay in the project.
 
 ## What someone sees on the share page
 
 The share page is Projammr without the app around it. The artwork fills the page, and over it sit:
 
-- whether it is a **Shared track** or a **Shared collection**, its title, and your note;
+- whether it is a **Shared track** or a **Shared collection**, its title, whose music it is, and your note;
 - a play button and the waveform, which they can click to jump through the audio, with the length beside it;
 - for a collection, the list of its tracks, with controls to skip between them;
-- a download link for each track, if you allowed downloads;
-- the comments, with a note that anyone with the link and the project's members can see them.
+- a download for each track, and one for all of them, if you allowed downloads;
+- the comments made on this link, and the team's if you chose to show them, with a note that anyone with the link and
+  the project's members can see them.
 
 <Screenshot
   id="share"
@@ -73,8 +104,9 @@ They see nothing else: not the project, its other tracks, its sessions, its memb
 
 ## Commenting without an account
 
-Anyone can read the comments on a share page. To write one, a visitor enters **Your name** and chooses **Continue
-as guest**; that name is shown on everything they post. No email address or password is involved.
+Anyone can read the comments on a share page. To write one, a visitor enters **Your name** and chooses **Start
+commenting**; that name is shown on everything they post, and **Change name** corrects it. No email address is
+involved.
 
 Comments on the share page belong to the audio, and one made at a moment in it shows as a mark on the waveform.
 Guests can edit and delete their own comments.
@@ -91,5 +123,6 @@ themselves.
 
 ## When a link stops working
 
-Someone who opens a link that has expired is told "This share link has expired". A deleted link, or a link that
-was cut short when it was copied, says "This share link isn't valid".
+Someone who opens a link that has expired is told "This share link has expired", and one that is turned off says
+"This share link was turned off". Neither says what was shared. A deleted link, or a link that was cut short when it
+was copied, says "This share link isn't valid".

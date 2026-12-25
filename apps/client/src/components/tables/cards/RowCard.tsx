@@ -41,7 +41,10 @@ function MetaText({ row }: { row: RowCardModel }) {
       value: <Highlight>{row.subtitle}</Highlight>,
     });
   for (const field of row.fields)
-    parts.push({ key: `field:${field.id}`, value: field.value });
+    parts.push({
+      key: `field:${field.id}`,
+      value: field.cardValue ?? field.value,
+    });
   if (parts.length === 0) return null;
 
   return (

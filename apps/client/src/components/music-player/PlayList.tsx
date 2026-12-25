@@ -49,34 +49,40 @@ export const usePlayList = () => use(PlayListContext);
 /**
  * Makes `children` the rows of one project's track listing. `query` is the
  * listing's own query as it stands, sort and filters included; it is read when
- * something plays, so changing it re-renders no row.
+ * something plays, so changing it re-renders no row. A short list put together
+ * from more than one listing names its tracks with `ids` instead.
  */
 export function TrackPlayList({
   projectId,
   collectionId,
   query,
+  ids: named,
   children,
 }: {
   projectId: number;
   /** The collection the listing is the track list of. */
   collectionId?: number;
-  query: () => TrackListQuery;
   children: ReactNode;
-}) {
+} & (
+  | { query: () => TrackListQuery; ids?: undefined }
+  | { query?: undefined; ids: readonly number[] }
+)) {
   const { playNow, enqueue } = usePlayerActions();
   const { versionToPlay } = usePlaybackPolicy();
   const queryRef = useRef(query);
+  const namedRef = useRef(named);
   useLayoutEffect(() => {
     queryRef.current = query;
+    namedRef.current = named;
   });
 
   const list = useMemo((): PlayList => {
     const origin: PlayList["origin"] = (items) =>
       collectionId === undefined ? null : collectionOrigin(collectionId, items);
 
-    const read = async (ids?: readonly number[]) => {
+    const read = async (ids = namedRef.current) => {
       const queue = await tracksToPlayable(projectId, versionToPlay, {
-        query: queryRef.current(),
+        query: queryRef.current?.(),
         ids,
       });
       if (!queue) return null;
@@ -89,7 +95,8 @@ export function TrackPlayList({
       origin,
       queueFrom: (from) =>
         tracksToPlayable(projectId, versionToPlay, {
-          query: queryRef.current(),
+          query: queryRef.current?.(),
+          ids: namedRef.current,
           from,
         }),
       async play(ids) {

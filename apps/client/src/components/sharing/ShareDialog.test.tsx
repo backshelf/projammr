@@ -6,13 +6,15 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import type { ComponentProps } from "react";
 
 mock.module("@/lib/browser-api", () => ({
   browserApi: { GET: mock(), PATCH: mock() },
 }));
 
 const createSharelinkMock = mock();
-const getShareOptionsMock = mock(async () => [] as unknown[]);
+const optionsOf = (...tracks: unknown[]): unknown => ({ by: "Marlo", tracks });
+const getShareOptionsMock = mock(async () => optionsOf());
 const updateSharelinkMock = mock();
 const updateSharelinkTracksMock = mock();
 const copyTextMock = mock(async () => true);
@@ -54,7 +56,7 @@ afterEach(() => {
   cleanup();
   createSharelinkMock.mockReset();
   getShareOptionsMock.mockReset();
-  getShareOptionsMock.mockImplementation(async () => []);
+  getShareOptionsMock.mockImplementation(async () => optionsOf());
   updateSharelinkMock.mockReset();
   updateSharelinkTracksMock.mockReset();
   copyTextMock.mockReset();
@@ -63,7 +65,10 @@ afterEach(() => {
   toastError.mockReset();
 });
 
-const mount = async (settings: Record<string, unknown>) => {
+const mount = async (
+  settings: Record<string, unknown>,
+  props: Partial<ComponentProps<typeof ShareDialog>> = {}
+) => {
   await act(async () => {
     render(
       <SettingsProvider initial={effectiveSettings(settings, "v1")}>
@@ -72,11 +77,34 @@ const mount = async (settings: Record<string, unknown>) => {
           entityId={1}
           open
           onOpenChange={() => {}}
+          {...props}
         />
       </SettingsProvider>
     );
   });
 };
+
+const version = (id: number, isPrimary: boolean, teamComments: number) => ({
+  id: 100 + id,
+  version: id,
+  isPrimary,
+  fileName: `take-${id}.wav`,
+  teamComments,
+});
+
+const press = (name: string) =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+/** What the last create call sent. */
+const created = () =>
+  (
+    createSharelinkMock.mock.calls.at(-1) as [string, Record<string, unknown>]
+  )[1];
 
 const isChecked = (role: "radio" | "switch", name: string | RegExp) =>
   screen.getByRole(role, { name }).getAttribute("aria-checked") === "true" ||
@@ -146,8 +174,8 @@ describe("ShareDialog new link", () => {
   });
 
   it("disables snapshot save while options load, clears stale options on entity change, and surfaces load errors", async () => {
-    let resolveEntity1!: (value: unknown[]) => void;
-    let resolveEntity2!: (value: unknown[]) => void;
+    let resolveEntity1!: (value: unknown) => void;
+    let resolveEntity2!: (value: unknown) => void;
     getShareOptionsMock
       .mockImplementationOnce(
         () =>
@@ -185,8 +213,8 @@ describe("ShareDialog new link", () => {
     ).toBe(true);
 
     await act(async () => {
-      resolveEntity1([
-        {
+      resolveEntity1(
+        optionsOf({
           id: 1,
           title: "Track One",
           audios: [
@@ -195,10 +223,11 @@ describe("ShareDialog new link", () => {
               version: 1,
               isPrimary: true,
               fileName: "one.wav",
+              teamComments: 0,
             },
           ],
-        },
-      ]);
+        })
+      );
     });
 
     expect(
@@ -343,6 +372,124 @@ describe("ShareDialog new link", () => {
     expect(copyTextMock).toHaveBeenLastCalledWith(expectedUrl, {
       success: "Share link copied",
     });
+  });
+
+  it("keeps the team's comments hidden unless asked, and says how many there are", async () => {
+    getShareOptionsMock.mockResolvedValue(
+      optionsOf({
+        id: 1,
+        title: "Track One",
+        position: null,
+        audios: [version(2, false, 5), version(1, true, 3)],
+      })
+    );
+    createSharelinkMock.mockResolvedValue({ token: "t" });
+    await mount({});
+
+    const shown = "Show the team's comments";
+    expect(isChecked("switch", shown)).toBe(false);
+    expect(screen.getByText(/^3 team comments .* hidden/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: shown }));
+    expect(screen.getByText(/^3 team comments will be visible/)).toBeTruthy();
+    await press("Create link");
+    expect(created().showTeamComments).toBe(true);
+  });
+
+  it("tells the sharer whose music guests will read it as", async () => {
+    await mount({});
+    expect(screen.getByText(/They see it as by Marlo\./)).toBeTruthy();
+  });
+
+  it("opened from a version, starts as a snapshot of it and names it", async () => {
+    getShareOptionsMock.mockResolvedValue(
+      optionsOf({
+        id: 1,
+        title: "Track One",
+        position: null,
+        audios: [version(2, false, 0), version(1, true, 0)],
+      })
+    );
+    createSharelinkMock.mockResolvedValue({ token: "t" });
+    await mount({}, { version: { trackId: 1, trackAudioId: 102 } });
+
+    expect(isChecked("radio", /^Snapshot/)).toBe(true);
+    expect(screen.getByText("Sharing v2, take-2.wav")).toBeTruthy();
+    await press("Create link");
+    expect(createSharelinkMock.mock.calls[0]![0]).toBe("snapshot");
+    expect(created().snapshotOverrides).toMatchObject({
+      trackAudios: [{ id: 102 }],
+    });
+  });
+
+  it("warns before sharing something with no audio, and still lets it be shared", async () => {
+    createSharelinkMock.mockResolvedValue({ token: "t" });
+    await mount({});
+    expect(screen.getByText(/Guests will see an empty page/)).toBeTruthy();
+    await press("Create link");
+    expect(createSharelinkMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a date that has passed, beside the field", async () => {
+    await mount({ "project-sharing.shareExpiresDays": 14 });
+    const field = screen.getByLabelText("Expiry date");
+    expect(field.getAttribute("min")).toBe(daysFromToday(0));
+    type("Expiry date", "2020-01-01");
+    expect(screen.getByText(/That date has passed/)).toBeTruthy();
+    await press("Create link");
+    expect(createSharelinkMock).not.toHaveBeenCalled();
+
+    type("Expiry date", daysFromToday(0));
+    expect(screen.queryByText(/That date has passed/)).toBeNull();
+  });
+
+  it("asks for a password long enough to be one, and sends it with the private label", async () => {
+    createSharelinkMock.mockResolvedValue({ token: "t" });
+    await mount({});
+    type("Who it is for", "Mia at the label");
+    fireEvent.click(screen.getByRole("switch", { name: "Ask for a password" }));
+    type("Link password", "short");
+    await press("Create link");
+    expect(createSharelinkMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Use at least 6 characters.")).toBeTruthy();
+
+    type("Link password", "open sesame");
+    await press("Create link");
+    expect(created()).toMatchObject({
+      label: "Mia at the label",
+      password: "open sesame",
+    });
+  });
+
+  it("edits an expired, locked link without touching its date or password", async () => {
+    updateSharelinkMock.mockResolvedValue({ token: "tok" });
+    await mount(
+      {},
+      {
+        link: {
+          token: "tok",
+          shareType: "connected",
+          entityType: "track",
+          expiresAt: "2020-01-01T12:00:00.000Z",
+          hasPassword: true,
+          showTeamComments: false,
+          isCommentsPrivate: false,
+          isDownloadsEnabled: false,
+          tracks: [],
+        } as never,
+      }
+    );
+    const saved = () =>
+      updateSharelinkMock.mock.calls.at(-1)![1] as Record<string, unknown>;
+
+    type("Who it is for", "Mia");
+    await press("Save changes");
+    expect(saved()).toMatchObject({ label: "Mia" });
+    expect(saved()).not.toHaveProperty("expiresAt");
+    expect(saved()).not.toHaveProperty("password");
+
+    fireEvent.click(screen.getByRole("switch", { name: "Ask for a password" }));
+    await press("Save changes");
+    expect(saved().password).toBeNull();
   });
 
   it("updates an existing link without modifying the clipboard", async () => {

@@ -1,27 +1,24 @@
 import { saveEntries } from "@/components/work-heatmap/save-entries";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedStatuses } from "@/lib/server-data";
+import { getCachedSession, sessionUser } from "@/lib/session";
 import type { ProjectToday } from "@workspace/api/api";
 import {
   isActionError,
   type ActionError,
 } from "@workspace/api/lib/action-result";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
-import { Rows } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
+import { NewComments } from "./NewComments";
 import { NewSaves } from "./NewSaves";
-import { FixedPlayList } from "@/components/music-player/PlayList";
-import { renderToPlayable } from "./playable";
-import { groupTodayRenders } from "./render-groups";
-import { RenderRow } from "./RenderRow";
-import { newWindowLabel } from "./today-copy";
+import { NewVersions } from "./NewVersions";
+import { newSinceLabel } from "./today-copy";
 
 /**
- * What landed in the project's new window: the track audio versions linked
- * (collapsed per track so repeated bounces read as `v3–v4`), then raw DAW
- * saves folded behind a producer disclosure. Renders nothing when the read
- * failed or nothing visible landed.
+ * What landed in the project since the viewer was last on this page: tracks
+ * with new audio, what other people said, then raw DAW saves folded behind a
+ * producer disclosure. Renders nothing when the read failed or nothing did.
  */
 export async function NewSection({
   projectId,
@@ -32,47 +29,60 @@ export async function NewSection({
   today: Promise<ProjectToday | ActionError>;
   canEdit?: boolean;
 }) {
-  const [result, statuses, format, settings] = await Promise.all([
+  const [result, statuses, format, settings, session] = await Promise.all([
     today,
     cachedStatuses(projectId),
     cachedFormatters(projectId),
     cachedEffectiveSettings(projectId),
+    getCachedSession(),
   ]);
   if (isActionError(result)) return null;
 
-  const groupedRenders = groupTodayRenders(result.renders);
   const showSaves = canEdit && result.saves.length > 0;
-  if (groupedRenders.length === 0 && !showSaves) return null;
+  if (
+    result.renders.length === 0 &&
+    result.comments.length === 0 &&
+    !showSaves
+  ) {
+    return null;
+  }
   const asOf = new Date();
+  const since = newSinceLabel(
+    result,
+    settings.values["project-conventions.todayNewHours"]
+  );
 
   return (
     <Arrive>
       <section>
         <SectionHead
-          count={newWindowLabel(
-            settings.values["project-conventions.todayNewHours"]
-          )}
+          count={
+            result.sinceLastVisit
+              ? `${since}, ${format.relative(result.since)}`
+              : since
+          }
         >
           NEW
         </SectionHead>
-        {groupedRenders.length > 0 && (
-          <FixedPlayList
-            items={groupedRenders.map(({ latest }) => renderToPlayable(latest))}
-          >
-            <Rows>
-              {groupedRenders.map(({ latest, versionLabel }) => (
-                <RenderRow
-                  key={latest.trackId}
-                  row={latest}
-                  projectId={projectId}
-                  versionLabel={versionLabel}
-                  statuses={
-                    canEdit && !isActionError(statuses) ? statuses : undefined
-                  }
-                />
-              ))}
-            </Rows>
-          </FixedPlayList>
+        {result.renders.length > 0 && (
+          <NewVersions
+            rows={result.renders}
+            total={result.counts.renderedTracks}
+            since={result.since}
+            projectId={projectId}
+            viewerId={sessionUser(session)?.id ?? null}
+            statuses={
+              canEdit && !isActionError(statuses) ? statuses : undefined
+            }
+          />
+        )}
+        {result.comments.length > 0 && (
+          <NewComments
+            comments={result.comments}
+            total={result.counts.comments}
+            projectId={projectId}
+            format={format}
+          />
         )}
         {showSaves && (
           <NewSaves
