@@ -2,12 +2,18 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "427a58c0-0c67-4000-a0fc-d2f753840c21",
-  "prevIds": ["05f86b45-6151-41a1-93bc-3320b2f8d74a"],
+  "id": "b9c1100d-b138-40fd-923e-b6e46c7de85e",
+  "prevIds": [
+    "94f932f1-9bc6-4070-805b-6c1dddca2f39"
+  ],
   "footprints": [
     {
       "statementType": "create_table",
-      "statementTarget": ["table", "public", "project_visits"],
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
       "writes": [
         "s|tbl|public.project_visits",
         "n|tbl|public.project_visits",
@@ -16,11 +22,18 @@
         "n|type|public.project_visits",
         "n|rel|public.project_visits_pkey"
       ],
-      "reads": ["n|sch|public"]
+      "reads": [
+        "n|sch|public"
+      ]
     },
     {
       "statementType": "recreate_index",
-      "statementTarget": ["index", "public", "activity", "activity_project"],
+      "statementTarget": [
+        "index",
+        "public",
+        "activity",
+        "activity_project"
+      ],
       "writes": [
         "s|idx|public.activity_project",
         "n|idx|public.activity_project",
@@ -59,7 +72,11 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": ["table", "public", "project_visits"],
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
       "writes": [
         "s|fk|public.project_visits.project_visits_user_id_users_id_fkey",
         "n|fk|public.project_visits.project_visits_user_id_users_id_fkey",
@@ -78,7 +95,11 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": ["table", "public", "project_visits"],
+      "statementTarget": [
+        "table",
+        "public",
+        "project_visits"
+      ],
       "writes": [
         "s|fk|public.project_visits.project_visits_project_id_projects_id_fkey",
         "n|fk|public.project_visits.project_visits_project_id_projects_id_fkey",
@@ -200,10 +221,14 @@
         "table": "project_visits",
         "name": "project_visits_user_id_users_id_fkey",
         "nameExplicit": false,
-        "columns": ["user_id"],
+        "columns": [
+          "user_id"
+        ],
         "schemaTo": "public",
         "tableTo": "users",
-        "columnsTo": ["id"],
+        "columnsTo": [
+          "id"
+        ],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -216,10 +241,14 @@
         "table": "project_visits",
         "name": "project_visits_project_id_projects_id_fkey",
         "nameExplicit": false,
-        "columns": ["project_id"],
+        "columns": [
+          "project_id"
+        ],
         "schemaTo": "public",
         "tableTo": "projects",
-        "columnsTo": ["id"],
+        "columnsTo": [
+          "id"
+        ],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -231,7 +260,10 @@
         "schema": "public",
         "table": "project_visits",
         "name": "project_visits_pkey",
-        "columns": ["user_id", "project_id"],
+        "columns": [
+          "user_id",
+          "project_id"
+        ],
         "nameExplicit": false,
         "entityType": "pks"
       }

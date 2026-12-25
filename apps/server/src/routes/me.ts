@@ -11,6 +11,14 @@ import {
   deletionPlan,
   deletionPlanSchema,
 } from "../db/queries/account-deletion.js";
+import {
+  acceptReceivedInvite,
+  declineReceivedInvite,
+  listReceivedInvites,
+  membershipHistory,
+  membershipHistorySchema,
+  receivedInviteSchema,
+} from "../db/queries/invites.js";
 import { addPin, removePin } from "../db/queries/pins.js";
 import { recordVisit } from "../db/queries/project-visits.js";
 import { getSaveHeatmap, userHeatmapDaySchema } from "../db/queries/saves.js";
@@ -27,7 +35,7 @@ import { users, userSchema, type InstanceRole } from "../db/schema/auth.js";
 import { pinKindSchema } from "../db/schema/pins.js";
 import { epochDate } from "../db/schema/sessions.js";
 import { emailEnabled } from "../lib/env.js";
-import { describer, respond, validator } from "../lib/http.js";
+import { describer, idParam, respond, validator } from "../lib/http.js";
 import { isSupportedTimeZone } from "../lib/timezone.js";
 
 const { describe, describeRaw } = describer("Account");
@@ -138,6 +146,72 @@ app.get(
       projectsForUserSchema,
       await getProjectsForUser(c.get("user").id)
     )
+);
+
+const receivedInvitesSchema = z.array(receivedInviteSchema);
+const joinedSchema = z.object({ projectId: z.number().int() });
+
+app.get(
+  "/invites",
+  describe(
+    "The open invites sent to the signed-in user's address, for projects they are not in. An address nobody has verified counts only for an account that is in a project with whoever sent the invite and has not changed since.",
+    { schema: receivedInvitesSchema, description: "Invites fetched" }
+  ),
+  async (c) =>
+    respond(
+      c,
+      receivedInvitesSchema,
+      await listReceivedInvites(c.get("user").id)
+    )
+);
+
+app.get(
+  "/membership-history",
+  describe(
+    "Whether the signed-in user has joined a project before, for an account that is in none now",
+    { schema: membershipHistorySchema, description: "History fetched" }
+  ),
+  async (c) =>
+    respond(
+      c,
+      membershipHistorySchema,
+      await membershipHistory(c.get("user").id)
+    )
+);
+
+app.post(
+  "/invites/:id/accept",
+  describe(
+    "Accept an invite from the signed-in user's own list",
+    { schema: joinedSchema, description: "The project joined" },
+    400,
+    404,
+    409,
+    410
+  ),
+  idParam(),
+  async (c) => {
+    const { projectId } = await acceptReceivedInvite(
+      c.req.valid("param").id,
+      c.get("user")
+    );
+    return respond(c, joinedSchema, { projectId });
+  }
+);
+
+app.post(
+  "/invites/:id/decline",
+  describeRaw(
+    "Decline an invite from the signed-in user's own list. Whoever sent it sees that it was declined, and may send it again.",
+    { status: 204, description: "Declined" },
+    400,
+    404
+  ),
+  idParam(),
+  async (c) => {
+    await declineReceivedInvite(c.req.valid("param").id, c.get("user").id);
+    return c.body(null, 204);
+  }
 );
 
 const searchResultsSchema = z.array(searchResultSchema);

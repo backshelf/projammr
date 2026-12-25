@@ -117,9 +117,7 @@ describe("Cards", () => {
       );
     });
 
-    expect(
-      await screen.findByRole("button", { name: "Open" })
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Open" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Rename" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Open in side panel" })

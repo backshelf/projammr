@@ -582,6 +582,7 @@ export default async function CollectionPage({
                     SharingRail({
                       entityType: "collection",
                       entityId: collectionId,
+                      projectId,
                     })
                   }
                 />

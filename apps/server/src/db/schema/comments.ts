@@ -13,6 +13,7 @@ import { users } from "./auth.js";
 import { baseSchema, baseSchemaIgnores } from "./base.js";
 import { commentTargetEnum } from "./enums.js";
 import { projects } from "./projects.js";
+import { sharelinks } from "./sharelinks.js";
 
 // Self-referencing FK: column without .references() to avoid TS circular inference.
 // The FK is added via foreignKey() in the extra config callback instead.
@@ -36,6 +37,13 @@ export const comments = pgTable(
     }),
     content: text("content").notNull(),
     parentId: integer("parent_id"),
+    /**
+     * The share link the comment was written through; null for one written in
+     * the app, and for one whose link was deleted. The server fills it.
+     */
+    sharelinkId: integer("sharelink_id").references(() => sharelinks.id, {
+      onDelete: "set null",
+    }),
     positionMs: integer("position_ms"),
     /** When the comment was resolved; null means it is open. */
     resolvedAt: timestamp("resolved_at"),
@@ -47,6 +55,7 @@ export const comments = pgTable(
     index("comments_target").on(t.targetType, t.targetId),
     index("comments_project").on(t.projectId),
     index("comments_parent").on(t.parentId),
+    index("comments_sharelink").on(t.sharelinkId),
     index("comments_user").on(t.userId),
     index("comments_content_trgm").using("gin", t.content.op("gin_trgm_ops")),
     foreignKey({ columns: [t.parentId], foreignColumns: [t.id] }).onDelete(
@@ -66,10 +75,11 @@ export const newCommentSchema = createInsertSchema(comments)
   .omit({
     ...baseSchemaIgnores,
     ...commentResolveIgnores,
-    // Derived from the authorized project and authenticated caller, so neither
+    // Derived from the authorized project and authenticated caller, so none
     // is client-settable.
     projectId: true,
     userId: true,
+    sharelinkId: true,
   })
   .extend({
     targetId: positiveInt4,

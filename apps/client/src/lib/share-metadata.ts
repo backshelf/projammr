@@ -1,11 +1,18 @@
 import { shareEntries } from "@/components/share/share-playables";
 import { shareFacts, shareTitle } from "@/lib/share-links";
 import type { Sharelink } from "@workspace/api/api";
+import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import type { Metadata } from "next";
 
 /** What a share that does not resolve unfurls as: a title and nothing to index. */
 export const SHARE_UNAVAILABLE_METADATA: Metadata = {
   title: "This share link isn't available",
+  robots: { index: false, follow: false },
+};
+
+/** What a locked share unfurls as, which is that it is locked and no more. */
+export const SHARE_LOCKED_METADATA: Metadata = {
+  title: "This share link needs a password",
   robots: { index: false, follow: false },
 };
 
@@ -15,8 +22,8 @@ export const SHARE_UNAVAILABLE_METADATA: Metadata = {
  * `openGraph` nor `twitter` carries one.
  */
 export function shareMetadata(sharelink: Sharelink, origin: string): Metadata {
-  const title = shareTitle(sharelink);
-  const description = shareFacts(sharelink);
+  const title = `${shareTitle(sharelink)} by ${sharelink.by}`;
+  const description = shareFacts(sharelink, defaultFormatters());
   return {
     metadataBase: new URL(origin),
     title,

@@ -655,13 +655,13 @@ describe("projects", () => {
     });
 
     const roster = await (
-      await request("owner", `/projects/${suite.projectId}/members`)
+      await request("viewer", `/projects/${suite.projectId}/members`)
     ).json();
     expect(
       roster.some((m: { userId: string }) => m.userId === owner.userId)
     ).toBe(true);
     // A member's name identifies them; their email address is contact detail
-    // the admin-only invite list carries and this one does not, and their
+    // only an admin's list carries, and their
     // settings are their own — a column added to `users` must be excluded from
     // the public projection rather than ride along here.
     const ownerRow = roster.find(
@@ -1471,9 +1471,10 @@ describe("invites", () => {
     );
     const invite = await created.json();
 
+    // An editor may revoke an invite they sent, so another's is not found.
     await expectAccess("DELETE", `/invites/${invite.id}`, {
       viewer: 403,
-      editor: 403,
+      editor: 404,
     });
 
     const revoked = await request("owner", `/invites/${invite.id}`, {

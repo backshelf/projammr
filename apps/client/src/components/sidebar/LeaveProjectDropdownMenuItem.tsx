@@ -38,10 +38,30 @@ export function LeaveProjectScope({
   );
 }
 
-/** Renders only inside a `LeaveProjectScope` that has a project. */
-export default function LeaveProjectDropdownMenuItem() {
+/**
+ * Renders only inside a `LeaveProjectScope` that has a project. Its owner
+ * cannot leave before handing it over, so they read that instead.
+ */
+export default function LeaveProjectDropdownMenuItem({
+  isOwner,
+}: {
+  isOwner: boolean;
+}) {
   const openLeave = use(OpenLeaveContext);
   if (!openLeave) return null;
+
+  if (isOwner) {
+    return (
+      <DropdownMenuItem disabled>
+        <span className="flex flex-col">
+          <span>Leave project</span>
+          <span className="text-micro">
+            You own it. Make someone else the owner first.
+          </span>
+        </span>
+      </DropdownMenuItem>
+    );
+  }
 
   return (
     <DropdownMenuItem variant="destructive" onClick={openLeave}>

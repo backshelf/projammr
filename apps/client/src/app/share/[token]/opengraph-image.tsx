@@ -10,6 +10,7 @@ import {
   INK_DARK as INK,
   PAPER_DARK as PAPER,
 } from "@workspace/ui/lib/brand-colours";
+import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -62,7 +63,7 @@ export async function generateImageMetadata({ params }: Props) {
   return [
     {
       id: "poster",
-      alt: shareTitle(sharelink),
+      alt: `${shareTitle(sharelink)} by ${sharelink.by}`,
       size: SIZE,
       contentType: "image/png",
     },
@@ -187,6 +188,17 @@ export default async function Image({ params }: Props) {
             </div>
             <div
               style={{
+                display: "block",
+                fontFamily: "IBM Plex Mono",
+                fontSize: 32,
+                lineClamp: 1,
+                wordBreak: "break-word",
+              }}
+            >
+              {sharelink.by}
+            </div>
+            <div
+              style={{
                 fontFamily: "Departure Mono",
                 fontSize: 22,
                 letterSpacing: 22 * 0.12,
@@ -194,7 +206,7 @@ export default async function Image({ params }: Props) {
                 color: INK_MUTED,
               }}
             >
-              {shareFacts(sharelink)}
+              {shareFacts(sharelink, defaultFormatters())}
             </div>
           </div>
           <div

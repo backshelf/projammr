@@ -110,5 +110,11 @@ describe("GET /projects/:id/setup", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     expect(await setupOf(project)).toEqual({ ...NOTHING, hasCompany: true });
+
+    await db
+      .update(invites)
+      .set({ declinedAt: new Date() })
+      .where(eq(invites.projectId, project.id));
+    expect(await setupOf(project)).toEqual(NOTHING);
   });
 });

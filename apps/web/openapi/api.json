@@ -217,6 +217,18 @@
                     },
                     "accepted": {
                       "type": "boolean"
+                    },
+                    "memberOf": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -225,7 +237,8 @@
                     "invitedByName",
                     "email",
                     "expired",
-                    "accepted"
+                    "accepted",
+                    "memberOf"
                   ],
                   "additionalProperties": false
                 }
@@ -7439,6 +7452,18 @@
                                 }
                               ]
                             },
+                            "sharelinkId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "positionMs": {
                               "anyOf": [
                                 {
@@ -7479,6 +7504,7 @@
                             "userId",
                             "content",
                             "parentId",
+                            "sharelinkId",
                             "positionMs",
                             "resolvedAt",
                             "resolvedBy"
@@ -12186,6 +12212,7 @@
           "Projects"
         ],
         "summary": "List a project's members with their user details",
+        "description": "List a project's members with their user details. Email addresses are included for admins.",
         "responses": {
           "200": {
             "description": "Members fetched successfully",
@@ -12259,6 +12286,9 @@
                               "updatedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "email": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -13228,8 +13258,8 @@
         "tags": [
           "Projects"
         ],
-        "summary": "List a project's pending invites",
-        "description": "List a project's pending invites. Requires admin.",
+        "summary": "List a project's pending invites, expired and declined ones included",
+        "description": "List a project's pending invites, expired and declined ones included. An admin sees all of them; anyone else the project lets invite sees the ones they sent.",
         "responses": {
           "200": {
             "description": "Invites fetched successfully",
@@ -13294,6 +13324,17 @@
                           }
                         ]
                       },
+                      "declinedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "invitedByName": {
                         "type": [
                           "string",
@@ -13312,6 +13353,7 @@
                       "invitedBy",
                       "expiresAt",
                       "acceptedAt",
+                      "declinedAt",
                       "invitedByName"
                     ],
                     "additionalProperties": false
@@ -13402,8 +13444,8 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Invite someone to a project by email",
-        "description": "Invite someone to a project by email. Requires the role the project lets invite (admin unless it says otherwise; 403 `forbidden` below it), and a role no higher than the caller's own. An omitted role is the project's default invite role.",
+        "summary": "Invite someone to a project by email, or renew the open invite they already have, whose link keeps working (`renewed`)",
+        "description": "Invite someone to a project by email, or renew the open invite they already have, whose link keeps working (`renewed`). Requires the role the project lets invite (admin unless it says otherwise; 403 `forbidden` below it), and a role no higher than the caller's own. An omitted role is the project's default invite role.",
         "responses": {
           "201": {
             "description": "Invite created",
@@ -13466,11 +13508,25 @@
                         }
                       ]
                     },
+                    "declinedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "invitedByName": {
                       "type": [
                         "string",
                         "null"
                       ]
+                    },
+                    "renewed": {
+                      "type": "boolean"
                     }
                   },
                   "additionalProperties": false
@@ -13614,6 +13670,530 @@
             }
           }
         }
+      }
+    },
+    "/api/projects/{id}/sharelinks": {
+      "get": {
+        "operationId": "getApiProjectsByIdSharelinks",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List every share link in a project, whichever track or collection it is on, turned off and expired ones included",
+        "description": "List every share link in a project, whichever track or collection it is on, turned off and expired ones included. Requires editor.",
+        "responses": {
+          "200": {
+            "description": "Share links fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "token": {
+                        "type": "string"
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "entityType": {
+                        "type": "string",
+                        "enum": [
+                          "collection",
+                          "track"
+                        ]
+                      },
+                      "entityId": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "isCommentsPrivate": {
+                        "type": "boolean"
+                      },
+                      "showTeamComments": {
+                        "type": "boolean"
+                      },
+                      "isDownloadsEnabled": {
+                        "type": "boolean"
+                      },
+                      "shareType": {
+                        "type": "string",
+                        "enum": [
+                          "snapshot",
+                          "connected"
+                        ]
+                      },
+                      "snapshotTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string"
+                      },
+                      "tracks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "artists": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "position": {
+                              "type": "number"
+                            },
+                            "trackAudio": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                "createdAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "updatedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "trackId": {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                "assetId": {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                "isPrimary": {
+                                  "type": "boolean"
+                                },
+                                "durationMs": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -2147483648,
+                                      "maximum": 2147483647
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lufs": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lra": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "truePeakDb": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "analysisVersion": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -2147483648,
+                                      "maximum": 2147483647
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "bpm": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "bpmConfidence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "beatOffsetMs": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -2147483648,
+                                      "maximum": 2147483647
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "musicalKey": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "keyConfidence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number",
+                                      "minimum": -8388608,
+                                      "maximum": 8388607
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "silence": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "leadMs": {
+                                          "type": "number"
+                                        },
+                                        "tailMs": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "leadMs",
+                                        "tailMs"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "spectrogramKey": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "spectrogramBytes": {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                "duplicateOfId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -2147483648,
+                                      "maximum": 2147483647
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "analysisOutstanding": {
+                                  "type": "boolean"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "size": {
+                                  "type": "number"
+                                },
+                                "assetPath": {
+                                  "type": "string"
+                                },
+                                "audioPeaks": {
+                                  "anyOf": [
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "artwork": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "assetPath": {
+                                      "type": "string"
+                                    },
+                                    "accentHue": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "accentChroma": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "assetPath",
+                                    "accentHue",
+                                    "accentChroma"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "artists",
+                            "trackAudio",
+                            "artwork"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "entityTitle": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdByName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "hasPassword": {
+                        "type": "boolean"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "openCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "lastOpenedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "commentCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "createdAt",
+                      "updatedAt",
+                      "token",
+                      "expiresAt",
+                      "entityType",
+                      "entityId",
+                      "description",
+                      "isCommentsPrivate",
+                      "showTeamComments",
+                      "isDownloadsEnabled",
+                      "shareType",
+                      "snapshotTitle",
+                      "by",
+                      "tracks",
+                      "entityTitle",
+                      "label",
+                      "createdByName",
+                      "hasPassword",
+                      "enabled",
+                      "openCount",
+                      "lastOpenedAt",
+                      "commentCount"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
       }
     },
     "/api/projects": {
@@ -19610,6 +20190,18 @@
                               }
                             ]
                           },
+                          "sharelinkId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "positionMs": {
                             "anyOf": [
                               {
@@ -19650,6 +20242,7 @@
                           "userId",
                           "content",
                           "parentId",
+                          "sharelinkId",
                           "positionMs",
                           "resolvedAt",
                           "resolvedBy"
@@ -35478,6 +36071,18 @@
                               }
                             ]
                           },
+                          "sharelinkId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "positionMs": {
                             "anyOf": [
                               {
@@ -35518,6 +36123,7 @@
                           "userId",
                           "content",
                           "parentId",
+                          "sharelinkId",
                           "positionMs",
                           "resolvedAt",
                           "resolvedBy"
@@ -46943,7 +47549,7 @@
           "Invites"
         ],
         "summary": "Revoke a pending invite",
-        "description": "Revoke a pending invite. Requires project admin.",
+        "description": "Revoke a pending invite. An admin may revoke any; an editor only one they sent.",
         "responses": {
           "204": {
             "description": "Invite revoked"
@@ -47086,6 +47692,17 @@
                       "format": "date-time"
                     },
                     "acceptedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "declinedAt": {
                       "anyOf": [
                         {
                           "type": "string",
@@ -48327,6 +48944,359 @@
             }
           }
         }
+      }
+    },
+    "/api/me/invites": {
+      "get": {
+        "operationId": "getApiMeInvites",
+        "tags": [
+          "Account"
+        ],
+        "summary": "The open invites sent to the signed-in user's address, for projects they are not in",
+        "description": "The open invites sent to the signed-in user's address, for projects they are not in. An address nobody has verified counts only for an account that is in a project with whoever sent the invite and has not changed since.",
+        "responses": {
+          "200": {
+            "description": "Invites fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "projectName": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "owner",
+                          "admin",
+                          "editor",
+                          "viewer"
+                        ]
+                      },
+                      "invitedByName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "projectName",
+                      "role",
+                      "invitedByName",
+                      "expiresAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/membership-history": {
+      "get": {
+        "operationId": "getApiMeMembershipHistory",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Whether the signed-in user has joined a project before, for an account that is in none now",
+        "responses": {
+          "200": {
+            "description": "History fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "joinedBefore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "joinedBefore"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/invites/{id}/accept": {
+      "post": {
+        "operationId": "postApiMeInvitesByIdAccept",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Accept an invite from the signed-in user's own list",
+        "responses": {
+          "200": {
+            "description": "The project joined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projectId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "projectId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/me/invites/{id}/decline": {
+      "post": {
+        "operationId": "postApiMeInvitesByIdDecline",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Decline an invite from the signed-in user's own list",
+        "description": "Decline an invite from the signed-in user's own list. Whoever sent it sees that it was declined, and may send it again.",
+        "responses": {
+          "204": {
+            "description": "Declined"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
       }
     },
     "/api/me/search": {
@@ -53404,6 +54374,26 @@
                         "instance-rate-limits.share-comment.perMinute": {
                           "type": "integer",
                           "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "instance-rate-limits.share-unlock.burst": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 9007199254740991
+                        },
+                        "instance-rate-limits.share-unlock.perMinute": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "instance-rate-limits.share-unlock-link.burst": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "instance-rate-limits.share-unlock-link.perMinute": {
+                          "type": "integer",
+                          "minimum": 10,
                           "maximum": 9007199254740991
                         },
                         "instance-rate-limits.email-change.burst": {
@@ -77562,6 +78552,438 @@
                             "instance": {
                               "type": "integer",
                               "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
                               "maximum": 9007199254740991
                             }
                           },
@@ -105599,6 +107021,438 @@
                       ],
                       "additionalProperties": false
                     },
+                    "instance-rate-limits.share-unlock.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "instance-rate-limits.email-change.burst": {
                       "type": "object",
                       "properties": {
@@ -110783,6 +112637,26 @@
                     "minimum": 1,
                     "maximum": 9007199254740991
                   },
+                  "instance-rate-limits.share-unlock.burst": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 9007199254740991
+                  },
+                  "instance-rate-limits.share-unlock.perMinute": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "instance-rate-limits.share-unlock-link.burst": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 9007199254740991
+                  },
+                  "instance-rate-limits.share-unlock-link.perMinute": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 9007199254740991
+                  },
                   "instance-rate-limits.email-change.burst": {
                     "type": "integer",
                     "minimum": 1,
@@ -111146,6 +113020,10 @@
                         "instance-rate-limits.share-stream.perMinute",
                         "instance-rate-limits.share-comment.burst",
                         "instance-rate-limits.share-comment.perMinute",
+                        "instance-rate-limits.share-unlock.burst",
+                        "instance-rate-limits.share-unlock.perMinute",
+                        "instance-rate-limits.share-unlock-link.burst",
+                        "instance-rate-limits.share-unlock-link.perMinute",
                         "instance-rate-limits.email-change.burst",
                         "instance-rate-limits.email-change.perMinute",
                         "instance-rate-limits.notes-save.burst",
@@ -113549,6 +115427,54 @@
                         ]
                       },
                       "instance-rate-limits.share-comment.perMinute": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock.burst": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock.perMinute": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock-link.burst": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "instance-rate-limits.share-unlock-link.perMinute": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -137736,6 +139662,438 @@
                       ],
                       "additionalProperties": false
                     },
+                    "instance-rate-limits.share-unlock.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 3,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.burst": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 30,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 30,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "instance-rate-limits.share-unlock-link.perMinute": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "integer",
+                          "minimum": 10,
+                          "maximum": 9007199254740991
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "project": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            },
+                            "instance": {
+                              "type": "integer",
+                              "minimum": 10,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "instance-rate-limits.email-change.burst": {
                       "type": "object",
                       "properties": {
@@ -142256,6 +144614,18 @@
                         }
                       ]
                     },
+                    "sharelinkId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "positionMs": {
                       "anyOf": [
                         {
@@ -142414,6 +144784,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",
@@ -142613,6 +144984,18 @@
                         "type": "string"
                       },
                       "parentId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "sharelinkId": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -142830,6 +145213,18 @@
                                 }
                               ]
                             },
+                            "sharelinkId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "positionMs": {
                               "anyOf": [
                                 {
@@ -142988,6 +145383,7 @@
                             "userId",
                             "content",
                             "parentId",
+                            "sharelinkId",
                             "positionMs",
                             "resolvedAt",
                             "resolvedBy",
@@ -143009,6 +145405,7 @@
                       "userId",
                       "content",
                       "parentId",
+                      "sharelinkId",
                       "positionMs",
                       "resolvedAt",
                       "resolvedBy",
@@ -143142,6 +145539,18 @@
                       "type": "string"
                     },
                     "parentId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sharelinkId": {
                       "anyOf": [
                         {
                           "type": "integer",
@@ -143311,6 +145720,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",
@@ -143640,6 +146050,18 @@
                         }
                       ]
                     },
+                    "sharelinkId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "positionMs": {
                       "anyOf": [
                         {
@@ -143798,6 +146220,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",
@@ -143987,6 +146410,18 @@
                         }
                       ]
                     },
+                    "sharelinkId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "positionMs": {
                       "anyOf": [
                         {
@@ -144145,6 +146580,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",
@@ -155957,7 +158393,8 @@
         "tags": [
           "Share links"
         ],
-        "summary": "List every share link on a track or collection",
+        "summary": "List every share link on a track or collection, turned off and expired ones included",
+        "description": "List every share link on a track or collection, turned off and expired ones included. A track's list also has the working links of the collections it is shared through.",
         "responses": {
           "200": {
             "description": "OK",
@@ -156009,6 +158446,9 @@
                       "isCommentsPrivate": {
                         "type": "boolean"
                       },
+                      "showTeamComments": {
+                        "type": "boolean"
+                      },
                       "isDownloadsEnabled": {
                         "type": "boolean"
                       },
@@ -156028,6 +158468,9 @@
                       "title": {
                         "type": "string"
                       },
+                      "by": {
+                        "type": "string"
+                      },
                       "tracks": {
                         "type": "array",
                         "items": {
@@ -156038,6 +158481,12 @@
                             },
                             "title": {
                               "type": "string"
+                            },
+                            "artists": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "position": {
                               "type": "number"
@@ -156303,11 +158752,54 @@
                           },
                           "required": [
                             "id",
+                            "artists",
                             "trackAudio",
                             "artwork"
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "entityTitle": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdByName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "hasPassword": {
+                        "type": "boolean"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "openCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "lastOpenedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "commentCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -156320,10 +158812,20 @@
                       "entityId",
                       "description",
                       "isCommentsPrivate",
+                      "showTeamComments",
                       "isDownloadsEnabled",
                       "shareType",
                       "snapshotTitle",
-                      "tracks"
+                      "by",
+                      "tracks",
+                      "entityTitle",
+                      "label",
+                      "createdByName",
+                      "hasPassword",
+                      "enabled",
+                      "openCount",
+                      "lastOpenedAt",
+                      "commentCount"
                     ],
                     "additionalProperties": false
                   }
@@ -156459,72 +158961,91 @@
         "tags": [
           "Share links"
         ],
-        "summary": "What a snapshot can include",
-        "description": "What a snapshot can include. The tracks and versions a snapshot of this entity can be built from.",
+        "summary": "What a new link can say and play",
+        "description": "What a new link can say and play. Whose music guests will read it as, and the tracks and versions a snapshot of this entity can be built from.",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "number"
-                      },
-                      "title": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "position": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "audios": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "number"
-                            },
-                            "version": {
-                              "type": "number"
-                            },
-                            "isPrimary": {
-                              "type": "boolean"
-                            },
-                            "fileName": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "id",
-                            "version",
-                            "isPrimary",
-                            "fileName"
-                          ],
-                          "additionalProperties": false
-                        }
-                      }
+                  "type": "object",
+                  "properties": {
+                    "by": {
+                      "type": "string"
                     },
-                    "required": [
-                      "id",
-                      "title",
-                      "position",
-                      "audios"
-                    ],
-                    "additionalProperties": false
-                  }
+                    "tracks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "position": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "audios": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "version": {
+                                  "type": "number"
+                                },
+                                "isPrimary": {
+                                  "type": "boolean"
+                                },
+                                "fileName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "teamComments": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "version",
+                                "isPrimary",
+                                "fileName",
+                                "teamComments"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "position",
+                          "audios"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "tracks"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -156707,6 +159228,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -156726,6 +159250,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -156736,6 +159263,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -157001,11 +159534,54 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "entityTitle": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "openCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastOpenedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commentCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -157018,10 +159594,20 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
-                    "tracks"
+                    "by",
+                    "tracks",
+                    "entityTitle",
+                    "label",
+                    "createdByName",
+                    "hasPassword",
+                    "enabled",
+                    "openCount",
+                    "lastOpenedAt",
+                    "commentCount"
                   ],
                   "additionalProperties": false
                 }
@@ -157183,7 +159769,19 @@
                   "description": {
                     "type": "string"
                   },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 128
+                  },
                   "privateComments": {
+                    "type": "boolean"
+                  },
+                  "showTeamComments": {
                     "type": "boolean"
                   },
                   "downloadsEnabled": {
@@ -157288,6 +159886,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -157307,6 +159908,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -157317,6 +159921,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -157582,11 +160192,54 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "entityTitle": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "openCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastOpenedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commentCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -157599,10 +160252,20 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
-                    "tracks"
+                    "by",
+                    "tracks",
+                    "entityTitle",
+                    "label",
+                    "createdByName",
+                    "hasPassword",
+                    "enabled",
+                    "openCount",
+                    "lastOpenedAt",
+                    "commentCount"
                   ],
                   "additionalProperties": false
                 }
@@ -157732,7 +160395,19 @@
                   "description": {
                     "type": "string"
                   },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 128
+                  },
                   "privateComments": {
+                    "type": "boolean"
+                  },
+                  "showTeamComments": {
                     "type": "boolean"
                   },
                   "downloadsEnabled": {
@@ -157786,7 +160461,8 @@
         "tags": [
           "Share links"
         ],
-        "summary": "Update a share link's editable facets",
+        "summary": "Update a share link, or turn it off and back on (`enabled`)",
+        "description": "Update a share link, or turn it off and back on (`enabled`). A new password, or none, locks out everyone who unlocked the link before.",
         "responses": {
           "200": {
             "description": "OK",
@@ -157836,6 +160512,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -157855,6 +160534,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -157865,6 +160547,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -158130,11 +160818,54 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "entityTitle": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "openCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastOpenedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commentCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -158147,10 +160878,20 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
-                    "tracks"
+                    "by",
+                    "tracks",
+                    "entityTitle",
+                    "label",
+                    "createdByName",
+                    "hasPassword",
+                    "enabled",
+                    "openCount",
+                    "lastOpenedAt",
+                    "commentCount"
                   ],
                   "additionalProperties": false
                 }
@@ -158252,38 +160993,6 @@
                 }
               }
             }
-          },
-          "410": {
-            "description": "No longer available",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -158304,6 +161013,29 @@
                       "null"
                     ]
                   },
+                  "label": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "password": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 6,
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time"
@@ -158311,7 +161043,13 @@
                   "privateComments": {
                     "type": "boolean"
                   },
+                  "showTeamComments": {
+                    "type": "boolean"
+                  },
                   "downloadsEnabled": {
+                    "type": "boolean"
+                  },
+                  "enabled": {
                     "type": "boolean"
                   }
                 }
@@ -158335,11 +161073,11 @@
         "tags": [
           "Share links"
         ],
-        "summary": "Turn a share link off",
-        "description": "Turn a share link off. It stops working for anyone holding it, and turning off a link already off succeeds.",
+        "summary": "Delete a share link for good",
+        "description": "Delete a share link for good. Its address can never work again; the comments written through it stay. Turning one off instead is a `PATCH` with `enabled: false`.",
         "responses": {
           "204": {
-            "description": "Share link turned off"
+            "description": "Share link deleted"
           },
           "403": {
             "description": "Insufficient project role",
@@ -158423,7 +161161,7 @@
           "Share page"
         ],
         "summary": "Get a share link",
-        "description": "Get a share link. Its details and the tracks it currently grants.",
+        "description": "Get a share link. Its details and the tracks it currently grants. A link with a password answers 403 `password_required`, here and on every route below, until the visitor unlocks it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -158473,6 +161211,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -158492,6 +161233,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -158502,6 +161246,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -158703,17 +161453,11 @@
                               "analysisOutstanding": {
                                 "type": "boolean"
                               },
-                              "name": {
-                                "type": "string"
-                              },
                               "type": {
                                 "type": "string"
                               },
                               "size": {
                                 "type": "number"
-                              },
-                              "assetPath": {
-                                "type": "string"
                               },
                               "audioPeaks": {
                                 "anyOf": [
@@ -158767,6 +161511,7 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
@@ -158784,10 +161529,44 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
+                    "by",
                     "tracks"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
                   ],
                   "additionalProperties": false
                 }
@@ -158928,6 +161707,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -158947,6 +161729,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -158957,6 +161742,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -159222,11 +162013,54 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "entityTitle": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "openCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastOpenedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commentCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -159239,10 +162073,20 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
-                    "tracks"
+                    "by",
+                    "tracks",
+                    "entityTitle",
+                    "label",
+                    "createdByName",
+                    "hasPassword",
+                    "enabled",
+                    "openCount",
+                    "lastOpenedAt",
+                    "commentCount"
                   ],
                   "additionalProperties": false
                 }
@@ -159347,38 +162191,6 @@
           },
           "409": {
             "description": "Conflict with the current state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "No longer available",
             "content": {
               "application/json": {
                 "schema": {
@@ -159516,6 +162328,9 @@
                     "isCommentsPrivate": {
                       "type": "boolean"
                     },
+                    "showTeamComments": {
+                      "type": "boolean"
+                    },
                     "isDownloadsEnabled": {
                       "type": "boolean"
                     },
@@ -159535,6 +162350,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "by": {
+                      "type": "string"
+                    },
                     "tracks": {
                       "type": "array",
                       "items": {
@@ -159545,6 +162363,12 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "position": {
                             "type": "number"
@@ -159810,11 +162634,54 @@
                         },
                         "required": [
                           "id",
+                          "artists",
                           "trackAudio",
                           "artwork"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "entityTitle": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "openCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastOpenedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "commentCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -159827,10 +162694,20 @@
                     "entityId",
                     "description",
                     "isCommentsPrivate",
+                    "showTeamComments",
                     "isDownloadsEnabled",
                     "shareType",
                     "snapshotTitle",
-                    "tracks"
+                    "by",
+                    "tracks",
+                    "entityTitle",
+                    "label",
+                    "createdByName",
+                    "hasPassword",
+                    "enabled",
+                    "openCount",
+                    "lastOpenedAt",
+                    "commentCount"
                   ],
                   "additionalProperties": false
                 }
@@ -159964,38 +162841,6 @@
                 }
               }
             }
-          },
-          "410": {
-            "description": "No longer available",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -160047,6 +162892,332 @@
                 "required": [
                   "shareType"
                 ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "token",
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/share/{token}/unlock": {
+      "post": {
+        "operationId": "postApiShareByTokenUnlock",
+        "tags": [
+          "Share page"
+        ],
+        "summary": "Give a share link's password",
+        "description": "Give a share link's password. A right one sets a signed cookie that opens the link and everything it serves for a week, or until the password changes; a wrong one is a 403 `wrong_password`.",
+        "responses": {
+          "204": {
+            "description": "Unlocked"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "token",
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/share/{token}/opened": {
+      "post": {
+        "operationId": "postApiShareByTokenOpened",
+        "tags": [
+          "Share page"
+        ],
+        "summary": "Count a visit to a share",
+        "description": "Count a visit to a share. Sent by the share page once it is on someone's screen; a visit by the project's own members or by a link preview robot is not counted. Only a total and the time of the last visit are kept.",
+        "responses": {
+          "204": {
+            "description": "Counted, or left out"
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
               }
             }
           }
@@ -160232,6 +163403,127 @@
         ]
       }
     },
+    "/api/share/{token}/download": {
+      "get": {
+        "operationId": "getApiShareByTokenDownload",
+        "tags": [
+          "Share page"
+        ],
+        "summary": "Download everything the share plays as one zip, numbered in its order",
+        "description": "Download everything the share plays as one zip, numbered in its order. 403 when the link does not allow downloads.",
+        "responses": {
+          "200": {
+            "description": "The zip"
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "token",
+            "required": true
+          }
+        ]
+      }
+    },
     "/api/share/{token}/cover/{id}": {
       "get": {
         "operationId": "getApiShareByTokenCoverById",
@@ -160385,7 +163677,8 @@
         "tags": [
           "Share page"
         ],
-        "summary": "Get the comments on one of the share's tracks",
+        "summary": "Get the comments on one of the share's tracks that the reader may see",
+        "description": "Get the comments on one of the share's tracks that the reader may see: their own with every reply, other guests' on this link unless it keeps guests apart, and the team's only when the link shows them",
         "responses": {
           "200": {
             "description": "OK",
@@ -160439,6 +163732,18 @@
                         "type": "string"
                       },
                       "parentId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "sharelinkId": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -160656,6 +163961,18 @@
                                 }
                               ]
                             },
+                            "sharelinkId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "positionMs": {
                               "anyOf": [
                                 {
@@ -160814,6 +164131,7 @@
                             "userId",
                             "content",
                             "parentId",
+                            "sharelinkId",
                             "positionMs",
                             "resolvedAt",
                             "resolvedBy",
@@ -160835,6 +164153,7 @@
                       "userId",
                       "content",
                       "parentId",
+                      "sharelinkId",
                       "positionMs",
                       "resolvedAt",
                       "resolvedBy",
@@ -161035,6 +164354,18 @@
                         }
                       ]
                     },
+                    "sharelinkId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "positionMs": {
                       "anyOf": [
                         {
@@ -161193,6 +164524,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",
@@ -161450,6 +164782,18 @@
                         }
                       ]
                     },
+                    "sharelinkId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "positionMs": {
                       "anyOf": [
                         {
@@ -161608,6 +164952,7 @@
                     "userId",
                     "content",
                     "parentId",
+                    "sharelinkId",
                     "positionMs",
                     "resolvedAt",
                     "resolvedBy",

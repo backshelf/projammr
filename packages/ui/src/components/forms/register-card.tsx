@@ -52,9 +52,17 @@ export type RegisterFormProps = {
 
 const signUpWithClient = async (
   client: AuthClient,
-  values: RegisterValues
+  values: RegisterValues,
+  lockEmail = false
 ): Promise<AuthSubmitResult> => {
   const { data, error } = await client.signUp.email(values);
+  // Better Auth's own message says to use another address, which a locked
+  // field does not let anyone do.
+  if (lockEmail && error?.code?.startsWith("USER_ALREADY_EXISTS")) {
+    return {
+      error: "This address already has an account. Sign in with it instead.",
+    };
+  }
   return data
     ? { token: data.token ?? null }
     : {
@@ -89,7 +97,7 @@ export const RegisterForm = ({
     try {
       result = submit
         ? await submit(data)
-        : await signUpWithClient(client, data);
+        : await signUpWithClient(client, data, lockEmail);
     } catch (err) {
       setFormError(
         err instanceof Error && err.message

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnswerInvite } from "@/components/invites/use-answer-invite";
 import { JobsTray } from "@/components/jobs/JobsTray";
 import { AppLink } from "@/components/navigation/AppLink";
 import LeaveProjectDropdownMenuItem, {
@@ -24,8 +25,10 @@ import {
   Plus,
   Settings,
   Users,
+  X,
 } from "@backshelf/icons";
-import type { Project } from "@workspace/api/api";
+import type { MyProject, ReceivedInvite } from "@workspace/api/api";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import {
   Avatar,
   AvatarFallback,
@@ -49,7 +52,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+type SwitcherProject = Pick<MyProject, "name" | "image" | "id" | "role">;
 
 function ProjectAvatar({ project }: { project?: SwitcherProject }) {
   return (
@@ -65,9 +68,13 @@ function ProjectAvatar({ project }: { project?: SwitcherProject }) {
 /** The project switcher, search and Home, for the project the shell is on. */
 export default function AppSidebarHeader({
   projects,
+  invites,
 }: {
   projects: SwitcherProject[];
+  /** The invites waiting for the reader. */
+  invites: ReceivedInvite[];
 }) {
+  const { answering, accept, decline } = useAnswerInvite();
   const { projectId, loaded } = useSidebarData();
   const router = useRouter();
   const currentProject = projects.find((project) => project.id === projectId);
@@ -113,6 +120,15 @@ export default function AppSidebarHeader({
                     )}
                   </span>
 
+                  {invites.length > 0 && (
+                    <span
+                      role="img"
+                      aria-label={pluralizeCount(invites.length, "invite")}
+                      className={
+                        "ml-auto size-1.5 shrink-0 rounded-full bg-art"
+                      }
+                    />
+                  )}
                   <ChevronsUpDown
                     className={"size-3.5 shrink-0 text-ink-faint"}
                     aria-hidden
@@ -151,6 +167,30 @@ export default function AppSidebarHeader({
                     <DropdownMenuLabel>No projects</DropdownMenuLabel>
                   )}
                 </DropdownMenuGroup>
+                {invites.map((invite) => (
+                  <DropdownMenuGroup key={invite.id}>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>
+                      Invite to {invite.projectName}
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      disabled={answering !== null}
+                      onSelect={() => void accept(invite)}
+                      aria-label={`Accept the invite to ${invite.projectName}`}
+                    >
+                      <Check />
+                      Accept
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={answering !== null}
+                      onSelect={() => void decline(invite)}
+                      aria-label={`Decline the invite to ${invite.projectName}`}
+                    >
+                      <X />
+                      Decline
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                ))}
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem asChild>
@@ -193,7 +233,9 @@ export default function AppSidebarHeader({
                           Members
                         </AppLink>
                       </DropdownMenuItem>
-                      <LeaveProjectDropdownMenuItem />
+                      <LeaveProjectDropdownMenuItem
+                        isOwner={currentProject.role === "owner"}
+                      />
                     </DropdownMenuGroup>
                   </>
                 )}

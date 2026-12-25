@@ -186,7 +186,7 @@ export const projectSetupSchema = z.object({
   hasAudio: z.boolean(),
   /** Whether dit has ever recorded a save of one of its sets. */
   hasSaves: z.boolean(),
-  /** Whether it has a second member, or an invite nobody has accepted yet. */
+  /** Whether it has a second member, or an invite nobody has answered yet. */
   hasCompany: z.boolean(),
 });
 
@@ -226,7 +226,11 @@ export async function getProjectSetup(
           .select({ one: sql`1` })
           .from(invites)
           .where(
-            and(eq(invites.projectId, projectId), isNull(invites.acceptedAt))
+            and(
+              eq(invites.projectId, projectId),
+              isNull(invites.acceptedAt),
+              isNull(invites.declinedAt)
+            )
           )
       )}`.mapWith(Boolean),
     })

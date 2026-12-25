@@ -5,13 +5,13 @@ import {
   convertSharelink,
   convertSharelinkSchema,
   createSharelink,
+  deleteSharelink,
   editSharelinkSchema,
   getShareOptions,
   listSharelinks,
+  managedSharelinkSchema,
   newShareRequestSchema,
   shareOptionsSchema,
-  sharelinkWithTracksSchema,
-  revokeSharelink,
   updateSharelink,
   updateSharelinkTracks,
   updateSharelinkTracksSchema,
@@ -43,13 +43,13 @@ const entityQuery = z.object({
   entityId: idValue,
 });
 
-const sharelinkListSchema = z.array(sharelinkWithTracksSchema);
+const sharelinkListSchema = z.array(managedSharelinkSchema);
 
 app.get(
   "/",
   authenticated,
   describe(
-    "List every share link on a track or collection",
+    "List every share link on a track or collection, turned off and expired ones included. A track's list also has the working links of the collections it is shared through.",
     { schema: sharelinkListSchema },
     400,
     403,
@@ -70,7 +70,7 @@ app.get(
   "/options",
   authenticated,
   describe(
-    "What a snapshot can include. The tracks and versions a snapshot of this entity can be built from.",
+    "What a new link can say and play. Whose music guests will read it as, and the tracks and versions a snapshot of this entity can be built from.",
     { schema: shareOptionsSchema },
     400,
     403,
@@ -92,7 +92,7 @@ app.post(
   authenticated,
   describe(
     "Share a track or collection as a frozen snapshot",
-    { schema: sharelinkWithTracksSchema, status: 201 },
+    { schema: managedSharelinkSchema, status: 201 },
     400,
     403,
     404,
@@ -102,7 +102,7 @@ app.post(
   async (c) =>
     respond(
       c,
-      sharelinkWithTracksSchema,
+      managedSharelinkSchema,
       await createSharelink("snapshot", c.req.valid("json"), c.get("user")!.id),
       201
     )
@@ -113,7 +113,7 @@ app.post(
   authenticated,
   describe(
     "Share a track or collection as a connected link. It always reads the entity's current state.",
-    { schema: sharelinkWithTracksSchema, status: 201 },
+    { schema: managedSharelinkSchema, status: 201 },
     400,
     403,
     404
@@ -122,7 +122,7 @@ app.post(
   async (c) =>
     respond(
       c,
-      sharelinkWithTracksSchema,
+      managedSharelinkSchema,
       await createSharelink(
         "connected",
         c.req.valid("json"),
@@ -136,18 +136,17 @@ app.patch(
   "/:token",
   authenticated,
   describe(
-    "Update a share link's editable facets",
-    { schema: sharelinkWithTracksSchema },
+    "Update a share link, or turn it off and back on (`enabled`). A new password, or none, locks out everyone who unlocked the link before.",
+    { schema: managedSharelinkSchema },
     400,
     403,
-    404,
-    410
+    404
   ),
   validator("json", editSharelinkSchema.partial()),
   async (c) =>
     respond(
       c,
-      sharelinkWithTracksSchema,
+      managedSharelinkSchema,
       await updateSharelink(
         c.req.param("token"),
         c.get("user")!.id,
@@ -161,18 +160,17 @@ app.patch(
   authenticated,
   describe(
     "Refresh a snapshot share's tracks. Rebuilds its frozen track list from the live entity.",
-    { schema: sharelinkWithTracksSchema },
+    { schema: managedSharelinkSchema },
     400,
     403,
     404,
-    409,
-    410
+    409
   ),
   validator("json", updateSharelinkTracksSchema),
   async (c) =>
     respond(
       c,
-      sharelinkWithTracksSchema,
+      managedSharelinkSchema,
       await updateSharelinkTracks(
         c.req.param("token"),
         c.get("user")!.id,
@@ -186,18 +184,17 @@ app.post(
   authenticated,
   describe(
     "Convert a share link between snapshot and connected",
-    { schema: sharelinkWithTracksSchema },
+    { schema: managedSharelinkSchema },
     400,
     403,
     404,
-    409,
-    410
+    409
   ),
   validator("json", convertSharelinkSchema),
   async (c) =>
     respond(
       c,
-      sharelinkWithTracksSchema,
+      managedSharelinkSchema,
       await convertSharelink(
         c.req.param("token"),
         c.get("user")!.id,
@@ -210,13 +207,13 @@ app.delete(
   "/:token",
   authenticated,
   describeRaw(
-    "Turn a share link off. It stops working for anyone holding it, and turning off a link already off succeeds.",
-    { status: 204, description: "Share link turned off" },
+    "Delete a share link for good. Its address can never work again; the comments written through it stay. Turning one off instead is a `PATCH` with `enabled: false`.",
+    { status: 204, description: "Share link deleted" },
     403,
     404
   ),
   async (c) => {
-    await revokeSharelink(c.req.param("token"), c.get("user")!.id);
+    await deleteSharelink(c.req.param("token"), c.get("user")!.id);
     return c.body(null, 204);
   }
 );

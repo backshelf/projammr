@@ -7,11 +7,18 @@ import { ShareMasthead } from "@/components/share/ShareMasthead";
 import { ShareRoomProvider } from "@/components/share/ShareRoom";
 import { ShareStickyTransport } from "@/components/share/ShareStickyTransport";
 import { ShareTrackList } from "@/components/share/ShareTrackList";
+import { ShareUnlock } from "@/components/share/ShareUnlock";
+import { ShareVisit } from "@/components/share/ShareVisit";
 import { getCachedSession, sessionUser } from "@/lib/session";
-import { SHARE_UNAVAILABLE, shareErrorKind } from "@/lib/share-links";
+import {
+  isPasswordRequired,
+  SHARE_UNAVAILABLE,
+  shareErrorKind,
+} from "@/lib/share-links";
 import { requestOrigin } from "@/lib/request-origin";
 import { loadSharelink } from "@/lib/share-read";
 import {
+  SHARE_LOCKED_METADATA,
   SHARE_UNAVAILABLE_METADATA,
   shareMetadata,
 } from "@/lib/share-metadata";
@@ -28,7 +35,11 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
   const sharelink = await loadSharelink(token);
-  if (isActionError(sharelink)) return SHARE_UNAVAILABLE_METADATA;
+  if (isActionError(sharelink)) {
+    return isPasswordRequired(sharelink)
+      ? SHARE_LOCKED_METADATA
+      : SHARE_UNAVAILABLE_METADATA;
+  }
   return shareMetadata(sharelink, requestOrigin(await headers()));
 }
 
@@ -44,6 +55,7 @@ export default async function SharePage({ params }: Props) {
     // An instance that keeps its share links to accounts answers a signed-out
     // reader, or a guest, 401: the ordinary sign-in card is the way in.
     if (sharelink.status === 401) return <SignInPrompt />;
+    if (isPasswordRequired(sharelink)) return <ShareUnlock token={token} />;
     const kind = shareErrorKind(sharelink);
     if (kind === null) throw new Error(sharelink.error);
     return (
@@ -54,17 +66,21 @@ export default async function SharePage({ params }: Props) {
     );
   }
 
+  const viewer = sessionUser(session);
   const room = (
     <ShareRoomProvider
       token={token}
       sharelink={sharelink}
-      viewerId={sessionUser(session)?.id ?? null}
+      viewerId={viewer?.id ?? null}
     >
+      <ShareVisit token={token} />
       <ShareStickyTransport hasTopBar={isMember} />
       <ShareMasthead hasTopBar={isMember} />
       <div className={cn(COLUMN, "flex flex-col gap-10 px-(--gutter) py-10")}>
         <ShareTrackList />
-        <ShareComments />
+        <ShareComments
+          commenter={viewer ? { name: viewer.name, isGuest: !isMember } : null}
+        />
         <ShareFooter />
       </div>
     </ShareRoomProvider>

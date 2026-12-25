@@ -123,7 +123,7 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   project's. `loading.tsx` beside them is the hub's skeleton. Reached from the
                                   sidebar's Settings item, the account menu, the phone account sheet, `g ,` and the
                                   palette on every signed-in page. TopStrip back.
-(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a 401 preview (guest access off) → SignInPrompt.
+(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a used or expired invite takes a member of its project (`memberOf`) there and offers anyone else a way on; a 401 preview (guest access off) → SignInPrompt.
 (app)/notes/layout.tsx            Redirects signed-out to "/"; cachedMyNotes + the
                                   `currentProject` cookie → LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
 (app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note (only once hydrated, since the server's viewport is a guess) or prompts "Start a note" (hidden below `md:`).
@@ -150,6 +150,8 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   RouteNotFound reads useCurrentRoute() for notFoundCopy(route) and renders
                                   CenteredPageShell inShell inside the layout below, the same way; a `notFound()`
                                   thrown by the layout itself is above this file and still reaches `(app)/not-found.tsx`.
+                                  It asks whether the project still opens for the reader: refused, it says they no longer
+                                  have access to it, by name, rather than that the page is missing.
 (app)/project/[projectId]/page.tsx
                                   projectRoutes.project.Page({route:{kind:"project"}, searchParams}) — forwards
                                   searchParams, so `?view=board` works on the project root. The page is the today
@@ -171,7 +173,8 @@ share/[token]/layout.tsx          Public, outside (app): MusicPlayerProvider onl
 share/[token]/page.tsx            getSharelink + session → ShareRoomProvider around the share parts (or a dead-link shell by status/code; a 401 — the instance keeps share links to accounts — renders SignInPrompt).
                                   generateMetadata: lib/request-origin.ts requestOrigin(headers) (host + requestProtocol), then lib/share-metadata.ts —
                                   shareMetadata (facts description, OG/Twitter, noindex, no `images`), posterCover, and
-                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link. The page, its metadata
+                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link, SHARE_LOCKED_METADATA for one
+                                  whose password has not been given (the page is then ShareUnlock, and there is no poster). The page, its metadata
                                   and the poster's generateImageMetadata read the share through lib/share-read.ts's one
                                   `cache()`d `loadSharelink`, so a page view reads it once.
 share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-image/poster` (`generateImageMetadata`: one
@@ -189,6 +192,7 @@ share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-i
 share/[token]/loading.tsx         Skeleton streamed while the share is read.
 share/[token]/error.tsx           "Can't reach Projammr" boundary for a read that is not a dead link.
 share/[token]/stream/route.ts     Same-origin proxies to /api/share/{token}/stream and /cover/{id} via
+share/[token]/download/route.ts   (the whole share as a zip) and
 share/[token]/cover/[id]/route.ts lib/share-proxy.ts proxyShareMedia — forwards Range, X-Forwarded-For and the session cookie (a member's pass while guest access is off), nothing else.
 manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   PWA manifest + icons (`/icon/default`, `/icon/maskable` at 512px, `/icon/small`
@@ -2400,7 +2404,7 @@ take its project from a server prop. The layout passes `shell={{ id }}`, a new o
 the cookie's answer (cleared by leaving or deleting a project) replaces the one held.
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
+`AppSidebar` (RSC) streams the project list and the invites waiting for the reader (`lib/received-invites.ts`) to `AppSidebarHeader({ projects, invites })` (client; a dot on the switcher and Accept/Decline items in it stand for the invites, answered through `invites/use-answer-invite.ts`, which `invites/ReceivedInvites` on the projects page and in the phone's `ProjectSwitcherSheet` shares; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
 `AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
@@ -2422,7 +2426,7 @@ creates — "New track" — since `label` names the group; it doubles as the lin
 and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {label}" with open state). `SidebarReveal`
 (inline reopen trigger inside the floating player deck) + `FloatingSidebarReveal` (standalone bottom-left reopen pill when the sidebar is collapsed with nothing playing). `AppSidebarHeader` wraps the project switcher in
 `LeaveProjectScope` (`LeaveProjectDropdownMenuItem.tsx`), which holds the `LeaveProjectDialog` beside the menu so it
-outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it.
+outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it, or for the project's owner is disabled and says why.
 
 **Phone chrome** (`dock/`, `md:hidden`): `Dock` (in `(app)/layout.tsx`) is the fixed bottom container: `MiniPlayer` above `TabBar`,
 safe-area padded (`hidden` when `hasKeyboard` is true alongside `body[data-keyboard]`); `TabBar`'s `<nav>` carries `data-slot="tabbar"`, which `globals.css` reads with a
@@ -3281,27 +3285,32 @@ stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →
 `LinkReachNote` (client; says, in `ShareDialog` and under `SettingsMembers`' invite form, that a link opens on this
 computer or this network only when `lib/link-reach.ts` reads that from `useOrigin()`),
-`ShareLinkRows` (copy, convert connected↔snapshot, edit, delete) → `ShareDialog` (`shareType` connected|snapshot,
-description, expiry, private comments, downloads; a new link's draft starts from the project's `project-sharing.*`
+`ShareLinkRows` (the entity's own links, and for a track an "Also shared via" line for each collection link that plays
+it) → `ShareLinkList` (one row a link: its name from `shareLinkName`, what it plays and until when, `openedLabel`,
+`shareLinkOptions`, who made it; copy, edit, convert, turn off and back on, delete), which the Share links pane of the
+project's settings (`panes/ShareLinksPane.tsx` → `ProjectShareLinks`) also renders → `ShareDialog` (`shareType`
+connected|snapshot, a private label, description, expiry, password, the team's comments, private comments, downloads;
+`version` starts it as a snapshot of the version whose menu opened it; a new link's draft starts from the project's `project-sharing.*`
 settings via `useSetting`, editing a link starts from the link) → `ShareVersionPicker` (per-track version + title when freezing
-a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_DESCRIPTIONS`,
+a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_LABELS`, `SHARE_TYPE_DESCRIPTIONS`,
 `defaultAudio`, `sharePath`, and for the public page `ShareErrorKind`, `shareErrorKind(error)` — 410 `code:
 "revoked"` → `revoked`, any other 410 → `expired`, 404 → `invalid`, anything else `null` — `SHARE_UNAVAILABLE`
-(each kind's `title`/`body`), `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
-the poster alike) and `shareFacts(sharelink)`, the "Shared collection · 4 tracks · 14 min" line).
+(each kind's `title`/`body`), `isPasswordRequired(error)`, `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
+the poster alike) and `shareFacts(sharelink, format)`, the "Shared collection · 4 tracks · 14 min" line).
 `getSharelink` passes the server's envelope through; `share/[token]/page.tsx` renders a `CenteredPageShell` with the
 kind's copy (HTTP 200, no footer) and throws a `null` kind to `share/[token]/error.tsx` ("Can't reach Projammr",
 "Try again"); `share/[token]/loading.tsx` is the skeleton streamed while the read is in flight. Public: `ShareRoom.tsx` `ShareRoomProvider` holds the page's state (`useShareRoom()`: `entries`, the
-current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
+share's `token` and `sharelink`, the current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
 `seek`, `jumpToComment` and the current entry's `thread`, a `useCommentThread`), renders `ArtProvider` as the page's
 art field and scroll container, and wraps its children in a `CommentBackendProvider` on `shareCommentBackend`. The
-page is the room around four parts, top to bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, byline of a
+page is the room around `ShareVisit` (reports the visit once a tab, `POST /share/:token/opened`) and four parts, top to
+bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, whose music it is (`sharelink.by`), byline of a
 `VersionBadge` or the audio's date, description, the play control or full `Transport` beside `TrackWaveform` with
-`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled, "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
+`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled (the zip of all of them for several tracks), "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
 `ShareTrackList` (no props; nothing under two entries; `SectionHead` "Tracks", picking a row plays immediately via `select` → `playNow`, one hairline row per entry with
-number, title, `VersionBadge` and timecode, the current row marked by a travelling band and `aria-current`),
+number, title, `VersionBadge`, timecode and its own download when enabled, the current row marked by a travelling band and `aria-current`),
 `ShareComments` (nothing without an entry; `SectionHead` "Comments", the visibility line from
-`isCommentsPrivate`, then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
+`isCommentsPrivate`, `ShareIdentity` (the name comments go under; a guest may change it or sign out), then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
 guest-sign-in lead and `ShareSignIn` (`AuthCard` guest tab, register hidden)) and `ShareFooter`;
 `share-backend.ts` `shareCommentBackend(token, viewerId)`; `share-playables.ts`
 `shareStreamUrl`/`shareCoverUrl`/`shareEntries`
@@ -3321,9 +3330,8 @@ first". A reorder (drag or an arrow) sends the whole order as `ids` and disables
 until that call answers, restoring the list on a failure; a refused reorder, default or delete also refreshes the
 route, since a refusal usually means the scale changed elsewhere), `SettingsMembers`
 (`ASSIGNABLE_ROLES` admin/editor/viewer, owner row static, invites; the invite form shows to a role satisfying
-`project-sharing.whoMayInvite` (the pending list stays admin-only), defaults its role to `project-sharing.inviteRole`,
-offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; the caller's own row carries a Leave button, in
-place of Remove, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
+`project-sharing.whoMayInvite`, and so does the pending list, which the server cuts to their own below admin; an expired or declined invite offers "Renew and copy link", the same `createInvite`, whose `renewed` says the link is the one already sent; the form defaults its role to `project-sharing.inviteRole`,
+offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; `RoleSelect` puts what each role can do (`lib/roles.ts` `ROLE_CAN`, also on the invite page) under it; a row's menu holds "Make owner" (owner only) and "Remove from project"; the caller's own row carries a Leave button, or for the only owner the reason there is none, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
 last-owner 409 inside the dialog; on success the action itself clears the `currentProject` cookie and `redirect("/")`s,
 never `written()`, whose refresh would re-render the left project's route as not-found), `SettingsStatuses` and `SettingsLabels` (the Statuses and Labels panes, both
 viewer-visible, built on one shape: `ColourList` is the section head with an Add control that opens a one-line form
