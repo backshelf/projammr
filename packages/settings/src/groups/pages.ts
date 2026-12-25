@@ -9,6 +9,7 @@ import { arrangedList, optionsOf } from "../options.js";
  */
 export const PROJECT_HOME_SECTIONS = [
   "new",
+  "feedback",
   "unassigned-sets",
   "quiet",
   "jobs",
@@ -65,6 +66,7 @@ export const SESSION_PAGE_SECTIONS = [
 /** Every section's name, across the pages that share some. */
 const SECTION_LABELS = {
   new: "New",
+  feedback: "Open feedback",
   "unassigned-sets": "Unassigned DAW sets",
   quiet: "Gone quiet",
   jobs: "Jobs",

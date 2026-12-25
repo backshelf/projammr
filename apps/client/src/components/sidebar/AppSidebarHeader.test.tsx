@@ -37,15 +37,15 @@ const { CommandPaletteProvider } =
 const { default: AppSidebarHeader } = await import("./AppSidebarHeader");
 
 const PROJECTS = [
-  { id: 1, name: "Low Tide", image: null },
-  { id: 2, name: "Sketchbook", image: null },
+  { id: 1, name: "Low Tide", image: null, unreadComments: 0 },
+  { id: 2, name: "Sketchbook", image: null, unreadComments: 0 },
 ];
 
-const header = () => (
+const header = (projects = PROJECTS) => (
   <TooltipProvider>
     <CommandPaletteProvider>
       <SidebarProvider>
-        <AppSidebarHeader projects={PROJECTS} />
+        <AppSidebarHeader projects={projects} />
       </SidebarProvider>
     </CommandPaletteProvider>
   </TooltipProvider>
@@ -91,6 +91,25 @@ describe("AppSidebarHeader", () => {
         .filter((item) => item.getAttribute("aria-current"))
         .map((item) => item.getAttribute("href"))
     ).toEqual(["/project/1"]);
+  });
+
+  it("says another project has unread comments, and how many each has", async () => {
+    render(header([PROJECTS[0]!, { ...PROJECTS[1]!, unreadComments: 4 }]));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Low Tide.*Unread comments in another project/,
+      })
+    );
+    const items = await screen.findAllByRole("menuitem");
+    expect(items[0]!.textContent).not.toContain("unread");
+    expect(items[1]!.textContent).toContain("4 unread comments");
+  });
+
+  it("links to the project's feedback", () => {
+    render(header());
+    expect(
+      screen.getByRole("link", { name: "Feedback" }).getAttribute("href")
+    ).toBe("/project/1/feedback");
   });
 
   it("refreshes once for a project the list does not have yet", () => {

@@ -1,5 +1,6 @@
 import { cachedProject, cachedRepo } from "@/lib/server-data";
 import { parseTableQuery } from "@/lib/table-params";
+import FeedbackPage from "@/modules/project/feedback";
 import ProjectPage from "@/modules/project/page";
 import PluginsPage from "@/modules/project/plugins";
 import RepoPage from "@/modules/project/repo";
@@ -20,6 +21,12 @@ export const projectRoutes = {
         query={parseTableQuery(searchParams)}
         library={flagOr(searchParams.library, undefined)}
       />
+    ),
+  }),
+  feedback: routeModule<"feedback">({
+    title: "Feedback",
+    Page: ({ route, searchParams }) => (
+      <FeedbackPage projectId={route.projectId} searchParams={searchParams} />
     ),
   }),
   plugins: routeModule<"plugins">({

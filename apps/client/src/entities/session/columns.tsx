@@ -1,5 +1,6 @@
 "use client";
 
+import { UnreadMark } from "@/components/feedback/UnreadCount";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
 import { holderOfRepo } from "@/components/session/open-in-daw";
@@ -51,10 +52,7 @@ export function sessionHref(
 export function sessionFolder(
   row: Pick<ListSession, "localFilepath" | "repoName">
 ): { text: string; title?: string } | null {
-  const folder = row.localFilepath
-    ?.split(/[\\/]/)
-    .filter(Boolean)
-    .at(-2);
+  const folder = row.localFilepath?.split(/[\\/]/).filter(Boolean).at(-2);
   if (folder) return { text: folder, title: row.localFilepath ?? undefined };
   return row.repoName ? { text: row.repoName } : null;
 }
@@ -114,12 +112,16 @@ export function sessionColumns(
       href: (row) => sessionHref(row, projectId, collectionId),
       // Main marks the session that represents the track; it sits beside the
       // name rather than standing in for any of the count columns.
-      trailing: (row) =>
-        row.main ? (
-          <StatusChip flag colour="var(--ink-soft)" className="flex-none">
-            Main
-          </StatusChip>
-        ) : null,
+      trailing: (row) => (
+        <>
+          <UnreadMark kind="session" id={row.id} />
+          {row.main && (
+            <StatusChip flag colour="var(--ink-soft)" className="flex-none">
+              Main
+            </StatusChip>
+          )}
+        </>
+      ),
       detail: sessionFolder,
     }),
     lastActivityColumn(columnHelper),

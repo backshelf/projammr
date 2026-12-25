@@ -133,6 +133,7 @@ describe("/projects page", () => {
         links: null,
         image: null,
         archivedAt: null,
+        unreadComments: 0,
         role: "owner",
         trackCount: 3,
         archivedTrackCount: 0,

@@ -1,10 +1,13 @@
 "use client";
 
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
 import { useProjectJobs } from "@/components/jobs/JobsProvider";
 import {
   type InitialHeatmap,
   WeekStrip,
 } from "@/components/project-home/WeekStrip";
+import { AppLink } from "@/components/navigation/AppLink";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { useSetting } from "@/lib/settings/provider";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { ProjectToday } from "@workspace/api/api";
@@ -12,8 +15,9 @@ import {
   type ActionError,
   isActionError,
 } from "@workspace/api/lib/action-result";
+import { cn } from "@workspace/ui/lib/utils";
 import { Suspense, use } from "react";
-import { todaySentence } from "./today-copy";
+import { todaySentence, unreadClause } from "./today-copy";
 
 /**
  * The project masthead's readout: the week strip, then one sentence on what
@@ -46,7 +50,7 @@ export function TodayReadout({
     <div className="flex flex-col gap-3">
       <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />
       <Suspense fallback={<TodaySentenceFallback />}>
-        <TodaySentence today={today} canEdit={canEdit} />
+        <TodaySentence projectId={projectId} today={today} canEdit={canEdit} />
       </Suspense>
     </div>
   );
@@ -60,10 +64,15 @@ function TodaySentenceFallback() {
   );
 }
 
+const CLAUSE_LINK =
+  "text-ink-soft underline-offset-4 motion-ink hover:text-ink hover:underline";
+
 function TodaySentence({
+  projectId,
   today,
   canEdit,
 }: {
+  projectId: number;
   today: Promise<ProjectToday | ActionError>;
   canEdit: boolean;
 }) {
@@ -72,6 +81,7 @@ function TodaySentence({
   const running = useProjectJobs().filter(
     (job) => job.status === "running"
   ).length;
+  const { summary } = useFeedback();
   const unassignedTotal =
     canEdit && !isActionError(result) ? result.unassignedSets.total : 0;
 
@@ -84,13 +94,21 @@ function TodaySentence({
         quiet: isActionError(result) ? 0 : result.quiet.total,
         newHours,
       })}
+      {summary !== null && summary.unread > 0 && (
+        <>
+          {" · "}
+          <AppLink
+            href={`${hrefFromParsedRoute({ kind: "feedback" }, projectId)}?show=unread`}
+            className={cn(CLAUSE_LINK, "text-ink")}
+          >
+            {unreadClause(summary.unread, summary.mentions)}
+          </AppLink>
+        </>
+      )}
       {unassignedTotal > 0 && (
         <>
           {" · "}
-          <a
-            href="#unassigned-sets"
-            className="text-ink-soft underline-offset-4 motion-ink hover:text-ink hover:underline"
-          >
+          <a href="#unassigned-sets" className={CLAUSE_LINK}>
             {pluralizeCount(unassignedTotal, "unassigned DAW set")}
           </a>
         </>

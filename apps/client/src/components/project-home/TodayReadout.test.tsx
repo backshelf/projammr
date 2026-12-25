@@ -13,13 +13,20 @@ mock.module("@/components/project-home/WeekStrip", () => ({
 mock.module("@/components/jobs/JobsProvider", () => ({
   useProjectJobs: () => [],
 }));
+let summary: { unread: number; mentions: number } | null = null;
+mock.module("@/components/feedback/FeedbackProvider", () => ({
+  useFeedback: () => ({ summary }),
+}));
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => 24,
 }));
 
 const { TodayReadout } = await import("./TodayReadout");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  summary = null;
+});
 
 function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
   return {
@@ -96,6 +103,20 @@ describe("TodayReadout", () => {
       container.querySelector('[data-slot="today-sentence-fallback"]')
     ).toBeNull();
     expect(container.querySelector("p.text-body")).not.toBeNull();
+  });
+
+  it("leads to the comments the reader has not seen, and says when some name them", async () => {
+    summary = { unread: 4, mentions: 2 };
+    await act(async () => {
+      render(
+        <TodayReadout projectId={5} today={Promise.resolve(EMPTY_TODAY)} />
+      );
+    });
+    expect(
+      screen
+        .getByRole("link", { name: "4 unread comments, 2 mentioning you" })
+        .getAttribute("href")
+    ).toBe("/project/5/feedback?show=unread");
   });
 
   it("suppresses WeekStrip and nothing-new copy when the project is empty", () => {

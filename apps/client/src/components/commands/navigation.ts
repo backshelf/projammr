@@ -18,6 +18,7 @@ import {
   FolderPlus,
   GitBranch,
   Laptop,
+  Message,
   LayoutGrid,
   Music,
   Notebook as NotebookIcon,
@@ -90,6 +91,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     when: inProject,
     run: goTo({ kind: "session-all" }),
     palette: { icon: Disc },
+  },
+  {
+    id: "go-to-feedback",
+    label: "Feedback",
+    group: "Go to",
+    keys: ["g f"],
+    when: inProject,
+    run: goTo({ kind: "feedback" }),
+    palette: { icon: Message, keywords: "open comments unread replies" },
   },
   {
     id: "go-to-archived-tracks",

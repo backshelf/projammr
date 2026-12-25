@@ -11,6 +11,11 @@ export function newWindowLabel(hours: number): string {
   return `in the last ${hours} hours`;
 }
 
+/** The unread comments waiting on the reader: "4 unread comments, 2 mentioning you". */
+export const unreadClause = (unread: number, mentions: number): string =>
+  pluralizeCount(unread, "unread comment") +
+  (mentions > 0 ? `, ${mentions} mentioning you` : "");
+
 /**
  * The masthead's one sentence: "3 renders and 5 saves since yesterday · 2 jobs
  * running · 4 tracks gone quiet". The window wording follows the project's

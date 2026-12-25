@@ -502,6 +502,15 @@ export const trackTable = {
             { value: "false", label: "No audio" },
           ],
         },
+        {
+          id: "openComments",
+          label: "Open comments",
+          param: "openComments",
+          options: [
+            { value: "true", label: "Has open comments" },
+            { value: "false", label: "No open comments" },
+          ],
+        },
         ...customFieldFilterColumns(customFields),
       ],
       [
@@ -844,6 +853,7 @@ export const trackTable = {
         "explicit",
         "relations",
         "lastSaveAt",
+        "openComments",
         "saveCount",
         "updatedAt",
         "createdAt",

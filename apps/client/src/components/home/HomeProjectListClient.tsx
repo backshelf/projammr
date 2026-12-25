@@ -1,5 +1,6 @@
 "use client";
 
+import { UnreadCount } from "@/components/feedback/UnreadCount";
 import { AppLink } from "@/components/navigation/AppLink";
 import { ArchivedCountNote } from "@/components/project/ProjectStats";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
@@ -29,6 +30,7 @@ export type HomeProjectItem = {
   trackCount: number;
   archivedTrackCount: number;
   archived: boolean;
+  unreadComments: number;
   activityAt: string;
   relativeActivity: string;
 };
@@ -62,6 +64,7 @@ function ProjectRows({ projects }: { projects: readonly HomeProjectItem[] }) {
               />
             </RowMain>
           </TrackCell>
+          <UnreadCount count={project.unreadComments} className="ml-auto" />
         </Row>
       ))}
     </Rows>

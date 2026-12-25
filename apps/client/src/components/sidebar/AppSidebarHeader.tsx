@@ -1,5 +1,7 @@
 "use client";
 
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
+import { UnreadCount } from "@/components/feedback/UnreadCount";
 import { JobsTray } from "@/components/jobs/JobsTray";
 import { AppLink } from "@/components/navigation/AppLink";
 import LeaveProjectDropdownMenuItem, {
@@ -21,11 +23,12 @@ import {
   ChevronsUpDown,
   Home as HomeIcon,
   LayoutGrid,
+  Message,
   Plus,
   Settings,
   Users,
 } from "@backshelf/icons";
-import type { Project } from "@workspace/api/api";
+import type { MyProject } from "@workspace/api/api";
 import {
   Avatar,
   AvatarFallback,
@@ -49,7 +52,10 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+type SwitcherProject = Pick<
+  MyProject,
+  "name" | "image" | "id" | "unreadComments"
+>;
 
 function ProjectAvatar({ project }: { project?: SwitcherProject }) {
   return (
@@ -62,7 +68,7 @@ function ProjectAvatar({ project }: { project?: SwitcherProject }) {
   );
 }
 
-/** The project switcher, search and Home, for the project the shell is on. */
+/** The project switcher, search, Home and Feedback, for the project the shell is on. */
 export default function AppSidebarHeader({
   projects,
 }: {
@@ -71,6 +77,10 @@ export default function AppSidebarHeader({
   const { projectId, loaded } = useSidebarData();
   const router = useRouter();
   const currentProject = projects.find((project) => project.id === projectId);
+  const { summary } = useFeedback();
+  const unreadElsewhere = projects.some(
+    (project) => project.id !== projectId && project.unreadComments > 0
+  );
   const unassignedCount =
     loaded?.kind === "project" ? loaded.unassignedCount : 0;
 
@@ -113,10 +123,19 @@ export default function AppSidebarHeader({
                     )}
                   </span>
 
-                  <ChevronsUpDown
-                    className={"size-3.5 shrink-0 text-ink-faint"}
-                    aria-hidden
-                  />
+                  <span className={"flex shrink-0 items-center gap-1.5"}>
+                    {unreadElsewhere && (
+                      <span
+                        role="img"
+                        aria-label="Unread comments in another project"
+                        className={"size-1.5 shrink-0 rounded-full bg-art"}
+                      />
+                    )}
+                    <ChevronsUpDown
+                      className={"size-3.5 shrink-0 text-ink-faint"}
+                      aria-hidden
+                    />
+                  </span>
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -138,12 +157,18 @@ export default function AppSidebarHeader({
                           <span className="min-w-0 truncate">
                             {project.name}
                           </span>
-                          {project.id === projectId && (
-                            <Check
-                              className="ml-auto text-ink-soft"
-                              aria-hidden
+                          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                            <UnreadCount
+                              count={
+                                project.id === projectId
+                                  ? (summary?.unread ?? 0)
+                                  : project.unreadComments
+                              }
                             />
-                          )}
+                            {project.id === projectId && (
+                              <Check className="text-ink-soft" aria-hidden />
+                            )}
+                          </span>
                         </AppLink>
                       </DropdownMenuItem>
                     ))
@@ -230,6 +255,24 @@ export default function AppSidebarHeader({
                     className={"ml-auto size-1.5 shrink-0 rounded-full bg-art"}
                   />
                 )}
+              </SidebarNavLink>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarNavLink
+                href={hrefFromParsedRoute(
+                  { kind: "feedback" },
+                  currentProject.id
+                )}
+                className={"flex items-center gap-2"}
+              >
+                <Message
+                  className={
+                    "size-3.5 shrink-0 text-ink-faint group-hover/menu-button:text-ink group-data-[active=true]/menu-button:text-ink"
+                  }
+                  aria-hidden
+                />
+                <span>Feedback</span>
+                <UnreadCount count={summary?.unread ?? 0} className="ml-auto" />
               </SidebarNavLink>
             </SidebarMenuItem>
           </>

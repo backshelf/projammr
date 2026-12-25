@@ -29,13 +29,15 @@ export const arrangedList = <T extends { id: string; shown: boolean }>(
       { message: "Each item is listed once." }
     );
 
+const FIRST_WHEN_MISSING: ReadonlySet<string> = new Set(["pinned", "feedback"]);
+
 /**
  * A stored arranged list made whole against its default: the stored rows
  * whose id the default names (stored order, an id's first row winning), then
  * each default row the stored list leaves out, so an id the store has never
- * heard of is shown, with the default's row for it. Pins go first instead of
- * last: a list stored before there were any would bury them under the lists
- * they are meant to save a look through.
+ * heard of is shown, with the default's row for it. Pins and open feedback go
+ * first instead of last: a list stored before there were any would bury them
+ * under the lists they are meant to save a look through.
  */
 export const completeArrangedList = <T extends { id: string }>(
   stored: readonly T[],
@@ -48,9 +50,9 @@ export const completeArrangedList = <T extends { id: string }>(
   }
   const missing = defaults.filter(({ id }) => !kept.has(id));
   return [
-    ...missing.filter(({ id }) => id === "pinned"),
+    ...missing.filter(({ id }) => FIRST_WHEN_MISSING.has(id)),
     ...kept.values(),
-    ...missing.filter(({ id }) => id !== "pinned"),
+    ...missing.filter(({ id }) => !FIRST_WHEN_MISSING.has(id)),
   ];
 };
 

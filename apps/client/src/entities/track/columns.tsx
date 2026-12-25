@@ -5,6 +5,7 @@ import {
   inverseRelationLabel,
   relationLabel,
 } from "@/components/product-linking/RelationSelector";
+import { UnreadMark } from "@/components/feedback/UnreadCount";
 import { Highlight } from "@/components/search/Highlight";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
@@ -154,6 +155,7 @@ export function trackColumns(
       image: (row) => imageUrl(trackCoverImage(row), TABLE_THUMB_WIDTH),
       trailing: (row) => (
         <>
+          <UnreadMark kind="track" id={row.id} />
           {row.explicit && <ExplicitMark />}
           {row.duplicateOfVersion != null && (
             <DuplicateMark version={row.duplicateOfVersion} />
@@ -290,6 +292,12 @@ export function trackColumns(
       id: "lastSaveAt",
       header: "Last save",
       value: (row) => row.lastSaveAt,
+    }),
+    countColumn(columnHelper, {
+      id: "openComments",
+      header: "Open comments",
+      size: 148,
+      value: (row) => row.openComments,
     }),
     countColumn(columnHelper, {
       id: "saveCount",

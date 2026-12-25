@@ -155,24 +155,26 @@ function SidebarProjectsFallback({
                 <span className={"h-2.5 w-6 rounded-sm bg-paper-sunk"} />
               </div>
             </SidebarMenuItem>
-            <SidebarMenuItem>
-              <div
-                className={
-                  "flex h-7 w-full items-center gap-2 rounded-md px-2 py-1.5"
-                }
-              >
-                <span
+            {["home", "feedback"].map((link) => (
+              <SidebarMenuItem key={link}>
+                <div
                   className={
-                    "size-3.5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                    "flex h-7 w-full items-center gap-2 rounded-md px-2 py-1.5"
                   }
-                />
-                <span
-                  className={
-                    "h-2.5 w-12 rounded-sm border border-rule/70 bg-paper-sunk"
-                  }
-                />
-              </div>
-            </SidebarMenuItem>
+                >
+                  <span
+                    className={
+                      "size-3.5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                    }
+                  />
+                  <span
+                    className={
+                      "h-2.5 w-12 rounded-sm border border-rule/70 bg-paper-sunk"
+                    }
+                  />
+                </div>
+              </SidebarMenuItem>
+            ))}
           </>
         )}
       </SidebarMenu>

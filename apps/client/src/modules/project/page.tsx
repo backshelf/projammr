@@ -23,6 +23,7 @@ import {
 import type { getStatuses } from "@/actions/statuses";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
+import { FeedbackSection } from "@/components/project-home/FeedbackSection";
 import { JobsSection } from "@/components/project-home/JobsSection";
 import { NewSection } from "@/components/project-home/NewSection";
 import {
@@ -427,6 +428,11 @@ async function ProjectHomeBody({
               today={todayPromise}
               canEdit={canEdit}
             />
+          ),
+          feedback: (
+            <Suspense fallback={null}>
+              <FeedbackSection projectId={projectId} canEdit={canEdit} />
+            </Suspense>
           ),
           "unassigned-sets": (
             <UnassignedSetsSection
