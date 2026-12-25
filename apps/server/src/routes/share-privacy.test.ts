@@ -234,6 +234,26 @@ describe("what a guest sees of the team", () => {
     ]);
   });
 
+  it("lets a guest correct the name their comments stand under", async () => {
+    requireProject();
+    const { trackId, trackAudioId } = await mkShared("Share guest name");
+    const { token } = await mkShare(trackId);
+    const guest = await signInAsGuest();
+    await comment(token, guest, { trackAudioId, content: "nice" });
+
+    const renamed = await visit("/auth/update-user", guest, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ name: "Gus Guest" }),
+    });
+    expect(renamed.status).toBe(200);
+    expect(await thread(token, trackAudioId, guest)).toEqual([
+      expect.objectContaining({
+        user: expect.objectContaining({ name: "Gus Guest" }),
+      }),
+    ]);
+  });
+
   it("does not name who on the team resolved a guest's comment", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkShared("Resolved");
