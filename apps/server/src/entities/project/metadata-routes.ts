@@ -4,7 +4,7 @@ import type { AuthedEnv } from "../../auth.js";
 import {
   createLabel,
   deleteLabel,
-  getLabelsInProject,
+  getLabelsWithUsage,
   newLabelSchema,
   updateLabel,
   updateLabelSchema,
@@ -14,6 +14,7 @@ import {
   deletePriorityLevel,
   deletePriorityLevelQuerySchema,
   getPriorityLevels,
+  levelCountsSchema,
   newPriorityLevelSchema,
   priorityOrderSchema,
   reorderPriorityLevels,
@@ -68,7 +69,7 @@ const { describe, describeRaw } = describer(entityTag(project));
 const app = new Hono<AuthedEnv>();
 
 const statusesSchema = z.array(statusSchema);
-const labelsSchema = z.array(labelSchema);
+const labelsSchema = z.array(labelSchema.extend({ counts: levelCountsSchema }));
 const scaleEntriesSchema = z.array(scaleEntrySchema);
 const relationTypeEntriesSchema = z.array(relationTypeEntrySchema);
 const savedViewsSchema = z.array(savedViewWithOwnerSchema);
@@ -115,13 +116,14 @@ app.put(
 app.get(
   "/:id/labels",
   describe(
-    "Get the label vocabulary for a project",
+    "Get the label vocabulary for a project, each label with how many " +
+      "tracks, collections and sessions carry it",
     { schema: labelsSchema, description: "Labels fetched successfully" },
     400
   ),
   idParam(),
   async (c) =>
-    respond(c, labelsSchema, await getLabelsInProject(c.req.valid("param").id))
+    respond(c, labelsSchema, await getLabelsWithUsage(c.req.valid("param").id))
 );
 
 app.post(

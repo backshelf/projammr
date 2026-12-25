@@ -6,7 +6,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import type { Label } from "@workspace/api/api";
+import type { LabelUsage } from "@workspace/api/api";
 
 const deleteLabel = mock(async () => ({ ok: true as const }));
 const createLabel = mock<
@@ -34,7 +34,17 @@ mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
 
 const { SettingsLabels } = await import("./SettingsLabels");
 
-const label = (id: number, name: string): Label => ({
+mock.module("@/components/navigation/AppLink", () => ({
+  AppLink: ({ href, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props} />
+  ),
+}));
+
+const label = (
+  id: number,
+  name: string,
+  counts: LabelUsage["counts"] = { tracks: 0, collections: 0, sessions: 0 }
+): LabelUsage => ({
   id,
   name,
   // eslint-disable-next-line no-restricted-syntax -- a label's colour is a hex value in the payload
@@ -42,6 +52,7 @@ const label = (id: number, name: string): Label => ({
   projectId: 7,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
+  counts,
 });
 
 const labels = [label(1, "needs vocals"), label(2, "mix ready")];
@@ -54,6 +65,31 @@ afterEach(() => {
 });
 
 describe("SettingsLabels", () => {
+  it("says what uses each label, and opens the tracks that do", async () => {
+    await act(async () => {
+      render(
+        <SettingsLabels
+          projectId={7}
+          labels={[
+            label(1, "needs vocals", {
+              tracks: 4,
+              collections: 1,
+              sessions: 0,
+            }),
+            label(2, "mix ready"),
+          ]}
+        />
+      );
+    });
+
+    const [used, unused] = screen.getAllByRole("listitem");
+    expect(used?.textContent).toContain("Used on 4 tracks, 1 collection");
+    expect(
+      screen.getByRole("link", { name: "4 tracks" }).getAttribute("href")
+    ).toBe("/project/7/track/all?label=1&archived=include");
+    expect(unused?.textContent).toContain("Not used yet");
+  });
+
   it("shows a viewer the labels and nothing to change them with", async () => {
     mayEdit = false;
     await act(async () => {

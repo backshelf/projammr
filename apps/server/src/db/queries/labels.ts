@@ -1,4 +1,4 @@
-import { and, eq, getColumns, inArray } from "drizzle-orm";
+import { and, count, eq, getColumns, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
@@ -76,6 +76,41 @@ export async function getLabelsInProject(
     .from(labels)
     .where(eq(labels.projectId, projectId))
     .orderBy(labels.name);
+}
+
+/** A label with how many rows of each kind carry it. */
+export type LabelUsage = Label & {
+  counts: { tracks: number; collections: number; sessions: number };
+};
+
+/** A project's labels, each with the rows that carry it, archived ones included. */
+export async function getLabelsWithUsage(
+  projectId: number
+): Promise<LabelUsage[]> {
+  const [rows, usage] = await Promise.all([
+    getLabelsInProject(projectId),
+    db
+      .select({
+        labelId: entityLabels.labelId,
+        entityType: entityLabels.entityType,
+        n: count(),
+      })
+      .from(entityLabels)
+      .innerJoin(labels, eq(entityLabels.labelId, labels.id))
+      .where(eq(labels.projectId, projectId))
+      .groupBy(entityLabels.labelId, entityLabels.entityType),
+  ]);
+  const held = new Map(
+    usage.map((row) => [`${row.entityType}:${row.labelId}`, row.n])
+  );
+  return rows.map((label) => ({
+    ...label,
+    counts: {
+      tracks: held.get(`track:${label.id}`) ?? 0,
+      collections: held.get(`collection:${label.id}`) ?? 0,
+      sessions: held.get(`session:${label.id}`) ?? 0,
+    },
+  }));
 }
 
 /** Creates a label; a name the project already has is a 409. */

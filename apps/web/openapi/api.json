@@ -5925,7 +5925,7 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Get the label vocabulary for a project",
+        "summary": "Get the label vocabulary for a project, each label with how many tracks, collections and sessions carry it",
         "responses": {
           "200": {
             "description": "Labels fetched successfully",
@@ -5961,6 +5961,32 @@
                         "type": "integer",
                         "minimum": -2147483648,
                         "maximum": 2147483647
+                      },
+                      "counts": {
+                        "type": "object",
+                        "properties": {
+                          "tracks": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "collections": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "sessions": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "tracks",
+                          "collections",
+                          "sessions"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -5969,7 +5995,8 @@
                       "updatedAt",
                       "name",
                       "colourHex",
-                      "projectId"
+                      "projectId",
+                      "counts"
                     ],
                     "additionalProperties": false
                   }

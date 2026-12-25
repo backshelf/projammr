@@ -3179,7 +3179,7 @@ with Save, Cancel and Escape). A row is a `StatusPill` whose background is the i
 `getContrastColour`, `ColourRowAction` for its hover- and focus-revealed pencil and bin; Add, pencil and bin are for
 editors and up. `StatusItem`/`SettingsStatusForm` (name, description, colour, completion; listed by `rank` with move arrows through `reorderStatuses`, no bin on
 the only one left; delete through the `status` delete gate's `ConfirmDeleteDialog`, "Delete “{name}”?", saying its
-tracks and collections move to the first status left) and `LabelItem`/`SettingsLabelForm` (name, colour; delete through
+tracks and collections move to the first status left) and `LabelItem`/`SettingsLabelForm` (name, colour, what uses it, its tracks a link to the filtered list; delete through
 the `label` gate's `ConfirmDeleteDialog`, "Delete “{name}”?") are each pane's part; both forms use `ColourInput`; `actions/labels.ts`
 `createLabel`/`updateLabel`/`deleteLabel`, and `LabelsCell`'s picker links an editor here with "Manage labels"),
 `SettingsRelationTypes` (the Relation types pane, the same `ColourList` shell with no colour to draw, so its

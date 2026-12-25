@@ -5,14 +5,14 @@ import { LabelItem } from "@/components/settings/LabelItem";
 import SettingsLabelForm from "@/components/settings/SettingsLabelForm";
 import { startingColour } from "@/components/settings/starting-colour";
 import { useProjectRole } from "@/hooks/use-project-role";
-import type { Label } from "@workspace/api/api";
+import type { LabelUsage } from "@workspace/api/api";
 
 export function SettingsLabels({
   projectId,
   labels,
 }: {
   projectId: number;
-  labels: Label[];
+  labels: LabelUsage[];
 }) {
   const canEdit = useProjectRole()?.can("editor") ?? false;
 

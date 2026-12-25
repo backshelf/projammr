@@ -2533,6 +2533,14 @@ describe("labels", () => {
       ).toBe(200);
     }
 
+    const listed = await request(
+      "viewer",
+      `/projects/${suite.projectId}/labels`
+    );
+    expect(
+      (await listed.json()).find((l: { id: number }) => l.id === label.id)
+    ).toMatchObject({ counts: { tracks: 1, collections: 1, sessions: 1 } });
+
     const renamed = await request(
       "owner",
       `/projects/${suite.projectId}/labels/${label.id}`,

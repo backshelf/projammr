@@ -6,11 +6,11 @@ import {
   toActionOutcome,
   toActionResult,
 } from "@workspace/api/lib/action-result";
-import { ActionError, Label } from "@workspace/api/api";
+import { ActionError, Label, LabelUsage } from "@workspace/api/api";
 
 export async function getLabels(
   projectId: number
-): Promise<Label[] | ActionError> {
+): Promise<LabelUsage[] | ActionError> {
   const res = await serverApi.GET("/api/projects/{id}/labels", {
     params: { path: { id: String(projectId) } },
   });
