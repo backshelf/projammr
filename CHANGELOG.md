@@ -19,11 +19,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   palette.
 - On phones: card views for tables, pull to refresh, sharing files into the installed app, and redesigned compact and
   full-screen players.
+- One or many audio files dropped anywhere they make sense become versions or new tracks, reviewed before anything is
+  made. A version has a label and a note, says which save of its set it was bounced from, and keeps its number for good.
+- A Feedback page with every open comment in a project, unread marks, mentions with `@`, comments at a moment you type or
+  pick on the waveform, and links to that moment.
+- Share links with a password, a private label, a count of visits, a pause, and downloads of one track or all of them.
+- A trash for tracks, collections and notes, with Undo and restore. Projects and collections can be archived.
+- A project home with what is new since your last visit, what you were working on, a track list and an activity feed
+  that reads as sentences, plus a Get started list for a new project.
+- Pinned tracks and collections, recent work first in the sidebar and in search, and search by status, tempo and key.
+- Lists export to CSV and a project's whole catalogue to a zip. Tracks and collections can be duplicated.
+- A Connect dit page with the installer for your computer, and help for a forgotten password wherever you sign in.
+- Your account shows the AI assistants you have let in and disconnects them.
+- Installing the app on a phone, step by step, and a phone layout that holds when the phone is turned on its side.
 
 ### Changed
 
 - An invited person joins the project as soon as they sign in or register, with no separate step to accept.
 - A guest on a share link only gives a name to comment.
+- Share links leave the team's own comments out unless you turn them on. This includes links made before.
+- Settings has a page for each subject with its own address, opens on the few people change most, says what each one
+  does in plain words, and holds your account, which had a page of its own.
+- Dates, the clock and the first day of the week follow the browser's region until you choose otherwise.
+- Tables open sorted by the latest work, keep the layout you left them in, and offer Undo for a bulk change.
+- The queue survives a reload, play carries on down the list you started from, and clearing or replacing a queue can be
+  undone.
+- Every project has its own statuses, in the order you put them.
+- Storage says how much is audio, attachments, images and repositories.
+
+### Fixed
+
+- Dates are stored in UTC whatever time zone the server runs in. Dates saved before by a server in another zone stay as
+  they were.
+- Two people editing a note no longer lose text: a conflict keeps both and asks which to use.
 
 ## [1.0.0] - 2026-11-27
 
