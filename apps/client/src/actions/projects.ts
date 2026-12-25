@@ -181,7 +181,7 @@ export const getPluginSessions = async (
     },
   });
 
-  return toActionResult(res, "Failed to fetch sessions for this device");
+  return toActionResult(res, "Failed to fetch sets for this device");
 };
 
 /**
@@ -215,7 +215,7 @@ export const getSampleSessions = async (
     },
   });
 
-  return toActionResult(res, "Failed to fetch sessions for this sample");
+  return toActionResult(res, "Failed to fetch sets for this sample");
 };
 
 /**

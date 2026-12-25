@@ -23,8 +23,8 @@ const SCOPE_LABEL: Record<string, string> = {
 };
 
 const SCOPE_DESCRIPTION: Record<string, string> = {
-  read: "View your projects, collections, tracks and sessions.",
-  write: "Create and edit your projects, collections, tracks and sessions.",
+  read: "View your projects, collections, tracks and sets.",
+  write: "Create and edit your projects, collections, tracks and sets.",
   offline_access:
     "Refresh its connection automatically in the background without asking you to sign in every day.",
 };

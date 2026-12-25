@@ -202,7 +202,7 @@ describe("ReposPage", () => {
     expect(screen.getByText(/No repositories yet\./)).toBeDefined();
 
     const sessionsLink = screen.getByRole("link", {
-      name: "1 DAW set is not in dit",
+      name: "1 set is not in dit",
     });
     expect(sessionsLink.getAttribute("href")).toBe(
       "/project/7/session/all?inDit=false"

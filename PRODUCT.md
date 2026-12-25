@@ -24,14 +24,14 @@ changed in the last session, and what needs listening or finishing next.
 - listen to versions and leave timecoded feedback on the audio;
 - co-manage the work alongside the producer: statuses, tracks, notes and collections.
 
-**Outsiders** (labels, managers, friends) are not members. They hear a session and comment through a share link,
+**Outsiders** (labels, managers, friends) are not members. They hear a set and comment through a share link,
 on a public page with no app shell.
 
-Only the producer is assumed to run dit; collaborators do not sync their own sessions.
+Only the producer is assumed to run dit; collaborators do not sync their own sets.
 
 ## Product Purpose
 
-Projammr keeps a music catalogue organised as **projects → collections → tracks → sessions**, with the audio,
+Projammr keeps a music catalogue organised as **projects → collections → tracks → sets**, with the audio,
 feedback and history of each song in one place. Success means a producer and their collaborators always know the
 state of every song, hear the latest version, and never lose a note, a lyric or a piece of feedback.
 
@@ -43,34 +43,34 @@ and documents it. Paid hosting is planned but does not exist, and there is no pu
 
 Four points together; a generic tracker (Notion, Trello) can claim none of them truthfully:
 
-1. **It reads the DAW.** dit reads Ableton sessions directly, so saves, set structure, diffs between
+1. **It reads the DAW.** dit reads Ableton sets directly, so saves, set structure, diffs between
    saves and plugins come from the work itself, not from manual entry.
-2. **Listening-first review.** Audio versions, waveforms, timecoded comments, loudness measurement and a
+2. **Listening-first review.** Versions, waveforms, timecoded comments, loudness measurement and a
    listening queue are the centre of how songs get reviewed.
-3. **The whole song lifecycle.** One place from a lyric idea in the notebook, through sessions and versions, to a
+3. **The whole song lifecycle.** One place from a lyric idea in the notebook, through sets and versions, to a
    finished collection.
 4. **Artwork-driven identity.** The music's own cover art gives each project, collection and track its identity,
    so the tool feels like part of the record, not an office app.
 
 ## Operating Context
 
-- **The producer's machine:** dit runs in the menu bar, watches Ableton project folders, and pushes each save, render and track audio to the
+- **The producer's machine:** dit runs in the menu bar, watches Ableton project folders, and pushes each save, render and version to the
   instance as a revision.
 - **The web client:** desktop for managing and reviewing work (tables, entity pages, notebook, lyrics editor);
   phones for listening, checking status and commenting on the move.
-- **Share pages:** a stranger opens a link, plays a session and comments without an account.
+- **Share pages:** a stranger opens a link, plays a set and comments without an account.
 - **The public site (`apps/web`):** a producer arriving from a link or a search decides whether Projammr is worth
   running. The marketing pages persuade with the product itself (real gear, real screenshots of an invented demo
   catalogue); the docs cover using the app and dit, working together, running an instance, the API,
   self-hosting and contributing.
-- **Vocabulary users already know:** Ableton sets, sessions and saves, renders, bounces, versions, BPM and key,
+- **Vocabulary users already know:** Ableton sets and saves, renders, bounces, versions, BPM and key,
   LUFS, stems and samples, tracks and collections (EPs, albums).
 
 ## Capabilities and Constraints
 
-- **Hierarchy:** projects, collections, tracks and sessions, with statuses (user-defined colours and a
+- **Hierarchy:** projects, collections, tracks and sets, with statuses (user-defined colours and a
   percentage), labels, priority, relations between tracks, attachments, images, comments and an activity feed.
-- **Audio:** multiple audio versions per track, waveforms, timecoded comments per version, loudness (LUFS), true peak,
+- **Audio:** multiple versions per track, waveforms, timecoded comments per version, loudness (LUFS), true peak,
   spectrum, spectrogram and version-to-version change strips, loudness-matched A/B comparison, a music player and
   listening queue, and **The Lab** (speed/pitch, EQ, compression, reverb, audition modes and offline bounce).
 - **Session intelligence:** Ableton set structure, save-to-save diffs, repositories with commit logs, branches,

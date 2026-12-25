@@ -81,7 +81,7 @@ describe("Check", () => {
     ).toBeTruthy();
   });
 
-  test("updates set track/session targets, filters picker options, keeps matched track on New session, and surfaces refusals", async () => {
+  test("updates set track/session targets, filters picker options, keeps matched track on New set, and surfaces refusals", async () => {
     const view = checkView();
     const calls = mockBackfillApp(view);
     renderWindow(view);
@@ -89,10 +89,10 @@ describe("Check", () => {
     await choose(picker(`Track for ${unreadable!.name}`), "Halogen");
     await choose(picker(`Track for ${unreadable!.name}`), "New track: science");
     await choose(
-      picker(`Session for ${unreadable!.name}`),
+      picker(`Match for ${unreadable!.name}`),
       "Matches 'science old mix'"
     );
-    await choose(picker(`Session for ${matched!.name}`), "New session");
+    await choose(picker(`Match for ${matched!.name}`), "New set");
 
     await waitFor(() =>
       expect(argsOf(calls, "backfill_set_target")).toEqual([
@@ -119,7 +119,7 @@ describe("Check", () => {
       ])
     );
 
-    const field = picker(`Session for ${fresh!.name}`);
+    const field = picker(`Match for ${fresh!.name}`);
     fireEvent.keyDown(field, { key: "ArrowDown" });
     await screen.findAllByRole("option");
     fireEvent.change(field, { target: { value: "old" } });
@@ -195,7 +195,7 @@ describe("Check", () => {
 
     await teardown();
     const offline = checkView({
-      hubError: "Can't reach projammr.example to check your sessions.",
+      hubError: "Can't reach projammr.example to check your sets.",
       canStart: false,
       storage: null,
     });

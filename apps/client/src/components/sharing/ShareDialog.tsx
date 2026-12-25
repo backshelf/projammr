@@ -340,7 +340,7 @@ export function ShareDialog({
         setOptionsFetch({
           key: entityKey,
           status: "error",
-          error: "Could not load audio versions for this snapshot.",
+          error: "Could not load versions for this snapshot.",
         });
       });
 
@@ -393,7 +393,7 @@ export function ShareDialog({
       if (optionsStatus === "loading") return;
       if (optionsStatus === "error") {
         toast.error(
-          optionsError ?? "Could not load audio versions for this snapshot."
+          optionsError ?? "Could not load versions for this snapshot."
         );
         return;
       }
@@ -520,9 +520,7 @@ export function ShareDialog({
                 />
               </div>
               {optionsStatus === "loading" ? (
-                <p className="text-small text-ink-soft">
-                  Loading audio versions…
-                </p>
+                <p className="text-small text-ink-soft">Loading versions…</p>
               ) : optionsStatus === "error" ? (
                 <p role="alert" className="text-small text-danger">
                   {optionsError}

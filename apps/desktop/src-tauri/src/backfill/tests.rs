@@ -529,7 +529,7 @@ fn a_hub_that_does_not_answer_leaves_the_line_and_start_off_until_it_does() {
 
     assert_eq!(
         view.hub_error.as_deref(),
-        Some("Can't reach hub.test to check your sessions.")
+        Some("Can't reach hub.test to check your sets.")
     );
     assert!(!view.can_start);
     assert_eq!(view.storage, None);
@@ -600,7 +600,7 @@ fn a_session_is_matched_to_at_most_one_set() {
     );
     assert_eq!(
         refused,
-        Err("That session is matched to another set already.".to_string())
+        Err("That set is matched to another file already.".to_string())
     );
     let unknown = rig.backfill.set_target(
         &rig.science.display().to_string(),
@@ -1065,7 +1065,7 @@ fn ready_refuses_to_start_when_two_sets_claim_the_same_session() {
     assert!(!rig.backfill.view().can_start);
     assert_eq!(
         rig.backfill.begin(),
-        Err("Two sets are matched to the same session.".to_string())
+        Err("Two files are matched to the same set.".to_string())
     );
 }
 

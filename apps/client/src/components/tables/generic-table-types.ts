@@ -198,6 +198,8 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   columns: DataTableColumns<TData>;
   /** What the table says when it has no rows at all. */
   emptyText?: string;
+  /** What a row of this table is, said under `emptyText`. */
+  emptyDescription?: string;
   /** What it says when its search or filters leave none. */
   noMatchText?: string;
   /** Map of column ID → editable cell config. Supersedes column meta */

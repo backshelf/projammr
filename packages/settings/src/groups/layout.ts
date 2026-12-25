@@ -47,7 +47,7 @@ export const settings = [
     group: "layout",
     label: "Recent items",
     description:
-      "How many recently edited tracks, sessions and notes the sidebar and Search list.",
+      "How many recently edited tracks, sets and notes the sidebar and Search list.",
     keywords: ["recent", "history", "sidebar", "palette"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(0).max(20),
@@ -60,7 +60,7 @@ export const settings = [
     group: "layout",
     label: "Leave archived out of recents",
     description:
-      "Archived tracks, and their sessions, stay out of the recently edited lists.",
+      "Archived tracks, and their sets, stay out of the recently edited lists.",
     keywords: ["archived", "recent", "hide"],
     scopes: ["user", "instance"],
     schema: z.boolean(),

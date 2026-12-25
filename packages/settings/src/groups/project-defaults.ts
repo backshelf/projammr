@@ -6,7 +6,7 @@ export const group = defineGroup({
   section: "project",
   label: "Defaults",
   description:
-    "What a new track, collection or session in this project starts with, unless you choose something else.",
+    "What a new track, collection or set in this project starts with, unless you choose something else.",
   order: 70,
 });
 
@@ -80,9 +80,9 @@ export const settings = [
   defineSetting({
     key: "project-defaults.newSessionMain",
     group: "project-defaults",
-    label: "New session becomes main",
+    label: "New set becomes main",
     description:
-      "A session added to a track becomes its main one, in place of the one before.",
+      "A set added to a track becomes its main one, in place of the one before.",
     keywords: ["session", "main", "default", "new"],
     scopes: ["project", "instance"],
     schema: z.boolean(),

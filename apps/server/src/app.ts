@@ -169,7 +169,7 @@ app.get(
         title: "PROJAMMR_API",
         version: "1.0.0",
         description:
-          "The REST API behind Projammr: projects, collections, tracks, sessions, their audio, comments and notes. The web client and the share page both use it.",
+          "The REST API behind Projammr: projects, collections, tracks, sessions, their audio, comments and notes. A session is a set in the app, and a track audio a version. The web client and the share page both use it.",
       },
       servers: [
         {

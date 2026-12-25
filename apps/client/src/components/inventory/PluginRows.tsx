@@ -188,7 +188,7 @@ function PluginSessionRows({
   if (sessions.length === 0) {
     return (
       <p className="py-2 pl-8 text-micro text-ink-soft phone:pl-4">
-        No sessions carry this device.
+        No sets carry this device.
       </p>
     );
   }

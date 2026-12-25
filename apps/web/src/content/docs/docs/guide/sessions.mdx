@@ -1,6 +1,6 @@
 ---
-title: Sessions
-description: What a session's page shows about an Ableton set — from its tempo, key, branches, expandable per-track deep diffs and samples to opening or restoring the set in your DAW.
+title: Sets
+description: What a set's page shows, from its tempo, key, branches, expandable per-track deep diffs and samples to opening or restoring the set in your DAW.
 sidebar:
   order: 32
 ---
@@ -8,9 +8,9 @@ sidebar:
 import { Aside } from "@astrojs/starlight/components";
 import Screenshot from "@/components/Screenshot.astro";
 
-A session is the DAW project behind a track. On your studio computer, [dit](/docs/dit/) watches your Ableton Live
-project folder, records every save, commit and branch, and pushes them to your Projammr hub. Projammr then renders the
-session page (and the track's Studio drawer): the tempo and key, every track and the devices on it, expandable deep
+A set is the project file a track is made in. On your studio computer, [dit](/docs/dit/) watches your Ableton Live
+project folder, records every save, commit and branch, and pushes them to your Projammr hub. Projammr then draws the
+set's page (and the track's Studio drawer): the tempo and key, every track and the devices on it, expandable deep
 track diffs, the samples it uses, and a history of every save and branch. You never type any of that in; it comes from
 the set itself.
 
@@ -20,18 +20,18 @@ See [Saves, commits and branches](/docs/dit/saves-and-commits/) for how dit reco
 
 <Screenshot
   id="session"
-  alt="A session page: the set's tempo, key and track counts in the rail, and its structure of tracks and devices below"
+  alt="A set page: the set's tempo, key and track counts in the rail, and its structure of tracks and devices below"
 />
 
 ## The masthead and branch picker
 
-A session's masthead reads "Session", or "Main session" with a star when it is its track's
-[main session](/docs/guide/catalogue/#sessions). Under the title, a line gives the DAW, the tempo, the key, and when the
+A set's masthead reads "Set", or "Main set" with a star when it is its track's
+[main set](/docs/guide/catalogue/#sets). Under the title, a line gives the DAW, the tempo, the key, and when the
 set was last saved, such as "saved 2 days ago".
 
-When a session pushed from dit has multiple active branches, a **branch picker** appears beside the session heading:
+When a set pushed from dit has multiple active branches, a **branch picker** appears beside the set heading:
 
-- **Default branch:** without a branch specified in the URL, Projammr defaults to the session's current branch — the
+- **Default branch:** without a branch specified in the URL, Projammr defaults to the set's current branch — the
   branch most recently saved across all machines.
 - **Switching branches (`?branch=`):** picking another branch updates the `?branch=<name>` query parameter so the
   **Structure** diff, the rail's tempo/key/track metadata, the **History** list and **Open in DAW** all switch together.
@@ -39,12 +39,12 @@ When a session pushed from dit has multiple active branches, a **branch picker**
 
 ## What the page shows
 
-- **Notes**: your own notes on the session, typed straight into the page.
+- **Notes**: your own notes on the set, typed straight into the page.
 - **Structure**: the set as the active branch's latest save left it, with what that save changed marked on it: every
   track in order, the tracks in a group nested under it, and each track's chain of devices beside it. The heading
   counts the clips, such as "212 audio · 38 midi clips".
-- **Attachments**: files that belong with this session. Its drop zone asks for "a bounce or an export from this
-  session".
+- **Attachments**: files that belong with this set. Its drop zone asks for "a bounce or an export from this
+  set".
 - **Samples**: the sample files the set uses, by their paths on the computer the set was pushed from, along with
   whether each is held on the hub. It only appears when the set uses samples.
 - **History**: the latest commits and saves on the active branch, each with what changed since the one before. When
@@ -114,8 +114,8 @@ When the save changed any tracks:
 
 When there is no structure to show, the section says why:
 
-- "Sessions added by hand have no structure to show."
-- "Track this session with dit to read its tracks and devices."
+- "Sets added by hand have no structure to show."
+- "Track this set with dit to read its tracks and devices."
 - For a DAW dit cannot read tracks from, that DAW "doesn't report tracks and devices."
 
 ## The rail
@@ -126,16 +126,16 @@ The rail holds what dit reported about the set (updating to match the selected b
 - **Local filepath**: where the set lives on the computer that has it. You can copy it, and edit it if the set has
   moved.
 - **File created at**, **File modified** and the **Machine** it was last seen on.
-- **Main**: the star that makes this the track's main session, "The session that carries this track's work."
+- **Main**: the star that makes this the track's main set, "The set that carries this track's work."
 - **DAW**, **Tempo**, **Time signature**, **Key**, **Tracks**, **Scenes** and **DAW version**, each when the set
   reports it.
-- **Created** and **Updated**: when the session was added to Projammr and last changed there.
+- **Created** and **Updated**: when the set was added to Projammr and last changed there.
 
 ## Open in DAW
 
 **Open in DAW**, at the foot of the rail, opens the set in your DAW on your computer through a `projammr://` link (using
 `projammr://session/<id>?branch=<name>` when viewing a non-`main` branch). The same button starts every row of the
-sessions table.
+sets table.
 
 It works through [dit](/docs/dit/), so dit needs to be installed and running on a computer that tracks the set's
 repository. Hover the button to see which machine and branch will open: "Opens the file on `<machine>`" (or "Opens
@@ -145,18 +145,18 @@ If nothing answers, Projammr says "This needs dit", with a **Get dit** button to
 up](/docs/dit/installing-and-signing-in/#connect-from-projammr).
 
 <Aside>
-  When no online machine tracks the session's repository (including a session
-  added by hand), **Open in DAW** is dimmed with "Needs dit on the computer that
-  has this set.", and choosing it shows the same message. Restoring an earlier
-  commit from [save
+  When no online machine tracks the set's repository (including a set added by
+  hand), **Open in DAW** is dimmed with "Needs dit on the computer that has this
+  set.", and choosing it shows the same message. Restoring an earlier commit
+  from [save
   history](/docs/guide/session-history/#restoring-commits-to-any-online-machine),
   however, works on **any** online machine running dit — dit clones the
   repository automatically when it is not tracked locally yet.
 </Aside>
 
-## Sessions added by hand
+## Sets added by hand
 
-You can add a session without dit, with a **Title**, **Notes** and the **DAW** it lives in. It is a placeholder: a name
+You can add a set without dit, with a **Title**, **Notes** and the **DAW** it lives in. It is a placeholder: a name
 to hang notes, attachments and comments on. With no file behind it, it has no structure, samples or history, and it
 cannot be opened in a DAW. The first set on a track is its main set, however it got there.
 
@@ -166,9 +166,9 @@ A set is on one track at a time. Its **…** menu, in the Studio drawer and on i
 unlinks it. Linking a set that is already on a track asks before taking it from there. Each of these can be undone from
 the message that confirms it.
 
-## Where sessions appear
+## Where sets appear
 
-- On their track's page, in its **Sessions** table and Studio drawer.
-- In the sessions table for the whole project, with a column for each of the set's details. See
+- On their track's page, in its **Sets** table and Studio drawer.
+- In the sets table for the whole project, with a column for each of the set's details. See
   [Tables and views](/docs/guide/tables/).
-- In the sidebar's **Sessions** group, the five edited most recently.
+- In the sidebar's **Sets** group, the five edited most recently.

@@ -74,9 +74,8 @@ export default async function PluginsPage({
   const emptyLine =
     usage.length === 0 ? (
       <>
-        No devices yet. Track a project folder with dit to read what its
-        sessions use. <GetDitLink />, the desktop app that watches your Ableton
-        folders.
+        No devices yet. Track a project folder with dit to read what its sets
+        use. <GetDitLink />, the desktop app that watches your Ableton folders.
       </>
     ) : (
       "Nothing here."

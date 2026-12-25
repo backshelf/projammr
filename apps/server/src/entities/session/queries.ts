@@ -266,7 +266,7 @@ export async function createSession(
     // already has a main.
     if (!result)
       throw new HTTPException(409, {
-        message: "Session conflicts with one this project already holds",
+        message: "This set conflicts with one the project already holds",
       });
 
     if (samples)
@@ -687,7 +687,7 @@ export async function bulkMoveSessions(
     if (move.main && move.trackId != null) {
       if (mainTracks.has(move.trackId)) {
         throw new HTTPException(400, {
-          message: `Only one session may be marked main for track ${move.trackId}`,
+          message: `Only one set may be marked main for track ${move.trackId}`,
         });
       }
       mainTracks.add(move.trackId);
@@ -716,7 +716,7 @@ export async function bulkMoveSessions(
       )
       .orderBy(sessions.id)
       .for("update");
-    if (locked.length !== sessionIds.length) throw notInProject("Session");
+    if (locked.length !== sessionIds.length) throw notInProject("Set");
 
     if (mainDestinations.length > 0)
       await tx

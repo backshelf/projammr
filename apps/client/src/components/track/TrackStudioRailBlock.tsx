@@ -111,12 +111,10 @@ export function TrackStudioRailBlock({
   );
 }
 
-/** Add-line control when a track has 0 DAW sets (editors only). */
+/** Add-line control when a track has no sets (editors only). */
 export function TrackStudioEmptyControl() {
   const { write } = useParamWriter({ shallow: true });
   return (
-    <SectionAdd onClick={() => write({ studio: "overview" })}>
-      DAW set
-    </SectionAdd>
+    <SectionAdd onClick={() => write({ studio: "overview" })}>Set</SectionAdd>
   );
 }

@@ -58,6 +58,7 @@ describe("matchActions", () => {
     expect({
       tracks: first("tracks"),
       collections: first("collections"),
+      sets: first("sets"),
       sessions: first("sessions"),
       repositories: first("repositories"),
       "all projects": first("all projects"),
@@ -75,6 +76,7 @@ describe("matchActions", () => {
     }).toEqual({
       tracks: "go-to-tracks",
       collections: "go-to-collections",
+      sets: "go-to-sessions",
       sessions: "go-to-sessions",
       repositories: "go-to-repositories",
       "all projects": "go-to-projects",

@@ -16,7 +16,7 @@ export default async function NewProject() {
         }
         title={"New project"}
         lede={
-          "A project is an artist or a band — the home for its collections, tracks and sessions."
+          "A project is an artist or a band — the home for its collections, tracks and Ableton sets."
         }
       />
       <ProjectForm />

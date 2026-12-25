@@ -420,7 +420,7 @@ describe("CommandPalette", () => {
     const input = await screen.findByPlaceholderText(/^Search/);
     expect(headings()).toEqual([
       "Recent tracks",
-      "Recent sessions",
+      "Recent sets",
       "Collections",
       "Type a command",
       "Go to",
@@ -615,7 +615,7 @@ describe("CommandPalette", () => {
         projectId: 99,
         canEdit: true,
         tracks: [{ id: 888, title: "Other Project Track" }],
-        sessions: [{ id: 777, name: "Other Project Session", trackId: null }],
+        sessions: [{ id: 777, name: "Other Project Set", trackId: null }],
         collections: [{ id: 666, title: "Other Project EP", trackCount: 4 }],
       },
     });
@@ -625,7 +625,7 @@ describe("CommandPalette", () => {
     );
     expect(screen.queryByText("Other Project EP")).toBeNull();
     expect(screen.queryByText("Other Project Track")).toBeNull();
-    expect(screen.queryByText("Other Project Session")).toBeNull();
+    expect(screen.queryByText("Other Project Set")).toBeNull();
   });
 
   it("executes inspect-daw-history and open-in-daw registered in ENTITY_COMMANDS when selected", async () => {

@@ -1774,7 +1774,7 @@ the session at or before the render's mtime (`GET /sessions/<id>/commits?limit=5
 proposal is `Added`. The accept is repeat-safe on the hub, so a restart resumes at the step the ledger names:
 `Uploading` with no asset id looks up again (and finds the file if the upload got through), with one it goes
 straight to the accept, and a crash between the accept and `Added` repeats the accept and nothing else. A 409
-`session_has_no_track` returns the proposal to `Proposed` with "This session has no track yet" and its asset kept. A
+`session_has_no_track` returns the proposal to `Proposed` with "This set has no track yet" and its asset kept. A
 hub that cannot be reached, a timeout, a 408/429/5xx or an answer that is not the hub's is `QueuedOffline`, retried by
 the engine after the beat's backoff (`beat::retry_delay_ms`, 5 s doubling to 60 s) and, after a restart, at once; a 401
 is `DaemonEvent::SignedOut` (once) and every retry pauses until `Running::sign_in`; a 413 is `OverLimit` in the hub's
@@ -2078,9 +2078,9 @@ did not change does not render again). `BackfillWindow` (`window.tsx`) shows the
 chosen folder on the right, the footer). Every command goes through `actions.ts` (`callBackfill`); a refusal is the line
 at the top of the right pane (`reported.ts`), and the new view arrives as the event, never as an answer. The window
 keeps only what the app does not: which found folders are **unticked** (folders are ticked until unticked, so one that
-turns up mid-search arrives ticked), sent as the ticked paths with `backfill_check`. `find.tsx` adds a `"Filter folders"` input and `"Tick all"` / `"Untick all"` actions; `check.tsx` adds `"Apply to all folders"` and a `"Uses the matched session's track."` caption under locked track pickers; `run.tsx` adds an overall footer `<Progress>` and `"Jump to active"`; `done.tsx` ends with `"Review unmatched sessions"`. `model.ts` is the pure copy: the
+turns up mid-search arrives ticked), sent as the ticked paths with `backfill_check`. `find.tsx` adds a `"Filter folders"` input and `"Tick all"` / `"Untick all"` actions; `check.tsx` adds `"Apply to all folders"` and a `"Uses the matched set's track."` caption under locked track pickers; `run.tsx` adds an overall footer `<Progress>` and `"Jump to active"`; `done.tsx` ends with `"Review unmatched sets"`. `model.ts` is the pure copy: the
 state lines ("12 of 41 sets", "3.1 of 8.4 GB"), the storage line, the readout, and the picker options and the
-`BackfillTarget` each pick means (a matched set keeps its session's track; "New session" on a matched set is a new
+`BackfillTarget` each pick means (a matched set keeps its session's track; "New set" on a matched set is a new
 session on that session's track, else on the folder's new track). The folder list (`folder-list.tsx`) is one listbox for
 every step and owns `↑/↓`, `Home`, `End`, `Space` and `↩`; `keys.ts` is the window's keymap (`⌘O`, `⌘↩`, `⌘[`, `Esc`,
 each on only in the steps that use it). `picker.tsx` is the one combobox. Layout and the keys' rationale are in

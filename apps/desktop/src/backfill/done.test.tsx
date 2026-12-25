@@ -55,7 +55,7 @@ describe("Done", () => {
 
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "Review unmatched sessions" })
+        screen.getByRole("button", { name: "Review unmatched sets" })
       );
     });
     await act(async () => {

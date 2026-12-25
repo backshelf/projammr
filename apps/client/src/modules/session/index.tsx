@@ -21,13 +21,13 @@ export const sessionRoutes = {
     ),
   }),
   "session-new": routeModule<"session-new">({
-    title: "New session",
+    title: "New set",
     Page: ({ route, searchParams }) => (
       <NewSession {...route} initialName={searchParam(searchParams.name)} />
     ),
   }),
   "session-all": routeModule<"session-all">({
-    title: "Sessions",
+    title: "Sets",
     Page: ({ route, searchParams }) => (
       <EntityList
         kind="session"

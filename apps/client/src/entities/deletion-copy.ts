@@ -28,8 +28,8 @@ export const DELETE_CONFIRM: Record<
   track: (count) =>
     intoTrash(
       count === 1
-        ? `It goes to the project’s trash with its versions, comments and attachments, and can be restored for ${TRASH_DAYS} days. Its share links stop working while it is there. Sessions stay in the project.`
-        : `They go to the project’s trash with their versions, comments and attachments, and can be restored for ${TRASH_DAYS} days. Their share links stop working while they are there. Sessions stay in the project.`
+        ? `It goes to the project’s trash with its versions, comments and attachments, and can be restored for ${TRASH_DAYS} days. Its share links stop working while it is there. Sets stay in the project.`
+        : `They go to the project’s trash with their versions, comments and attachments, and can be restored for ${TRASH_DAYS} days. Their share links stop working while they are there. Sets stay in the project.`
     ),
   collection: (count) =>
     intoTrash(
@@ -48,7 +48,7 @@ export const DELETE_CONFIRM: Record<
 /** What deleting one thing in the trash for good takes with it and what it leaves. */
 export const PURGE_LOSS: Record<TrashItem["kind"], string> = {
   track:
-    "Its versions, comments, notes and share links are deleted. Its files stay in the project’s Files, its sessions stay in the project, and its lyrics stay in their writer’s notebook. This cannot be undone.",
+    "Its versions, comments, notes and share links are deleted. Its files stay in the project’s Files, its sets stay in the project, and its lyrics stay in their writer’s notebook. This cannot be undone.",
   collection:
     "Its running order, comments, notes and share links are deleted. Its tracks stay in the project, and its files stay in the project’s Files. This cannot be undone.",
 };

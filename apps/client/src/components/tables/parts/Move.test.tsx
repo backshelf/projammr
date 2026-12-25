@@ -208,10 +208,10 @@ describe("the Move part", () => {
 });
 
 const RULES: Record<string, string> = {
-  track: "Sessions and audio only these tracks use move with them.",
+  track: "Sets and audio only these tracks use move with them.",
   collection:
     "Tracks only in this collection move; shared tracks stay and leave the collection.",
-  session: "Track links are cleared; attachments only these sessions use move.",
+  session: "Track links are cleared; attachments only these sets use move.",
 };
 
 describe("the Move part for a selection", () => {

@@ -66,8 +66,8 @@ the right, and a footer with the step's line and its actions. The steps replace 
    (a set it couldn't read, a sync warning). The right side holds the chosen folder's name, the project it
    goes into (a picker, the last used project by default) and its sets. Each set row has the set's name, its
    `Backup/` copy count, the proposed track (a picker of the project's tracks plus "New track: <name>") and the
-   session it matches ("Matches 'science123' on <track>" or "New session"; a picker lists the project's other
-   unmatched sessions and "New session"). The storage line sits in the footer beside "Back" and "Start".
+   session it matches ("Matches 'science123' on <track>" or "New set"; a picker lists the project's other
+   unmatched sessions and "New set"). The storage line sits in the footer beside "Back" and "Start".
    "Back" returns to Find, keeping every correction.
 3. _Bring in_: the list shows each folder's state (waiting, committing, uploading, done, paused, failed); the
    right side shows the chosen folder's progress (sets committed, saves stored, data uploaded) and, on a
@@ -189,7 +189,7 @@ relaunches on the new version.
   folders listed; every folder already in dit ("Everything here is already in dit.").
 - _Check_: reading sets ("Reading sets · 12 of 41" per folder); proposals shown; a set that can't be read
   ("Couldn't read this set. It's stored as it is and read again later."); the hub unreachable ("Can't reach
-  <host> to check your sessions." with "Try again"; Start disabled); storage over ("These folders need 14.2 GB
+  <host> to check your sets." with "Try again"; Start disabled); storage over ("These folders need 14.2 GB
   and you have 9.8 GB left. Untick folders until they fit." Start disabled).
 - _Bring in_: per folder waiting, committing ("12 of 41 sets"), uploading ("3.1 of 8.4 GB"), waiting for the
   hub ("Waiting for <host>"), done, paused, failed with the reason and "Try again" (the other folders
@@ -279,8 +279,8 @@ relaunches on the new version.
   far" / "No Live projects under these folders." / "Already in dit" / "Everything here is already in dit." /
   "8 sets · 2.3 GB · last saved 12 Mar 2024" / "Next".
 - Check: "Reading sets · 12 of 41" / "Goes into" (project) / "Track" / "New track: science" / "Matches
-  'science123' on Science" / "New session" / "4 backups" / "Couldn't read this set. It's stored as it is and
-  read again later." / "Can't reach <host> to check your sessions." / "Try again" / storage: "Needs 8.4 GB of
+  'science123' on Science" / "New set" / "4 backups" / "Couldn't read this set. It's stored as it is and
+  read again later." / "Can't reach <host> to check your sets." / "Try again" / storage: "Needs 8.4 GB of
   your 31 GB left." / "These folders need 14.2 GB and you have 9.8 GB left. Untick folders until they fit." /
   "Needs 14.2 GB. No storage limit on this instance." / "Back" / "Start".
 - Bring in: "Waiting" / "12 of 41 sets" / "3.1 of 8.4 GB" / "Waiting for <host>" / "Done" / "Paused. Resume

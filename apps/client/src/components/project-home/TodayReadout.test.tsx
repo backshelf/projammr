@@ -170,7 +170,7 @@ describe("TodayReadout", () => {
     );
 
     expect(
-      screen.getByText("Ready for your first session or audio version")
+      screen.getByText("Ready for your first set or version")
     ).toBeTruthy();
     expect(screen.queryByTestId("week-strip")).toBeNull();
     expect(screen.queryByText(/nothing new/i)).toBeNull();
@@ -194,7 +194,7 @@ describe("TodayReadout", () => {
       ).toBeTruthy();
     });
     expect(
-      screen.queryByText("Ready for your first session or audio version")
+      screen.queryByText("Ready for your first set or version")
     ).toBeNull();
   });
 });

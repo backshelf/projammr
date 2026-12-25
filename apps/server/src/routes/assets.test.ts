@@ -1588,7 +1588,7 @@ describe("duplicate audio", () => {
         const answer = await pin;
         expect(answer.status).toBe(400);
         expect((await answer.json()).error).toBe(
-          `Track audio ${copyVersionId} is not part of this track`
+          `Version ${copyVersionId} is not part of this track`
         );
       } finally {
         hold.release();

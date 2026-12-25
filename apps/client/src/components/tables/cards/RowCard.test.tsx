@@ -36,7 +36,7 @@ const ROW = {
   subtitle: "Alex",
   fields: [],
   play: { kind: "track" as const, id: 10, title: "Midnight Echo" },
-  children: [{ id: 101, title: "Demo session" }],
+  children: [{ id: 101, title: "Demo set" }],
   rowIndex: 0,
 };
 

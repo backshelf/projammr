@@ -1,6 +1,6 @@
 ---
 title: Creating, editing and deleting
-description: Make collections, tracks and sessions, change them in place, arrange a running order, and delete what you no longer need.
+description: Make collections, tracks and sets, change them in place, arrange a running order, and delete what you no longer need.
 sidebar:
   order: 11
 ---
@@ -18,10 +18,10 @@ There are several ways to start something new, and they all open the same form.
 | ---------- | ------------------------------------------------------------------------------ |
 | Collection | the **+** beside Collections in the sidebar, or <kbd>N</kbd> then <kbd>C</kbd> |
 | Track      | the **+** beside Tracks in the sidebar, or <kbd>N</kbd> then <kbd>T</kbd>      |
-| Session    | the **+** beside Sessions in the sidebar, or <kbd>N</kbd> then <kbd>S</kbd>    |
+| Set        | the **+** beside Sets in the sidebar, or <kbd>N</kbd> then <kbd>S</kbd>        |
 
 The [command palette](/docs/guide/search-and-shortcuts/) has **New track**, **New collection** and **New
-session** too. Type `new track` followed by a title, or `new session` followed by a name, and the form opens with
+set** too. Type `new track` followed by a title, or `new set` followed by a name, and the form opens with
 it filled in.
 
 To add a row without leaving a table, use the table's **+ Add** row instead. See
@@ -35,10 +35,10 @@ To add a row without leaving a table, use the table's **+ Add** row instead. See
   artists, or its name), **Collection**, and **Status**, which starts at the project's default. Choose a collection
   and you can give the track its **Track position** too. **Notes**, **ISRC**, **ISWC** and **Explicit** are under
   **Distribution & details**. Select **Create track**.
-- **Session:** **Title** (required), **Notes**, and the **DAW** it lives in, which suggests the DAWs already in
-  the project. Select **Create session**.
+- **Set:** **Title** (required), **Notes**, and the **DAW** it lives in, which suggests the DAWs already in
+  the project. Select **Create set**.
 
-A session you make here has no file behind it, so it stays a name and notes. Sessions read from your Ableton
+A set you make here has no file behind it, so it stays a name and notes. Sets read from your Ableton
 projects come from [dit](/dit/).
 
 If you leave a form half filled, it is still there when you come back to it, with **Start again** to empty it.
@@ -93,17 +93,17 @@ Dragging and moving are there while the table shows the running order, so not wh
 
 You can also give a track its place as you create it, with **Track position**, once its collection is chosen.
 
-### Assigning a session to a track
+### Assigning a set to a track
 
-A session not yet matched to a track shows a **+** in its **Track** cell in the sessions table. Select
+A set not yet matched to a track shows a **+** in its **Track** cell in the sets table. Select
 it and pick the track.
 
-On a session's page, the **Main** star in the rail makes it the track's main session: "The session that carries
+On a set's page, the **Main** star in the rail makes it the track's main set: "The set that carries
 this track's work." A track has only one.
 
 ## Moving to another project
 
-Tracks, collections and sessions can move to another project, from **Move to project…** in a table. See
+Tracks, collections and sets can move to another project, from **Move to project…** in a table. See
 [Moving to another project](/docs/guide/editing-in-tables/#moving-to-another-project) for what travels with them.
 
 ## Duplicating
@@ -115,7 +115,7 @@ up to 50 at a time.
 
 A copy has the original's artists, notes, artwork, status, priority, labels and custom fields, and the key and tempo you
 gave it. A collection's copy holds
-the same tracks in the same order. Audio, sessions, lyrics, attachments, comments, release codes and release dates are not
+the same tracks in the same order. Audio, sets, lyrics, attachments, comments, release codes and release dates are not
 copied.
 
 ## Archiving
@@ -123,7 +123,7 @@ copied.
 Archive puts something away without losing it. It leaves your lists, and you can bring it back at any time.
 
 - **A track** or **a collection**: select **Archive** in the row's **⋯** menu or in the bulk bar, or **Archive track** or
-  **Archive collection** at the foot of its page's rail. A track's sessions are archived with it. A collection's tracks
+  **Archive collection** at the foot of its page's rail. A track's sets are archived with it. A collection's tracks
   are not.
 - **A project**: its owner can select **Archive project** in **Settings** → **Project** → **Danger zone**. It leaves
   every member's project list and switcher, and opens as before from **archived projects** below the list.
@@ -133,13 +133,13 @@ The **archived** link at the top of the tracks and collections lists opens what 
 
 ## Deleting
 
-Delete collections, tracks and sessions from a table: **Delete** in the row's **⋯** menu, in its right-click menu,
+Delete collections, tracks and sets from a table: **Delete** in the row's **⋯** menu, in its right-click menu,
 or in the bulk bar for a selection. A track's and a collection's own page has it too, at the foot of the rail.
 Projammr asks first, and says what happens to it.
 
 - **Deleting a track** or **a collection** moves it to the project's [trash](#the-trash), and the message that says so
-  has an **Undo**. A track's sessions stay in the project, with no track, and a collection's tracks stay where they are.
-- **Deleting a session** is permanent: there is no undo.
+  has an **Undo**. A track's sets stay in the project, with no track, and a collection's tracks stay where they are.
+- **Deleting a set** is permanent: there is no undo.
 
 ### The trash
 
@@ -150,8 +150,8 @@ Open **Trash** from the sidebar's **Studio** section, or open the [command palet
 "trash". Each row says who deleted it, when, and how long is left. Anyone who can edit the project can:
 
 - **Restore** it, which brings back everything it had: versions and their numbers, comments, attachments, labels, its place in each
-  collection, its sessions and lyrics, and its share links. Something archived comes back archived. If a collection
-  or a session has gone or been used elsewhere in the meantime, Projammr restores the rest and says what it could not put back.
+  collection, its sets and lyrics, and its share links. Something archived comes back archived. If a collection
+  or a set has gone or been used elsewhere in the meantime, Projammr restores the rest and says what it could not put back.
 - **Delete for good**, which asks first and cannot be undone. The files stay in the project's **Files**; a track's
   lyrics stay in their writer's notebook.
 
@@ -166,7 +166,7 @@ your list, [archive it](#archiving) instead.
 
 1. Select **Delete project**.
 
-2. Read the warning: deleting the project permanently removes every collection, track and session in it, along
+2. Read the warning: deleting the project permanently removes every collection, track and set in it, along
    with their attachments and comments, and its trash, and everyone loses access.
 
 3. Type the project's name to confirm, then select **Delete project**.

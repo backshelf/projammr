@@ -888,7 +888,7 @@ export async function recordCommits(input: {
         .filter((hash) => !coveredByHash.has(hash));
       if (missingSaves.length > 0) {
         throw new HTTPException(409, {
-          message: `Saves not recorded in this session: ${listed(missingSaves)}`,
+          message: `Saves not recorded in this set: ${listed(missingSaves)}`,
         });
       }
       assertSavesRebuild(commit, coveredByHash);

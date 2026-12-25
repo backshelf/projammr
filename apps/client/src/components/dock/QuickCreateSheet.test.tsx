@@ -90,7 +90,7 @@ describe("QuickCreateSheet", () => {
     ).toEqual([
       { text: "New Track", href: "/project/4/track/new" },
       { text: "New Collection", href: "/project/4/collection/new" },
-      { text: "New Session", href: "/project/4/session/new" },
+      { text: "New Set", href: "/project/4/session/new" },
       { text: "New Note", href: "/notes/new" },
     ]);
 

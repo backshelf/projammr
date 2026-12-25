@@ -42,14 +42,14 @@ resumed from the other.
 
    dit reads each selected project folder into a local `.dit/` repository — recording every current set and importing its
    `Backup/` copies — without writing commits or uploading anything yet. It then asks your Projammr instance for existing
-   tracks, unbound sessions and available storage.
+   tracks, unbound sets and available storage.
 
    For each folder, review the right-hand pane:
    - **Goes into:** pick the Projammr project the folder belongs to.
-   - **Track** and **Session** per set: dit matches a set to an existing unbound session in Projammr when its path or
-     file fingerprint matches, preserving all existing comments, audio versions and notes on that session. Unmatched sets
+   - **Track** and **Matches** per set: dit matches a file to an unbound set already in Projammr when its path or
+     file fingerprint matches, preserving all existing comments, versions and notes on that set. Unmatched files
      are proposed under an existing track whose title matches the folder name, or a new track named after the folder
-     (with ` Project` trimmed off). You can override any set's track or session before starting.
+     (with ` Project` trimmed off). You can override any file's track or match before starting.
    - **Warnings:** dit flags project folders sitting inside cloud-sync folders (iCloud Drive, Dropbox, Google Drive,
      OneDrive or Box), sets with unreadable saves stored as raw files, and sets that could not be read.
    - **Storage check:** the footer shows how much data the run will upload after deduplication against objects the hub
@@ -63,7 +63,7 @@ resumed from the other.
 
    Select **Start** (`⌘↩` / `Ctrl+Enter`). dit processes folders newest-saved first, one at a time:
    - writes one `Brought into dit` commit per set (unless the set already has a commit);
-   - binds the repository and adopts each set into its chosen track and session quietly;
+   - binds the repository and adopts each file into its chosen track and set quietly;
    - uploads only objects the hub does not already hold, reporting sets committed, saves stored and bytes uploaded; and
    - adds each finished folder to dit's live watcher (`repos.toml`) so future saves in Live are tracked automatically.
 
@@ -83,7 +83,7 @@ and **Bring in**:
 - If a backup copy is unreadable, dit stores its raw bytes rather than failing the whole folder.
 - Sample references inside backup copies are resolved against the project's current `Samples/` folder.
 
-On your session's [save history](/docs/guide/session-history/) page in Projammr, saves imported from `Backup/` carry a
+On your set's [save history](/docs/guide/session-history/) page in Projammr, saves imported from `Backup/` carry a
 **Backup** mark so you can see where your historical timeline meets live dit saves.
 
 ## Pausing, resuming and handling interruptions

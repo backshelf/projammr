@@ -64,7 +64,7 @@ export default async function NewTrack({
         lede={
           collection
             ? `A new track in ${collection.title}.`
-            : "A song, with its own sessions, audio and notes."
+            : "A song, with its own sets, versions and notes."
         }
       />
       <TrackForm

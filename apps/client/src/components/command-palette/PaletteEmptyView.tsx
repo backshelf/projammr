@@ -244,7 +244,7 @@ export function PaletteEmptyView({
       </CommandGroup>
     ),
     "recent-sessions": (
-      <CommandGroup heading="Recent sessions">
+      <CommandGroup heading="Recent sets">
         {recentSessions.map((session) => {
           const meta = [session.daw, session.trackTitle]
             .filter(Boolean)
@@ -386,7 +386,7 @@ export function PaletteEmptyView({
     if (sessions.length === 0 && repos.length === 0) {
       return (
         <CommandEmpty>
-          Type to search sessions, repos, commits, plugins, or samples
+          Type to search sets, repos, commits, plugins, or samples
         </CommandEmpty>
       );
     }

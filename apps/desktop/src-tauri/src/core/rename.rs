@@ -122,7 +122,7 @@ pub fn mark_session_missing_work(
     ) {
         Ok(_) => None,
         Err(error) => Some(format!(
-            "Tracked as a new set. Couldn't mark the old session missing on the hub: {error}"
+            "Tracked as a new set. Couldn't mark the old set missing on the hub: {error}"
         )),
     }
 }

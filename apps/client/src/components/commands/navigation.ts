@@ -88,12 +88,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
   },
   {
     id: "go-to-sessions",
-    label: "Sessions",
+    label: "Sets",
     group: "Go to",
     keys: ["g s"],
     when: inProject,
     run: goTo({ kind: "session-all" }),
-    palette: { icon: Disc },
+    palette: {
+      icon: Disc,
+      keywords: "sessions ableton live daw project files",
+    },
   },
   {
     id: "go-to-feedback",
@@ -270,12 +273,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
   },
   {
     id: "new-session",
-    label: "Session",
+    label: "Set",
     group: "New",
     keys: ["n s"],
     when: canEditInProject,
     run: goTo({ kind: "session-new" }),
-    palette: { icon: Disc },
+    palette: {
+      icon: Disc,
+      keywords: "sessions ableton live daw project files",
+    },
   },
   {
     id: "new-note",

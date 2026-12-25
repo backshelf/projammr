@@ -25,6 +25,8 @@ export type EntityModule<K extends EntityKind = EntityKind> = {
   kind: K;
   /** Lower case; callers capitalise. */
   nouns: EntityNouns;
+  /** What a row of this kind is, for a list that holds none yet. */
+  meaning?: string;
   /** Whether rows of this kind carry a `statusId`. */
   hasStatus: boolean;
   /** The kind of custom field a project defines for rows of this kind, which

@@ -257,7 +257,7 @@ describe("ProjectPage summary counts", () => {
     const bylineHtml = renderToStaticMarkup(
       await resolveAsyncElement(projectByline!)
     );
-    expect(bylineHtml).toContain("2 collections · 11 tracks · 5 sessions");
+    expect(bylineHtml).toContain("2 collections · 11 tracks · 5 sets");
     expect(bylineHtml).toContain("3 archived · 14 total");
 
     const pluginEl = (await resolveAsyncElement(
@@ -275,7 +275,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("5 DAW sets");
+    expect(studioHtml).toContain("5 sets");
     expect(studioHtml).toContain("1 unassigned");
   });
 
@@ -308,7 +308,7 @@ describe("ProjectPage summary counts", () => {
     const bylineHtml = renderToStaticMarkup(
       await resolveAsyncElement(projectByline!)
     );
-    expect(bylineHtml).toContain("2 collections · 0 tracks · 0 sessions");
+    expect(bylineHtml).toContain("2 collections · 0 tracks · 0 sets");
     expect(bylineHtml).not.toContain("archived");
 
     const pluginEl = (await resolveAsyncElement(
@@ -325,7 +325,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("0 DAW sets");
+    expect(studioHtml).toContain("0 sets");
   });
 
   it("renders ProjectStudioRailBlock with the Repositories link for read-only members", async () => {
@@ -345,7 +345,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("2 DAW sets");
+    expect(studioHtml).toContain("2 sets");
     expect(studioHtml).toContain('href="/project/7/session/all"');
     expect(studioHtml).toContain('href="/project/7/plugins"');
     expect(studioHtml).toContain('href="/project/7/samples"');
@@ -367,7 +367,7 @@ describe("ProjectPage summary counts", () => {
     const studioHtml = renderToStaticMarkup(
       await resolveAsyncElement(studioRail!)
     );
-    expect(studioHtml).toContain("0 DAW sets");
+    expect(studioHtml).toContain("0 sets");
     expect(studioHtml).toContain('href="/project/7/repos"');
     expect(studioHtml).toContain("Repositories");
   });

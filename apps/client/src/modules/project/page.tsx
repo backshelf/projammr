@@ -1016,7 +1016,7 @@ async function ProjectStudioRailBlock({
           href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
           className="text-ink-soft motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
         >
-          {pluralizeCount(sessionCount, "DAW set")}
+          {pluralizeCount(sessionCount, "set")}
           {unassignedCount > 0 ? ` · ${unassignedCount} unassigned` : ""}
         </AppLink>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-micro text-ink-soft coarse:gap-x-3.5 coarse:gap-y-0">

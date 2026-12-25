@@ -104,7 +104,7 @@ export async function trackToPlayable(
 ): Promise<MusicPlayerTrack[] | null> {
   const audios = await clientGetTrackAudios(trackId);
   if (isActionError(audios)) {
-    toast.error("Could not load track audio");
+    toast.error("Could not load this track’s versions");
     return null;
   }
 
@@ -126,7 +126,7 @@ export async function trackToPlayable(
 
   const attachments = await clientGetTrackAttachments(trackId);
   if (isActionError(attachments)) {
-    toast.error("Could not load track audio");
+    toast.error("Could not load this track’s versions");
     return null;
   }
 
@@ -136,7 +136,7 @@ export async function trackToPlayable(
   const newest = [...audioAttachments].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
   )[0]!;
-  toast("No track audio set — playing the newest audio attachment");
+  toast("No version yet. Playing the newest audio attachment");
 
   return [{ asset: newest, ownerType: "track", ownerId: trackId, title }];
 }

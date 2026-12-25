@@ -124,7 +124,7 @@ function CreateSheet({
               className={SHEET_ROW}
             >
               <Disc className={"size-5 shrink-0 text-ink-soft"} />
-              New Session
+              New Set
             </AppLink>
           </SheetClose>
         </>

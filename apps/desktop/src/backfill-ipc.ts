@@ -196,7 +196,7 @@ export type BackfillView = {
   projects: BackfillProject[];
   /** Null before Check has asked the hub, and while it asks. */
   storage: BackfillStorage | null;
-  /** The line when the hub could not answer Check ("Can't reach <host> to check your sessions."); Start is off. */
+  /** The line when the hub could not answer Check ("Can't reach <host> to check your sets."); Start is off. */
   hubError: string | null;
   /** Start may be pressed: Check is done, the hub answered, the storage fits and no session is claimed twice. */
   canStart: boolean;

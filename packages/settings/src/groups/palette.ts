@@ -92,7 +92,7 @@ export const settings = [
       options: optionsOf({
         pinned: "Pinned",
         "recent-tracks": "Recent tracks",
-        "recent-sessions": "Recent sessions",
+        "recent-sessions": "Recent sets",
         collections: "Collections",
         typed: "Type a command",
         actions: "Actions",

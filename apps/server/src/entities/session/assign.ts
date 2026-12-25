@@ -183,7 +183,7 @@ export async function assignSession(
       .for("update");
 
     if (!before) throw new HTTPException(404);
-    if (before.projectId !== projectId) throw notInProject("Session");
+    if (before.projectId !== projectId) throw notInProject("Set");
 
     // Pin createdAt and updatedAt to the same instant so a pristine check can
     // tell a freshly created track apart from one that was later edited.
@@ -348,7 +348,7 @@ export async function unassignSession(
       .for("update");
 
     if (!before) throw new HTTPException(404);
-    if (before.projectId !== projectId) throw notInProject("Session");
+    if (before.projectId !== projectId) throw notInProject("Set");
 
     const [updated] = await tx
       .update(sessions)

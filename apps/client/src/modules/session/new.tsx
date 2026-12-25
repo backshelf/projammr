@@ -52,7 +52,7 @@ export default async function NewSession({
             crumbs={[
               ...createBreadcrumbs(project, { collection, track }),
               {
-                label: "New session",
+                label: "New set",
                 href: hrefFromParsedRoute(
                   { kind: "session-new", collectionId, trackId },
                   projectId
@@ -61,11 +61,11 @@ export default async function NewSession({
             ]}
           />
         }
-        title={"New session"}
+        title={"New set"}
         lede={
           track
-            ? `A DAW session for ${track.title}.`
-            : "A DAW session — the project file behind a track."
+            ? `A set for ${track.title}.`
+            : "A set is the file a track is made in, such as an Ableton Live set."
         }
       />
       <Loading>

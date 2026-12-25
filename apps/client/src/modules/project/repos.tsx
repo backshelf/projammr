@@ -29,7 +29,7 @@ import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { INLINE_LINK, PAGE } from "@workspace/ui/lib/shell";
 
-/** How many of the project's DAW sets no repository holds, linking to them. */
+/** How many of the project's sets no repository holds, linking to them. */
 function OutsideDitLink({
   projectId,
   count,
@@ -42,7 +42,7 @@ function OutsideDitLink({
       href={`${hrefFromParsedRoute({ kind: "session-all" }, projectId)}?inDit=false`}
       className={INLINE_LINK}
     >
-      {pluralizeCount(count, "DAW set")} {count === 1 ? "is" : "are"} not in dit
+      {pluralizeCount(count, "set")} {count === 1 ? "is" : "are"} not in dit
     </AppLink>
   );
 }

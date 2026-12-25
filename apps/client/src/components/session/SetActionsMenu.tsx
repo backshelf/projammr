@@ -97,7 +97,7 @@ export function SetActionsMenu({
             <DotsHorizontal />
           </IconButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="w-auto min-w-48">
           <DropdownMenuItem
             onSelect={() => {
               setName(set.name);

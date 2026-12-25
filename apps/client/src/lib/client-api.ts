@@ -73,7 +73,7 @@ export const clientGetTrackSessions = async (
     params: { path: { id: String(trackId) } },
   });
 
-  return toActionResult(res, "Failed to load sessions");
+  return toActionResult(res, "Failed to load sets");
 };
 
 export const clientGetTrackAttachments = async (
@@ -142,7 +142,7 @@ export const clientGetTrackAudios = async (
     params: { path: { id: String(trackId) } },
   });
 
-  return toActionResult(res, "Failed to load track audio");
+  return toActionResult(res, "Failed to load versions");
 };
 
 /**
@@ -416,7 +416,7 @@ export const clientGetSession = async (
     params: { path: { id: String(sessionId) } },
   });
 
-  return toActionResult(res, "Failed to load session");
+  return toActionResult(res, "Failed to load set");
 };
 
 /** Recorded saves for one session, newest first. Omits `meta` unless `includeMeta` is true. */
@@ -435,7 +435,7 @@ export const clientGetSessionSaves = async (
     },
   });
 
-  return toActionResult(res, "Failed to load session saves");
+  return toActionResult(res, "Failed to load set saves");
 };
 
 /** Active branches for one session, `main` first then creation order. */
@@ -446,7 +446,7 @@ export const clientGetSessionBranches = async (
     params: { path: { id: String(sessionId) } },
   });
 
-  return toActionResult(res, "Failed to load session branches");
+  return toActionResult(res, "Failed to load set branches");
 };
 
 /** dit commits for one session (all active branches or one `branch`), newest first. */
@@ -465,7 +465,7 @@ export const clientGetSessionCommits = async (
     },
   });
 
-  return toActionResult(res, "Failed to load session commits");
+  return toActionResult(res, "Failed to load set commits");
 };
 
 /**
@@ -544,7 +544,7 @@ export const clientGetSessionPresence = async (
 
   const result = await toActionResult<{ machines: MachinePresence[] }>(
     res,
-    "Failed to load session presence"
+    "Failed to load set presence"
   );
   return isActionError(result) ? [] : result.machines;
 };

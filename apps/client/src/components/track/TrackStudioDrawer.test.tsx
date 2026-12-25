@@ -118,7 +118,7 @@ mock.module("@/components/product-linking/pickers", () => ({
     <div data-testid="session-picker">
       SessionPicker:{trackId}
       <button type="button" onClick={() => onPicked?.()}>
-        Pick session
+        Pick set
       </button>
     </div>
   ),
@@ -1639,7 +1639,7 @@ describe("TrackStudioDrawer", () => {
   it("renders ReadErrorState when loading a session fails and recovers on Try again", async () => {
     getSessionMock
       .mockImplementationOnce(async () => ({
-        error: "Session not found",
+        error: "Set not found",
         status: 404,
       }))
       .mockImplementationOnce(async () => SESSION_DETAIL);
@@ -1722,7 +1722,7 @@ describe("TrackStudioDrawer", () => {
     });
     fireEvent.click(linkBtn);
 
-    const pickBtn = await screen.findByRole("button", { name: "Pick session" });
+    const pickBtn = await screen.findByRole("button", { name: "Pick set" });
     const dialog = pickBtn.closest("[data-slot='dialog-content']")!;
     expect(dialog.hasAttribute("data-open")).toBe(true);
 
@@ -1945,7 +1945,7 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=history&session=812" });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       });
       expect(
         screen.getByText(
@@ -1959,7 +1959,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(getSessionCommitsMock).toHaveBeenCalledTimes(2);
       });
-      expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+      expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       expect(screen.queryByText("No saves recorded yet.")).toBeNull();
 
       // Second retry succeeds and renders the real commit log without re-fetching session/branches/repos/sessions.
@@ -1967,7 +1967,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(screen.getByText("added strings")).toBeTruthy();
       });
-      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+      expect(screen.queryByText("Couldn't load set history.")).toBeNull();
       expect(getSessionMock).toHaveBeenCalledTimes(1);
       expect(getSessionBranchesMock).toHaveBeenCalledTimes(1);
       expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
@@ -2029,7 +2029,7 @@ describe("TrackStudioDrawer", () => {
     getTrackSessionsMock
       .mockImplementationOnce(
         async () =>
-          ({ error: "Sessions failed", status: 500 }) as unknown as Session[]
+          ({ error: "Sets failed", status: 500 }) as unknown as Session[]
       )
       .mockImplementationOnce(async () => [BASE_SESSION_ROW]);
     getTrackReposMock
@@ -2051,7 +2051,7 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=overview&session=812" });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load linked DAW sets.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load linked sets.")).toBeTruthy();
         expect(screen.getByText("Couldn't load branches.")).toBeTruthy();
         expect(
           screen.getByText("Couldn't load repository details.")
@@ -2096,14 +2096,14 @@ describe("TrackStudioDrawer", () => {
 
       // Retry Sessions.
       const sessionsAlert = screen
-        .getByText("Couldn't load linked DAW sets.")
+        .getByText("Couldn't load linked sets.")
         .closest('[role="alert"]')!;
       fireEvent.click(
         sessionsAlert.querySelector("button") as HTMLButtonElement
       );
 
       await waitFor(() => {
-        expect(screen.queryByText("Couldn't load linked DAW sets.")).toBeNull();
+        expect(screen.queryByText("Couldn't load linked sets.")).toBeNull();
       });
       expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
     } finally {
@@ -2182,7 +2182,7 @@ describe("TrackStudioDrawer", () => {
   for (const { tab, errorText, loaded } of [
     {
       tab: "history",
-      errorText: "Couldn't load session history.",
+      errorText: "Couldn't load set history.",
       loaded: "added strings",
     },
     {
@@ -2279,7 +2279,7 @@ describe("TrackStudioDrawer", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
       });
 
       // Switch to Overview, then back to History -> automatically retries History!
@@ -2316,7 +2316,7 @@ describe("TrackStudioDrawer", () => {
       await waitFor(() => {
         expect(screen.getByText("added strings")).toBeTruthy();
       });
-      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+      expect(screen.queryByText("Couldn't load set history.")).toBeNull();
     } finally {
       getSessionSavesMock.mockImplementation(async () => mockSaves);
     }

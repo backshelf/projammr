@@ -203,7 +203,7 @@ export const sessionTable = {
 
     const newRow: NewRowConfig = useMemo(
       () => ({
-        entityLabel: "session",
+        entityLabel: "set",
         fields: {
           ...draftFieldsFrom(
             editableCells,
@@ -213,7 +213,7 @@ export const sessionTable = {
             {
               name: {
                 type: "text",
-                placeholder: "Session name",
+                placeholder: "Set name",
                 required: true,
               },
             }

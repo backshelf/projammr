@@ -408,7 +408,7 @@ export function UnassignedSetsList({
             ) : undefined
           }
         >
-          UNASSIGNED DAW SETS
+          UNASSIGNED SETS
         </SectionHead>
         <Rows>
           {visibleSessions.map((item) => {

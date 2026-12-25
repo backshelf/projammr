@@ -202,13 +202,13 @@ function matchLabel(
     : `Matches '${session.name}' on ${session.trackTitle}`;
 }
 
-/** The session picker's options for a set: "New session", then the sessions no other set has taken. */
+/** The session picker's options for a set: "New set", then the sessions no other set has taken. */
 export function sessionOptions(
   set: BackfillSet,
   choices: Choices
 ): PickerOption[] {
   return [
-    { value: NEW, label: "New session" },
+    { value: NEW, label: "New set" },
     ...choices.sessions
       .filter(
         (session) => session.takenBy === null || session.takenBy === set.file
@@ -220,7 +220,7 @@ export function sessionOptions(
   ];
 }
 
-/** The session picker's value: the session the set matches, else "New session". */
+/** The session picker's value: the session the set matches, else "New set". */
 export function sessionValue(set: BackfillSet): string {
   return set.target?.kind === "session" ? String(set.target.id) : NEW;
 }
@@ -236,7 +236,7 @@ export function targetForTrack(
 }
 
 /**
- * Where a set goes when the session picker chooses `value`. A session is a pick of its own; "New session" lands the
+ * Where a set goes when the session picker chooses `value`. A session is a pick of its own; "New set" lands the
  * set on a new session in the track the matched session was on, or on the folder's new track when it had none.
  */
 export function targetForSession(

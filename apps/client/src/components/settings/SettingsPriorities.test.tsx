@@ -384,9 +384,7 @@ describe("SettingsPriorities", () => {
 
       await click("Delete High");
 
-      expect(
-        screen.getByText("3 tracks and 1 session use “High”.")
-      ).toBeTruthy();
+      expect(screen.getByText("3 tracks and 1 set use “High”.")).toBeTruthy();
       expect(
         screen.getByRole("combobox", { name: "Move them to" }).textContent
       ).toBe("None");
@@ -459,7 +457,7 @@ describe("SettingsPriorities", () => {
       await click("Delete Low");
 
       expect(
-        screen.getByText("No tracks, collections or sessions use “Low”.")
+        screen.getByText("No tracks, collections or sets use “Low”.")
       ).toBeTruthy();
       expect(screen.queryByRole("combobox")).toBeNull();
 

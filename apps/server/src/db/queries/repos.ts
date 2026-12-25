@@ -164,7 +164,7 @@ export const adoptSetBodySchema = z
     quiet: z.boolean().optional(),
   })
   .refine((body) => body.sessionId == null || body.trackId == null, {
-    message: "Name a session to link or a track to create on, not both",
+    message: "Name a set to link or a track to create on, not both",
     path: ["trackId"],
   });
 
@@ -703,7 +703,7 @@ export async function sessionOfSet(
 
 const setTaken = () =>
   new HTTPException(409, {
-    message: "Session already belongs to a repo set",
+    message: "This set already belongs to a repository",
   });
 
 /**

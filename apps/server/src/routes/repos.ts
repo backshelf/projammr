@@ -139,11 +139,11 @@ export function projectRepoRoutes(): Hono<AuthedEnv> {
 const ENTITY_REPO_LISTS = {
   track: {
     list: listReposForTrack,
-    holder: "a session on the track",
+    holder: "a set on the track",
   },
   collection: {
     list: listReposForCollection,
-    holder: "a session on one of the collection's tracks",
+    holder: "a set on one of the collection's tracks",
   },
 } as const;
 

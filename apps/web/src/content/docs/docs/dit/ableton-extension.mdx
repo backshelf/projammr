@@ -38,15 +38,15 @@ Available when you right-click an **Arrangement time selection** on an **Audio T
 - Lets you choose either or both destinations before pressing `⌘↩`:
   - **Add Live cue point:** creates a named Ableton Live Cue Point (locator) at the start of the selection in a single
     undo step.
-  - **Post to Projammr:** posts a timestamped comment (`POST /api/comments`) to your bound session's primary or latest
-    audio version (so it pins directly onto the waveform), or falls back to the session itself if the track has no audio
+  - **Post to Projammr:** posts a timestamped comment (`POST /api/comments`) to your bound set's primary or latest
+    version (so it pins directly onto the waveform), or falls back to the set itself if the track has no audio
     versions yet.
 
 ### 3. Projammr: Sync Comments to Cue Points…
 
 Available when you right-click any **Audio Track**, **MIDI Track** or **Scene**.
 
-- Resolves the open set's bound Projammr session to its primary (or latest) audio version and fetches every open
+- Finds the track the open set belongs to in Projammr, and its primary (or latest) version and fetches every open
   (unresolved) timestamped comment.
 - Converts each comment's `positionMs` into beats at your set's current tempo and displays its timecode and target bar.
 - Automatically marks comments that already have a matching Cue Point in Live as **already in Live** so duplicates are

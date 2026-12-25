@@ -261,7 +261,7 @@ describe("SessionPage", () => {
         sessionId: 10,
         searchParams: { branch: "chorus" },
       });
-      sessionDeferred.resolve({ error: "Session not found", status: 404 });
+      sessionDeferred.resolve({ error: "Set not found", status: 404 });
       await expect(pagePromise).rejects.toThrow();
 
       projectDeferred.reject(new Error("aborted"));

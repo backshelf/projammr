@@ -499,7 +499,7 @@ export default async function SessionPage({
                     <SectionHead>HISTORY</SectionHead>
                     <ReadErrorState
                       variant="compact"
-                      title="Couldn't load session history."
+                      title="Couldn't load set history."
                       detail="Your saves and commits are safe. Retry when your connection stabilizes."
                     />
                   </section>

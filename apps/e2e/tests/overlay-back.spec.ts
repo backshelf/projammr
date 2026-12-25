@@ -18,8 +18,8 @@ test("closing the Track Studio drawer leaves browser Back cleanly navigating to 
   await expect(page).toHaveURL(new RegExp(`${trackPath}(?:\\?|$)`));
 
   // Open Track Studio drawer, verify it renders and updates the URL.
-  await page.getByRole("button", { name: "DAW set" }).click();
-  const drawer = page.getByRole("dialog", { name: "No DAW set" });
+  await page.getByRole("button", { name: "Add Set" }).click();
+  const drawer = page.getByRole("dialog", { name: "No set" });
   await expect(drawer).toBeVisible();
   await expect(page).toHaveURL(/\?studio=overview/);
 
@@ -42,7 +42,7 @@ test("closing the Track Studio drawer leaves browser Back cleanly navigating to 
   if (!hasCloseWatcher) {
     await page.getByRole("link", { name: "Back Navigation Track" }).click();
     await expect(page).toHaveURL(new RegExp(`${trackPath}(?:\\?|$)`));
-    await page.getByRole("button", { name: "DAW set" }).click();
+    await page.getByRole("button", { name: "Add Set" }).click();
     await expect(drawer).toBeVisible();
 
     await page.goBack();

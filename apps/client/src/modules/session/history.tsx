@@ -279,7 +279,7 @@ export default async function SessionHistoryPage({
           <SectionHead>BRANCHES</SectionHead>
           <ReadErrorState
             variant="compact"
-            title="Couldn't load session branches."
+            title="Couldn't load set branches."
             detail="Retry when your connection stabilizes."
           />
         </section>
@@ -336,7 +336,7 @@ export default async function SessionHistoryPage({
           {historyError != null ? (
             <ReadErrorState
               variant="compact"
-              title="Couldn't load session history."
+              title="Couldn't load set history."
               detail={historyError}
             />
           ) : commits.length === 0 ? (

@@ -314,8 +314,8 @@ export const TABLE_ENTITY_APIS: {
       }),
   }),
   sessions: buildTableEntityApi({
-    singular: "session",
-    plural: "sessions",
+    singular: "set",
+    plural: "sets",
     patch: (api, id, body) =>
       api.PATCH("/api/sessions/{id}", { params: { path: { id } }, body }),
     remove: (api, id) =>

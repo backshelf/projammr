@@ -82,7 +82,7 @@ function resolveNewTrack(remainder: string): PrefixRow[] {
 function resolveNewSession(remainder: string): PrefixRow[] {
   const name = remainder.trim();
   if (name.length === 0) return [];
-  return [localRow(name, `Create session “${name}”`)];
+  return [localRow(name, `Create set “${name}”`)];
 }
 
 function resolveFilter(remainder: string): PrefixRow[] {
@@ -107,7 +107,7 @@ export const NAVIGATE_PREFIX_COMMANDS: PrefixCommand[] = [
     icon: ArrowRight,
     mode: "async",
     hint: (remainder) => `Go to “${remainder}”…`,
-    description: "Jump to a track, collection, session, or asset",
+    description: "Jump to a track, collection, set, or asset",
     emptyLabel: (remainder) => `Nothing matching “${remainder}”`,
     isAvailable: isInProject,
     resolve: resolveAny,
@@ -171,12 +171,12 @@ export const WORKSPACE_PREFIX_COMMANDS: PrefixCommand[] = [
   },
   {
     id: "new-session-named",
-    prefix: "new session ",
+    prefix: "new set ",
     group: "Actions",
     icon: Disc,
     mode: "sync",
-    hint: () => "Create a session with this name…",
-    description: "Create a new session, prefilled with the typed name",
+    hint: () => "Create a set with this name…",
+    description: "Create a new set, prefilled with the typed name",
     emptyLabel: () => "Type a name",
     isAvailable: (ctx) => ctx.canEdit && isInProject(ctx),
     resolve: (remainder) => resolveNewSession(remainder),

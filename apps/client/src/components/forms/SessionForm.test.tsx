@@ -13,7 +13,7 @@ const createSession = mock<
     name: string;
     trackId: number | null;
   }>
->(async () => ({ id: 1, name: "Session", trackId: null }));
+>(async () => ({ id: 1, name: "Set", trackId: null }));
 mock.module("@/actions/sessions", () => ({ createSession }));
 
 const push = mock();
@@ -51,7 +51,7 @@ async function renderSessionForm() {
 
 const submit = () =>
   act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Create session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create set" }));
   });
 
 describe("SessionForm", () => {

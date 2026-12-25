@@ -1261,7 +1261,7 @@ async function writeSnapshot(
       const eligibleRow = eligible.get(chosen.id);
       if (!eligibleRow) {
         throw new HTTPException(400, {
-          message: `Track audio ${chosen.id} is not part of this ${sharelink.entityType}`,
+          message: `Version ${chosen.id} is not part of this ${sharelink.entityType}`,
         });
       }
       return {
@@ -1307,7 +1307,7 @@ async function writeSnapshot(
   for (const row of rows) {
     if (seenAudioIds.has(row.trackAudioId)) {
       throw new HTTPException(409, {
-        message: `Duplicate track audio ${row.trackAudioId} in snapshot`,
+        message: `Duplicate version ${row.trackAudioId} in snapshot`,
       });
     }
     seenAudioIds.add(row.trackAudioId);
@@ -1327,7 +1327,7 @@ async function writeSnapshot(
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new HTTPException(409, {
-        message: "Duplicate track audio in snapshot",
+        message: "Duplicate version in snapshot",
       });
     }
     throw error;

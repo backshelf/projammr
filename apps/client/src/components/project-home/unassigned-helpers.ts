@@ -3,7 +3,7 @@ const TRAILING_PROJECT_RE = /\s+project$/i;
 const TRAILING_VERSION_RE = /(?:[\s._-]+(?:v\d+|final|mix\d*|wip|demo\d*))+$/i;
 
 /**
- * Turns a DAW set filename or project folder name into a clean song title:
+ * Turns a set filename or project folder name into a clean song title:
  * strips DAW extensions, trailing "Project", and trailing version suffixes
  * (`_v3`, `-v12`, ` v2`), and normalises underscores to spaces.
  */
@@ -58,7 +58,7 @@ function diceSimilarity(a: string, b: string): number {
 }
 
 /**
- * Fuzzy-matches a DAW set name against existing project tracks to hoist the
+ * Fuzzy-matches a set name against existing project tracks to hoist the
  * best candidate as "Suggested match" in the Link to track picker.
  */
 export function suggestTrackMatch<T extends { id: number; title: string }>(

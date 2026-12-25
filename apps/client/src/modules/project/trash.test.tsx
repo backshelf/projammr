@@ -100,7 +100,7 @@ describe("TrashPage", () => {
       body: { items: [{ kind: "collection", id: 5 }] },
     });
     expect(toast.success.mock.lastCall![0]).toBe(
-      "Restored EP. Could not put back 1 session link, the lyrics: gone or changed since"
+      "Restored EP. Could not put back 1 set link, the lyrics: gone or changed since"
     );
     expect(refresh).toHaveBeenCalledTimes(1);
   });

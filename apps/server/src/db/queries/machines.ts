@@ -488,7 +488,7 @@ export async function sessionPresence(sessionId: number, userId: string) {
     .select({ repoId: sessions.repoId })
     .from(sessions)
     .where(eq(sessions.id, sessionId));
-  if (!session) throw new HTTPException(404, { message: "Session not found" });
+  if (!session) throw new HTTPException(404, { message: "Set not found" });
 
   const rows = await db
     .select({ ...machineColumns })

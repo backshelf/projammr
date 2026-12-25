@@ -36,7 +36,7 @@ describe("MainToggle pending guard", () => {
     );
 
     render(<MainToggle sessionId={12} isMain={false} canEdit />);
-    const btn = screen.getByRole("button", { name: "Main session" });
+    const btn = screen.getByRole("button", { name: "Main set" });
 
     fireEvent.click(btn);
     fireEvent.click(btn);

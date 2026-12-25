@@ -87,7 +87,7 @@ export const purgeTrash = (projectId: number, items: readonly TrashRef[]) =>
 function lossSentence({ collections, sessions, lyrics }: RestoreLoss) {
   const parts = [
     collections > 0 && pluralizeCount(collections, "collection place"),
-    sessions > 0 && pluralizeCount(sessions, "session link"),
+    sessions > 0 && pluralizeCount(sessions, "set link"),
     lyrics > 0 && (lyrics === 1 ? "the lyrics" : `${lyrics} sets of lyrics`),
   ].filter((part) => part !== false);
   return parts.length === 0

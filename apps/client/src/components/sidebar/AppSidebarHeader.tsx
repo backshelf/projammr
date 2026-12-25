@@ -288,7 +288,7 @@ export default function AppSidebarHeader({
                 {unassignedCount > 0 && (
                   <span
                     role="img"
-                    aria-label={`${unassignedCount} unassigned DAW sets`}
+                    aria-label={`${unassignedCount} unassigned sets`}
                     className={"ml-auto size-1.5 shrink-0 rounded-full bg-art"}
                   />
                 )}

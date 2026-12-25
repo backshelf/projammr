@@ -18,7 +18,7 @@ export async function SignInPrompt({ next }: { next?: string }) {
   return (
     <CenteredPageShell
       title={brand.name}
-      body="Keep your projects, collections, tracks and sessions in one place."
+      body="Keep your projects, collections, tracks and Ableton sets in one place."
     >
       <AuthWrapper
         instance={isActionError(instance) ? undefined : instance}

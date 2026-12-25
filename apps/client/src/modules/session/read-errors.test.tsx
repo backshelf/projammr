@@ -206,7 +206,7 @@ describe("Session views read error handling", () => {
       alerts.every((el) => el.getAttribute("data-variant") === "compact")
     ).toBe(true);
     expect(screen.getByText("Couldn't load branches.")).toBeTruthy();
-    expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
       2
     );
@@ -226,8 +226,8 @@ describe("Session views read error handling", () => {
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts.length).toBe(2);
-    expect(screen.getByText("Couldn't load session branches.")).toBeTruthy();
-    expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set branches.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load set history.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
       2
     );

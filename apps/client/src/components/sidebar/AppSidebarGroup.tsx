@@ -226,7 +226,7 @@ export function AppSidebarGroup() {
                           )}
                           className="flex items-center gap-2"
                         >
-                          <span>DAW Sets</span>
+                          <span>Sets</span>
                           {unassignedCount > 0 && (
                             <span className="ml-auto shrink-0 text-micro text-ink-faint tabular-nums">
                               {unassignedCount} unassigned

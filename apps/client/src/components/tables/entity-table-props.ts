@@ -173,6 +173,7 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
       ),
     onCellSave: mutations.onCellSave,
     emptyText: `No ${nouns.plural} yet`,
+    emptyDescription: entity.meaning,
     noMatchText: `No ${nouns.plural} match`,
     entityLabel: nouns.singular,
     pinnedColumnId: pinnedIdentityColumn ? identityField : undefined,

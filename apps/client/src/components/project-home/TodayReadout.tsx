@@ -24,7 +24,7 @@ import { newSinceLabel, todaySentence, unreadClause } from "./today-copy";
  * for it to count, then one sentence on what landed since the viewer was last
  * here, what is running and what has gone quiet. Viewers see everything but
  * the saves; editors also see a jump link
- * when unassigned DAW sets are waiting in the inbox.
+ * when unassigned sets are waiting in the inbox.
  */
 export function TodayReadout({
   projectId,
@@ -45,7 +45,7 @@ export function TodayReadout({
   if (empty) {
     return (
       <p className="pt-4 text-body text-ink-soft">
-        Ready for your first session or audio version
+        Ready for your first set or version
       </p>
     );
   }
@@ -122,7 +122,7 @@ function TodaySentence({
         <>
           {" · "}
           <a href="#unassigned-sets" className={CLAUSE_LINK}>
-            {pluralizeCount(unassignedTotal, "unassigned DAW set")}
+            {pluralizeCount(unassignedTotal, "unassigned set")}
           </a>
         </>
       )}

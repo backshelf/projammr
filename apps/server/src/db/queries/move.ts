@@ -275,7 +275,7 @@ async function closeMoveSet(
       .for("update");
     const locked = new Set(rows.map((row) => row.id));
     for (const id of seed.sessions) {
-      if (!locked.has(id)) throw notInProject("Session");
+      if (!locked.has(id)) throw notInProject("Set");
     }
     for (const id of locked) set.sessions.add(id);
   }
@@ -307,7 +307,7 @@ async function assertNoRepoSessions(tx: Tx, set: MoveSet) {
       .from(repos)
       .where(eq(repos.id, held.repoId!));
     throw new HTTPException(409, {
-      message: `Session "${held.name}" is a dit set in repo "${repo!.name}"; a session in a repo can't move to another project.`,
+      message: `Set "${held.name}" belongs to the repository "${repo!.name}"; a set in a repository can't move to another project.`,
     });
   }
 }

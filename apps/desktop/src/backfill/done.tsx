@@ -113,7 +113,7 @@ export function Done({
             disabled={actions.pending}
             onClick={() => void actions.openSessions(view.sessionsPath)}
           >
-            Review unmatched sessions
+            Review unmatched sets
             <ArrowUpRight aria-hidden />
           </Button>
         )}

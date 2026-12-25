@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Projammr API",
-    "description": "The REST API behind Projammr: projects, collections, tracks, sessions, their audio, comments and notes. The web client and the share page both use it.",
+    "description": "The REST API behind Projammr: projects, collections, tracks, sessions, their audio, comments and notes. A session is a set in the app, and a track audio a version. The web client and the share page both use it.",
     "version": "1.0.0"
   },
   "servers": [
@@ -45139,7 +45139,7 @@
           "Repos"
         ],
         "summary": "List the track's repos",
-        "description": "List the track's repos. A repo qualifies when it holds a set whose session belongs to the track. Each carries all its sets, not only a session on the track.",
+        "description": "List the track's repos. A repo qualifies when it holds a set whose session belongs to the track. Each carries all its sets, not only a set on the track.",
         "responses": {
           "200": {
             "description": "The track's repos",
@@ -45528,7 +45528,7 @@
           "Repos"
         ],
         "summary": "List the collection's repos",
-        "description": "List the collection's repos. A repo qualifies when it holds a set whose session belongs to the collection. Each carries all its sets, not only a session on one of the collection's tracks.",
+        "description": "List the collection's repos. A repo qualifies when it holds a set whose session belongs to the collection. Each carries all its sets, not only a set on one of the collection's tracks.",
         "responses": {
           "200": {
             "description": "The collection's repos",

@@ -38,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s · ${brand.name}`,
     },
     description:
-      "Project management for music — track your projects, collections, tracks, and sessions.",
+      "Project management for music — track your projects, collections, tracks and Ableton sets.",
     manifest: "/manifest.webmanifest",
     appleWebApp: {
       capable: true,

@@ -12,7 +12,7 @@ export type TableKind = (typeof TABLE_KINDS)[number];
 const TABLE_KIND_LABELS: Readonly<Record<TableKind, string>> = {
   track: "Tracks",
   collection: "Collections",
-  session: "Sessions",
+  session: "Sets",
 };
 
 /** The kinds with a board view (a status to lay out by): tracks and collections. */

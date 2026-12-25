@@ -62,7 +62,7 @@ export const getSessionsPageForProject = async (
     },
   });
 
-  return toActionResult(res, "Failed to fetch sessions");
+  return toActionResult(res, "Failed to fetch sets");
 };
 
 export const getSession = async (
@@ -72,7 +72,7 @@ export const getSession = async (
     params: { path: { id: String(id) } },
   });
 
-  return toActionResult(res, "Failed to fetch session");
+  return toActionResult(res, "Failed to fetch set");
 };
 
 export const createSession = async (
@@ -80,7 +80,7 @@ export const createSession = async (
 ): Promise<Session | ActionError> => {
   const res = await serverApi.POST("/api/sessions", { body: data });
 
-  return written(toActionResult(res, "Failed to create session"));
+  return written(toActionResult(res, "Failed to create set"));
 };
 
 export const setSessionMain = async (
@@ -92,7 +92,7 @@ export const setSessionMain = async (
     body: { main },
   });
 
-  return written(toActionResult(res, "Failed to update session"));
+  return written(toActionResult(res, "Failed to update set"));
 };
 
 /**
@@ -115,7 +115,7 @@ export const getSessionSaves = async (
     },
   });
 
-  return toActionResult(res, "Failed to fetch session saves");
+  return toActionResult(res, "Failed to fetch set saves");
 };
 
 /**
@@ -129,7 +129,7 @@ export const getSessionBranches = async (
     params: { path: { id: String(sessionId) } },
   });
 
-  return toActionResult(res, "Failed to fetch session branches");
+  return toActionResult(res, "Failed to fetch set branches");
 };
 
 /**
@@ -152,7 +152,7 @@ export const getSessionCommits = async (
     },
   });
 
-  return toActionResult(res, "Failed to fetch session commits");
+  return toActionResult(res, "Failed to fetch set commits");
 };
 
 /**
@@ -170,7 +170,7 @@ export const getSessionDiff = async (
     },
   });
 
-  return toActionResult(res, "Failed to compute session diff");
+  return toActionResult(res, "Failed to compute set diff");
 };
 
 /**
@@ -186,7 +186,7 @@ export const getSessionSummaries = async (
     params: { path: { id: String(projectId) } },
   });
 
-  return toActionResult(res, "Failed to fetch sessions");
+  return toActionResult(res, "Failed to fetch sets");
 };
 
 /**
@@ -203,7 +203,7 @@ export const getSessionPresence = async (
 
   const result = await toActionResult<{ machines: MachinePresence[] }>(
     res,
-    "Failed to fetch session presence"
+    "Failed to fetch set presence"
   );
   return isActionError(result) ? [] : result.machines;
 };

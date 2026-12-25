@@ -1027,7 +1027,7 @@ export function TrackStudioDrawer({
                   sets={sessionsForPicker}
                   activeId={activeSessionId}
                   fallbackName={
-                    session?.name ?? studio.mainSession?.name ?? "No DAW set"
+                    session?.name ?? studio.mainSession?.name ?? "No set"
                   }
                   onSelect={(id) =>
                     write({ session: id, branch: null, from: null, to: null })
@@ -1043,8 +1043,8 @@ export function TrackStudioDrawer({
                   )}
                 </SetSwitcher>
                 <SheetDescription className="sr-only">
-                  Inspect linked DAW set details, save history, plugins, and
-                  samples for {trackTitle}.
+                  Inspect linked set details, save history, plugins, and samples
+                  for {trackTitle}.
                 </SheetDescription>
               </div>
 
@@ -1108,7 +1108,7 @@ export function TrackStudioDrawer({
                 {sessionsLoadError && (
                   <ReadErrorState
                     variant="compact"
-                    title="Couldn't load linked DAW sets."
+                    title="Couldn't load linked sets."
                     detail="Your linked sets are safe. Retry when your connection stabilizes."
                     onRetry={retryLoadSessions}
                   />
@@ -1128,7 +1128,7 @@ export function TrackStudioDrawer({
           {activeSessionId == null ? (
             <div className="flex flex-1 flex-col items-start justify-center gap-3 px-6 py-10">
               <p className="text-body text-ink-soft">
-                No DAW set is linked to {trackTitle} yet.
+                No set is linked to {trackTitle} yet.
               </p>
               {canEdit && (
                 <div className="flex flex-wrap gap-2">
@@ -1179,7 +1179,7 @@ export function TrackStudioDrawer({
                 ) : sessionLoadError || !session ? (
                   <ReadErrorState
                     title="Couldn't load this set."
-                    detail="Your DAW set and saves are safe. Retry when your connection stabilizes."
+                    detail="Your set and saves are safe. Retry when your connection stabilizes."
                     onRetry={retryLoadSession}
                   />
                 ) : (
@@ -1462,7 +1462,7 @@ export function TrackStudioDrawer({
                       ) : historyLoadError ? (
                         <ReadErrorState
                           variant="compact"
-                          title="Couldn't load session history."
+                          title="Couldn't load set history."
                           detail="Your saves and commits are safe. Retry when your connection stabilizes."
                           onRetry={retryLoadHistory}
                         />
@@ -1761,7 +1761,7 @@ export function TrackStudioDrawer({
       <Dialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Link existing DAW set</DialogTitle>
+            <DialogTitle>Link existing set</DialogTitle>
           </DialogHeader>
           <SessionPicker
             trackId={trackId}

@@ -28,7 +28,7 @@ export type BackfillActions = {
   retry: (folder: string) => Promise<void>;
   /** The window's own close: leaves what Check made removed, or pauses a run. */
   close: () => Promise<void>;
-  /** "Review unmatched sessions": the instance's sessions list, filtered, in the browser. */
+  /** "Review unmatched sets": the instance's sessions list, filtered, in the browser. */
   openSessions: (path: string | null) => Promise<void>;
 };
 
