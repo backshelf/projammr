@@ -391,11 +391,12 @@ export const collectionTable = {
       () => ({
         getRows: (row) => row.tracks,
         cells: {
-          play: (track) => (
+          play: (track, collection) => (
             <PlayAffordance
               kind="track"
               id={track.id}
               title={track.title}
+              collectionId={collection.id}
               className={hoverPlay === "always" ? rowPlayAlways : rowPlay}
             />
           ),

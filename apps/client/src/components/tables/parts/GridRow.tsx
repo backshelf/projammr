@@ -176,8 +176,13 @@ function GridRowBody<TData extends RowData, TChild = never>({
       if (isLeadingColumnId(cell.column.id)) {
         return <table.FlexRender cell={cell} />;
       }
-      return subRows?.cells[cell.column.id]?.(
-        row.original as unknown as TChild
+      const parent = row.getParentRow();
+      return (
+        parent &&
+        subRows?.cells[cell.column.id]?.(
+          row.original as unknown as TChild,
+          parent.original
+        )
       );
     }
 

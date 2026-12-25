@@ -55,8 +55,15 @@ export function PlayAffordance({
   onDelete?: () => void;
   deleteLabel?: string;
 }) {
-  const { showPause, loading, toggle, playInContext, queueNext, queueLast } =
-    usePlayback({ kind, id, title, collectionId, playable });
+  const {
+    showPause,
+    loading,
+    playsOn,
+    toggle,
+    playInContext,
+    queueNext,
+    queueLast,
+  } = usePlayback({ kind, id, title, collectionId, playable });
   const size = useCoarsePointer() && hero ? "touch" : "default";
   const [menuOpen, setMenuOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -120,7 +127,7 @@ export function PlayAffordance({
         <DropdownMenuItem onSelect={() => void playInContext()}>
           {kind === "collection"
             ? "Play collection"
-            : collectionId !== undefined
+            : playsOn
               ? "Play from here"
               : "Play"}
         </DropdownMenuItem>

@@ -150,6 +150,7 @@ mock.module("@/lib/policies/provider", () => ({
     releaseDelayMs: 3000,
     rememberAuditions: true,
   }),
+  useFeedbackPolicy: () => ({ undoWindowMs: 10_000 }),
 }));
 
 const dynamicLoadSpy = mock();

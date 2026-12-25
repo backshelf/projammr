@@ -86,6 +86,22 @@ export type MusicPlayerMetadata = Omit<MusicPlayerTrack, "asset">;
 export type QueueOrigin = { collectionId: number; name: string | null };
 
 /**
+ * Collection `collectionId` as the origin of a queue of `items`. `title` names
+ * it where the caller has it; the tracks on it know it too.
+ */
+export const collectionOrigin = (
+  collectionId: number,
+  items: readonly MusicPlayerTrack[],
+  title?: string
+): QueueOrigin => ({
+  collectionId,
+  name:
+    title ??
+    items.find((item) => item.collectionId === collectionId)?.album ??
+    null,
+});
+
+/**
  * Whether `a` and `b` are the same music: one file, or two versions of one
  * track. Switching between them keeps the queue they play in.
  */

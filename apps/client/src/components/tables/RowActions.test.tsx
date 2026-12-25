@@ -10,6 +10,7 @@ mock.module("@/components/music-player/use-playback", () => ({
     isLoaded: false,
     showPause: false,
     loading: false,
+    playsOn: true,
     toggle: mock(async () => {}),
     playInContext,
     queueNext,

@@ -41,6 +41,7 @@ import {
   SessionSaveDiff,
   TableEntityKind,
   TrackAudioDiff,
+  TracksPageQuery,
   TrackSummary,
   UserHeatmapDay,
 } from "@workspace/api/api";
@@ -179,13 +180,16 @@ export const clientGetCollectionPrimaryAudios = async (
   return toActionResult(res, "Failed to load collection audio");
 };
 
+/** A track listing as a view shows it: its filters, sort and grouping. */
+export type TrackListQuery = Omit<TracksPageQuery, "page">;
+
 /**
  * One audio per track to play, in order: the listing `query` describes, or the
  * tracks `ids` names. `from` is the track to start at.
  */
 export const clientGetPlayableTracks = async (
   projectId: number,
-  query: Record<string, string | number | undefined> & {
+  query: TrackListQuery & {
     version: VersionToPlay;
     ids?: string;
     from?: number;

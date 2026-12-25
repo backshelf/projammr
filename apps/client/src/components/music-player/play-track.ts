@@ -4,8 +4,10 @@ import {
 } from "@/components/music-player/types";
 import {
   clientGetCollectionPrimaryAudios,
+  clientGetPlayableTracks,
   clientGetTrackAttachments,
   clientGetTrackAudios,
+  type TrackListQuery,
 } from "@/lib/client-api";
 import type { PlaybackPolicy, VersionToPlay } from "@/lib/policies/playback";
 import type {
@@ -159,6 +161,58 @@ export async function collectionToPlayable(
   }
 
   return audios.map(playableFromAudio);
+}
+
+/** The most tracks one read names. */
+const IDS_PER_READ = 500;
+
+/**
+ * What playing a project's track listing plays: each track's `versionToPlay`
+ * version, in the order `query` lists them, and where in that `from` is. With
+ * `ids`, those tracks alone, in that order. Tracks with no version are left
+ * out, so the result can be empty. Null, having said why, when it cannot be
+ * read.
+ */
+export async function tracksToPlayable(
+  projectId: number,
+  versionToPlay: VersionToPlay,
+  {
+    query,
+    ids,
+    from,
+  }: {
+    query: TrackListQuery;
+    ids?: readonly number[];
+    from?: number;
+  }
+): Promise<{ items: MusicPlayerTrack[]; start: number } | null> {
+  const reads = ids
+    ? Array.from({ length: Math.ceil(ids.length / IDS_PER_READ) }, (_, page) =>
+        clientGetPlayableTracks(projectId, {
+          version: versionToPlay,
+          ids: ids
+            .slice(page * IDS_PER_READ, (page + 1) * IDS_PER_READ)
+            .join(","),
+        })
+      )
+    : [
+        clientGetPlayableTracks(projectId, {
+          ...query,
+          version: versionToPlay,
+          from,
+        }),
+      ];
+  const items: MusicPlayerTrack[] = [];
+  let start = 0;
+  for (const result of await Promise.all(reads)) {
+    if (isActionError(result)) {
+      toast.error("Could not load the tracks to play");
+      return null;
+    }
+    start = result.start;
+    items.push(...result.audios.map(playableFromAudio));
+  }
+  return { items, start };
 }
 
 /** The player's track for one audio of a queue the server put together. */

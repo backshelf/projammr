@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { Label } from "@workspace/api/api";
 import { DATA, mixing, renderGrid } from "./test-support";
 
+const played = mock<(ids?: readonly number[]) => Promise<void>>(async () => {});
+const enqueued = mock<(ids?: readonly number[]) => Promise<void>>(
+  async () => {}
+);
+let playList: { play: typeof played; enqueue: typeof enqueued } | null = null;
+mock.module("@/components/music-player/PlayList", () => ({
+  usePlayList: () => playList,
+}));
+
 const ROW_CHECKBOX = "Select row";
 const LOADED_CHECKBOX = "Select all loaded rows";
 
@@ -91,9 +100,37 @@ function expectSelectionEmpty() {
 
 afterEach(() => {
   setUrl("about:blank");
+  playList = null;
+  played.mockClear();
+  enqueued.mockClear();
 });
 
 describe("DataTable selection", () => {
+  it("plays and queues the ticked rows in the order they show, not the order they were ticked", async () => {
+    playList = { play: played, enqueue: enqueued };
+    renderGrid(undefined, undefined, { enableSelection: true });
+    fireEvent.click(rowCheckboxes()[1]!);
+    fireEvent.click(rowCheckboxes()[0]!);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+    });
+
+    const shownIds = DATA.map((row) => row.id);
+    expect(played.mock.calls).toEqual([[shownIds]]);
+    expect(enqueued.mock.calls).toEqual([[shownIds]]);
+    expect(barCount("2 rows selected")).toBeDefined();
+  });
+
+  it("offers no playback on rows that are not music", () => {
+    renderGrid(undefined, undefined, { enableSelection: true });
+    fireEvent.click(rowCheckboxes()[0]!);
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+  });
+
   it("tracks row and select-all checkboxes, announces counts, and empties on clear", () => {
     renderGrid(undefined, undefined, { enableSelection: true });
     expect(bar()).toBeNull();

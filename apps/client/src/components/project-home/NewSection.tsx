@@ -11,6 +11,8 @@ import { Rows } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { NewSaves } from "./NewSaves";
+import { FixedPlayList } from "@/components/music-player/PlayList";
+import { renderToPlayable } from "./playable";
 import { groupTodayRenders } from "./render-groups";
 import { RenderRow } from "./RenderRow";
 import { newWindowLabel } from "./today-copy";
@@ -54,19 +56,23 @@ export async function NewSection({
           NEW
         </SectionHead>
         {groupedRenders.length > 0 && (
-          <Rows>
-            {groupedRenders.map(({ latest, versionLabel }) => (
-              <RenderRow
-                key={latest.trackId}
-                row={latest}
-                projectId={projectId}
-                versionLabel={versionLabel}
-                statuses={
-                  canEdit && !isActionError(statuses) ? statuses : undefined
-                }
-              />
-            ))}
-          </Rows>
+          <FixedPlayList
+            items={groupedRenders.map(({ latest }) => renderToPlayable(latest))}
+          >
+            <Rows>
+              {groupedRenders.map(({ latest, versionLabel }) => (
+                <RenderRow
+                  key={latest.trackId}
+                  row={latest}
+                  projectId={projectId}
+                  versionLabel={versionLabel}
+                  statuses={
+                    canEdit && !isActionError(statuses) ? statuses : undefined
+                  }
+                />
+              ))}
+            </Rows>
+          </FixedPlayList>
         )}
         {showSaves && (
           <NewSaves

@@ -2575,7 +2575,14 @@ back; queueing sends `kind: "queued"`. `QueueNotices` turns them into toasts (Un
 "Up next"). Another version of the playing track (`types.ts` `sameMusic`) takes its slot rather than replacing the
 queue. `origin: QueueOrigin | null` is the collection the queue was played from (`playNow`'s third argument): the
 sheet is headed "Playing from X", and a collection counts as loaded, only by it; `QueueEmpty` offers "Play the rest
-of X" (`playRest`) for a track played on its own. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
+of X" (`playRest`) for a track played on its own. **Playing down a list** (`PlayList.tsx`): `TrackPlayList({
+projectId, collectionId?, query })` makes its children rows of one track listing, and `usePlayback` finds it through
+`usePlayList()`: Play on a row reads `GET /projects/:id/tracks/playable` with the view's own query and `from`, and
+queues the list in the order on screen from that row (at most 500 tracks; `rowPlayContext: "track"` plays the row
+alone, a row with no version plays its attached file in its place, a row the view no longer matches plays alone).
+`EntityTable` wraps the track kind's tables in it, `EntityBoard` its board (grouped by status, so column by column),
+and `FixedPlayList({ items })` does the same for a short list with its audio in hand (the project home's NEW). Its
+`play(ids?)`/`enqueue(ids?)` are the bulk bar's Play and Add to queue and the toolbar's Play all. **Crossfade** (`crossfadeSeconds`, 0 by default): `publish` re-derives it
 (`syncCrossfade`) — the engine is told the next source (`prepareNext`) only when a crossfade is set and only on a
 change, and a timer is armed while playing on the crossfade point: the crossfade's length before the end at the
 heard rate (the Lab's speed while live, the element's rate otherwise), never before halfway through the track.

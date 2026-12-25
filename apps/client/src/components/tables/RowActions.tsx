@@ -173,11 +173,12 @@ function PlaybackMenuItems({
   playback: PlaybackSubject;
   Item: ActionPrimitives["Item"];
 }) {
-  const { playInContext, queueNext, queueLast } = usePlayback(playback);
+  const { playsOn, playInContext, queueNext, queueLast } =
+    usePlayback(playback);
   const playLabel =
     playback.kind === "collection"
       ? "Play collection"
-      : playback.collectionId !== undefined
+      : playsOn
         ? "Play from here"
         : "Play";
   const queueLabel =

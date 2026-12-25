@@ -22,7 +22,7 @@ const LOST: Record<LostNotice["kind"], string> = {
 };
 
 /** What the toast for queueing `count` tracks says. */
-export const queuedMessage = ({ count, next }: QueuedNotice) => {
+const queuedMessage = ({ count, next }: QueuedNotice) => {
   if (count === 1) return next ? "Playing next" : "Added to queue";
   return next
     ? `Playing ${count} tracks next`
