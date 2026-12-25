@@ -17,7 +17,7 @@ End-to-end checks against the shipped compose stack: the proxy, `web`, `api` and
   image). Bun built-ins and relative imports only, so a runner with nothing but Bun can run it against pulled images.
 - `src/dit-integration.ts` — live `dit` CLI ↔ `apps/server` integration test: OAuth 2.0 device login, `dit whoami`,
   `dit init`, `dit commit` (pushing to Postgres), `/api/uploads/limits` contract verification, `dit clone` round-trip,
-  and `dit logout`. Run in CI's `test-build` job against a fresh `projammr_dit_e2e` database.
+  and `dit logout`. Run in CI's `dit` job against a fresh `projammr_dit_e2e` database.
 - `src/wav.ts` — `toneWav(seconds = 2)`, the sine WAV the smoke (two seconds) and the upload spec (ten, so it
   is still playing when the spec checks the player) both send. No imports.
 - `playwright.config.ts`, `tests/` — the browser suite (below).
