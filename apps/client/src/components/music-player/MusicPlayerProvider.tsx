@@ -11,6 +11,7 @@ import {
   scopedStorage,
 } from "@/components/music-player/player-storage";
 import { createPlayerStore } from "@/components/music-player/player-store";
+import { LabNotices } from "@/components/music-player/LabNotices";
 import { QueueNotices } from "@/components/music-player/QueueNotices";
 import { readEffectiveSettings } from "@/lib/settings/browser-read";
 import { useLabPolicy, usePlaybackPolicy } from "@/lib/policies/provider";
@@ -129,6 +130,7 @@ export function MusicPlayerProvider({
       <MatchEqSyncHost />
       <NowPlayingProvider>
         <QueueNotices />
+        <LabNotices />
         {/* The view is a surface over whatever page is showing, so it hangs
             off the provider rather than off either of the surfaces that
             open it; shells with a CommandProvider mount NowPlayingHost inside

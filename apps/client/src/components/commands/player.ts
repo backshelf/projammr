@@ -6,6 +6,7 @@ import {
 } from "@/components/commands/define";
 import { playRouteTrack } from "@/components/commands/tracks";
 import type { ActionContext } from "@/components/commands/types";
+import { heardLab } from "@/lib/dsp/lab-settings";
 import { seekStep } from "@/lib/policies/playback";
 import { TrackNext } from "@backshelf/icons";
 import type { Combo } from "@workspace/ui/lib/keymap";
@@ -44,7 +45,8 @@ function stepVolume(direction: 1 | -1) {
 /** Steps the speed; the store clamps it. */
 function stepSpeed(direction: 1 | -1) {
   return (ctx: ActionContext) => {
-    const { speed } = ctx.player.getSnapshot().lab.settings;
+    const { speed } = heardLab(ctx.player.getSnapshot().lab);
+    ctx.playerActions.setLabBypass(false);
     ctx.playerActions.setSpeed(hundredths(speed + direction * KEY_STEP));
   };
 }

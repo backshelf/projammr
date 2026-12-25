@@ -11,7 +11,8 @@ import {
   PlayerSnapshot,
   PlayerStore,
 } from "@/components/music-player/player-store";
-import { settingsNeedLab } from "@/lib/dsp/lab-settings";
+import { labSummary } from "@/lib/dsp/bounce-name";
+import { heardLab, labAlters } from "@/lib/dsp/lab-settings";
 import { useLabPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
 import { artVarsFromAccent, type ArtVars } from "@workspace/ui/lib/art";
@@ -71,7 +72,8 @@ const selectLabRetryable = (s: PlayerSnapshot) => s.lab.retryable;
 const selectLabSource = (s: PlayerSnapshot) => s.lab.source;
 const selectLabBypass = (s: PlayerSnapshot) => s.lab.bypass;
 const selectLabAltering = (s: PlayerSnapshot) =>
-  !s.lab.bypass && settingsNeedLab(s.lab.settings);
+  !s.lab.bypass && labAlters(s.lab.settings);
+const selectHeardLab = (s: PlayerSnapshot) => heardLab(s.lab);
 const selectLabTarget = (s: PlayerSnapshot) => s.lab.targetLufs;
 const selectBounce = (s: PlayerSnapshot) => s.bounce;
 const selectCompareProgress = (s: PlayerSnapshot) => s.compareProgress;
@@ -153,6 +155,22 @@ export const useLabDirty = () => {
 };
 /** Whether the Lab is actively altering playback (not bypassed and at least one setting away from plain). */
 export const useLabAltering = () => usePlayer(selectLabAltering);
+/**
+ * The Lab settings as they are heard, for a control outside the Lab: it shows
+ * the plain ones while the Lab is off, and turns it on when it is used.
+ */
+export const useHeardLab = () => usePlayer(selectHeardLab);
+/** Whether the Lab is on, and with what: "Lab on: 1.15×, EQ". */
+export const useLabSummary = () => {
+  const policy = useLabPolicy();
+  return usePlayer(
+    useCallback(
+      (s: PlayerSnapshot) =>
+        labSummary(s.lab, { ...policy, normaliseTargetLufs: s.lab.targetLufs }),
+      [policy]
+    )
+  );
+};
 /** The normalise target the playing track is heard at, for naming it. */
 export const useLabTarget = () => usePlayer(selectLabTarget);
 /**

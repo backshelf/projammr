@@ -56,6 +56,7 @@ mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentArt: () => ({}),
   useIsPlaying: () => false,
   useLabAltering: () => false,
+  useLabSummary: () => "Lab on",
   useLoadError: () => null,
   usePlayerActions: () => ({
     togglePlay: mock(),

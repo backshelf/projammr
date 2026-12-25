@@ -2534,7 +2534,12 @@ reaches the next on the same browser. Without one (the share page, scope `visito
 { playback, lab } }`, `playerInitial(policies)` and `DEFAULT_PLAYER_INITIAL` (plain data, built by the server
 layout): `prefs` and `lab` are what a browser with nothing stored starts with; the browser's stored live state
 (`music_player_prefs`, `music_player_lab`) overlays them field by field at construction, so the hub's defaults reach
-a fresh browser and the player's own controls keep setting live state. `player-store.ts` `createPlayerStore({
+a fresh browser and the player's own controls keep setting live state. Stored Lab settings that change the sound and
+are not the policy's own start `bypass`ed. `LabNotices` (mounted by `MusicPlayerProvider`) offers them back at the
+first play, and asks once when a Lab turned on over one track carries on to the next; `LabStrip` ("Lab on: 1.15×,
+EQ", `labSummary` in `lib/dsp/bounce-name.ts`) shows while `useLabAltering`, with "Turn off" (bypass). A control
+outside the Lab (overflow menu, keys, palette) reads `heardLab` / `useHeardLab`, plain while bypassed, and calls
+`setLabBypass(false)` before its change. `player-store.ts` `createPlayerStore({
 createEngine?, runBounce?, bounceDeps?, fetchDiff?, initial?, resolveProjectTarget?, persist?, resolveQueue? })` (tests pass fakes;
 `persist` is the `localStorage` stand-in, `null` on the server; a browser gets `lib/dsp/browser-engine.ts`
 `createBrowserEngine`): `useSyncExternalStore` shape plus a separate rAF `subscribeProgress/getProgress` channel

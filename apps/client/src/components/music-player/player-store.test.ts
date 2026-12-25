@@ -646,6 +646,40 @@ describe("match-EQ staleness", () => {
 });
 
 describe("stored Lab settings", () => {
+  it("wait to be asked for after a reload, unless they are the defaults the listener set", () => {
+    storedSettings({
+      music_player_lab: {
+        mode: "linked",
+        speed: 1.15,
+        rack: { eq: { on: true } },
+      },
+    });
+    const { store, lab } = fakeEngine();
+    store.actions.playNow([track]);
+    expect(store.getSnapshot().lab.bypass).toBe(true);
+    expect(store.getSnapshot().lab.settings.speed).toBe(1.15);
+    expect(lab.engage).not.toHaveBeenCalled();
+    for (const [settings] of lab.set.mock.calls) {
+      expect(settings).toEqual(DEFAULT_LAB);
+    }
+
+    store.actions.setLabBypass(false);
+    expect(lab.engage).toHaveBeenCalled();
+    expect(lab.set.mock.calls.at(-1)?.[0].speed).toBe(1.15);
+
+    const standing = playerInitial({
+      playback: DEFAULT_PLAYBACK,
+      lab: {
+        ...DEFAULT_LAB_POLICY,
+        compressor: { ...DEFAULT_LAB.rack.comp, on: true },
+      },
+    });
+    storedSettings({});
+    expect(
+      createPlayerStore({ initial: standing }).getSnapshot().lab.bypass
+    ).toBe(false);
+  });
+
   it("drops malformed match-EQ references", () => {
     storedSettings({ music_player_lab: { auditions: { matchEq: 42 } } });
     expect(

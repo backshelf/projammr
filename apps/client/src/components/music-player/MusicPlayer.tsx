@@ -7,12 +7,11 @@ import {
   useCurrentTrack,
   useHeardSide,
   useHeardTrack,
-  useLabAltering,
-  useLabSpeed,
   useLoadError,
   usePlayerActions,
   useUpcoming,
 } from "@/components/music-player/player-hooks";
+import { LabStrip } from "@/components/music-player/LabStrip";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
 import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import { ownerRoute } from "@/components/music-player/owners";
@@ -39,7 +38,7 @@ import { useSidebar } from "@workspace/ui/components/sidebar";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { SURFACE, m } from "@workspace/ui/lib/motion";
-import { LABEL } from "@workspace/ui/lib/shell";
+
 import { cn } from "@workspace/ui/lib/utils";
 import { useState, type CSSProperties } from "react";
 
@@ -53,13 +52,6 @@ const DECK_SIDEBAR = "w-full border-t border-rule bg-paper-sunk";
 const DECK_FLOATING = cn(
   "fixed bottom-3 left-3 z-40 hidden w-72 rounded-md border border-glass-edge bg-glass md:flex",
   "shadow-float backdrop-blur-[20px] backdrop-saturate-[1.25]"
-);
-
-const LAB_CHIP = cn(
-  LABEL,
-  "inline-flex h-4 shrink-0 cursor-pointer items-center rounded-xs border px-1 leading-none",
-  "art-chip hover:art-chip-hover",
-  "motion-press hover:border-art focus-visible:focus-ring"
 );
 
 function PlayerDeck({
@@ -76,9 +68,7 @@ function PlayerDeck({
   active?: boolean;
   className?: string;
 }) {
-  const { open: nowPlayingOpen, setOpen, setView } = useNowPlaying();
-  const labAltering = useLabAltering();
-  const speed = useLabSpeed();
+  const { open: nowPlayingOpen, setOpen } = useNowPlaying();
   const upcoming = useUpcoming();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
@@ -98,7 +88,6 @@ function PlayerDeck({
     .filter(Boolean)
     .join(" · ");
   const failed = loadError !== null && loadError.assetId === current.asset.id;
-  const speedChanged = Math.abs(speed - 1) >= 0.005;
 
   return (
     <div
@@ -182,19 +171,6 @@ function PlayerDeck({
             "-mt-0.5 -mr-1 flex shrink-0 items-center gap-0.5 self-start"
           }
         >
-          {labAltering && (
-            <button
-              type={"button"}
-              onClick={() => {
-                setView("lab");
-                setOpen(true);
-              }}
-              aria-label={"Lab active, open Lab"}
-              className={LAB_CHIP}
-            >
-              LAB
-            </button>
-          )}
           <IconButton
             aria-label={"Now playing"}
             onClick={() => setOpen(true)}
@@ -208,6 +184,8 @@ function PlayerDeck({
         </div>
       </div>
 
+      <LabStrip />
+
       {/* Row 2: Inline studio scrubber with tabular timecodes (or recovery banner on error). */}
       {failed ? (
         <AudioLoadErrorNotice variant={"compact"} onRetry={retry} />
@@ -219,21 +197,6 @@ function PlayerDeck({
       <div className={"grid grid-cols-[1fr_auto_1fr] items-center"}>
         <div className={"flex items-center justify-start gap-0.5"}>
           <SecondaryControls.Volume size={"card"} />
-          {speedChanged && (
-            <button
-              type={"button"}
-              onClick={() => {
-                setView("lab");
-                setOpen(true);
-              }}
-              aria-label={`Playback speed ${speed.toFixed(2)}×, open Lab`}
-              className={
-                "cursor-pointer rounded-xs px-1 py-0.5 font-mono text-micro/none text-art tabular-nums motion-ink hover:bg-ink/6 focus-visible:focus-ring"
-              }
-            >
-              {speed.toFixed(2)}×
-            </button>
-          )}
         </div>
 
         <div className={"flex items-center justify-center gap-0.5"}>

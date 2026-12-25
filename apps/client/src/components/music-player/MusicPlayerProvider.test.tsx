@@ -45,6 +45,10 @@ mock.module("@/components/music-player/NowPlayingHost", () => ({
   NowPlayingHost: () => null,
 }));
 
+mock.module("@/components/music-player/LabNotices", () => ({
+  LabNotices: () => null,
+}));
+
 mock.module("@/components/lab/MatchEqSyncHost", () => ({
   MatchEqSyncHost: () => null,
 }));

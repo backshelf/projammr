@@ -1,4 +1,5 @@
 import { clampEqBandPatch } from "@/components/lab/eq-bands";
+import { labHasChanges } from "@/components/lab/lab-view-model";
 import {
   DEFAULT_FRAME_MS,
   startFrameLoop,
@@ -59,13 +60,14 @@ import { LabUnavailable } from "@/lib/dsp/lab-error";
 import {
   type Auditions,
   type CompSettings,
-  DEFAULT_LAB,
   type EqBand,
   type LabLoudness,
   type LabSettings,
   labWanted,
   type MatchEqSelection,
   elementRate,
+  heardLab,
+  labAlters,
   playbackSpeed,
   type ReverbSettings,
   type SpeedPitchMode,
@@ -533,7 +535,13 @@ export function createPlayerStore({
   /** The position last kept, so a playing track rewrites it only now and then. */
   let keptSeconds = 0;
   let prefs = stored.prefs;
-  let lab: LabState = { ...serverSnapshot.lab, settings: stored.lab };
+  let lab: LabState = {
+    ...serverSnapshot.lab,
+    settings: stored.lab,
+    // A sound shaped on an earlier visit waits to be asked for; the settings'
+    // own defaults are the listener's standing choice, so those apply.
+    bypass: labAlters(stored.lab) && labHasChanges(stored.lab, policy.lab),
+  };
   /** The match-EQ curve last computed by MatchEq, kept across temporary bypasses. */
   let eqCurve: number[] | null = null;
   /** Whether the engine was last asked to engage rather than release. */
@@ -646,7 +654,7 @@ export function createPlayerStore({
   }
 
   /** Settings actually sent to the audio graph: neutral when bypassed. */
-  const effectiveSettings = () => (lab.bypass ? DEFAULT_LAB : lab.settings);
+  const effectiveSettings = () => heardLab(lab);
   const effectiveCurve = () => (lab.bypass ? null : eqCurve);
 
   /** Source seconds heard per wall second: the Lab's speed while it plays, the element's rate otherwise. */

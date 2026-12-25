@@ -31,6 +31,7 @@ import {
   type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
 import { marksOnPlayerClock } from "@/components/music-player/audible-side";
+import { LabStrip } from "@/components/music-player/LabStrip";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
 import { KeyboardMiniBar } from "@/components/music-player/KeyboardMiniBar";
 import { QueueEmpty } from "@/components/music-player/QueueEmpty";
@@ -816,6 +817,7 @@ export default function NowPlaying() {
                   "flex shrink-0 flex-col gap-3 short:min-w-0 short:flex-1 short:justify-center-safe short:overflow-y-auto"
                 }
               >
+                {view !== "lab" && <LabStrip className={"mt-1 -mb-1"} />}
                 <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
                   {failed ? (
                     <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
