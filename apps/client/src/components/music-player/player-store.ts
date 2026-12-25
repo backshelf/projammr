@@ -51,6 +51,7 @@ import {
 import { bounceName } from "@/lib/dsp/bounce-name";
 import type {
   bounce as runBounceRender,
+  BounceAs,
   BounceDeps,
   BounceUploadInput,
   uploadBounce as runBounceUpload,
@@ -155,7 +156,7 @@ export type BounceState =
   | { phase: "encoding" }
   | { phase: "downloaded"; name: string; canUpload: boolean }
   | { phase: "uploading"; fraction: number }
-  | { phase: "done"; assetId: number; name: string }
+  | { phase: "done"; assetId: number; name: string; version: number | null }
   | { phase: "failed"; reason: string; canUpload?: boolean };
 
 /** Why the current asset's audio would not load; `message` is for logs and tests. */
@@ -360,7 +361,7 @@ export type PlayerActions = {
    * A no-op without a downloaded bounce for a track in a project, or while a
    * bounce or upload is already running.
    */
-  uploadBounce: () => void;
+  uploadBounce: (as: BounceAs) => void;
   /** Toggles loudness matching between the two compared tracks. */
   setCompareMatched: (on: boolean) => void;
   /**
@@ -561,7 +562,7 @@ export function createPlayerStore({
   let compareSeq = 0;
   let bounce: BounceState | null = null;
   /** The last downloaded bounce held in memory for opt-in upload on this track. */
-  let bounced: BounceUploadInput | null = null;
+  let bounced: Omit<BounceUploadInput, "as"> | null = null;
   /** Cancels a bounce or upload in flight when a new one starts or the track changes. */
   let bounceAbort: AbortController | null = null;
   /**
@@ -1724,7 +1725,7 @@ export function createPlayerStore({
         }
       );
     },
-    uploadBounce() {
+    uploadBounce(as) {
       if (!bounced) return;
       if (
         bounce?.phase === "rendering" ||
@@ -1733,7 +1734,7 @@ export function createPlayerStore({
       ) {
         return;
       }
-      const target = bounced;
+      const target = { ...bounced, as };
       bounceAbort?.abort();
       const controller = new AbortController();
       bounceAbort = controller;
@@ -1771,6 +1772,7 @@ export function createPlayerStore({
             phase: "done",
             assetId: result.id,
             name: result.name,
+            version: result.version,
           });
         },
         (error: unknown) => {

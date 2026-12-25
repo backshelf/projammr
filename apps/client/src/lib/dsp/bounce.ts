@@ -2,8 +2,8 @@
  * Prints what the Lab plays: an `OfflineAudioContext` render of the current
  * source through the same `dsp-processor.js` module and the listener's
  * settings, encoded to 24-bit FLAC and downloaded directly to the listener's
- * device. Uploading the rendered file as a track attachment is a separate,
- * opt-in step ({@link uploadBounce}) so listeners can audition or keep local
+ * device. Adding the rendered file to the track, as a version or an
+ * attachment, is a separate, opt-in step ({@link uploadBounce}) so listeners can audition or keep local
  * prints without cluttering the project's files or hitting server upload caps.
  *
  * Independent of whether the Lab is engaged for live playback — a bounce at
@@ -47,7 +47,11 @@ import {
   type PlayerMessage,
   type PlayerRoleOptions,
 } from "@/lib/dsp/processor-protocol";
-import type { ActionError, Asset } from "@workspace/api/api";
+import type {
+  ActionError,
+  Asset,
+  LinkTrackAudiosResult,
+} from "@workspace/api/api";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Chain, CHAIN_QUANTUM } from "@workspace/dsp/chain";
@@ -78,7 +82,14 @@ export type BounceUploadInput = {
   file: File;
   projectId: number;
   trackId: number;
+  as: BounceAs;
 };
+
+/** What a bounce becomes on its track. */
+export type BounceAs = "version" | "attachment";
+
+/** The bounce as the track now holds it; `version` is its number as one. */
+export type AddedBounce = { id: number; name: string; version: number | null };
 
 export type BounceDeps = LabEngineDeps & {
   /** Builds the offline context a render (or a decode probe) runs on. */
@@ -107,11 +118,15 @@ export type BounceDeps = LabEngineDeps & {
     parentKind: "track",
     parentId: number
   ) => Promise<Asset | ActionError>;
+  addVersion: (
+    trackId: number,
+    assetIds: number[]
+  ) => Promise<LinkTrackAudiosResult | ActionError>;
 };
 
 export type BounceUploadDeps = Pick<
   BounceDeps,
-  "uploadLimit" | "upload" | "attach"
+  "uploadLimit" | "upload" | "attach" | "addVersion"
 >;
 
 /** The failure an upload reports when the rendered file is over the server's
@@ -310,7 +325,8 @@ export async function bounce(
 }
 
 /**
- * Uploads an already-rendered bounce file and attaches it to the track. Checks
+ * Uploads an already-rendered bounce file and adds it to the track, as the
+ * next version or as an attachment. Checks
  * the server's upload cap against the file's exact size before sending bytes,
  * reports upload progress through `onProgress`, and maps a server `too_big`
  * refusal to the same message. Rejects once `signal` aborts so a settled upload
@@ -321,7 +337,7 @@ export async function uploadBounce(
   deps: BounceUploadDeps,
   onProgress: (fraction: number) => void,
   signal: AbortSignal
-): Promise<Asset | ActionError> {
+): Promise<AddedBounce | ActionError> {
   const maxBytes = await deps.uploadLimit();
   if (typeof maxBytes !== "number") return maxBytes;
   assertNotAborted(signal);
@@ -336,7 +352,21 @@ export async function uploadBounce(
     return maximum == null ? uploaded : overCap(input.file.size, maximum);
   }
 
-  return deps.attach(uploaded.id, "track", input.trackId);
+  if (input.as === "version") {
+    const linked = await deps.addVersion(input.trackId, [uploaded.id]);
+    if (isActionError(linked)) return linked;
+    const added = linked.audios.find((audio) => audio.assetId === uploaded.id);
+    return {
+      id: uploaded.id,
+      name: uploaded.name,
+      version: added?.version ?? null,
+    };
+  }
+
+  const attached = await deps.attach(uploaded.id, "track", input.trackId);
+  return isActionError(attached)
+    ? attached
+    : { id: attached.id, name: attached.name, version: null };
 }
 
 /** Encodes in a fresh worker, torn down once it answers or `signal` aborts. */
@@ -394,6 +424,12 @@ const attach: BounceDeps["attach"] = (assetId, parentKind, parentId) =>
     attachAssetTo(assetId, parentKind, parentId)
   );
 
+/** Adds the bounce as a version, imported when it is needed for the same reason. */
+const addVersion: BounceDeps["addVersion"] = (trackId, assetIds) =>
+  import("@/actions/track-audios").then(({ linkTrackAudios }) =>
+    linkTrackAudios(trackId, assetIds)
+  );
+
 /** The browser's bounce dependencies: the Lab's own download and copy
  *  fallback, a real offline context, a worker encode, a browser file save,
  *  the server's upload cap, and the existing upload and attach calls. */
@@ -409,5 +445,6 @@ export function defaultBounceDeps(): BounceDeps {
     uploadLimit,
     upload: uploadAsset,
     attach,
+    addVersion,
   };
 }

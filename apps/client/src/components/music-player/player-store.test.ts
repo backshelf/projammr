@@ -18,7 +18,7 @@ import type { StoredQueueEntry } from "./player-storage";
 import type { PlayerNotice, PlayerStoreOptions } from "./player-store";
 import type { PlaybackPolicy } from "@/lib/policies/playback";
 import type { AudioEngine, AudioEngineEvents } from "./player-engine";
-import type { BounceDeps } from "@/lib/dsp/bounce";
+import type { AddedBounce, BounceDeps } from "@/lib/dsp/bounce";
 import type { MusicPlayerTrack } from "./types";
 import type { TrackAudioDiff } from "@workspace/api/api";
 
@@ -2141,7 +2141,7 @@ describe("bounce action", () => {
     expect(runUploadBounce).not.toHaveBeenCalled();
 
     let reportUpload!: (fraction: number) => void;
-    let resolveUpload!: (result: { id: number; name: string }) => void;
+    let resolveUpload!: (result: AddedBounce) => void;
     runUploadBounce.mockImplementation(
       (_input, _deps, onProgress) =>
         new Promise((resolve) => {
@@ -2150,11 +2150,12 @@ describe("bounce action", () => {
         })
     );
 
-    store.actions.uploadBounce();
+    store.actions.uploadBounce("version");
     expect(runUploadBounce.mock.calls[0]![0]).toEqual({
       file,
       projectId: 5,
       trackId: trackWithProject.ownerId,
+      as: "version",
     });
     reportUpload(0.5);
     expect(store.getSnapshot().bounce).toEqual({
@@ -2162,7 +2163,7 @@ describe("bounce action", () => {
       fraction: 0.5,
     });
 
-    resolveUpload({ id: 99, name: "attached.flac" });
+    resolveUpload({ id: 99, name: "attached.flac", version: 5 });
     await waitFor(() => {
       if (store.getSnapshot().bounce?.phase !== "done")
         throw new Error("waiting");
@@ -2171,9 +2172,10 @@ describe("bounce action", () => {
       phase: "done",
       assetId: 99,
       name: "attached.flac",
+      version: 5,
     });
 
-    store.actions.uploadBounce();
+    store.actions.uploadBounce("version");
     expect(runUploadBounce).toHaveBeenCalledTimes(1);
   });
 
@@ -2196,7 +2198,7 @@ describe("bounce action", () => {
       if (upload.store.getSnapshot().bounce?.phase !== "downloaded")
         throw new Error("waiting");
     });
-    upload.store.actions.uploadBounce();
+    upload.store.actions.uploadBounce("attachment");
     await waitFor(() => {
       if (upload.store.getSnapshot().bounce?.phase !== "failed")
         throw new Error("waiting");
@@ -2207,7 +2209,7 @@ describe("bounce action", () => {
       canUpload: true,
     });
 
-    upload.store.actions.uploadBounce();
+    upload.store.actions.uploadBounce("attachment");
     await waitFor(() => {
       if (upload.store.getSnapshot().bounce?.phase !== "done")
         throw new Error("waiting");
@@ -2249,7 +2251,7 @@ describe("bounce action", () => {
     expect(noProject.store.getSnapshot().bounce).toMatchObject({
       canUpload: false,
     });
-    noProject.store.actions.uploadBounce();
+    noProject.store.actions.uploadBounce("attachment");
     expect(noProject.runUploadBounce).not.toHaveBeenCalled();
 
     const switched = setup();
@@ -2274,7 +2276,7 @@ describe("bounce action", () => {
     });
     switched.store.actions.next();
     expect(switched.store.getSnapshot().bounce).toBeNull();
-    switched.store.actions.uploadBounce();
+    switched.store.actions.uploadBounce("attachment");
     expect(switched.runUploadBounce).not.toHaveBeenCalled();
   });
 

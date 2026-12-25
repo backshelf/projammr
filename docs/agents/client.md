@@ -2615,8 +2615,8 @@ settings alone, steady while the Lab prepares). `PlayerActions`: `playNow(items,
 `setComp`, `setReverb`, `setAudition`, `pinLab`, `resetLab`, `bounce()` (renders, encodes and downloads the
 current source locally as a 24-bit FLAC, reporting through the snapshot's `bounce: BounceState | null` — kept as
 a sibling of `lab` rather than nested in it, so a checkpoint's `publish()` leaves the `lab` object's reference
-unchanged and only `useBounce()` re-renders), `uploadBounce()` (opt-in upload and attach of the last downloaded
-bounce to the current project track),
+unchanged and only `useBounce()` re-renders), `uploadBounce("version" | "attachment")` (opt-in upload of the last
+downloaded bounce onto the current project track),
 `startCompare(b)`, `swapCompare`, `setCompareMatched`, `endCompare`, `requestAnalysis()`; `matchGains(lufsA,
 lufsB)` for loudness-matched A/B. **Comparison** (on the Lab): `startCompare(b)` engages the Lab, calls
 `engine.lab.compare.start(b's source)` and routes the matched gains, and reads the pair's diff once through the
@@ -2854,9 +2854,9 @@ left engaged with an old curve is never stuck once the view isn't mounted to cat
 `useLab`, so a checkpoint re-renders only this section — through `bounceView` (`bounce-view.ts`, pure) to a caption,
 buttons and a print: the version's stored peaks as `.wave` bars whose `--played` follows the render fraction, held
 whole through encode, local download and optional upload; `downloaded` names the saved file and exposes an opt-in
-`Upload` button when the current item belongs to a project track, `done` links the uploaded attachment by name to the
+`Add to track` menu ("As new version" / "As attachment") when the current item belongs to a project track, `done` links the version or attachment by name to the
 track page with `hrefFromParsedRoute(ownerRoute(current), projectId)`, a render `failed` clears the print while an
-upload `failed` keeps the print and `Upload` button for retry). `lib/dsp/bounce.ts` splits the pipeline into two
+upload `failed` keeps the print and the menu for retry). `lib/dsp/bounce.ts` splits the pipeline into two
 functions: `bounce(input, deps, onProgress, signal)` downloads and decodes its own copy of the source (independent of
 whether the Lab is engaged for live playback) straight into a throwaway `OfflineAudioContext` at a fixed 48 kHz,
 probes a main-thread `Chain` (`@workspace/dsp/chain` + `@workspace/dsp/host/browser`'s `loadDsp()`) for the current
@@ -2867,8 +2867,9 @@ libFLAC instance from the `libflacjs` package), saves it locally via `downloadBl
 the encoded `File` for optional upload; `uploadBounce(input, deps, onProgress, signal)` then reads the server's upload
 cap (`uploadLimit()` → `GET /api/uploads/limits`), stops with "This bounce is N MB; uploads are limited to M MB." when
 the encoded file's exact size passes the cap, uploads with `uploadAsset` — mapping the route's `too_big` validation
-answer (`tooBigMaximum` in `upload-client.ts`) to the same message — and attaches with `attachAssetTo` — the latter
-imported dynamically inside `bounce.ts` since it is a server action whose module reaches `server-only`, which a plain
+answer (`tooBigMaximum` in `upload-client.ts`) to the same message — and adds it by `input.as`, a version with
+`linkTrackAudios` or an attachment with `attachAssetTo` — both
+imported dynamically inside `bounce.ts` since they are server actions whose modules reach `server-only`, which a plain
 top-level import would drag into every test that imports the store. `lab-engine.ts` exports `loadSourceBytes` (the
 download-with-cap-and-copy-fallback half of `load`) so the bounce shares it rather than re-implementing the cap logic. `lib/dsp/bounce-name.ts`'s `bounceName(title,
 version, settings)` composes the attachment's name from the non-default settings alone, in the Lab's own
