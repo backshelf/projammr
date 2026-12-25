@@ -5,8 +5,7 @@ import {
 } from "@/components/music-player/player-engine";
 import { createAudioOutput } from "@/lib/dsp/audio-output";
 import { createHybridEngine } from "@/lib/dsp/hybrid-engine";
-import { requestLabCopy } from "@/lib/dsp/lab-copy";
-import { createLabEngine, LabUnavailable } from "@/lib/dsp/lab-engine";
+import { LabUnavailable } from "@/lib/dsp/lab-error";
 import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 
 /**
@@ -20,6 +19,10 @@ export function createBrowserEngine(events: AudioEngineEvents): AudioEngine {
     async createLab(labEvents) {
       const opened = await output.open();
       if (!opened) throw new LabUnavailable("Audio could not start here");
+      const [{ createLabEngine }, { requestLabCopy }] = await Promise.all([
+        import("@/lib/dsp/lab-engine"),
+        import("@/lib/dsp/lab-copy"),
+      ]);
       return createLabEngine(opened, labEvents, {
         fetch: (input, init) => fetch(input, init),
         coarse: isCoarsePointer,
