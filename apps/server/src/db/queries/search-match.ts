@@ -27,6 +27,8 @@ function tokenizeQuery(q: string): string[] {
  * - 3+ char queries combine tokenized `ILIKE` (catching short words inside long
  *   titles and out-of-order multi-word queries) with `pg_trgm` `%` and `<%`
  *   (`word_similarity`), both of which use `gin_trgm_ops` indexes and catch typos.
+ * - Body fields never match by trigram: any few letters resemble something in a
+ *   long enough text ("canopy" and "can we").
  */
 export function columnMatchesQuery(
   col: SQL | PgColumn,
@@ -56,7 +58,23 @@ export function columnMatchesQuery(
   const allTokens =
     tokenClauses.length === 1 ? tokenClauses[0]! : and(...tokenClauses)!;
 
+  if (mode === "body") return sql`(${allTokens})`;
   return sql`((${allTokens}) or ${col} % ${trimmed} or ${trimmed} <% ${col})`;
+}
+
+/** The tempo a query names ("124", "124 bpm"), or null. */
+export function queryTempo(q: string): number | null {
+  const digits = /^(\d{2,3})(?:\s*bpm)?$/i.exec(q.trim())?.[1];
+  return digits ? Number(digits) : null;
+}
+
+/** The start of a key a query names ("a min", "F# Minor"), or null. A bare note
+ *  letter is the start of a word far more often than it is a key. */
+export function queryKeyPrefix(q: string): string | null {
+  const [, note, scale] =
+    /^([a-g][#b♯♭]?)\s+(m\S*(?:\s+\S+)*)$/i.exec(q.trim()) ?? [];
+  if (!note || !scale) return null;
+  return `${note.replace("♯", "#").replace("♭", "b")} ${scale}`;
 }
 
 /**

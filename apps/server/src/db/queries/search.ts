@@ -29,6 +29,7 @@ import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
 import { statuses } from "../schema/statuses.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
+import { escapeLikeTerm } from "./pagination.js";
 import {
   type Artwork,
   artworkJsonFromPath,
@@ -42,6 +43,8 @@ import {
   columnMatchesQuery,
   columnSimilaritySql,
   extractSnippet,
+  queryKeyPrefix,
+  queryTempo,
   textMatchBoost,
   textMatchesQuery,
   tracksArtistsTextSql,
@@ -92,16 +95,23 @@ const META_WEIGHT = 0.65;
 const IDENTIFIER_WEIGHT = 0.6;
 const BODY_WEIGHT = 0.4;
 
+/**
+ * Runs `run` with the trigram floors set for its transaction. Without `fuzzy`
+ * they are raised to 1, so the same predicates match only what holds the words.
+ */
 function withSearchThreshold<T>(
   run: (tx: Tx) => Promise<T>,
-  existingTx?: Tx
+  existingTx?: Tx,
+  fuzzy = true
 ): Promise<T> {
   if (existingTx) return run(existingTx);
+  const similarity = fuzzy ? SEARCH_SIMILARITY_FLOOR : 1;
+  const wordSimilarity = fuzzy ? SEARCH_WORD_SIMILARITY_FLOOR : 1;
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select
-        set_config('pg_trgm.similarity_threshold', ${String(SEARCH_SIMILARITY_FLOOR)}, true),
-        set_config('pg_trgm.word_similarity_threshold', ${String(SEARCH_WORD_SIMILARITY_FLOOR)}, true)`
+        set_config('pg_trgm.similarity_threshold', ${String(similarity)}, true),
+        set_config('pg_trgm.word_similarity_threshold', ${String(wordSimilarity)}, true)`
     );
     return run(tx);
   });
@@ -304,8 +314,56 @@ const trackMatchScore = (q: string) => sql<number>`greatest(
   ${columnSimilaritySql(tracksArtistsTextSql, q)} * ${ARTIST_WEIGHT},
   ${columnSimilaritySql(tracks.isrc, q)} * ${IDENTIFIER_WEIGHT},
   ${columnSimilaritySql(tracks.iswc, q)} * ${IDENTIFIER_WEIGHT},
-  ${columnSimilaritySql(tracks.notesText, q)} * ${BODY_WEIGHT}
+  ${columnSimilaritySql(tracks.notesText, q)} * ${BODY_WEIGHT},
+  case when ${statusMatches(q)} then ${FACT_SCORE}::float else 0 end
 )`;
+
+/** A column of the outer track's main set. */
+const mainSessionValue = <T>(column: "tempo" | "root_note" | "scale") =>
+  sql<T | null>`(
+    select s.${sql.identifier(column)}
+    from ${sessions} s
+    where s.track_id = ${OUTER_TRACK_ID}
+    order by s.main desc, s.updated_at desc
+    limit 1
+  )`;
+
+/** A column of the outer track's primary audio version. */
+const primaryAudioValue = <T>(column: "bpm" | "musical_key") =>
+  sql<T | null>`(
+    select ta.${sql.identifier(column)}
+    from ${trackAudios} ta
+    where ta.track_id = ${OUTER_TRACK_ID}
+    order by ta.is_primary desc, ta.version desc
+    limit 1
+  )`;
+
+/** Whether the outer track has the tempo `q` names, as its row would print it. */
+function trackTempoMatches(q: string): SQL<boolean> {
+  const tempo = queryTempo(q);
+  if (tempo === null) return sql<boolean>`false`;
+  return sql<boolean>`coalesce(round(coalesce(
+    ${mainSessionValue("tempo")}::numeric, ${primaryAudioValue("bpm")}::numeric
+  )) = ${tempo}, false)`;
+}
+
+/** Whether the outer track is in the key `q` names, as its row would print it. */
+function trackKeyMatches(q: string): SQL<boolean> {
+  const key = queryKeyPrefix(q);
+  if (key === null) return sql<boolean>`false`;
+  return sql<boolean>`coalesce(coalesce(
+    ${mainSessionValue("root_note")} || coalesce(' ' || ${mainSessionValue("scale")}, ''),
+    ${primaryAudioValue("musical_key")}
+  ) ilike ${`${escapeLikeTerm(key)}%`}, false)`;
+}
+
+/** Whether a joined status is the one `q` names. Never by trigram: every row in
+ *  a status would come along. */
+const statusMatches = (q: string): SQL<boolean> =>
+  sql<boolean>`coalesce(${columnMatchesQuery(statuses.name, q, "body")}, false)`;
+
+/** What a match on a fact the row already prints scores: under any title match. */
+const FACT_SCORE = 0.7 * META_WEIGHT;
 
 async function searchLinkedTrackLyrics(
   tx: Tx,
@@ -518,42 +576,15 @@ export async function searchTracks(
           order by ct.collection_id asc
           limit 1
         )`,
-        mainTempo: sql<string | null>`(
-          select s.tempo
-          from ${sessions} s
-          where s.track_id = ${OUTER_TRACK_ID}
-          order by s.main desc, s.updated_at desc
-          limit 1
-        )`,
-        mainRootNote: sql<string | null>`(
-          select s.root_note
-          from ${sessions} s
-          where s.track_id = ${OUTER_TRACK_ID}
-          order by s.main desc, s.updated_at desc
-          limit 1
-        )`,
-        mainScale: sql<string | null>`(
-          select s.scale
-          from ${sessions} s
-          where s.track_id = ${OUTER_TRACK_ID}
-          order by s.main desc, s.updated_at desc
-          limit 1
-        )`,
-        detectedBpm: sql<number | null>`(
-          select ta.bpm
-          from ${trackAudios} ta
-          where ta.track_id = ${OUTER_TRACK_ID}
-          order by ta.is_primary desc, ta.version desc
-          limit 1
-        )`,
-        detectedKey: sql<string | null>`(
-          select ta.musical_key
-          from ${trackAudios} ta
-          where ta.track_id = ${OUTER_TRACK_ID}
-          order by ta.is_primary desc, ta.version desc
-          limit 1
-        )`,
+        mainTempo: mainSessionValue<string>("tempo"),
+        mainRootNote: mainSessionValue<string>("root_note"),
+        mainScale: mainSessionValue<string>("scale"),
+        detectedBpm: primaryAudioValue<number>("bpm"),
+        detectedKey: primaryAudioValue<string>("musical_key"),
         matchedLabel: labelHitSql,
+        statusHit: statusMatches(q),
+        tempoHit: trackTempoMatches(q),
+        keyHit: trackKeyMatches(q),
         simTitle: columnSimilaritySql(tracks.title, q),
         simArtists: columnSimilaritySql(tracksArtistsTextSql, q),
         simIsrc: columnSimilaritySql(tracks.isrc, q),
@@ -574,7 +605,10 @@ export async function searchTracks(
             ${columnMatchesQuery(tracks.isrc, q, "primary")} or
             ${columnMatchesQuery(tracks.iswc, q, "primary")} or
             ${columnMatchesQuery(tracks.notesText, q, "body")} or
-            ${hasMatchedLabelSql("track", OUTER_TRACK_ID, q)}
+            ${hasMatchedLabelSql("track", OUTER_TRACK_ID, q)} or
+            ${statusMatches(q)} or
+            ${trackTempoMatches(q)} or
+            ${trackKeyMatches(q)}
           )`
         )
       )
@@ -609,6 +643,21 @@ export async function searchTracks(
             field: "label",
             weighted: labelWeighted,
             snippet: row.matchedLabel ? `#${row.matchedLabel}` : null,
+          },
+          {
+            field: "status",
+            weighted: row.statusHit ? FACT_SCORE : 0,
+            snippet: null,
+          },
+          {
+            field: "tempo",
+            weighted: row.tempoHit ? FACT_SCORE : 0,
+            snippet: null,
+          },
+          {
+            field: "key",
+            weighted: row.keyHit ? FACT_SCORE : 0,
+            snippet: null,
           },
           {
             field: "isrc",
@@ -722,6 +771,7 @@ async function searchCollections(
             OUTER_COLLECTION_ID,
             q
           ),
+          statusHit: statusMatches(q),
           simTitle: columnSimilaritySql(collections.title, q),
           simUpc: columnSimilaritySql(collections.upc, q),
           simNotes: columnSimilaritySql(collections.notesText, q),
@@ -738,7 +788,8 @@ async function searchCollections(
               ${columnMatchesQuery(collections.title, q, "primary")} or
               ${columnMatchesQuery(collections.upc, q, "primary")} or
               ${columnMatchesQuery(collections.notesText, q, "body")} or
-              ${hasMatchedLabelSql("collection", OUTER_COLLECTION_ID, q)}
+              ${hasMatchedLabelSql("collection", OUTER_COLLECTION_ID, q)} or
+              ${statusMatches(q)}
             )`
           )
         )
@@ -764,6 +815,11 @@ async function searchCollections(
             field: "label",
             weighted: labelWeighted,
             snippet: row.matchedLabel ? `#${row.matchedLabel}` : null,
+          },
+          {
+            field: "status",
+            weighted: row.statusHit ? FACT_SCORE : 0,
+            snippet: null,
           },
           {
             field: "upc",
@@ -1486,7 +1542,7 @@ export async function searchComments(
             ...parents.map((m) => m.kind),
             "track_audio" as const,
           ]),
-          columnMatchesQuery(comments.content, q, "primary")
+          columnMatchesQuery(comments.content, q, "body")
         )
       )
       .orderBy(
@@ -1626,7 +1682,8 @@ const SEARCHERS: Record<
  * `uniqueTypes` ordering and fair per-group slots when multiple types are
  * requested, and returns results ordered live-first, then by group priority
  * (`collection > track > session > repo > commit > plugin > sample > comment >
- * asset`), then score.
+ * asset`), then score. Rows holding the query's words are looked for first; only
+ * when no type has one does it run again matching by trigram, for typos.
  */
 export async function searchProject(
   projectId: number,
@@ -1657,27 +1714,40 @@ export async function searchProject(
   let nextIndex = 0;
   let aborted = false;
 
-  await Promise.all(
-    Array.from({ length: workerCount }, () =>
-      withSearchThreshold(async (tx) => {
-        while (!aborted && nextIndex < uniqueTypes.length) {
-          const idx = nextIndex++;
-          const type = uniqueTypes[idx]!;
-          try {
-            grouped[idx] = await SEARCHERS[type](
-              projectId,
-              trimmed,
-              perTypeLimit,
-              tx
-            );
-          } catch (err) {
-            aborted = true;
-            throw err;
-          }
-        }
-      })
-    )
-  );
+  const search = (fuzzy: boolean) => {
+    nextIndex = 0;
+    return Promise.all(
+      Array.from({ length: workerCount }, () =>
+        withSearchThreshold(
+          async (tx) => {
+            while (!aborted && nextIndex < uniqueTypes.length) {
+              const idx = nextIndex++;
+              const type = uniqueTypes[idx]!;
+              try {
+                grouped[idx] = await SEARCHERS[type](
+                  projectId,
+                  trimmed,
+                  perTypeLimit,
+                  tx
+                );
+              } catch (err) {
+                aborted = true;
+                throw err;
+              }
+            }
+          },
+          undefined,
+          fuzzy
+        )
+      )
+    );
+  };
+
+  // A spelling guess is only worth showing when nothing holds the words.
+  await search(false);
+  if (trimmed.length >= 3 && grouped.every((rows) => rows.length === 0)) {
+    await search(true);
+  }
 
   const flat = grouped.flat();
   if (flat.length <= limit) {

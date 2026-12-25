@@ -225,6 +225,7 @@ export function searchLocalIndex(
         [
           { text: col.title, weight: 1.0, strong: true },
           { text: col.releaseDate?.slice(0, 4), weight: 0.4 },
+          { text: col.status?.name, weight: 0.45 },
         ],
         trimmed
       );
@@ -252,6 +253,7 @@ export function searchLocalIndex(
           { text: track.title, weight: 1.0, strong: true },
           { text: artistsStr, weight: 0.85, strong: true },
           { text: track.collectionTitle, weight: 0.55 },
+          { text: track.status?.name, weight: 0.45 },
           { text: track.musicalKey, weight: 0.45 },
           { text: track.bpm ? `${track.bpm} bpm` : null, weight: 0.45 },
         ],
