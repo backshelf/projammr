@@ -8,13 +8,23 @@ import LeaveProjectDropdownMenuItem, {
 import { useSidebarData } from "@/components/sidebar/SidebarDataProvider";
 import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import { SidebarSearchTrigger } from "@/components/sidebar/SidebarSearchTrigger";
+import { settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   imageUrl,
   initials,
   NEW_PROJECT_HREF,
+  PROJECTS_HREF,
 } from "@/lib/utils";
-import { Home as HomeIcon, Plus, ChevronsUpDown } from "@backshelf/icons";
+import {
+  Check,
+  ChevronsUpDown,
+  Home as HomeIcon,
+  LayoutGrid,
+  Plus,
+  Settings,
+  Users,
+} from "@backshelf/icons";
 import type { Project } from "@workspace/api/api";
 import {
   Avatar,
@@ -40,6 +50,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+
+function ProjectAvatar({ project }: { project?: SwitcherProject }) {
+  return (
+    <Avatar className={"size-5 shrink-0 rounded-sm"}>
+      <AvatarImage src={imageUrl(project?.image, 64)} alt="" />
+      <AvatarFallback className={"rounded-sm text-micro"}>
+        {project && initials(project.name)}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
 
 /** The project switcher, search and Home, for the project the shell is on. */
 export default function AppSidebarHeader({
@@ -79,15 +100,7 @@ export default function AppSidebarHeader({
                   }
                 >
                   <span className={"flex min-w-0 items-center gap-2"}>
-                    <Avatar className={"size-5 shrink-0 rounded-sm"}>
-                      <AvatarImage
-                        src={imageUrl(currentProject?.image, 64)}
-                        alt=""
-                      />
-                      <AvatarFallback className={"rounded-sm text-micro"}>
-                        {currentProject && initials(currentProject.name)}
-                      </AvatarFallback>
-                    </Avatar>
+                    <ProjectAvatar project={currentProject} />
 
                     {currentProject?.name ? (
                       <span className={"truncate font-medium text-ink"}>
@@ -117,8 +130,20 @@ export default function AppSidebarHeader({
                             { kind: "project" },
                             project.id
                           )}
+                          aria-current={
+                            project.id === projectId ? "true" : undefined
+                          }
                         >
-                          <span>{project.name}</span>
+                          <ProjectAvatar project={project} />
+                          <span className="min-w-0 truncate">
+                            {project.name}
+                          </span>
+                          {project.id === projectId && (
+                            <Check
+                              className="ml-auto text-ink-soft"
+                              aria-hidden
+                            />
+                          )}
                         </AppLink>
                       </DropdownMenuItem>
                     ))
@@ -129,13 +154,49 @@ export default function AppSidebarHeader({
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem asChild>
-                    <AppLink href={NEW_PROJECT_HREF}>
-                      <Plus />
-                      Add New
+                    <AppLink href={PROJECTS_HREF}>
+                      <LayoutGrid />
+                      All projects
                     </AppLink>
                   </DropdownMenuItem>
-                  <LeaveProjectDropdownMenuItem />
+                  <DropdownMenuItem asChild>
+                    <AppLink href={NEW_PROJECT_HREF}>
+                      <Plus />
+                      New project
+                    </AppLink>
+                  </DropdownMenuItem>
                 </DropdownMenuGroup>
+                {currentProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem asChild>
+                        <AppLink
+                          href={settingsHref({
+                            section: "project",
+                            projectId: currentProject.id,
+                          })}
+                        >
+                          <Settings />
+                          Project settings
+                        </AppLink>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <AppLink
+                          href={settingsHref({
+                            section: "project",
+                            projectId: currentProject.id,
+                            group: "members",
+                          })}
+                        >
+                          <Users />
+                          Members
+                        </AppLink>
+                      </DropdownMenuItem>
+                      <LeaveProjectDropdownMenuItem />
+                    </DropdownMenuGroup>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </LeaveProjectScope>

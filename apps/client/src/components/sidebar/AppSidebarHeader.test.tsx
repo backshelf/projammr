@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -68,6 +68,28 @@ describe("AppSidebarHeader", () => {
       screen.getByRole("link", { name: "Home" }).getAttribute("href")
     ).toBe("/project/2");
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("offers the project list, a new project and this project's settings and members", async () => {
+    render(header());
+    fireEvent.click(screen.getByRole("button", { name: /Low Tide/ }));
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(
+      items.map((item) => [item.textContent, item.getAttribute("href")])
+    ).toEqual([
+      ["LTLow Tide", "/project/1"],
+      ["SSketchbook", "/project/2"],
+      ["All projects", "/projects"],
+      ["New project", "/project/new"],
+      ["Project settings", "/settings/project/1"],
+      ["Members", "/settings/project/1/members"],
+    ]);
+    expect(
+      items
+        .filter((item) => item.getAttribute("aria-current"))
+        .map((item) => item.getAttribute("href"))
+    ).toEqual(["/project/1"]);
   });
 
   it("refreshes once for a project the list does not have yet", () => {

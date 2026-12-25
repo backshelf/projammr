@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeyedTitle } from "@/components/hotkeys/CommandKeys";
 import {
   toggleRailCollapsed,
   useRailCollapsed,
@@ -81,6 +82,7 @@ export function Masthead({
   const titleArrival = useArrival("title");
   const bylineArrival = useArrival("byline");
   const railCollapsed = useRailCollapsed();
+  const openRailTitle = useKeyedTitle("Open details rail", "toggle-rail");
 
   const handleBarcodeCopied = (copiedValue: string) => {
     toast.success(
@@ -210,7 +212,7 @@ export function Masthead({
                     size="sm"
                     onClick={toggleRailCollapsed}
                     aria-label="Open details rail"
-                    title="Open details rail (⌘])"
+                    title={openRailTitle}
                     className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
                   >
                     <PanelRightOpen className="size-3.5" aria-hidden />

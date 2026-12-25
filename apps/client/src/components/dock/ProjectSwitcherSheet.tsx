@@ -2,13 +2,22 @@
 
 import { BottomSheet, SHEET_ROW } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
+import { settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   imageUrl,
   initials,
   NEW_PROJECT_HREF,
+  PROJECTS_HREF,
 } from "@/lib/utils";
-import { Plus, ChevronsUpDown } from "@backshelf/icons";
+import {
+  Check,
+  ChevronsUpDown,
+  LayoutGrid,
+  Plus,
+  Settings,
+  Users,
+} from "@backshelf/icons";
 import type { Project } from "@workspace/api/api";
 import {
   Avatar,
@@ -28,6 +37,32 @@ export function ProjectSwitcherSheet({
   projects: ProjectSummary[];
   currentProject?: ProjectSummary;
 }) {
+  const links = [
+    { href: PROJECTS_HREF, label: "All projects", icon: LayoutGrid },
+    { href: NEW_PROJECT_HREF, label: "New project", icon: Plus },
+    ...(currentProject
+      ? [
+          {
+            href: settingsHref({
+              section: "project",
+              projectId: currentProject.id,
+            }),
+            label: "Project settings",
+            icon: Settings,
+          },
+          {
+            href: settingsHref({
+              section: "project",
+              projectId: currentProject.id,
+              group: "members",
+            }),
+            label: "Members",
+            icon: Users,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <BottomSheet
       title={"Switch project"}
@@ -60,16 +95,21 @@ export function ProjectSwitcherSheet({
                 <AvatarFallback>{initials(project.name)}</AvatarFallback>
               </Avatar>
               <span className={"truncate"}>{project.name}</span>
+              {current && (
+                <Check className="ml-auto size-4 shrink-0" aria-hidden />
+              )}
             </AppLink>
           </SheetClose>
         );
       })}
-      <SheetClose asChild nativeButton={false}>
-        <AppLink href={NEW_PROJECT_HREF} className={SHEET_ROW}>
-          <Plus className={"size-6 shrink-0 p-1 text-ink-faint"} />
-          New project
-        </AppLink>
-      </SheetClose>
+      {links.map(({ href, label, icon: Icon }) => (
+        <SheetClose asChild nativeButton={false} key={href}>
+          <AppLink href={href} className={SHEET_ROW}>
+            <Icon className={"size-6 shrink-0 p-1 text-ink-faint"} />
+            {label}
+          </AppLink>
+        </SheetClose>
+      ))}
     </BottomSheet>
   );
 }

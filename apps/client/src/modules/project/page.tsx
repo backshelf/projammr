@@ -86,7 +86,7 @@ import {
 } from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { Plus } from "@backshelf/icons";
+import { Plus, Settings } from "@backshelf/icons";
 import type { Link as LinkType } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded } from "@/lib/loaded";
@@ -196,12 +196,25 @@ export default async function ProjectPage({
           />
         }
         byline={
-          <Suspense fallback={<ProjectBylineFallback />}>
-            <ProjectBylineSection
-              collectionsPromise={collectionsPromise}
-              countsPromise={countsPromise}
-            />
-          </Suspense>
+          <>
+            <Suspense fallback={<ProjectBylineFallback />}>
+              <ProjectBylineSection
+                collectionsPromise={collectionsPromise}
+                countsPromise={countsPromise}
+              />
+            </Suspense>
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-rule-strong bg-glass text-ink backdrop-blur-sm"
+              asChild
+            >
+              <AppLink href={settingsHref({ section: "project", projectId })}>
+                <Settings data-icon="inline-start" />
+                Project settings
+              </AppLink>
+            </Button>
+          </>
         }
       >
         <Suspense fallback={<TodayReadoutFallback />}>
