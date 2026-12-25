@@ -6,6 +6,7 @@ import {
   inviteWithInviterSchema,
 } from "../db/queries/invites.js";
 import { describer, idParam, respond } from "../lib/http.js";
+import { gatedRole } from "../middleware/authorize-project.js";
 
 /** The invite group, `app.ts`'s public invite preview included. */
 export const inviteDocs = describer("Invites");
@@ -18,14 +19,17 @@ const inviteResultSchema = inviteWithInviterSchema.partial();
 app.delete(
   "/:id",
   describeRaw(
-    "Revoke a pending invite. Requires project admin.",
+    "Revoke a pending invite. An admin may revoke any; an editor only one they sent.",
     { status: 204, description: "Invite revoked" },
     400,
     404
   ),
   idParam(),
   async (c) => {
-    await deleteInvite(c.req.valid("param").id);
+    await deleteInvite(c.req.valid("param").id, {
+      id: c.get("user").id,
+      role: gatedRole(c),
+    });
     return c.body(null, 204);
   }
 );

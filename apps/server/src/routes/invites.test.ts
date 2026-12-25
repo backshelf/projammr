@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "bun:test";
 import { db } from "../db/index.js";
+import { withProjectPolicyForTest } from "../db/queries/project-policy.js";
 import { users } from "../db/schema/auth.js";
 import { invites, members } from "../db/schema/projects.js";
 import { setupSuite, signUpAndSignIn, type Actor } from "../test/fixtures.js";
@@ -203,5 +204,191 @@ describe("invites", () => {
       .where(eq(users.id, viewerActor.userId));
     expect((await accept(viewerActor, editorTokenForViewer)).status).toBe(200);
     expect(await roleInProject(viewerActor.userId)).toBe("editor");
+  });
+});
+
+type Received = { id: number; projectName: string; role: string }[];
+
+const received = async (actor: Actor) => {
+  const res = await requestAs(actor, "/me/invites");
+  expect(res.status).toBe(200);
+  return (await res.json()) as Received;
+};
+
+const invitesUrl = () => `/projects/${suite.projectId}/invites`;
+
+const invite = (actor: Actor, email: string, role: string) =>
+  requestAs(actor, invitesUrl(), {
+    method: "POST",
+    body: JSON.stringify({ email, role }),
+  });
+
+describe("renewing an invite", () => {
+  it("keeps the link already sent, says so, and takes the new role", async () => {
+    requireProject();
+    const email = `renewed-${crypto.randomUUID()}@example.com`;
+    const first = await (await invite(owner, email, "viewer")).json();
+    expect(first.renewed).toBe(false);
+    const again = await (await invite(owner, email, "editor")).json();
+    expect(again).toMatchObject({
+      id: first.id,
+      token: first.token,
+      role: "editor",
+      renewed: true,
+    });
+  });
+
+  it("revives an expired link under the same address", async () => {
+    requireProject();
+    const invitee = await signUpAndSignIn("Invites Revived");
+    const token = await mkInvite(invitee.email);
+    await db
+      .update(invites)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invites.token, token));
+    expect(await mkInvite(invitee.email)).toBe(token);
+    expect((await accept(invitee, token)).status).toBe(200);
+  });
+});
+
+describe("invites an editor sent", () => {
+  it("lets them see and revoke their own and nobody else's, where the project lets editors invite", async () => {
+    requireProject();
+    await withProjectPolicyForTest(
+      suite.projectId,
+      { sharing: { whoMayInvite: "editor" } },
+      async () => {
+        const mail = (name: string) =>
+          `${name}-${crypto.randomUUID()}@example.com`;
+        const theirs = await (
+          await invite(suite.editor, mail("theirs"), "viewer")
+        ).json();
+        const adminsEmail = mail("admins");
+        const admins = await (await invite(owner, adminsEmail, "admin")).json();
+
+        const listed = await requestAs(suite.editor, invitesUrl());
+        expect(await listed.json()).toEqual([
+          expect.objectContaining({ id: theirs.id, token: theirs.token }),
+        ]);
+        expect((await requestAs(suite.viewer, invitesUrl())).status).toBe(403);
+
+        // Not theirs to see, to take down, or to talk down to a lower role.
+        expect((await invite(suite.editor, adminsEmail, "viewer")).status).toBe(
+          403
+        );
+        const revoke = (id: number) =>
+          requestAs(suite.editor, `/invites/${id}`, { method: "DELETE" });
+        expect((await revoke(admins.id)).status).toBe(404);
+        expect((await revoke(theirs.id)).status).toBe(204);
+      }
+    );
+  });
+});
+
+describe("invites received in the app", () => {
+  it("shows an invite to the account it names, without its token, and joins from there", async () => {
+    requireProject();
+    const invitee = await signUpAndSignIn("Invites Inbox");
+    await mkInvite(invitee.email);
+
+    const [waiting] = await received(invitee);
+    expect(waiting).toMatchObject({ role: "editor" });
+    expect(waiting).not.toHaveProperty("token");
+    expect(await received(outsider)).not.toContainEqual(
+      expect.objectContaining({ id: waiting!.id })
+    );
+
+    const path = `/me/invites/${waiting!.id}/accept`;
+    expect((await requestAs(outsider, path, { method: "POST" })).status).toBe(
+      404
+    );
+    const joined = await requestAs(invitee, path, { method: "POST" });
+    expect(await joined.json()).toEqual({ projectId: suite.projectId });
+    expect(await isMember(invitee)).toBe(true);
+    expect(await received(invitee)).toEqual([]);
+  });
+
+  it("declines one, tells its sender, and offers it again once it is renewed", async () => {
+    requireProject();
+    const invitee = await signUpAndSignIn("Invites Declined");
+    await mkInvite(invitee.email);
+    const [waiting] = await received(invitee);
+    const declined = await requestAs(
+      invitee,
+      `/me/invites/${waiting!.id}/decline`,
+      { method: "POST" }
+    );
+    expect(declined.status).toBe(204);
+    expect(await received(invitee)).toEqual([]);
+
+    const pending = async () =>
+      (
+        (await (await requestAs(owner, invitesUrl())).json()) as {
+          id: number;
+          declinedAt: string | null;
+        }[]
+      ).find(({ id }) => id === waiting!.id)!;
+    expect((await pending()).declinedAt).not.toBeNull();
+
+    await mkInvite(invitee.email);
+    expect((await pending()).declinedAt).toBeNull();
+    expect(await received(invitee)).toHaveLength(1);
+  });
+
+  it("offers nothing to an account that took the address after the invite was sent", async () => {
+    requireProject();
+    const email = `claimed-${crypto.randomUUID()}@example.com`;
+    await mkInvite(email);
+    const claimer = await signUpAndSignIn("Invites Claimer");
+    const claim = (emailVerified: boolean) =>
+      db
+        .update(users)
+        .set({ email, emailVerified, updatedAt: new Date(Date.now() + 1000) })
+        .where(eq(users.id, claimer.userId));
+    await claim(false);
+    expect(await received(claimer)).toEqual([]);
+    await claim(true);
+    expect(await received(claimer)).toHaveLength(1);
+  });
+
+  it("answers the inviter the same whether or not an account has the address", async () => {
+    requireProject();
+    const known = await signUpAndSignIn("Invites Known");
+    const shape = async (email: string) => {
+      const res = await invite(owner, email, "viewer");
+      return [res.status, Object.keys(await res.json()).sort()];
+    };
+    expect(await shape(known.email)).toEqual(
+      await shape(`unknown-${crypto.randomUUID()}@example.com`)
+    );
+  });
+});
+
+describe("an invite already used", () => {
+  it("names the project only to someone who is in it", async () => {
+    requireProject();
+    const invitee = await signUpAndSignIn("Invites Used");
+    const token = await mkInvite(invitee.email);
+    await accept(invitee, token);
+    const memberOf = async (actor: Actor) =>
+      (await (await requestAs(actor, `/invites/${token}`)).json()).memberOf;
+    expect(await memberOf(invitee)).toBe(suite.projectId);
+    expect(await memberOf(outsider)).toBeNull();
+  });
+});
+
+describe("the member list", () => {
+  it("gives email addresses to admins only", async () => {
+    requireProject();
+    const emails = async (actor: Actor) =>
+      (
+        (await (
+          await requestAs(actor, `/projects/${suite.projectId}/members`)
+        ).json()) as { user: { email?: string } }[]
+      ).map(({ user }) => user.email);
+    expect(await emails(owner)).toContain(suite.viewer.email);
+    for (const actor of [suite.editor, suite.viewer]) {
+      expect((await emails(actor)).filter(Boolean)).toEqual([]);
+    }
   });
 });

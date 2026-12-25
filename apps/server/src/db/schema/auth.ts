@@ -49,8 +49,8 @@ export const userSchema = createSelectSchema(users);
 /**
  * A user as anyone sharing a project with them may read it. An email address is
  * contact detail rather than public identity, so it stays out of member lists
- * and activity feeds; the admin-only invite list carries it because inviting by
- * address is what that list is for. How the account stands with the instance —
+ * and activity feeds; the invite list carries it, and the member list for an
+ * admin, because inviting by address is what they are for. How the account stands with the instance —
  * its role and whether it is disabled — is the administration surface's
  * business, not a collaborator's.
  */
