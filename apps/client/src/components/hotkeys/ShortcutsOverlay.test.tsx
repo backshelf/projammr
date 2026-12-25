@@ -1,5 +1,12 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "bun:test";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 import { useMemo, useState } from "react";
 
 import { NAVIGATION_COMMANDS } from "@/components/commands/navigation";
@@ -12,6 +19,8 @@ import {
 import type { ActionContext } from "@/components/commands/types";
 import { ShortcutsOverlay } from "@/components/hotkeys/ShortcutsOverlay";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
+
+mock.module("server-only", () => ({}));
 
 afterEach(cleanup);
 
@@ -93,6 +102,29 @@ describe("ShortcutsOverlay", () => {
       expect(section?.getAttribute("aria-labelledby")).toBe(heading.id);
       expect(section?.querySelector("ul")).not.toBeNull();
     }
+  });
+
+  it("filters the keys and the typed commands, closes on `?` in the filter, and links to the settings", async () => {
+    render(<Harness />, { wrapper: MotionProvider });
+    pressQuestionMark();
+    const filter = await screen.findByRole("searchbox", {
+      name: "Filter shortcuts",
+    });
+    expect(
+      screen
+        .getByRole("link", { name: "Change these keys in Settings" })
+        .getAttribute("href")
+    ).toBe("/settings/personal/keybindings");
+
+    fireEvent.change(filter, { target: { value: "volume" } });
+    expect(await screen.findByText("volume…")).toBeTruthy();
+    expect(screen.queryByText("Next row")).toBeNull();
+
+    fireEvent.change(filter, { target: { value: "zzz" } });
+    expect(screen.getByText("No shortcut matches “zzz”.")).toBeTruthy();
+
+    fireEvent.keyDown(filter, { key: "?" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("reads a chord to a screen reader with `then` between its steps", async () => {

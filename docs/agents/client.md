@@ -2254,9 +2254,13 @@ Escape or a choice closes it. `command-bar/use-bar-prompt.ts` reads the line wit
 prefix offers that command's rows (`usePrefixCommandResults`) and choosing one runs `command.run(row, ctx)`; a
 partial one offers the available commands, and choosing one completes the line and keeps the prompt open.
 
-`ShortcutsOverlay` (`hotkeys/ShortcutsOverlay.tsx`) lists every command with keys, grouped — global first, then
-each scope a surface pushes, in first-seen order — greying one whose `available` is false rather than dropping it,
-so a page shows what the keyboard could do here even where it currently can't. Each group is a `section`
+`ShortcutsOverlay` (`hotkeys/ShortcutsOverlay.tsx`) lists every command with keys through `shortcut-groups.ts`'s
+`shortcutGroups(commands, query)` — the groups of the page in hand first, then the ones that work anywhere, then other
+pages', the ten seek digits as one line — greying one whose `available` is false rather than dropping it,
+so a page shows what the keyboard could do here even where it currently can't. A filter field takes focus on open (`?`
+in it still closes), the palette's `PREFIX_COMMANDS` follow the keys (imported on open), and a link goes to the
+`keybindings` settings. `hotkeys/CommandKeys.tsx` shows a command's live key beside its control: `CommandKeys` in a menu
+row or tooltip, `useKeyedTitle(label, id)` for a `title`. Never write a key into a label by hand. Each group is a `section`
 labelled by its `h3` and holds a `ul` of rows (`ShortcutSection`, `ShortcutRow`); keys are `ComboCaps`
 (`hotkeys/combo-caps.tsx`, the one drawing of a combo's caps, shared with the settings hub's `KeyCapture`), read to a
 screen reader with "plus" between held keys and "then" between chord steps, and a greyed row carries
