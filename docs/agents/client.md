@@ -162,7 +162,8 @@ share/[token]/layout.tsx          Public, outside (app): MusicPlayerProvider onl
 share/[token]/page.tsx            getSharelink + session → ShareRoomProvider around the share parts (or a dead-link shell by status/code; a 401 — the instance keeps share links to accounts — renders SignInPrompt).
                                   generateMetadata: lib/request-origin.ts requestOrigin(headers) (host + requestProtocol), then lib/share-metadata.ts —
                                   shareMetadata (facts description, OG/Twitter, noindex, no `images`), posterCover, and
-                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link. The page, its metadata
+                                  SHARE_UNAVAILABLE_METADATA (title + noindex) for a dead link, SHARE_LOCKED_METADATA for one
+                                  whose password has not been given (the page is then ShareUnlock, and there is no poster). The page, its metadata
                                   and the poster's generateImageMetadata read the share through lib/share-read.ts's one
                                   `cache()`d `loadSharelink`, so a page view reads it once.
 share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-image/poster` (`generateImageMetadata`: one
@@ -180,6 +181,7 @@ share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-i
 share/[token]/loading.tsx         Skeleton streamed while the share is read.
 share/[token]/error.tsx           "Can't reach Projammr" boundary for a read that is not a dead link.
 share/[token]/stream/route.ts     Same-origin proxies to /api/share/{token}/stream and /cover/{id} via
+share/[token]/download/route.ts   (the whole share as a zip) and
 share/[token]/cover/[id]/route.ts lib/share-proxy.ts proxyShareMedia — forwards Range, X-Forwarded-For and the session cookie (a member's pass while guest access is off), nothing else.
 manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   PWA manifest + icons (`/icon/default`, `/icon/maskable` at 512px, `/icon/small`
@@ -3262,27 +3264,32 @@ the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.
 
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →
-`ShareLinkRows` (copy, convert connected↔snapshot, edit, delete) → `ShareDialog` (`shareType` connected|snapshot,
-description, expiry, private comments, downloads; a new link's draft starts from the project's `project-sharing.*`
+`ShareLinkRows` (the entity's own links, and for a track an "Also shared via" line for each collection link that plays
+it) → `ShareLinkList` (one row a link: its name from `shareLinkName`, what it plays and until when, `openedLabel`,
+`shareLinkOptions`, who made it; copy, edit, convert, turn off and back on, delete), which the Share links pane of the
+project's settings (`panes/ShareLinksPane.tsx` → `ProjectShareLinks`) also renders → `ShareDialog` (`shareType`
+connected|snapshot, a private label, description, expiry, password, the team's comments, private comments, downloads;
+`version` starts it as a snapshot of the version whose menu opened it; a new link's draft starts from the project's `project-sharing.*`
 settings via `useSetting`, editing a link starts from the link) → `ShareVersionPicker` (per-track version + title when freezing
-a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_DESCRIPTIONS`,
+a collection). `lib/share-links.ts` (`NEVER_EXPIRES`, `hasExpired`, `expiryLabel`, `SHARE_TYPE_LABELS`, `SHARE_TYPE_DESCRIPTIONS`,
 `defaultAudio`, `sharePath`, and for the public page `ShareErrorKind`, `shareErrorKind(error)` — 410 `code:
 "revoked"` → `revoked`, any other 410 → `expired`, 404 → `invalid`, anything else `null` — `SHARE_UNAVAILABLE`
-(each kind's `title`/`body`), `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
-the poster alike) and `shareFacts(sharelink)`, the "Shared collection · 4 tracks · 14 min" line).
+(each kind's `title`/`body`), `isPasswordRequired(error)`, `shareTitle(sharelink)` (the title or "Shared audio", for the masthead, the unfurl and
+the poster alike) and `shareFacts(sharelink, format)`, the "Shared collection · 4 tracks · 14 min" line).
 `getSharelink` passes the server's envelope through; `share/[token]/page.tsx` renders a `CenteredPageShell` with the
 kind's copy (HTTP 200, no footer) and throws a `null` kind to `share/[token]/error.tsx` ("Can't reach Projammr",
 "Try again"); `share/[token]/loading.tsx` is the skeleton streamed while the read is in flight. Public: `ShareRoom.tsx` `ShareRoomProvider` holds the page's state (`useShareRoom()`: `entries`, the
-current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
+share's `token` and `sharelink`, the current `index`/`entry` — the player's queue wins over the reader's pick — `loaded`, `artwork`, `select`, `start`,
 `seek`, `jumpToComment` and the current entry's `thread`, a `useCommentThread`), renders `ArtProvider` as the page's
 art field and scroll container, and wraps its children in a `CommentBackendProvider` on `shareCommentBackend`. The
-page is the room around four parts, top to bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, byline of a
+page is the room around `ShareVisit` (reports the visit once a tab, `POST /share/:token/opened`) and four parts, top to
+bottom: `ShareMasthead` (eyebrow of `shareFacts`, title, whose music it is (`sharelink.by`), byline of a
 `VersionBadge` or the audio's date, description, the play control or full `Transport` beside `TrackWaveform` with
-`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled, "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
+`DurationReadout` — stacked full-width above centered transport on `phone:` — plus desktop `SecondaryControls.Volume`, the download link when enabled (the zip of all of them for several tracks), "Nothing to play yet." when no track has audio; plus `ShareStickyTransport` pinning a glass mini-transport once the masthead transport scrolls out of view),
 `ShareTrackList` (no props; nothing under two entries; `SectionHead` "Tracks", picking a row plays immediately via `select` → `playNow`, one hairline row per entry with
-number, title, `VersionBadge` and timecode, the current row marked by a travelling band and `aria-current`),
+number, title, `VersionBadge`, timecode and its own download when enabled, the current row marked by a travelling band and `aria-current`),
 `ShareComments` (nothing without an entry; `SectionHead` "Comments", the visibility line from
-`isCommentsPrivate`, then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
+`isCommentsPrivate`, `ShareIdentity` (the name comments go under; a guest may change it or sign out), then `AudioCommentSection` for a member/guest `viewerId`, else read-only `CommentList`, a
 guest-sign-in lead and `ShareSignIn` (`AuthCard` guest tab, register hidden)) and `ShareFooter`;
 `share-backend.ts` `shareCommentBackend(token, viewerId)`; `share-playables.ts`
 `shareStreamUrl`/`shareCoverUrl`/`shareEntries`

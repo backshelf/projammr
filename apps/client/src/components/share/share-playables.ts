@@ -9,6 +9,13 @@ import type { SharelinkTrack } from "@workspace/api/api";
 const shareStreamUrl = (token: string, trackAudioId: number) =>
   `/share/${encodeURIComponent(token)}/stream?id=${trackAudioId}`;
 
+/** The browser's own way to save one shared track, under its shared name. */
+export const shareDownloadUrl = (token: string, trackAudioId: number) =>
+  `${shareStreamUrl(token, trackAudioId)}&download`;
+
+export const shareDownloadAllUrl = (token: string) =>
+  `/share/${encodeURIComponent(token)}/download`;
+
 export const shareCoverUrl = (token: string, trackAudioId: number) =>
   `/share/${encodeURIComponent(token)}/cover/${trackAudioId}`;
 
@@ -16,6 +23,8 @@ export const shareCoverUrl = (token: string, trackAudioId: number) =>
  *  ids its waveform and thread hang off, and the peaks that came with it. */
 export type ShareEntry = {
   title: string;
+  /** Who the track is credited to, or null when it credits no one. */
+  artists: string | null;
   trackAudioId: number;
   assetId: number;
   peaks: number[];
@@ -52,6 +61,7 @@ export function shareEntries(
     return [
       {
         title,
+        artists: track.artists.join(", ") || null,
         trackAudioId: audio.id,
         assetId: audio.assetId,
         peaks: audio.audioPeaks ?? [],

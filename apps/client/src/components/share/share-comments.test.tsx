@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import type { ComponentProps, PropsWithChildren } from "react";
 import type { Sharelink } from "@workspace/api/api";
 import type { ShareEntry } from "@/components/share/share-playables";
 import type { ShareRoom } from "@/components/share/ShareRoom";
@@ -8,11 +14,22 @@ import type { ShareRoom } from "@/components/share/ShareRoom";
 const seek = mock();
 const reload = mock();
 
+const updateUser = mock(async () => ({ error: null }));
+const refresh = mock();
+
 const currentAssetIdStub = () => null;
 const playerActionsStub = () => ({});
 const commentThreadStub = () => ({});
 
 mock.module("server-only", () => ({}));
+const navigation = await import("next/navigation");
+mock.module("next/navigation", () => ({
+  ...navigation,
+  useRouter: () => ({ refresh }),
+}));
+mock.module("@workspace/api/lib/auth-client", () => ({
+  authClient: { updateUser },
+}));
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: currentAssetIdStub,
   usePlayerActions: playerActionsStub,
@@ -62,7 +79,8 @@ const entry = {
 
 const renderComments = (
   over: Partial<ShareRoom> = {},
-  sharelink: Partial<Sharelink> = {}
+  sharelink: Partial<Sharelink> = {},
+  commenter: ComponentProps<typeof ShareComments>["commenter"] = null
 ) => {
   const room = {
     token: "tok",
@@ -86,7 +104,7 @@ const renderComments = (
   } as unknown as ShareRoom;
   return render(
     <ShareRoomContext value={room}>
-      <ShareComments />
+      <ShareComments commenter={commenter} />
     </ShareRoomContext>
   );
 };
@@ -121,6 +139,29 @@ describe("ShareComments", () => {
     expect(section.getAttribute("data-asset-id")).toBe("107");
     expect(screen.queryByText(SIGN_IN_LEAD)).toBeNull();
     expect(screen.queryByTestId("sign-in")).toBeNull();
+  });
+
+  it("tells a guest the name they comment under and lets them change it", async () => {
+    renderComments({ viewerId: "g" }, {}, { name: "Gus Gest", isGuest: true });
+    expect(screen.getByText("Gus Gest")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not you?" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    const input = screen.getByRole("textbox", { name: "Your name" });
+    fireEvent.change(input, { target: { value: " Gus Guest " } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    });
+    expect(updateUser).toHaveBeenCalledWith({ name: "Gus Guest" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("textbox", { name: "Your name" })).toBeNull();
+  });
+
+  it("names an account's commenter and offers no change", () => {
+    renderComments({ viewerId: "u" }, {}, { name: "Olive", isGuest: false });
+    expect(screen.getByText("Olive")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change name" })).toBeNull();
+    expect(screen.getByText(/made in the app aren't shown here/)).toBeTruthy();
   });
 
   it("draws nothing when the share has no audio to comment on", () => {

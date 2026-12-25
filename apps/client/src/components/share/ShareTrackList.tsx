@@ -2,9 +2,10 @@
 
 import { GlyphSwap } from "@/components/music-player/PlayGlyph";
 import { useIsPlaying } from "@/components/music-player/player-hooks";
+import { shareDownloadUrl } from "@/components/share/share-playables";
 import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import { PlayFilled, Volume } from "@backshelf/icons";
+import { Download, PlayFilled, Volume } from "@backshelf/icons";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
   Row,
@@ -45,7 +46,8 @@ function CurrentRowMark() {
  * nothing to choose between, so it draws nothing.
  */
 export function ShareTrackList() {
-  const { entries, index, loaded, artwork, select } = useShareRoom();
+  const { token, sharelink, entries, index, loaded, artwork, select } =
+    useShareRoom();
   const isPlaying = useIsPlaying();
   const format = useFormat();
 
@@ -61,65 +63,88 @@ export function ShareTrackList() {
             const playing = isCurrent && loaded && isPlaying;
             return (
               <Row
-                as={"button"}
                 key={entry.trackAudioId}
-                type={"button"}
-                onClick={() => select(position)}
-                aria-current={isCurrent || undefined}
-                className={"relative isolate w-full cursor-pointer text-left"}
+                className={"relative isolate gap-1 py-0"}
               >
                 {isCurrent && <CurrentRowMark />}
-                <GlyphSwap
-                  slot={playing ? "playing" : "idle"}
-                  className={"w-6 shrink-0"}
+                <button
+                  type={"button"}
+                  onClick={() => select(position)}
+                  aria-current={isCurrent || undefined}
+                  className={
+                    "flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 py-[calc(var(--spacing)*2.5*var(--density))] text-left coarse:min-h-11"
+                  }
                 >
-                  {playing ? (
-                    <Volume className={"size-3.5 shrink-0 text-art"} />
-                  ) : (
-                    <>
-                      <RowNum className={"fine:group-hover/row:hidden"}>
-                        {position + 1}
-                      </RowNum>
-                      <PlayFilled
-                        className={
-                          "hidden size-3 shrink-0 text-ink-soft fine:group-hover/row:block"
-                        }
-                      />
-                    </>
+                  <GlyphSwap
+                    slot={playing ? "playing" : "idle"}
+                    className={"w-6 shrink-0"}
+                  >
+                    {playing ? (
+                      <Volume className={"size-3.5 shrink-0 text-art"} />
+                    ) : (
+                      <>
+                        <RowNum className={"fine:group-hover/row:hidden"}>
+                          {position + 1}
+                        </RowNum>
+                        <PlayFilled
+                          className={
+                            "hidden size-3 shrink-0 text-ink-soft fine:group-hover/row:block"
+                          }
+                        />
+                      </>
+                    )}
+                  </GlyphSwap>
+                  <RowMain>
+                    <RowTitle
+                      className={cn(
+                        isCurrent ? "text-ink" : "text-ink-soft",
+                        artwork && !isCurrent && "on-art-soft"
+                      )}
+                    >
+                      {entry.title}
+                    </RowTitle>
+                    {entry.artists && entry.artists !== sharelink.by && (
+                      <RowMeta className={cn(artwork && "on-art-soft")}>
+                        {entry.artists}
+                      </RowMeta>
+                    )}
+                  </RowMain>
+                  {entry.version != null && (
+                    <VersionBadge version={entry.version} />
                   )}
-                </GlyphSwap>
-                <RowMain>
-                  <RowTitle
+                  {entry.durationMs != null && (
+                    <RowMeta
+                      className={cn(
+                        "shrink-0 tabular-nums",
+                        artwork && "on-art-soft"
+                      )}
+                    >
+                      {format.duration(entry.durationMs)}
+                    </RowMeta>
+                  )}
+                  {!playing && (
+                    <PlayFilled
+                      aria-hidden
+                      data-slot="coarse-play"
+                      className={cn(
+                        "hidden size-3 shrink-0 text-ink-soft coarse:inline-block",
+                        artwork && "on-art-soft"
+                      )}
+                    />
+                  )}
+                </button>
+                {sharelink.isDownloadsEnabled && (
+                  <a
+                    href={shareDownloadUrl(token, entry.trackAudioId)}
+                    download
+                    aria-label={`Download ${entry.title}`}
                     className={cn(
-                      isCurrent ? "text-ink" : "text-ink-soft",
-                      artwork && !isCurrent && "on-art-soft"
-                    )}
-                  >
-                    {entry.title}
-                  </RowTitle>
-                </RowMain>
-                {entry.version != null && (
-                  <VersionBadge version={entry.version} />
-                )}
-                {entry.durationMs != null && (
-                  <RowMeta
-                    className={cn(
-                      "shrink-0 tabular-nums",
+                      "grid size-8 shrink-0 place-items-center rounded-md text-ink-soft motion-ink hover:text-ink coarse:size-11",
                       artwork && "on-art-soft"
                     )}
                   >
-                    {format.duration(entry.durationMs)}
-                  </RowMeta>
-                )}
-                {!playing && (
-                  <PlayFilled
-                    aria-hidden
-                    data-slot="coarse-play"
-                    className={cn(
-                      "hidden size-3 shrink-0 text-ink-soft coarse:inline-block",
-                      artwork && "on-art-soft"
-                    )}
-                  />
+                    <Download className={"size-3.5"} aria-hidden />
+                  </a>
                 )}
               </Row>
             );

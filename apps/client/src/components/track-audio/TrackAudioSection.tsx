@@ -598,6 +598,9 @@ export function TrackAudioSection({
           <ShareDialog
             entityType="track"
             entityId={trackId}
+            version={
+              selected ? { trackId, trackAudioId: selected.id } : undefined
+            }
             open={shareOpen}
             onOpenChange={setShareOpen}
           />

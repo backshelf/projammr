@@ -5,6 +5,7 @@ import type { SharelinkTrack } from "@workspace/api/api";
 const track = (trackAudio: SharelinkTrack["trackAudio"]): SharelinkTrack => ({
   id: 1,
   title: "Take Two",
+  artists: [],
   trackAudio,
   artwork: null,
 });
