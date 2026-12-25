@@ -26,9 +26,12 @@ import {
   linkTrackAudios,
   linkTrackAudiosBodySchema,
   linkTrackAudiosResultSchema,
+  movedTrackAudioSchema,
+  moveTrackAudio,
   projectIdForTrackAudio,
   setPrimaryTrackAudio,
   unlinkTrackAudio,
+  unpinPrimaryTrackAudio,
 } from "../../db/queries/track-audios.js";
 import { assets } from "../../db/schema/assets.js";
 import { rawJobStatusEnum } from "../../db/schema/enums.js";
@@ -89,6 +92,12 @@ const linkAudioVersionsInput = linkTrackAudiosBodySchema.safeExtend({
 });
 
 const trackAudioIdInput = z.object({ trackAudioId: positiveInt4 });
+
+const moveAudioVersionInput = trackAudioIdInput.extend({
+  toTrackId: positiveInt4.describe(
+    "The track it moves to, in the same project."
+  ),
+});
 
 const queueAnalysisInput = z.object({
   trackAudioIds: z.array(positiveInt4).min(1).max(100),
@@ -199,7 +208,9 @@ export const AUDIO_TOOLS = [
     description:
       "Links assets to a track as audio versions. Idempotent; each new" +
       " version takes the next number the track has not used, and optionally" +
-      " sets the primary. Asset ids that are not" +
+      " sets the primary, which pins it (unpin_primary_audio undoes that). To" +
+      " take a version from another track use move_audio_version, which keeps" +
+      " its comments. Asset ids that are not" +
       " audio files are ignored, so `audios` is what was actually linked." +
       " `primaryAssetId`, when given, must be one of `assetIds`." +
       " `analysisJobIds` carries the ids of the `audio_analysis` jobs queued" +
@@ -213,20 +224,22 @@ export const AUDIO_TOOLS = [
     },
     input: linkAudioVersionsInput,
     output: linkTrackAudiosResultSchema,
-    run: async (_actor, { trackId, assetIds, primaryAssetId }, gate) => {
+    run: async (actor, { trackId, assetIds, primaryAssetId }, gate) => {
       await assertInProject(
         assets,
         [...assetIds, primaryAssetId],
         gate.projectId,
         "Asset"
       );
-      return linkTrackAudios(trackId, assetIds, primaryAssetId);
+      return linkTrackAudios(trackId, assetIds, primaryAssetId, actor.id);
     },
   }),
   defineTool({
     name: "set_primary_audio",
     title: "Set a track's primary audio version",
-    description: "Makes this track audio the track's primary version.",
+    description:
+      "Makes this track audio the track's primary version and pins it, so a" +
+      " newer version does not take over. unpin_primary_audio undoes the pin.",
     scope: "write",
     auth: {
       kind: "resolved",
@@ -246,11 +259,64 @@ export const AUDIO_TOOLS = [
     },
   }),
   defineTool({
+    name: "unpin_primary_audio",
+    title: "Unpin a track's primary audio version",
+    description:
+      "Unpins the primary of the track this track audio is on. The newest" +
+      " version becomes primary, and each newer one after it will too.",
+    scope: "write",
+    auth: {
+      kind: "resolved",
+      label: "track audio",
+      role: "editor",
+      resolve: async ({ trackAudioId }) =>
+        projectScope(await projectIdForTrackAudio(trackAudioId)),
+    },
+    input: trackAudioIdInput,
+    output: z.object({ primaryTrackAudioId: z.number() }),
+    run: async (_actor, { trackAudioId }) => {
+      const primary = await unpinPrimaryTrackAudio(trackAudioId);
+      if (!primary) {
+        throw new HTTPException(404, { message: "track audio not found" });
+      }
+      return { primaryTrackAudioId: primary.id };
+    },
+  }),
+  defineTool({
+    name: "move_audio_version",
+    title: "Move an audio version to another track",
+    description:
+      "Moves a version to another track of the same project with its" +
+      " comments, label, note and analysis. It takes the next number on the" +
+      " track it moves to, and becomes primary there unless a primary is" +
+      " pinned or a version's file is newer. The versions left behind keep" +
+      " their numbers.",
+    scope: "write",
+    auth: {
+      kind: "resolved",
+      label: "track audio",
+      role: "editor",
+      resolve: async ({ trackAudioId }) =>
+        projectScope(await projectIdForTrackAudio(trackAudioId)),
+    },
+    input: moveAudioVersionInput,
+    output: movedTrackAudioSchema,
+    run: async (actor, { trackAudioId, toTrackId }) => {
+      const moved = await moveTrackAudio(trackAudioId, toTrackId, actor.id);
+      if (!moved) {
+        throw new HTTPException(404, { message: "track audio not found" });
+      }
+      return moved;
+    },
+  }),
+  defineTool({
     name: "unlink_audio_version",
     title: "Unlink an audio version",
     description:
       "Removes a version from its track, with its comments. The file stays," +
-      " attached to the track, and the other versions keep their numbers.",
+      " attached to the track, and the other versions keep their numbers." +
+      " detach_asset takes the file off the track too. To put the version on" +
+      " another track, use move_audio_version instead: it keeps the comments.",
     scope: "write",
     auth: {
       kind: "resolved",
@@ -261,13 +327,13 @@ export const AUDIO_TOOLS = [
     },
     destructive: true,
     input: trackAudioIdInput,
-    output: messageSchema,
-    run: async (_actor, { trackAudioId }) => {
-      const deleted = await unlinkTrackAudio(trackAudioId);
+    output: messageSchema.extend({ assetId: z.number() }),
+    run: async (actor, { trackAudioId }) => {
+      const deleted = await unlinkTrackAudio(trackAudioId, actor.id);
       if (!deleted) {
         throw new HTTPException(404, { message: "track audio not found" });
       }
-      return { message: "Unlinked" };
+      return { message: "Unlinked", assetId: deleted.assetId };
     },
   }),
   defineTool({

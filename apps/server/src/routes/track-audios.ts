@@ -119,7 +119,10 @@ app.delete(
   ),
   idParam(),
   async (c) => {
-    const deleted = await unlinkTrackAudio(c.req.valid("param").id);
+    const deleted = await unlinkTrackAudio(
+      c.req.valid("param").id,
+      c.get("user").id
+    );
     if (!deleted) throw new HTTPException(404);
     return c.body(null, 204);
   }

@@ -16,6 +16,7 @@ import {
   resolveEntityNames,
   withNamesAndComments,
 } from "./activity-feed.js";
+import { VERSIONS_FIELD } from "./version-activity.js";
 
 type Action = (typeof rawActivityActionEnum)[number];
 
@@ -126,6 +127,8 @@ async function changePage(
   { kind, before, limit }: FeedQuery
 ) {
   if (kind === "work") return [];
+  // A version added is in its track's work entry already.
+  const versionsAdded = sql`${activity.changes} -> ${VERSIONS_FIELD}::text -> 'from' = 'null'::jsonb`;
   const older = !before
     ? undefined
     : before.source === "a"
@@ -144,6 +147,7 @@ async function changePage(
             )
           : undefined,
         kind ? inArray(activity.action, ACTIONS_OF[kind]) : undefined,
+        sql`(${versionsAdded}) is not true`,
         older
       )
     )
@@ -304,8 +308,8 @@ async function namesInChanges(
 
 /**
  * What happened in a project, newest first, for a person to read: the activity
- * trail with the saves and audio versions it does not record, those grouped by
- * track and day. Scoped to one entity when `entityType` and `entityId` are
+ * trail, with the saves and new audio versions grouped by track and day in
+ * place of a row for each. Scoped to one entity when `entityType` and `entityId` are
  * given. Older pages are read by passing `next` back as `before`.
  */
 export async function getProjectFeed(

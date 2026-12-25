@@ -172,9 +172,10 @@ In development, add it at `http://localhost:3000/api/mcp`: the Next dev server p
 `http://localhost` satisfies the loopback rule without HTTPS.
 
 Tools cover the catalogue (`list_projects`, `get_project`, `list_collection_tracks`, `list_track_sessions`,
-`search`, `get_activity`, bulk updates and labels, session linking), the notebook and lyrics (`list_notes`,
+`search`, `get_activity`, bulk updates and labels, session linking, `detach_asset`), the notebook and lyrics (`list_notes`,
 `read_note`, `write_note`, `create_note`, `link_note`, `read_lyrics`, `write_lyrics`), audio (`audit_audio`,
-`get_track_audio_facts`, `link_audio_versions`, `set_primary_audio`, `queue_analysis`, `queue_backfill`) and jobs
+`get_track_audio_facts`, `link_audio_versions`, `move_audio_version`, `unlink_audio_version`,
+`set_primary_audio`, `unpin_primary_audio`, `queue_analysis`, `queue_backfill`) and jobs
 (`list_jobs`, `get_job`, `cancel_job`). The full list is in `src/mcp/tools/`, and the same authorization helpers
 gate them as gate the HTTP routes.
 

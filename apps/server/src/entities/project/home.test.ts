@@ -385,6 +385,33 @@ describe("GET /projects/:id/feed", () => {
     ]);
   });
 
+  it("counts a version added once, and shows one removed", async () => {
+    const track = await mkTrack("Linked Once");
+    const asset = await suite.uploadAsset("linked-once.wav");
+    await db.delete(activity).where(eq(activity.projectId, suite.projectId));
+    const linked = (await (
+      await request("owner", `/tracks/${track}/audios`, {
+        method: "POST",
+        body: JSON.stringify({ assetIds: [asset.id] }),
+      })
+    ).json()) as { audios: { id: number }[] };
+    const mine = () => feed({ entityType: "track", entityId: track });
+    expect((await mine()).entries.map((e) => [e.kind, e.versions])).toEqual([
+      ["work", [1]],
+    ]);
+
+    await request("owner", `/track-audios/${linked.audios[0]!.id}`, {
+      method: "DELETE",
+    });
+    expect((await mine()).entries).toEqual([
+      expect.objectContaining({
+        kind: "change",
+        action: "updated",
+        changes: { versions: { from: ["v1 linked-once.wav"], to: null } },
+      }),
+    ]);
+  });
+
   it("pages to the end without a gap or a repeat, across entries at one instant", async () => {
     const at = new Date("2026-03-05T12:00:00.000Z");
     const ids: number[] = [];

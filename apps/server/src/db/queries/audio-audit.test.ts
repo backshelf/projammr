@@ -187,12 +187,20 @@ describe("auditProjectAudio", () => {
     expect(byId.get(noAudioTrackId)!.versions).toEqual([]);
     expect(byId.get(missingFileTrackId)!.versions[0]!.fileExists).toBe(false);
     expect(byId.get(missingFileTrackId)!.unlinkedCandidates).toEqual([
-      { assetId: candidateAssetId, name: "candidate-take.wav" },
+      {
+        assetId: candidateAssetId,
+        name: "candidate-take.wav",
+        attachedToTrack: false,
+        versionOfTrackIds: [],
+      },
     ]);
     expect(audit.duplicateFingerprints).toEqual([
       expect.objectContaining({
         fingerprint: "fp-shared",
-        trackIds: expect.arrayContaining([sharedTrackId, sharedOtherTrackId]),
+        tracks: expect.arrayContaining([
+          { id: sharedTrackId, title: "Shared A" },
+          { id: sharedOtherTrackId, title: "Shared B" },
+        ]),
       }),
     ]);
 
@@ -211,6 +219,17 @@ describe("auditProjectAudio", () => {
 
     const scoped = await auditProjectAudio(projectId, [noAudioTrackId]);
     expect(scoped.tracks.map((t) => t.trackId)).toEqual([noAudioTrackId]);
+
+    // The other track is named even when the audit is of one of the two.
+    const one = await auditProjectAudio(projectId, [sharedTrackId]);
+    expect(
+      audioFindings(one, thresholds).find(
+        (f) =>
+          f.code === "duplicate_across_tracks" && f.trackId === sharedTrackId
+      )?.message
+    ).toBe(
+      `"Shared A": the same audio file is also a version of "Shared B" (track ${sharedOtherTrackId}).`
+    );
   });
 });
 
@@ -258,6 +277,19 @@ function mkFindingsVersion(
   };
 }
 
+const mkCandidate = (
+  assetId: number,
+  overrides: Partial<
+    AudioAudit["tracks"][number]["unlinkedCandidates"][number]
+  > = {}
+) => ({
+  assetId,
+  name: "take.wav",
+  attachedToTrack: false,
+  versionOfTrackIds: [],
+  ...overrides,
+});
+
 const thresholds = DEFAULT_PROJECT_POLICY.audio;
 const findingsFor = (
   tracks: AudioAudit["tracks"],
@@ -273,7 +305,7 @@ describe("audioFindings", () => {
             trackId: 1,
             title: "Empty",
             versions: [],
-            unlinkedCandidates: [{ assetId: 9, name: "take.wav" }],
+            unlinkedCandidates: [mkCandidate(9)],
           },
           {
             trackId: 2,
@@ -293,10 +325,18 @@ describe("audioFindings", () => {
                 analysis: { duplicateOfId: 1 },
               }),
             ],
-            unlinkedCandidates: [{ assetId: 10, name: "extra.wav" }],
+            unlinkedCandidates: [mkCandidate(10)],
           },
         ],
-        [{ fingerprint: "fp", trackIds: [1, 2] }]
+        [
+          {
+            fingerprint: "fp",
+            tracks: [
+              { id: 1, title: "Empty" },
+              { id: 2, title: "No Primary" },
+            ],
+          },
+        ]
       )
     ).toEqual(
       expect.arrayContaining([
@@ -327,6 +367,37 @@ describe("audioFindings", () => {
         }),
       ])
     );
+  });
+
+  it("suggests no link for a file on the track itself, or one that is another track's version", () => {
+    const settled = [
+      mkCandidate(9, { attachedToTrack: true }),
+      mkCandidate(10, { versionOfTrackIds: [2] }),
+    ];
+    expect(
+      findingsFor([
+        {
+          trackId: 1,
+          title: "Empty",
+          versions: [],
+          unlinkedCandidates: settled,
+        },
+        {
+          trackId: 3,
+          title: "Split",
+          versions: [mkFindingsVersion()],
+          unlinkedCandidates: settled,
+        },
+      ])
+    ).toEqual([
+      {
+        code: "no_audio",
+        severity: "info",
+        trackId: 1,
+        message: '"Empty" has no version.',
+        fix: undefined,
+      },
+    ]);
   });
 
   it("short-circuits other per-version findings when the file is missing or analysis is outstanding", () => {

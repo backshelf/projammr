@@ -65,13 +65,20 @@ const auditVersionSchema = z.object({
 });
 type AuditVersion = z.infer<typeof auditVersionSchema>;
 
-/** One project track's audio versions, plus session-attached assets it could adopt but hasn't. */
+/** One project track's audio versions, plus the attached audio files that are not versions of it. */
 const auditTrackSchema = z.object({
   trackId: z.number(),
   title: z.string(),
   versions: z.array(auditVersionSchema),
   unlinkedCandidates: z.array(
-    z.object({ assetId: z.number(), name: z.string() })
+    z.object({
+      assetId: z.number(),
+      name: z.string(),
+      /** Whether it is attached to the track itself, not only to one of its sessions. */
+      attachedToTrack: z.boolean(),
+      /** The other tracks it is a version of. */
+      versionOfTrackIds: z.array(z.number()),
+    })
   ),
 });
 type AuditTrack = z.infer<typeof auditTrackSchema>;
@@ -121,7 +128,10 @@ type Finding = z.infer<typeof findingSchema>;
 export const audioAuditSchema = z.object({
   tracks: z.array(auditTrackSchema),
   duplicateFingerprints: z.array(
-    z.object({ fingerprint: z.string(), trackIds: z.array(z.number()) })
+    z.object({
+      fingerprint: z.string(),
+      tracks: z.array(z.object({ id: z.number(), title: z.string() })),
+    })
   ),
   findings: z.array(findingSchema),
 });
@@ -227,7 +237,10 @@ export async function auditProjectAudio(
     db
       .select({
         fingerprint: assets.fingerprint,
-        trackIds: sql<number[]>`array_agg(distinct ${trackAudios.trackId})`,
+        // Titled here, since a track in the group can be outside `trackIds`.
+        tracks: sql<
+          { id: number; title: string }[]
+        >`jsonb_agg(distinct jsonb_build_object('id', ${tracks.id}, 'title', ${tracks.title}))`,
       })
       .from(assets)
       .innerJoin(trackAudios, eq(trackAudios.assetId, assets.id))
@@ -323,10 +336,7 @@ export async function auditProjectAudio(
   const candidateTrackIds = [...titles.keys()].filter((trackId) =>
     tracksWithSessions.has(trackId)
   );
-  const candidatesByTrack = new Map<
-    number,
-    { assetId: number; name: string }[]
-  >();
+  const candidatesByTrack = new Map<number, AuditTrack["unlinkedCandidates"]>();
   if (candidateTrackIds.length > 0) {
     const linkedAssetIdsByTrack = new Map<number, Set<number>>();
     for (const [trackId, versions] of versionsByTrack) {
@@ -358,8 +368,31 @@ export async function auditProjectAudio(
         .where(inArray(sessions.trackId, candidateTrackIds)),
     ]);
 
+    const candidateAssetIds = [...directRows, ...sessionAttachmentRows].map(
+      (row) => row.assetId
+    );
+    const versionTracks = new Map<number, number[]>();
+    if (candidateAssetIds.length > 0) {
+      const rows = await db
+        .select({ assetId: trackAudios.assetId, trackId: trackAudios.trackId })
+        .from(trackAudios)
+        .where(inArray(trackAudios.assetId, candidateAssetIds))
+        .orderBy(trackAudios.trackId);
+      for (const { assetId, trackId } of rows) {
+        versionTracks.set(assetId, [
+          ...(versionTracks.get(assetId) ?? []),
+          trackId,
+        ]);
+      }
+    }
+
+    // The track's own attachments first, so a file on both the track and one
+    // of its sessions counts as attached to the track.
     const seenByTrack = new Map<number, Set<number>>();
-    for (const row of [...directRows, ...sessionAttachmentRows]) {
+    for (const row of [
+      ...directRows.map((r) => ({ ...r, attachedToTrack: true })),
+      ...sessionAttachmentRows.map((r) => ({ ...r, attachedToTrack: false })),
+    ]) {
       if (row.trackId == null || !isAudioName(row.name)) continue;
       if (linkedAssetIdsByTrack.get(row.trackId)?.has(row.assetId)) continue;
       let seen = seenByTrack.get(row.trackId);
@@ -370,7 +403,12 @@ export async function auditProjectAudio(
       if (seen.has(row.assetId)) continue;
       seen.add(row.assetId);
       const list = candidatesByTrack.get(row.trackId) ?? [];
-      list.push({ assetId: row.assetId, name: row.name });
+      list.push({
+        assetId: row.assetId,
+        name: row.name,
+        attachedToTrack: row.attachedToTrack,
+        versionOfTrackIds: versionTracks.get(row.assetId) ?? [],
+      });
       candidatesByTrack.set(row.trackId, list);
     }
   }
@@ -386,7 +424,7 @@ export async function auditProjectAudio(
 
   const duplicateFingerprints = duplicateRows.map((row) => ({
     fingerprint: row.fingerprint!,
-    trackIds: row.trackIds,
+    tracks: row.tracks,
   }));
 
   return { tracks: auditTracks, duplicateFingerprints };
@@ -438,15 +476,19 @@ export function audioFindings(
 
   for (const track of audit.tracks) {
     const { trackId, title, versions } = track;
+    // A file on the track itself was put there as a file, or left there when
+    // its version was unlinked; one that is another track's version belongs to
+    // that track. Neither is something to link here.
+    const toLink = track.unlinkedCandidates.filter(
+      (c) => !c.attachedToTrack && c.versionOfTrackIds.length === 0
+    );
     if (versions.length === 0) {
       out.push({
         code: "no_audio",
         severity: "info",
         trackId,
         message: `"${title}" has no version.`,
-        fix: track.unlinkedCandidates.length
-          ? "link_audio_versions"
-          : undefined,
+        fix: toLink.length ? "link_audio_versions" : undefined,
       });
     }
     if (versions.length > 0 && !versions.some((v) => v.isPrimary)) {
@@ -475,7 +517,7 @@ export function audioFindings(
         fix: "set_primary_audio",
       });
     }
-    for (const c of track.unlinkedCandidates) {
+    for (const c of toLink) {
       out.push({
         code: "unlinked_candidate",
         severity: "info",
@@ -617,15 +659,16 @@ export function audioFindings(
   }
 
   for (const group of audit.duplicateFingerprints) {
-    const names = group.trackIds
-      .map((id) => `"${titles.get(id) ?? id}"`)
-      .join(", ");
-    for (const trackId of group.trackIds) {
+    for (const track of group.tracks) {
+      const others = group.tracks
+        .filter((other) => other.id !== track.id)
+        .map((other) => `"${other.title}" (track ${other.id})`)
+        .join(", ");
       out.push({
         code: "duplicate_across_tracks",
         severity: "warn",
-        trackId,
-        message: `The same audio file is a version of ${names}.`,
+        trackId: track.id,
+        message: `"${track.title}": the same audio file is also a version of ${others}.`,
       });
     }
   }

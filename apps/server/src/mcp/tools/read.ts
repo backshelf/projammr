@@ -9,6 +9,9 @@ import {
   getProjectActivity,
 } from "../../db/queries/activity-feed.js";
 import { activityWithUserSchema } from "../../db/queries/activity.js";
+import { type BlockDocument } from "../../db/schema/base.js";
+import { blocksToMarkdown } from "../../lib/markdown-blocks.js";
+import { textDiff } from "../../lib/text-diff.js";
 import {
   fieldListing,
   getCustomFields,
@@ -512,12 +515,61 @@ const searchTool = defineTool({
   },
 });
 
+const documentDiffSchema = z.object({
+  /** The markdown lines that changed, `-` before and `+` after. */
+  diff: z.string(),
+});
+
+const toolActivitySchema = activityWithUserSchema.extend({
+  changes: z
+    .record(
+      z.string(),
+      z.union([
+        documentDiffSchema,
+        z.object({ from: z.unknown(), to: z.unknown() }),
+      ])
+    )
+    .nullable(),
+});
+
+const isDocument = (value: unknown): value is BlockDocument =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every(
+    (block: unknown) =>
+      typeof block === "object" &&
+      block !== null &&
+      "type" in block &&
+      "content" in block
+  );
+
+/**
+ * Changes as a model reads them: a block document, which the trail holds whole
+ * on both sides, becomes a diff of its markdown. Every other field is as
+ * recorded.
+ */
+function withDocumentDiffs(
+  changes: Record<string, { from: unknown; to: unknown }>
+): NonNullable<z.infer<typeof toolActivitySchema>["changes"]> {
+  const markdown = (value: unknown) =>
+    isDocument(value) ? blocksToMarkdown(value, "document") : "";
+  return Object.fromEntries(
+    Object.entries(changes).map(([field, { from, to }]) => {
+      if (!isDocument(from) && !isDocument(to)) return [field, { from, to }];
+      const diff = textDiff(markdown(from), markdown(to));
+      return [field, { diff: diff || "(only formatting or layout changed)" }];
+    })
+  );
+}
+
 const getActivityTool = defineTool({
   name: "get_activity",
   title: "Get project activity",
   description:
     "Recent activity in a project, newest first. Pass `entityType` + " +
-    "`entityId` to scope it to one entity.",
+    "`entityId` to scope it to one entity. `changes` gives each field's " +
+    "`from` and `to`, or for a notes document a `diff` of the lines that " +
+    "changed.",
   scope: "read",
   auth: {
     kind: "project",
@@ -526,9 +578,12 @@ const getActivityTool = defineTool({
   },
   idempotent: true,
   input: activityQuerySchema.extend({ projectId: z.number().int() }),
-  output: z.object({ activity: z.array(activityWithUserSchema) }),
+  output: z.object({ activity: z.array(toolActivitySchema) }),
   run: async (_actor, { projectId, ...opts }) => ({
-    activity: await getProjectActivity(projectId, opts),
+    activity: (await getProjectActivity(projectId, opts)).map((row) => ({
+      ...row,
+      changes: row.changes && withDocumentDiffs(row.changes),
+    })),
   }),
 });
 

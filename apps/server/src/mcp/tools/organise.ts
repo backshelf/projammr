@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { z, type ZodRawShape, type ZodType } from "zod";
 import { db, type Tx } from "../../db/index.js";
 import { ActivityCollector } from "../../db/queries/activity.js";
+import { detachAsset } from "../../db/queries/assets.js";
 import {
   assertStatusUsable,
   type MemberRole,
@@ -71,6 +72,7 @@ import {
   bulkMoveSessions,
   sessionMovesSchema,
 } from "../../entities/session/queries.js";
+import { messageSchema, positiveInt4 } from "../../lib/http.js";
 import { spendToken } from "../../middleware/rate-limit.js";
 import {
   logArchives,
@@ -825,6 +827,41 @@ const setLabelsTool = defineTool({
   },
 });
 
+const attachmentModules = entityModules().filter((m) => m.attachments);
+
+const detachAssetTool = defineTool({
+  name: "detach_asset",
+  title: "Take a file off something",
+  description:
+    "Takes a file off one track, collection, session or project. The file " +
+    "itself, and everything else it is attached to, stay. An audio version " +
+    "made from the file is not an attachment: remove that with " +
+    "unlink_audio_version first.",
+  scope: "write",
+  destructive: true,
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
+  input: z.object({
+    kind: kindEnum(attachmentModules),
+    id: positiveInt4,
+    assetId: positiveInt4,
+  }),
+  output: messageSchema,
+  run: async (_actor, { kind, id, assetId }) => {
+    const { attachments, label } = ENTITIES[kind];
+    if (!attachments || !(await detachAsset(attachments, id, assetId))) {
+      throw new HTTPException(404, {
+        message: `Asset is not attached to this ${label.toLowerCase()}`,
+      });
+    }
+    return { message: "Detached" };
+  },
+});
+
 const listLabelsTool = defineTool({
   name: "list_labels",
   title: "List labels",
@@ -1349,6 +1386,7 @@ export const ORGANISE_TOOLS: AnyToolSpec[] = [
   bulkUpdateTool,
   batchUpdateTracksTool,
   setLabelsTool,
+  detachAssetTool,
   listLabelsTool,
   createLabelTool,
   updateLabelTool,

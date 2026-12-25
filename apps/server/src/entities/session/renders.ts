@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
-  enqueueLinkedAnalysis,
+  afterLinking,
   getTrackAudios,
   linkTrackAudiosResultSchema,
   linkTrackAudiosWithin,
@@ -31,7 +31,8 @@ export const renderAcceptedSchema = linkTrackAudiosResultSchema.extend({
 export async function acceptRender(
   sessionId: number,
   assetId: number,
-  bouncedFromSaveId: number | null
+  bouncedFromSaveId: number | null,
+  userId: string | null
 ): Promise<z.infer<typeof renderAcceptedSchema>> {
   const { trackId, inserted } = await db.transaction(async (tx) => {
     // Lock the session row inside the transaction so a concurrent track
@@ -97,7 +98,7 @@ export async function acceptRender(
     return { trackId: resolvedTrackId, inserted: rows };
   });
 
-  const analysisJobIds = await enqueueLinkedAnalysis(trackId, inserted);
+  const analysisJobIds = await afterLinking(trackId, inserted, userId);
 
   return {
     analysisJobIds,

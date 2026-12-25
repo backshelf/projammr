@@ -46,7 +46,12 @@ export function sessionRenderRoutes(): Hono<AuthedEnv> {
       return respond(
         c,
         renderAcceptedSchema,
-        await acceptRender(id, body.assetId, body.bouncedFromSaveId),
+        await acceptRender(
+          id,
+          body.assetId,
+          body.bouncedFromSaveId,
+          c.get("user").id
+        ),
         201
       );
     }

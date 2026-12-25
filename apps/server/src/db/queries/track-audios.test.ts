@@ -90,6 +90,7 @@ const {
   getTrackAudioDiff,
   getTrackAudioMeasure,
   linkTrackAudios,
+  moveTrackAudio,
   settleKeyMode,
   TRACK_ANALYSIS_LOCK_CLASS,
   unlinkTrackAudio,
@@ -1269,6 +1270,38 @@ describe("analyseTrackAudio lock-time re-read invariants", () => {
     for (const key of writtenSpectrogramKeys) {
       await expect(access(storedFilePath(key))).rejects.toThrow();
     }
+  });
+
+  it("finishes on the track a version was moved to while it was decoding", async () => {
+    const from = await makeTrack("Moved During Decode");
+    const to = await makeTrack("Moved Into");
+    const assetId = await makeAudioAsset("move-race.wav", 1);
+
+    const started = gate();
+    const release = gate();
+    audioAnalysis.analyseAudioInWorker.mockImplementationOnce(
+      async (file, options) => {
+        started.open();
+        await release.opened;
+        return actualAudioAnalysis.analyseAudioInWorker(file, options);
+      }
+    );
+    const linked = await linkTrackAudios(from, [assetId]);
+    const audioId = linked.audios[0]!.id;
+    await started.opened;
+    await moveTrackAudio(audioId, to);
+    release.open();
+    await settleJobs(linked.analysisJobIds);
+    await settleProjectJobs(projectId);
+
+    const [row] = await db
+      .select({
+        trackId: trackAudios.trackId,
+        analysisVersion: trackAudios.analysisVersion,
+      })
+      .from(trackAudios)
+      .where(eq(trackAudios.id, audioId));
+    expect(row).toEqual({ trackId: to, analysisVersion: ANALYSIS_VERSION });
   });
 
   it("diffs against a version linked while an earlier one was still decoding", async () => {

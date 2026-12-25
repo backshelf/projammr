@@ -8,6 +8,7 @@ import pg from "pg";
 import { waitFor } from "@workspace/test/wait-for";
 import { app } from "../app.js";
 import { db, withTrash } from "../db/index.js";
+import { activity } from "../db/schema/activity.js";
 import { assets } from "../db/schema/assets.js";
 import { comments } from "../db/schema/comments.js";
 import {
@@ -744,6 +745,58 @@ describe("media spawning", () => {
     expect(
       ((await peaks.json()) as { value: number[] }).value.length
     ).toBeGreaterThan(0);
+  });
+
+  it("logs the versions a track gets, and those it loses with their file", async () => {
+    requireProject();
+    const trackId = await mkTrack("Logged Versions");
+    const names = ["logged-a.wav", "logged-b.wav", "logged-c.wav"];
+    const ids: number[] = [];
+    for (const name of names) ids.push((await uploadAsset(name)).id);
+    const link = await request("owner", `/tracks/${trackId}/audios`, {
+      method: "POST",
+      body: JSON.stringify({ assetIds: ids }),
+    });
+    expect(link.status).toBe(201);
+    await settleJobs((await link.json()).analysisJobIds);
+
+    await request("owner", `/assets/${ids[0]}`, { method: "DELETE" });
+    await request("editor", "/assets/bulk", {
+      method: "DELETE",
+      body: JSON.stringify({ projectId: suite.projectId, ids: ids.slice(1) }),
+    });
+
+    const rows = await db
+      .select({ userId: activity.userId, changes: activity.changes })
+      .from(activity)
+      .where(
+        and(
+          eq(activity.entityType, "track"),
+          eq(activity.entityId, trackId),
+          sql`${activity.changes} ? 'versions'`
+        )
+      )
+      .orderBy(activity.id);
+    const [added, one, rest] = rows;
+    expect(rows).toHaveLength(3);
+    expect(added).toEqual({
+      userId: suite.owner.userId,
+      changes: {
+        versions: {
+          from: null,
+          to: ["v1 logged-a.wav", "v2 logged-b.wav", "v3 logged-c.wav"],
+        },
+      },
+    });
+    expect(one).toEqual({
+      userId: suite.owner.userId,
+      changes: { versions: { from: ["v1 logged-a.wav"], to: null } },
+    });
+    expect(rest!.userId).toBe(suite.editor.userId);
+    expect([...(rest!.changes!["versions"]!.from as string[])].sort()).toEqual([
+      "v2 logged-b.wav",
+      "v3 logged-c.wav",
+    ]);
   });
 
   it("removes a track audio's spectrogram PNG when its asset is deleted", async () => {

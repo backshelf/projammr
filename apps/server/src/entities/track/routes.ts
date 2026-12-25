@@ -124,7 +124,12 @@ app.post(
     return respond(
       c,
       linkTrackAudiosResultSchema,
-      await linkTrackAudios(c.req.valid("param").id, assetIds, primaryAssetId),
+      await linkTrackAudios(
+        c.req.valid("param").id,
+        assetIds,
+        primaryAssetId,
+        c.get("user").id
+      ),
       201
     );
   }

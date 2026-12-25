@@ -325,6 +325,9 @@ describe("what is in the trash is nowhere else", () => {
         (token) => `/share/${token}/comments?id=${s.second}`
       ),
       "/api/assets/{id}": Object.values(s.files).map((id) => `/assets/${id}`),
+      "/api/assets/{id}/attachments": Object.values(s.files).map(
+        (id) => `/assets/${id}/attachments`
+      ),
       "/api/notes/{id}": [`/notes/${s.lyrics}`, `/notes/${s.note}`],
       "/api/notes/{id}/text": [
         `/notes/${s.lyrics}/text`,

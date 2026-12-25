@@ -8,10 +8,12 @@ import {
   isNull,
   max,
   ne,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { HTTPException } from "hono/http-exception";
 import type { VersionToPlay } from "@workspace/settings/groups/playback";
 import {
   ANALYSIS_LOUDNESS,
@@ -75,6 +77,11 @@ import {
 import { projectPolicy } from "./project-policy.js";
 import { openCommentsByVersion } from "./feedback.js";
 import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
+import {
+  type NamedVersion,
+  recordVersionMove,
+  recordVersions,
+} from "./version-activity.js";
 import {
   enqueueAudioAnalysis,
   enqueueAudioBackfill,
@@ -168,6 +175,17 @@ export async function setPrimaryWithin(
     .returning();
 
   return result;
+}
+
+/** Makes the newest version primary, unless a hand choice pinned another. */
+async function followNewest(tx: Tx, trackId: number) {
+  const pinned = await tx.query.trackAudios.findFirst({
+    where: { trackId, isPrimary: true, primaryPinned: true },
+    columns: { id: true },
+  });
+  if (pinned) return;
+  const newest = await newestVersionId(tx, trackId);
+  if (newest !== undefined) await setPrimaryWithin(tx, trackId, newest);
 }
 
 /** Resolver for `authorizeProject`: a track audio resolves through its track. */
@@ -604,30 +622,22 @@ export const linkTrackAudiosBodySchema = z
     }
   );
 
-/** Whether the project `trackId` belongs to analyses a version as soon as it is linked. */
-async function analysesOnLink(trackId: number): Promise<boolean> {
-  const [track] = await db
-    .select({ projectId: tracks.projectId })
-    .from(tracks)
-    .where(eq(tracks.id, trackId));
-  return (
-    track != null && (await projectPolicy(track.projectId)).audio.autoAnalyse
-  );
-}
+/** A version {@link linkTrackAudiosWithin} added. */
+type LinkedVersion = NamedVersion & { id: number };
 
 /**
  * Links audio asset ids to a track inside a caller-owned transaction, numbers
  * the new versions after the ones the track already gave out, and updates the
  * primary version. Files linked together are numbered in the order they were
- * made. Callers must invoke {@link enqueueLinkedAnalysis} after the
- * transaction commits.
+ * made. Callers must invoke {@link afterLinking} once the transaction has
+ * committed.
  */
 export async function linkTrackAudiosWithin(
   tx: Tx,
   trackId: number,
   audioIds: number[],
   primaryAssetId?: number
-): Promise<{ id: number }[]> {
+): Promise<LinkedVersion[]> {
   // The assets first, then the track's lock, both before the insert
   // (`docs/agents/db.md`, Lock order). The insert key-share-locks each
   // asset and the track's row through its foreign keys; a track delete
@@ -641,15 +651,10 @@ export async function linkTrackAudiosWithin(
     .for("key share");
   await lockTracksForAnalysis(tx, [trackId]);
 
-  const hadPrimary = await tx.query.trackAudios.findFirst({
-    where: { trackId, isPrimary: true },
-    columns: { id: true, primaryPinned: true },
-  });
-
   // Only the files that are not versions yet take a number, so linking one
   // again leaves no gap. The lock held above keeps this read true.
   const unlinked = await tx
-    .select({ id: assets.id })
+    .select({ id: assets.id, name: assets.name })
     .from(assets)
     .where(
       and(
@@ -672,7 +677,11 @@ export async function linkTrackAudiosWithin(
               version: firstVersion + i,
             }))
           )
-          .returning({ id: trackAudios.id });
+          .returning({
+            id: trackAudios.id,
+            assetId: trackAudios.assetId,
+            version: trackAudios.version,
+          });
 
   if (primaryAssetId !== undefined) {
     const [row] = await tx
@@ -685,23 +694,39 @@ export async function linkTrackAudiosWithin(
         )
       );
     if (row) await setPrimaryWithin(tx, trackId, row.id, true);
-  } else if (!hadPrimary || !hadPrimary.primaryPinned) {
-    const newest = await newestVersionId(tx, trackId);
-    if (newest !== undefined) await setPrimaryWithin(tx, trackId, newest);
+  } else {
+    await followNewest(tx, trackId);
   }
 
-  return rows;
+  const names = new Map(unlinked.map((asset) => [asset.id, asset.name]));
+  return rows.map(({ id, assetId, version }) => ({
+    id,
+    trackId,
+    version,
+    name: names.get(assetId)!,
+  }));
 }
 
-/** Queues analysis for newly linked track-audio rows once their transaction has committed. */
-export async function enqueueLinkedAnalysis(
+/**
+ * What follows new versions once their transaction has committed: they are
+ * recorded in the track's activity, and their analysis is queued where the
+ * project analyses automatically. Answers the ids of the jobs queued.
+ */
+export async function afterLinking(
   trackId: number,
-  inserted: { id: number }[]
+  inserted: LinkedVersion[],
+  userId: string | null
 ): Promise<number[]> {
   if (inserted.length === 0) return [];
-  const jobs = (await analysesOnLink(trackId))
-    ? await enqueueAudioAnalysis(inserted.map((row) => row.id))
-    : [];
+  const [track] = await db
+    .select({ projectId: tracks.projectId })
+    .from(tracks)
+    .where(eq(tracks.id, trackId));
+  if (!track) return [];
+
+  await recordVersions("added", inserted, track.projectId, userId);
+  if (!(await projectPolicy(track.projectId)).audio.autoAnalyse) return [];
+  const jobs = await enqueueAudioAnalysis(inserted.map((row) => row.id));
   return jobs.map((job) => job.id);
 }
 
@@ -716,12 +741,13 @@ export async function enqueueLinkedAnalysis(
  * Alongside the resulting audios, this returns the ids of the `audio_analysis`
  * jobs it queued for the newly linked rows, so a caller can follow them
  * without a second read; none where the project does not analyse
- * automatically.
+ * automatically. `userId` is who the activity row names.
  */
 export async function linkTrackAudios(
   trackId: number,
   assetIds: number[],
-  primaryAssetId?: number
+  primaryAssetId?: number,
+  userId: string | null = null
 ): Promise<{
   audios: Awaited<ReturnType<typeof getTrackAudios>>;
   analysisJobIds: number[];
@@ -737,7 +763,7 @@ export async function linkTrackAudios(
   // Enqueued after the commit so the background pass can read the rows. A
   // project that does not analyse automatically queues nothing here: its new
   // versions wait until someone asks for their analysis.
-  const analysisJobIds = await enqueueLinkedAnalysis(trackId, inserted);
+  const analysisJobIds = await afterLinking(trackId, inserted, userId);
 
   return {
     audios: await getTrackAudios(trackId),
@@ -780,15 +806,23 @@ export async function editTrackAudio(
 /**
  * Stops a file being a version of its track. The version's number is retired
  * and its comments go with it; the file stays, attached to the track so it can
- * be found and linked again.
+ * be found and linked again. `userId` is who the activity row names.
  */
-export async function unlinkTrackAudio(id: number) {
+export async function unlinkTrackAudio(
+  id: number,
+  userId: string | null = null
+) {
   const owner = await db.query.trackAudios.findFirst({
     where: { id },
     columns: { trackId: true, assetId: true },
-    with: { track: { columns: { projectId: true } } },
+    with: {
+      track: { columns: { projectId: true } },
+      asset: { columns: { name: true } },
+    },
   });
-  if (!owner) return undefined;
+  if (!owner?.track || !owner.asset) return undefined;
+  const { projectId } = owner.track;
+  const { name } = owner.asset;
 
   // Locked the same way a fresh analysis is: deleting a version that was
   // standing between two others can leave the cascade taking their diff row
@@ -820,7 +854,7 @@ export async function unlinkTrackAudio(id: number) {
     if (deleted.spectrogramBytes > 0) {
       await subtractUsage(
         tx,
-        scopesOf({ projectId: owner.track?.projectId }),
+        scopesOf({ projectId }),
         deleted.spectrogramBytes
       );
     }
@@ -832,8 +866,175 @@ export async function unlinkTrackAudio(id: number) {
   // committed gone, so a crash between the two leaves an orphan file rather
   // than a broken row pointing at nothing.
   if (deleted?.spectrogramKey) await removeStoredFile(deleted.spectrogramKey);
+  if (deleted) {
+    await recordVersions("removed", [{ ...deleted, name }], projectId, userId);
+  }
 
   return deleted;
+}
+
+/** Where {@link moveTrackAudio} left a version. */
+export const movedTrackAudioSchema = z.object({
+  trackAudioId: z.number(),
+  assetId: z.number(),
+  trackId: z.number(),
+  /** The number it has on the track it moved to. */
+  version: z.number(),
+  isPrimary: z.boolean(),
+});
+
+/**
+ * Moves a version to another track of its project as the same row, so its
+ * comments, label, note, measurements, share links and spectrogram stay with
+ * it. On the new track it takes the next number, unpinned, and becomes primary
+ * only as a newly linked version would; the track it leaves is repaired as if
+ * the version had been removed. What was worked out against the old track's
+ * versions (diffs, the duplicate flag) is worked out again against the new
+ * one's. The file's attachment to the old track, if it has one, moves too.
+ *
+ * Undefined when there is no such version. Refuses, with an
+ * `HTTPException`, a track outside the project (404), the track it is already
+ * on (400), and one that has the file as a version already (409).
+ */
+export async function moveTrackAudio(
+  id: number,
+  toTrackId: number,
+  userId: string | null = null
+): Promise<z.infer<typeof movedTrackAudioSchema> | undefined> {
+  const owner = await db.query.trackAudios.findFirst({
+    where: { id },
+    columns: { trackId: true, assetId: true },
+    with: {
+      track: { columns: { projectId: true, title: true } },
+      asset: { columns: { name: true } },
+    },
+  });
+  if (!owner?.track || !owner.asset) return undefined;
+  const { trackId: fromTrackId, assetId, track: from, asset } = owner;
+  if (fromTrackId === toTrackId) {
+    throw new HTTPException(400, {
+      message: "The version is already on this track",
+    });
+  }
+
+  const moved = await db.transaction(async (tx) => {
+    // Assets, then both tracks' locks, then the versions (`docs/agents/db.md`,
+    // Lock order).
+    await tx
+      .select({ id: assets.id })
+      .from(assets)
+      .where(eq(assets.id, assetId))
+      .for("key share");
+    await lockTracksForAnalysis(tx, [fromTrackId, toTrackId]);
+
+    const [to] = await tx
+      .select({ title: tracks.title })
+      .from(tracks)
+      .where(
+        and(eq(tracks.id, toTrackId), eq(tracks.projectId, from.projectId))
+      );
+    if (!to) throw new HTTPException(404, { message: "track not found" });
+
+    // Read again under the locks: another writer may have removed or moved it.
+    const [current] = await tx
+      .select({ version: trackAudios.version })
+      .from(trackAudios)
+      .where(and(eq(trackAudios.id, id), eq(trackAudios.trackId, fromTrackId)));
+    if (!current) return undefined;
+
+    const [already] = await tx
+      .select({ version: trackAudios.version })
+      .from(trackAudios)
+      .where(
+        and(
+          eq(trackAudios.trackId, toTrackId),
+          eq(trackAudios.assetId, assetId)
+        )
+      );
+    if (already) {
+      throw new HTTPException(409, {
+        message: `The file is already v${already.version} of "${to.title}"`,
+      });
+    }
+
+    await tx
+      .delete(trackAudioDiffs)
+      .where(or(eq(trackAudioDiffs.fromId, id), eq(trackAudioDiffs.toId, id)));
+    await tx
+      .update(trackAudios)
+      .set({ duplicateOfId: null })
+      .where(eq(trackAudios.duplicateOfId, id));
+
+    const version = await nextVersionNumber(tx, toTrackId);
+    await tx
+      .update(trackAudios)
+      .set({
+        trackId: toTrackId,
+        version,
+        isPrimary: false,
+        primaryPinned: false,
+        duplicateOfId: null,
+      })
+      .where(eq(trackAudios.id, id));
+
+    const attached = await tx
+      .delete(trackAttachments)
+      .where(
+        and(
+          eq(trackAttachments.trackId, fromTrackId),
+          eq(trackAttachments.assetId, assetId)
+        )
+      )
+      .returning({ assetId: trackAttachments.assetId });
+    if (attached.length > 0) {
+      await tx
+        .insert(trackAttachments)
+        .values({ trackId: toTrackId, assetId })
+        .onConflictDoNothing();
+    }
+
+    await closeVersionGaps(tx, [
+      { trackId: fromTrackId, version: current.version },
+    ]);
+    await followNewest(tx, toTrackId);
+    await compareWithSiblings(tx, id, toTrackId);
+
+    const [row] = await tx
+      .select({
+        isPrimary: trackAudios.isPrimary,
+        analysisVersion: trackAudios.analysisVersion,
+      })
+      .from(trackAudios)
+      .where(eq(trackAudios.id, id));
+    return { ...row!, version, fromVersion: current.version, to: to.title };
+  });
+  if (!moved) return undefined;
+
+  await recordVersionMove(
+    {
+      from: {
+        trackId: fromTrackId,
+        title: from.title,
+        version: moved.fromVersion,
+      },
+      to: { trackId: toTrackId, title: moved.to, version: moved.version },
+      name: asset.name,
+    },
+    from.projectId,
+    userId
+  );
+  // An analysis that was under way for the old track may have been dropped.
+  if (isOutstandingAnalysis(moved.analysisVersion)) {
+    await maybeAutoEnqueueAudioAnalysis([{ id, projectId: from.projectId }]);
+  }
+
+  return {
+    trackAudioId: id,
+    assetId,
+    trackId: toTrackId,
+    version: moved.version,
+    isPrimary: moved.isPrimary,
+  };
 }
 
 /**
@@ -1145,6 +1346,7 @@ export async function lockDoomedVersions(tx: Tx, doomed: SQL | undefined) {
       id: trackAudios.id,
       trackId: trackAudios.trackId,
       version: trackAudios.version,
+      name: assets.name,
       spectrogramKey: trackAudios.spectrogramKey,
       spectrogramBytes: trackAudios.spectrogramBytes,
     })
@@ -1343,6 +1545,51 @@ async function storeDiffIfMissing(
     where: { fromId, toId },
   });
   if (!existing) await storeDiff(tx, fromId, toId, from, to);
+}
+
+/**
+ * Works out a version's duplicate flag and its diff from the version before
+ * it, from the features already stored for the track's versions. For the
+ * highest-numbered version of a track, one just moved there; does nothing for
+ * one whose analysis is outstanding, which its analysis will do. Runs inside
+ * the caller's locked transaction.
+ */
+async function compareWithSiblings(tx: Tx, id: number, trackId: number) {
+  const current = await currentFeatureRows(
+    tx,
+    eq(trackAudios.trackId, trackId)
+  );
+  const version = current.find((row) => row.id === id);
+  const siblings = current.filter((row) => row.id !== id);
+  const previous = siblings.at(-1);
+  if (!version || !previous) return;
+
+  const dsp = await getDsp();
+  const features = openFeatureSet(dsp, version);
+  try {
+    if (version.durationMs != null) {
+      const duplicateOfId = findDuplicate(
+        dsp,
+        features,
+        version.durationMs,
+        version.lufs,
+        version.truePeakDb,
+        siblings
+      );
+      await tx
+        .update(trackAudios)
+        .set({ duplicateOfId })
+        .where(eq(trackAudios.id, id));
+    }
+    const previousFeatures = openFeatureSet(dsp, previous);
+    try {
+      await storeDiff(tx, previous.id, id, previousFeatures, features);
+    } finally {
+      previousFeatures.free();
+    }
+  } finally {
+    features.free();
+  }
 }
 
 /** A version a delete has just removed: its track, and the number it held. */
@@ -1630,6 +1877,14 @@ async function analyseTrackAudio(
       features,
     } = measured;
 
+    // The version may have moved to another track while it was decoded. One
+    // that is gone is dealt with where the row is read under the lock.
+    const [live] = await db
+      .select({ trackId: trackAudios.trackId })
+      .from(trackAudios)
+      .where(eq(trackAudios.id, trackAudioId));
+    const trackId = live?.trackId ?? row.trackId;
+
     // Autocorrelation and chroma alone can't settle a tempo octave or a
     // major/minor ambiguity; the track's main session, when it has one, is
     // the hint that can. A project that turns correction off stores what
@@ -1644,9 +1899,7 @@ async function analyseTrackAudio(
               scale: sessions.scale,
             })
             .from(sessions)
-            .where(
-              and(eq(sessions.trackId, row.trackId), eq(sessions.main, true))
-            )
+            .where(and(eq(sessions.trackId, trackId), eq(sessions.main, true)))
         : [];
     const settledTempo = tempo
       ? settleTempoOctave(
@@ -1681,7 +1934,7 @@ async function analyseTrackAudio(
     // one as not-yet-current. Re-read the live row inside the lock so any
     // concurrent unlink, resequence, cross-project move, or competing job
     // that committed during decode is honoured cleanly.
-    const outcome = await withTrackAnalysisLock(row.trackId, async (tx) => {
+    const outcome = await withTrackAnalysisLock(trackId, async (tx) => {
       const [current] = await tx
         .select({
           assetId: trackAudios.assetId,
@@ -1700,7 +1953,7 @@ async function analyseTrackAudio(
 
       if (
         !current ||
-        current.trackId !== row.trackId ||
+        current.trackId !== trackId ||
         current.assetId !== row.assetId ||
         current.assetPath !== row.assetPath ||
         !isOutstandingAnalysis(current.analysisVersion)

@@ -55,7 +55,7 @@ import { sharelinkSnapshotTrackAudios } from "../schema/sharelinks.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { entityModules } from "../../entities/index.js";
-import type { EntityKind } from "../../entities/types.js";
+import type { AttachmentJoin, EntityKind } from "../../entities/types.js";
 import { MINUTE_MS } from "../../lib/duration.js";
 import type { ProjectResolution } from "./authorization.js";
 import { type DuplicateKeep, projectPolicy } from "./project-policy.js";
@@ -88,6 +88,7 @@ import {
   setPrimaryWithin,
 } from "./track-audios.js";
 import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
+import { type NamedVersion, recordVersions } from "./version-activity.js";
 
 export type AssetFingerprintMatch = z.infer<typeof assetFingerprintMatchSchema>;
 
@@ -137,6 +138,32 @@ type AssetAttachment = {
   id: number;
   title: string;
 };
+
+/** Everything one asset is on: `GET /assets/:id/attachments`. */
+export const assetAttachmentsSchema = assetWithContextSchema.shape.attachments;
+
+export async function getAssetAttachments(
+  assetId: number
+): Promise<AssetAttachment[]> {
+  return (await attachmentsForAssets([assetId])).get(assetId) ?? [];
+}
+
+/**
+ * Takes a file off one entity and leaves it everywhere else it is, the
+ * project's files included. A track's version of the file is not an
+ * attachment and stays. Answers false when the file was not attached.
+ */
+export async function detachAsset(
+  join: AttachmentJoin,
+  entityId: number,
+  assetId: number
+): Promise<boolean> {
+  const removed = await db
+    .delete(join.table)
+    .where(and(eq(join.entityColumn, entityId), eq(join.assetColumn, assetId)))
+    .returning({ assetId: join.assetColumn });
+  return removed.length > 0;
+}
 
 /**
  * Every place a project's assets are attached, keyed by asset id. Each entity
@@ -450,8 +477,9 @@ export async function getStaticFileByKey(
 const sumSpectrogramBytes = (versions: { spectrogramBytes: number }[]) =>
   versions.reduce((sum, row) => sum + row.spectrogramBytes, 0);
 
-export async function deleteAsset(id: number) {
-  return db.transaction(async (tx) => {
+/** Deletes an asset; `userId` is who its versions' activity rows name. */
+export async function deleteAsset(id: number, userId: string | null = null) {
+  const { result, versions } = await db.transaction(async (tx) => {
     if ((await visibleAssetIds(tx, eq(assets.id, id))).length === 0) {
       throw new HTTPException(404);
     }
@@ -489,8 +517,10 @@ export async function deleteAsset(id: number) {
       );
     }
 
-    return result;
+    return { result, versions };
   });
+  await recordVersions("removed", versions, result.projectId, userId);
+  return result;
 }
 
 /** What a bulk delete removed: the row count, stored files, and raster image asset keys whose variants must be unlinked. */
@@ -498,6 +528,15 @@ export type DeletedAssets = {
   deleted: number;
   storedKeys: string[];
   imageAssetKeys: string[];
+  /** The versions that went with the files. */
+  versions: NamedVersion[];
+};
+
+const NOTHING_DELETED: DeletedAssets = {
+  deleted: 0,
+  storedKeys: [],
+  imageAssetKeys: [],
+  versions: [],
 };
 
 /**
@@ -530,11 +569,15 @@ export async function unlinkDeletedAssetFiles(
  */
 export async function deleteAssetsInProject(
   projectId: number,
-  ids: number[]
+  ids: number[],
+  userId: string | null = null
 ): Promise<DeletedAssets> {
-  if (ids.length === 0)
-    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
-  return db.transaction((tx) => deleteAssetsWithin(tx, projectId, ids));
+  if (ids.length === 0) return NOTHING_DELETED;
+  const removed = await db.transaction((tx) =>
+    deleteAssetsWithin(tx, projectId, ids)
+  );
+  await recordVersions("removed", removed.versions, projectId, userId);
+  return removed;
 }
 
 /** The ids of the assets `where` matches that are not out of sight in the trash. */
@@ -556,15 +599,13 @@ async function deleteAssetsWithin(
   projectId: number,
   ids: number[]
 ): Promise<DeletedAssets> {
-  if (ids.length === 0)
-    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
+  if (ids.length === 0) return NOTHING_DELETED;
 
   const visible = await visibleAssetIds(
     tx,
     and(eq(assets.projectId, projectId), inArray(assets.id, ids))
   );
-  if (visible.length === 0)
-    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
+  if (visible.length === 0) return NOTHING_DELETED;
   await includeTrash(tx);
 
   const doomed = inArray(assets.id, visible);
@@ -634,6 +675,7 @@ async function deleteAssetsWithin(
     imageAssetKeys: removed
       .filter((row) => isSafeInlineImageMime(row.type))
       .map((row) => row.assetPath),
+    versions,
   };
 }
 
@@ -907,11 +949,12 @@ async function handOverPrimaries(tx: Tx, keptFor: Map<number, number>) {
  */
 export async function removeDuplicateAudio(
   projectId: number,
-  ids: number[]
+  ids: number[],
+  userId: string | null = null
 ): Promise<DeletedAssets> {
   const requested = new Set(ids);
 
-  return db.transaction(async (tx) => {
+  const removed = await db.transaction(async (tx) => {
     // Every lock the delete below takes is held before the audit reads, so
     // what the audit judges cannot change under it. Attaching a file inserts
     // a row whose foreign key share-locks the asset, and pinning a version to
@@ -934,6 +977,8 @@ export async function removeDuplicateAudio(
     await handOverPrimaries(tx, keptFor);
     return deleteAssetsWithin(tx, projectId, [...keptFor.keys()]);
   });
+  await recordVersions("removed", removed.versions, projectId, userId);
+  return removed;
 }
 
 /**

@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
 import {
+  assetAttachmentsSchema,
   createAsset,
   deleteAsset,
   deleteAssetsInProject,
@@ -13,6 +14,7 @@ import {
   findAssetsByFingerprint,
   findDuplicateAudio,
   getAsset,
+  getAssetAttachments,
   getAssetsInProjectWithContext,
   projectAssetsPageSchema,
   removeDuplicateAudio,
@@ -272,7 +274,8 @@ app.post(
     const { ids } = c.req.valid("json");
     const { deleted, storedKeys, imageAssetKeys } = await removeDuplicateAudio(
       gatedProject(c),
-      ids
+      ids,
+      c.get("user").id
     );
 
     // Unlinked after the commit, for the reason `DELETE /bulk` gives.
@@ -298,7 +301,8 @@ app.delete(
     const { ids } = c.req.valid("json");
     const { deleted, storedKeys, imageAssetKeys } = await deleteAssetsInProject(
       gatedProject(c),
-      ids
+      ids,
+      c.get("user").id
     );
 
     // The rows go first and the bytes second, as the single delete does: a
@@ -324,6 +328,24 @@ app.get(
   async (c) => respond(c, assetSchema, await getAsset(c.req.valid("param").id))
 );
 
+app.get(
+  "/:id/attachments",
+  describe(
+    "Everything an asset is on. Each project, collection, track and session " +
+      "it is attached to, and each track it is a version of, once.",
+    { schema: assetAttachmentsSchema, description: "What the asset is on" },
+    400,
+    404
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      assetAttachmentsSchema,
+      await getAssetAttachments(c.req.valid("param").id)
+    )
+);
+
 app.delete(
   "/:id",
   describeRaw(
@@ -338,7 +360,7 @@ app.delete(
     // Read before the delete cascades the asset's track-audio rows away —
     // once they are gone, nothing else names the spectrogram PNGs they wrote.
     const spectrogramKeys = await spectrogramKeysForAsset(id);
-    const result = await deleteAsset(id);
+    const result = await deleteAsset(id, c.get("user").id);
 
     // The row goes first and the bytes second: a failed unlink leaves an
     // orphan the static handler already refuses to serve, whereas rolling the

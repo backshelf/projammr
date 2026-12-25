@@ -380,6 +380,39 @@ describe("tracks", () => {
     expect(realError).toBe(missingError);
   });
 
+  it("takes a file off one track and leaves it on the others, for editors", async () => {
+    requireProject();
+    const trackId = await mkTrack("Detach Here");
+    const otherId = await mkTrack("Detach Not Here");
+    const asset = await uploadAsset("shared.jpeg");
+    const attach = (id: number) =>
+      request("owner", `/tracks/${id}/attachments`, {
+        method: "POST",
+        body: JSON.stringify({ assetId: asset.id }),
+      });
+    await attach(trackId);
+    await attach(otherId);
+
+    const on = { kind: "track", id: trackId, title: "Detach Here" };
+    const other = { kind: "track", id: otherId, title: "Detach Not Here" };
+    const usesOf = async () =>
+      (await (
+        await request("viewer", `/assets/${asset.id}/attachments`)
+      ).json()) as { id: number }[];
+    expect((await usesOf()).sort((a, b) => a.id - b.id)).toEqual([on, other]);
+    await expectAccess("GET", `/assets/${asset.id}/attachments`, {
+      viewer: 200,
+    });
+
+    const path = `/tracks/${trackId}/attachments/${asset.id}`;
+    await expectAccess("DELETE", path, { viewer: 403, editor: 204 });
+    expect(await usesOf()).toEqual([other]);
+    expect((await request("editor", path, { method: "DELETE" })).status).toBe(
+      404
+    );
+    expect((await request("viewer", `/assets/${asset.id}`)).status).toBe(200);
+  });
+
   it("manages track attachments (409 on duplicate) and queues analysis only for audio assets", async () => {
     requireProject();
     const trackId = await mkTrack("Attachments Track");

@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
 import { db } from "../db/index.js";
+import { detachAsset } from "../db/queries/assets.js";
 import {
   assertLabelsInProject,
   bulkSetEntityLabels,
@@ -46,6 +47,7 @@ import type { EntityModule } from "../entities/types.js";
 import {
   describer,
   idParam,
+  idParams,
   messageSchema,
   positiveInt4,
   respond,
@@ -687,6 +689,31 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
           });
         }
         return respondMessage(c, "Attachment added", 201);
+      }
+    );
+  }
+
+  if (m.attachments) {
+    const { attachments } = m;
+    app.delete(
+      "/:id/attachments/:assetId",
+      describeRaw(
+        `Take an asset off a ${one}. Only this ${one}'s attachment goes: the ` +
+          "file, everything else it is attached to and any audio version " +
+          "made from it stay.",
+        { status: 204, description: "Asset detached" },
+        400,
+        404
+      ),
+      idParams("id", "assetId"),
+      async (c) => {
+        const { id, assetId } = c.req.valid("param");
+        if (!(await detachAsset(attachments, id, assetId))) {
+          throw new HTTPException(404, {
+            message: `Asset is not attached to this ${one}`,
+          });
+        }
+        return c.body(null, 204);
       }
     );
   }

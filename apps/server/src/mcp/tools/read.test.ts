@@ -297,6 +297,46 @@ describe("read tools over /api/mcp", () => {
     expect(actRes.length).toBeGreaterThan(0);
   });
 
+  it("get_activity gives a notes edit as the lines that changed, and other fields as recorded", async () => {
+    suite.requireProject();
+    const trackId = await suite.mkTrack("Diffed Notes");
+    const paragraph = (text: string) => ({
+      type: "paragraph",
+      content: [{ type: "text", text, styles: {} }],
+    });
+    const save = async (body: unknown) => {
+      const res = await request("owner", `/tracks/${trackId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    };
+    await save({ notes: [paragraph("untouched"), paragraph("the bas")] });
+    await save({
+      notes: [paragraph("untouched"), paragraph("the bass")],
+      title: "Diffed Notes 2",
+    });
+
+    const token = await mintMcpToken(owner, ["read"]);
+    const [latest] = (
+      (
+        await callTool(token, "get_activity", {
+          projectId: suite.projectId,
+          entityType: "track",
+          entityId: trackId,
+        })
+      ).body as {
+        result: {
+          structuredContent: { activity: { changes: unknown }[] };
+        };
+      }
+    ).result.structuredContent.activity;
+    expect(latest!.changes).toMatchObject({
+      notes: { diff: "- the bas\n+ the bass" },
+      title: { from: "Diffed Notes", to: "Diffed Notes 2" },
+    });
+  });
+
   it("list_tracks sorts, rejects malformed sort/groupBy/filter keys loudly, and filters archived", async () => {
     suite.requireProject();
     const live = await suite.mkTrack("McpArc live");
