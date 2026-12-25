@@ -6,6 +6,7 @@ import {
   useRailCollapsed,
 } from "@/components/layout/rail-state";
 import { MastheadMorph } from "@/components/motion/ArtMorph";
+import { mastheadTitle } from "@/components/masthead/masthead-title";
 import { PanelRightOpen } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
@@ -15,17 +16,6 @@ import { COLUMN, EYEBROW } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import type { PropsWithChildren, ReactNode } from "react";
 import { toast } from "sonner";
-
-/** The heading's class string, shared with the inline title editor so an
- *  editable title is set exactly like a fixed one. */
-export const mastheadTitle = (compact: boolean) =>
-  cn(
-    "mb-2 font-heading tracking-[-0.015em] text-balance wrap-break-word",
-    compact
-      ? "max-w-[24ch] text-title phone:max-w-none phone:text-section"
-      : "max-w-[18ch] text-display phone:max-w-none phone:text-subtitle",
-    "leading-[1.06]"
-  );
 
 /**
  * The one loud element of every entity page: an oversized blurred-artwork
