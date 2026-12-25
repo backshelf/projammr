@@ -13,7 +13,7 @@ import {
   unwrap,
 } from "../../lib/notes-crypto.js";
 import { db, type Tx } from "../index.js";
-import { recordActivity } from "./activity.js";
+import { type ActivityCollector, recordActivity } from "./activity.js";
 import { users } from "../schema/auth.js";
 import { blockDocumentSchema, type BlockDocument } from "../schema/base.js";
 import { type Note, notes } from "../schema/notes.js";
@@ -409,7 +409,7 @@ export async function saveNote(
   version: number,
   patch: NotePatch,
   exec: typeof db | Tx = db,
-  afterCommit?: (() => Promise<void>)[]
+  afterCommit?: ActivityCollector
 ): Promise<NoteDetail> {
   const access = await loadNoteAccess(noteId, userId, exec);
   assertRight(access, "write");
@@ -452,20 +452,18 @@ export async function saveNote(
   // the same way a link or unlink is, and never carrying the body itself.
   if (patch.body !== undefined && access.track) {
     const track = access.track;
-    const record = () =>
-      recordActivity({
-        projectId: track.projectId,
-        entityType: "track",
-        entityId: track.id,
-        userId,
-        action: "updated",
-        before: { lyrics: null },
-        after: { lyrics: "edited" },
-      });
+    const diff = {
+      projectId: track.projectId,
+      entityType: "track" as const,
+      entityId: track.id,
+      userId,
+      before: { lyrics: null },
+      after: { lyrics: "edited" },
+    };
     if (afterCommit) {
-      afterCommit.push(record);
+      afterCommit.addDiff(diff);
     } else {
-      await record();
+      await recordActivity({ ...diff, action: "updated" });
     }
   }
 

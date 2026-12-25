@@ -26,10 +26,11 @@ const {
 } = suite;
 
 /** A sample as the detail reports it with no bytes held by the hub. */
-const unheld = <S extends object>(sample: S) => ({
+const unheld = <S extends object>(sample: S, otherSessions = 0) => ({
   ...sample,
   held: false,
   object: null,
+  otherSessions,
 });
 
 describe("sessions", () => {
@@ -173,16 +174,16 @@ describe("sessions", () => {
       const session = await created.json();
       expect(session).not.toHaveProperty("samples");
       expect((await detail(session.id)).samples).toEqual(
-        [kick, snare].map(unheld)
+        [kick, snare].map((s) => unheld(s))
       );
 
       // Unrelated patch keeps samples; replacement updates; null empties.
       await patch(session.id, { tempo: "140" });
       expect((await detail(session.id)).samples).toEqual(
-        [kick, snare].map(unheld)
+        [kick, snare].map((s) => unheld(s))
       );
       await patch(session.id, { samples: [hat] });
-      expect((await detail(session.id)).samples).toEqual([hat].map(unheld));
+      expect((await detail(session.id)).samples).toEqual([unheld(hat)]);
 
       const page = (await (
         await request(
@@ -213,6 +214,35 @@ describe("sessions", () => {
           })
         ).status
       ).toBe(400);
+    });
+
+    it("embeds per-sample otherSessions reuse counts scoped to the session's project", async () => {
+      requireProject();
+      const s1 = await mkSession({ name: "Shared 1", daw: "ableton" });
+      const s2 = await mkSession({ name: "Shared 2", daw: "ableton" });
+      const s3 = await mkSession({ name: "Shared 3", daw: "ableton" });
+
+      const sharedKick = { ...kick, path: "/samples/shared-kick.wav" };
+      const sharedSnare = { ...snare, path: "/samples/shared-snare.wav" };
+      const uniqueHat = { ...hat, path: "/samples/unique-hat.wav" };
+
+      await patch(s1.id, { samples: [sharedKick, sharedSnare, uniqueHat] });
+      await patch(s2.id, { samples: [sharedKick, sharedSnare] });
+      await patch(s3.id, { samples: [sharedKick] });
+
+      expect((await detail(s1.id)).samples).toEqual([
+        unheld(sharedKick, 2),
+        unheld(sharedSnare, 1),
+        unheld(uniqueHat, 0),
+      ]);
+
+      // Removing a sample from another session reduces the count immediately.
+      await patch(s2.id, { samples: null });
+      expect((await detail(s1.id)).samples).toEqual([
+        unheld(sharedKick, 1),
+        unheld(sharedSnare, 0),
+        unheld(uniqueHat, 0),
+      ]);
     });
   });
 

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { db, type Tx } from "../index.js";
@@ -209,6 +209,44 @@ export async function getSessionsBySample(
     trackTitle: row.track_title,
     status: row.status,
   }));
+}
+
+/**
+ * For each given sample path, how many other sessions in `projectId`
+ * (excluding `sessionId`) reference it. Paths referenced by no other session
+ * are omitted from the returned map; an empty path list runs no query.
+ */
+export async function otherSessionCountsForSamples(
+  projectId: number,
+  sessionId: number,
+  paths: readonly string[]
+): Promise<Map<string, number>> {
+  const uniquePaths = [...new Set(paths)];
+  const counts = new Map<string, number>();
+  if (uniquePaths.length === 0) return counts;
+
+  // Two fixed bind parameters (projectId, sessionId) plus the IN-list paths.
+  const step = Math.max(1, bindParamLimit() - 2);
+  for (const batch of chunk(uniquePaths, step)) {
+    const rows = await db
+      .select({
+        path: sessionSamples.path,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(sessionSamples)
+      .where(
+        and(
+          eq(sessionSamples.projectId, projectId),
+          ne(sessionSamples.sessionId, sessionId),
+          inArray(sessionSamples.path, batch)
+        )
+      )
+      .groupBy(sessionSamples.path);
+    for (const row of rows) {
+      counts.set(row.path, row.count);
+    }
+  }
+  return counts;
 }
 
 /**

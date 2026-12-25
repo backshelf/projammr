@@ -147,6 +147,50 @@ describe("BulkActionsBar", () => {
     expect(wrapper.className).toContain("z-30");
     expect(wrapper.className).not.toContain("z-50");
     expect(wrapper.className).toContain("md:pl-76");
+    expect(
+      container.querySelector('[data-slot="bulk-bar-desktop"]')
+    ).not.toBeNull();
+    expect(container.querySelector('[data-slot="bulk-bar-mobile"]')).toBeNull();
+  });
+
+  it("syncs wrapped desktop bar height into --bulk-bar-height on body and clears it on unmount", () => {
+    const observer: { callback: ResizeObserverCallback | null } = {
+      callback: null,
+    };
+    const disconnect = mock();
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          observer.callback = cb;
+        }
+        observe() {}
+        disconnect() {
+          disconnect();
+        }
+      }
+    );
+
+    const { container, unmount } = renderBar();
+    const bar = container.querySelector(
+      '[data-slot="bulk-bar-desktop"]'
+    ) as HTMLElement;
+    expect(bar).not.toBeNull();
+
+    bar.getBoundingClientRect = () =>
+      ({
+        height: 92.4,
+      }) as DOMRect;
+    expect(observer.callback).not.toBeNull();
+    observer.callback?.([], {} as ResizeObserver);
+
+    expect(document.body.style.getPropertyValue("--bulk-bar-height")).toBe(
+      "calc(93px + 2rem)"
+    );
+
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(document.body.style.getPropertyValue("--bulk-bar-height")).toBe("");
   });
 });
 
@@ -307,5 +351,78 @@ describe("BulkActionsBar phone sheet", () => {
       );
     });
     expect(onSetField).toHaveBeenCalledWith("cf_1", "b2");
+  });
+
+  it("refuses an invalid value with an alert inside the phone sheet without submitting", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fields = [customField(2, "Energy", "number")];
+    const onSetField = mock();
+    renderBar({ fields, onSetField });
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+    fireEvent.change(screen.getByLabelText("Energy"), {
+      target: { value: "loud" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+
+    expect(onSetField).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+  });
+});
+
+describe("BulkActionsBar Set field… fallback", () => {
+  it("falls back to the first field and remounts DraftInput when the selected field is removed", async () => {
+    const energy = customField(2, "Energy", "number");
+    const mood = customField(1, "Mood", "select", [
+      { id: "a1", label: "Dark" },
+      { id: "b2", label: "Mellow" },
+    ]);
+    const onSetField = mock();
+    const { rerender } = renderBar({ fields: [energy, mood], onSetField });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: "Field" }));
+    });
+    await act(async () => {
+      const item = screen.getByRole("option", { name: "Mood" });
+      fireEvent.pointerDown(item);
+      fireEvent.click(item);
+    });
+
+    // Remove the currently selected "Mood" field so the form falls back to "Energy".
+    rerender(
+      <BulkActionsBar
+        {...BASE_PROPS}
+        fields={[energy]}
+        onSetField={onSetField}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value: "6" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+    expect(onSetField).toHaveBeenCalledWith("cf_2", 6);
   });
 });

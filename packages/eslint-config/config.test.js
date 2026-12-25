@@ -4,6 +4,7 @@ import { ESLint } from "eslint";
 import eslintConfigPrettier from "eslint-config-prettier";
 import { config as baseConfig } from "./base.js";
 import { designTokens } from "./design-tokens.js";
+import { labelInName } from "./label-in-name.js";
 import { nextJsConfig } from "./next.js";
 import { config as reactInternalConfig } from "./react-internal.js";
 
@@ -72,5 +73,56 @@ describe("eslint-config presets", () => {
         selector.includes("ring-(?:ring|sidebar-ring)\\/")
       )
     ).toBe(true);
+  });
+
+  it("flags interactive controls whose aria-label omits or splits visible JSX text", async () => {
+    const eslint = new ESLint({
+      overrideConfigFile: true,
+      overrideConfig: [...nextJsConfig, labelInName],
+    });
+
+    const lint = async (jsx) => {
+      const [result] = await eslint.lintText(
+        `export const active = true; export const id = "abc";\nexport function Sample() { return (${jsx}); }\n`,
+        { filePath: "Sample.tsx" }
+      );
+      return result.messages.map((message) => message.ruleId);
+    };
+
+    expect(
+      await lint(
+        `<button type="button" aria-label="Change status">Set status</button>`
+      )
+    ).toContain("label-in-name/no-overriding-aria-label");
+
+    expect(
+      await lint(
+        `<a href="/zip" aria-label={\`Download commit \${id} with samples\`}>Download with samples</a>`
+      )
+    ).toContain("label-in-name/no-overriding-aria-label");
+
+    expect(
+      await lint(
+        `<button type="button" aria-label={\`Add to \${id}\`}>{active ? "Cancel" : "+ Add"}</button>`
+      )
+    ).toContain("label-in-name/no-overriding-aria-label");
+
+    expect(
+      await lint(
+        `<button type="button">Set status<span className="sr-only">, change status</span></button>`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lint(
+        `<button type="button" aria-label="Close"><svg aria-hidden="true" /></button>`
+      )
+    ).toEqual([]);
+
+    expect(
+      await lint(
+        `<button type="button" aria-label="Lab active, open Lab">LAB</button>`
+      )
+    ).toEqual([]);
   });
 });

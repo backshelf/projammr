@@ -97,10 +97,12 @@ export function Auditions({ lufs }: { lufs: number | null }) {
         ))}
         <TogglePill
           pressed={auditions.polarityRight}
-          aria-label="Flip the right channel's polarity"
           onPressedChange={(next) => setAudition({ polarityRight: next })}
         >
           Ø R
+          <span className="sr-only">
+            {" — flip the right channel's polarity"}
+          </span>
         </TogglePill>
       </Row>
 

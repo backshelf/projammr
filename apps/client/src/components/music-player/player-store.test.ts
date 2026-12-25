@@ -2006,6 +2006,16 @@ describe("bounce action", () => {
     switched.store.actions.uploadBounce();
     expect(switched.runUploadBounce).not.toHaveBeenCalled();
   });
+
+  it("does not start a bounce while Lab bypass is active", () => {
+    const { store, runBounce } = setup();
+    store.actions.playNow([trackWithProject]);
+    store.actions.setLabBypass(true);
+
+    store.actions.bounce();
+    expect(runBounce).not.toHaveBeenCalled();
+    expect(store.getSnapshot().bounce).toBeNull();
+  });
 });
 
 describe("load failure", () => {
@@ -2083,6 +2093,34 @@ describe("load failure", () => {
 
     events().error(7, "second");
     expect(store.getSnapshot().loadError?.message).toBe("second");
+  });
+
+  it("togglePlay and play reload the active asset when loadError is set", () => {
+    const { store, engine, events } = failing();
+
+    events().error(7, "decode failed");
+    expect(store.getSnapshot().loadError).toEqual({
+      assetId: 7,
+      message: "decode failed",
+    });
+
+    store.actions.togglePlay();
+    expect(engine.load).toHaveBeenCalledTimes(1);
+    expect(engine.load).toHaveBeenCalledWith(source);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().loadError).toBeNull();
+
+    // Once cleared, a follow-up play() does not reload the source again.
+    store.actions.play();
+    expect(engine.load).toHaveBeenCalledTimes(1);
+    expect(engine.play).toHaveBeenCalledTimes(2);
+
+    // Direct play() also retries when a new loadError is active.
+    events().error(7, "network error");
+    store.actions.play();
+    expect(engine.load).toHaveBeenCalledTimes(2);
+    expect(engine.play).toHaveBeenCalledTimes(3);
+    expect(store.getSnapshot().loadError).toBeNull();
   });
 });
 

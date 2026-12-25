@@ -356,7 +356,7 @@ try {
       const pushedRepoId = repos[0].id;
 
       const sessionsResponse = await expectStatus(
-        await owner.request(`/api/projects/${projectId}/sessions`),
+        await owner.request(`/api/projects/${projectId}/sessions/summary`),
         200
       );
       const sessions = (await sessionsResponse.json()) as {

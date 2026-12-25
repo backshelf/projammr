@@ -39,12 +39,10 @@ export function PanelMenu({
   const backfill = useBackfillStanding();
 
   const isBlocking =
-    blocking ||
-    screen === "machine-name" ||
-    screen === "restore" ||
-    screen === "merge";
+    blocking || screen === "machine-name" || screen === "restore";
   const onSettings = screen === "settings" || nav === "settings";
   const onRepos = screen === "repos" || nav === "repos";
+  const onSignOut = screen === "sign-out" || nav === "sign-out";
   const hasAttention =
     update.state === "available" ||
     update.state === "failed" ||
@@ -62,15 +60,6 @@ export function PanelMenu({
       if (folder === null) return;
       await call("track_folder", { folder });
       go("home");
-    } catch (reason) {
-      report(describeFailure(reason));
-    }
-  }
-
-  async function signOut(): Promise<void> {
-    report(null);
-    try {
-      await call("sign_out");
     } catch (reason) {
       report(describeFailure(reason));
     }
@@ -117,9 +106,11 @@ export function PanelMenu({
                 <BackfillItem />
               </>
             )}
-            <DropdownMenuItem onClick={() => void signOut()}>
-              Sign out
-            </DropdownMenuItem>
+            {!onSignOut && (
+              <DropdownMenuItem onClick={() => go("sign-out")}>
+                Sign out
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
           </>
         )}

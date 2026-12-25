@@ -57,6 +57,8 @@ const playAt = mock();
 const endCompare = mock();
 const playNext = mock();
 const enqueue = mock();
+const retry = mock();
+let mockLoadError: { assetId: number; message: string } | null = null;
 
 function createMockStore(): PlayerStore {
   const snapshot = (): PlayerSnapshot =>
@@ -65,7 +67,7 @@ function createMockStore(): PlayerStore {
       upcoming: [],
       isPlaying: false,
       duration: 0,
-      loadError: null,
+      loadError: mockLoadError,
       prefs: { volume: 1, muted: false, shuffle: false, repeat: "off" },
       volumeControllable: true,
       compare: null,
@@ -87,6 +89,7 @@ function createMockStore(): PlayerStore {
       endCompare,
       playNext,
       enqueue,
+      retry,
       playNow: mock(),
       seek: mock(),
     } as unknown as PlayerActions,
@@ -207,10 +210,12 @@ afterEach(() => {
   selectedAudio = AUDIO;
   mockComments = [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }];
   mockCommentsOpen = false;
+  mockLoadError = null;
   playAt.mockClear();
   endCompare.mockClear();
   playNext.mockClear();
   enqueue.mockClear();
+  retry.mockClear();
 });
 
 describe("TrackAudioSection", () => {
@@ -350,5 +355,35 @@ describe("TrackAudioSection", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Manage versions…" })
     ).toBeNull();
+  });
+
+  it("renders an inline load error alert with Retry in the waveform slot when the selected version fails and ignores errors for other assets", () => {
+    mockLoadError = { assetId: 999, message: "decode failed" };
+    const { unmount } = render(
+      <TrackAudioSection trackId={10} title="Nightfall" artists={[]} />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Play Nightfall from the waveform" })
+    ).toBeTruthy();
+    unmount();
+
+    mockLoadError = { assetId: AUDIO.assetId, message: "decode failed" };
+    render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
+      wrapper: Wrapper,
+    });
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "This audio can't be played right now."
+    );
+    expect(alert.className).toContain("h-20");
+    expect(
+      screen.queryByRole("button", { name: "Play Nightfall from the waveform" })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

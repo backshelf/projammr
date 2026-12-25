@@ -14,6 +14,9 @@ import { StripRow } from "@/components/track-audio/StripRow";
 import { mediaProxyUrl } from "@/lib/utils";
 import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { SPECTROGRAM_FLOOR_DB } from "@workspace/dsp/offline";
+import { Skeleton } from "@workspace/ui/components/skeleton";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
+import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
 type DecodedSpectrogram = {
@@ -51,18 +54,29 @@ async function decodeSpectrogramPng(
   url: string,
   signal: AbortSignal
 ): Promise<DecodedSpectrogram> {
-  const response = await fetch(url, { signal });
+  let response: Response;
+  try {
+    response = await fetch(url, { signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error("Could not load spectrogram image", { cause: error });
+  }
   if (!response.ok) {
-    throw new Error(`Failed to fetch spectrogram (${response.status})`);
+    throw new Error("Could not load spectrogram image");
   }
   const blob = await response.blob();
-  const bitmap = await createImageBitmap(bitmapSourceFrom(blob));
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(bitmapSourceFrom(blob));
+  } catch (error) {
+    throw new Error("Could not decode spectrogram image", { cause: error });
+  }
   try {
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2D canvas unavailable");
+    if (!ctx) throw new Error("Could not decode spectrogram image");
     ctx.drawImage(bitmap, 0, 0);
     const rgba = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
     const data = new Uint8Array(bitmap.width * bitmap.height);
@@ -207,7 +221,56 @@ export function SpectrogramStrip({
     if (onExpandedChange) onExpandedChange(next);
     else setUncontrolledExpanded(next);
   };
-  const [decoded, setDecoded] = useState<DecodedSpectrogram | null>(null);
+  const url = mediaProxyUrl(spectrogramKey);
+  type LoadState =
+    | { url: string | null; status: "loading"; decoded: null; error: null }
+    | {
+        url: string | null;
+        status: "ready";
+        decoded: DecodedSpectrogram;
+        error: null;
+      }
+    | { url: string | null; status: "error"; decoded: null; error: string };
+
+  const [loadState, setLoadState] = useState<LoadState>(() =>
+    url
+      ? { url, status: "loading", decoded: null, error: null }
+      : {
+          url: null,
+          status: "error",
+          decoded: null,
+          error: "Could not load spectrogram image",
+        }
+  );
+  const [attempt, setAttempt] = useState(0);
+
+  if (loadState.url !== url) {
+    setLoadState(
+      url
+        ? { url, status: "loading", decoded: null, error: null }
+        : {
+            url: null,
+            status: "error",
+            decoded: null,
+            error: "Could not load spectrogram image",
+          }
+    );
+  }
+
+  const activeState: LoadState =
+    loadState.url === url
+      ? loadState
+      : url
+        ? { url, status: "loading", decoded: null, error: null }
+        : {
+            url: null,
+            status: "error",
+            decoded: null,
+            error: "Could not load spectrogram image",
+          };
+  const decoded = activeState.status === "ready" ? activeState.decoded : null;
+  const isReady = activeState.status === "ready";
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const crosshairRef = useRef<HTMLElement>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
@@ -216,39 +279,46 @@ export function SpectrogramStrip({
   });
   const [paletteTick, setPaletteTick] = useState(0);
 
-  const url = mediaProxyUrl(spectrogramKey);
-
   useEffect(() => {
     if (!url || typeof createImageBitmap !== "function") return;
     let cancelled = false;
     const { promise, release } = acquireDecodedSpectrogram(url);
     promise
       .then((result) => {
-        if (!cancelled) setDecoded(result);
+        if (!cancelled) {
+          setLoadState({ url, status: "ready", decoded: result, error: null });
+        }
       })
-      .catch(() => {
-        // Leave canvas empty on network, abort, or decode failure.
+      .catch((error) => {
+        if (cancelled) return;
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : "Could not decode spectrogram image";
+        setLoadState({ url, status: "error", decoded: null, error: message });
       });
     return () => {
       cancelled = true;
       release();
     };
-  }, [url]);
+  }, [url, attempt]);
+
+  const handleRetry = () => {
+    if (!url) return;
+    setLoadState({ url, status: "loading", decoded: null, error: null });
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
+    return observeDebouncedResize(canvas, ({ width, height }) => {
       setBoxSize((prev) =>
         prev.width === width && prev.height === height
           ? prev
           : { width, height }
       );
     });
-    observer.observe(canvas);
-    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -322,6 +392,7 @@ export function SpectrogramStrip({
       getSeconds={getSeconds}
       onSeek={onSeek}
       hideHeader={hideHeader}
+      hoverEnabled={isReady}
       className={
         expanded
           ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] coarse:h-52"
@@ -347,68 +418,118 @@ export function SpectrogramStrip({
           )}
         </button>
       }
-      formatHoverReadout={(hover) => {
-        const hz = hzForTopFraction(hover.yRatio);
-        const db = sampleDbAt(hover.ratio, hover.yRatio);
-        return formatSpectrogramReadout(hover.seconds, hz, db);
-      }}
-      onHoverFrame={(hover) => {
-        const crosshair = crosshairRef.current;
-        if (!crosshair) return;
-        if (!hover) {
-          if (crosshair.style.opacity !== "0") {
-            crosshair.style.opacity = "0";
-          }
-          return;
-        }
-        const transform = `translateY(${(hover.yRatio * 100).toFixed(4)}%)`;
-        if (crosshair.style.transform !== transform) {
-          crosshair.style.transform = transform;
-        }
-        if (crosshair.style.opacity !== "1") {
-          crosshair.style.opacity = "1";
-        }
-      }}
+      formatHoverReadout={
+        isReady
+          ? (hover) => {
+              const hz = hzForTopFraction(hover.yRatio);
+              const db = sampleDbAt(hover.ratio, hover.yRatio);
+              return formatSpectrogramReadout(hover.seconds, hz, db);
+            }
+          : undefined
+      }
+      onHoverFrame={
+        isReady
+          ? (hover) => {
+              const crosshair = crosshairRef.current;
+              if (!crosshair) return;
+              if (!hover) {
+                if (crosshair.style.opacity !== "0") {
+                  crosshair.style.opacity = "0";
+                }
+                return;
+              }
+              const transform = `translateY(${(hover.yRatio * 100).toFixed(4)}%)`;
+              if (crosshair.style.transform !== transform) {
+                crosshair.style.transform = transform;
+              }
+              if (crosshair.style.opacity !== "1") {
+                crosshair.style.opacity = "1";
+              }
+            }
+          : undefined
+      }
     >
       <canvas
         ref={canvasRef}
         aria-hidden
-        className="pointer-events-none absolute inset-0 size-full"
+        className={cn(
+          "pointer-events-none absolute inset-0 size-full",
+          !isReady && "invisible"
+        )}
       />
-      {FREQUENCY_GUIDES.map((hz) => (
-        <span
-          key={hz}
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 h-px bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]"
-          style={{ top: `${topFractionForHz(hz) * 100}%` }}
-        />
-      ))}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 right-1 select-none"
-      >
-        {FREQUENCY_TICKS.map(({ hz, label }) => {
-          const pct = Math.min(92, Math.max(8, topFractionForHz(hz) * 100));
-          return (
+      {activeState.status === "loading" && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+        >
+          <Skeleton className="absolute inset-0 size-full rounded-none" />
+          <span className="relative z-10 font-mono text-micro text-ink-soft">
+            Loading spectrogram…
+          </span>
+        </div>
+      )}
+      {activeState.status === "error" && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-10 flex items-center justify-center gap-3 px-3"
+        >
+          <span className="font-mono text-micro text-danger">
+            {activeState.error}
+          </span>
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleRetry();
+            }}
+            className="cursor-pointer rounded-sm border border-rule bg-paper-sunk px-2.5 py-1 font-mono text-micro text-ink-soft motion-ink hover:border-ink-faint hover:text-ink"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {isReady && (
+        <>
+          {FREQUENCY_GUIDES.map((hz) => (
             <span
               key={hz}
-              className="absolute right-0 -translate-y-1/2 text-micro/none text-ink-faint tabular-nums"
-              style={{ top: `${pct}%` }}
-            >
-              {label}
-            </span>
-          );
-        })}
-      </div>
-      <i
-        ref={crosshairRef}
-        data-slot="spectrogram-crosshair"
-        aria-hidden
-        className="pointer-events-none absolute inset-0 hidden opacity-0 fine:block"
-        style={{ transform: "translateY(0%)" }}
-      >
-        <span className="absolute inset-x-0 top-0 h-px bg-ink-faint/60" />
-      </i>
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 h-px bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]"
+              style={{ top: `${topFractionForHz(hz) * 100}%` }}
+            />
+          ))}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 right-1 select-none"
+          >
+            {FREQUENCY_TICKS.map(({ hz, label }) => {
+              const pct = Math.min(92, Math.max(8, topFractionForHz(hz) * 100));
+              return (
+                <span
+                  key={hz}
+                  className="absolute right-0 -translate-y-1/2 text-micro/none text-ink-faint tabular-nums"
+                  style={{ top: `${pct}%` }}
+                >
+                  {label}
+                </span>
+              );
+            })}
+          </div>
+          <i
+            ref={crosshairRef}
+            data-slot="spectrogram-crosshair"
+            aria-hidden
+            className="pointer-events-none absolute inset-0 hidden opacity-0 fine:block"
+            style={{ transform: "translateY(0%)" }}
+          >
+            <span className="absolute inset-x-0 top-0 h-px bg-ink-faint/60" />
+          </i>
+        </>
+      )}
     </StripRow>
   );
 }

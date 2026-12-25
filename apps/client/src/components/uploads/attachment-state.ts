@@ -9,6 +9,7 @@ export function attachmentStateFor(phase: UploadRowPhase): AttachmentState {
   switch (phase) {
     case "uploading":
       return "uploading";
+    case "attaching":
     case "following":
       return "processing";
     case "failed":

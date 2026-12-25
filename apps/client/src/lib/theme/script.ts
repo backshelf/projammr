@@ -1,4 +1,9 @@
-import { THEME_ATTRIBUTE, type Theme } from "@workspace/settings/appearance";
+import {
+  APPEARANCE,
+  THEME_ATTRIBUTE,
+  type AppearanceValue,
+  type Theme,
+} from "@workspace/settings/appearance";
 import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
 
 /** The colour scheme a theme puts on `<html>` as a class. */
@@ -86,9 +91,24 @@ export function storedTheme(): ResolvedTheme | null {
 }
 
 /**
+ * Where a signed-out visitor's ambient motion preference is kept so
+ * `THEME_SCRIPT` can restore `data-ambient="off"` before first paint.
+ */
+export const AMBIENT_STORAGE_KEY = "pj-ambient";
+
+/** Keeps a signed-out visitor's ambient preference; storage that refuses is skipped. */
+export function storeAmbient(ambient: AppearanceValue<"ambient">) {
+  try {
+    localStorage.setItem(AMBIENT_STORAGE_KEY, ambient);
+  } catch {
+    // Private mode or a full quota: the toggle still works for the current page.
+  }
+}
+
+/**
  * Marks an `<html>` the root layout rendered without a session. Only such a
- * page takes the kept theme for `system`; a signed-in viewer's `system`
- * follows the OS, as `AppThemeProvider` does after hydration.
+ * page takes the kept theme for `system` or the kept ambient preference; a
+ * signed-in viewer's settings come from the server and `SettingsProvider`.
  */
 export const SIGNED_OUT_ATTRIBUTE = "data-signed-out";
 
@@ -98,8 +118,10 @@ export const SIGNED_OUT_ATTRIBUTE = "data-signed-out";
  * cannot be, since only the browser knows the viewer's scheme, so this adds
  * the class of the theme `storeTheme` last kept when the page is signed out
  * and that is `light` or `dark`, and otherwise the one `matchMedia` asks for.
+ * On signed-out pages it also restores `data-ambient="off"` from `storeAmbient`
+ * so paused visitors see no first-paint motion flash.
  * It is a constant, so the content security policy allows it by its hash
  * (`next.config.ts`), and this module imports nothing from React or Next so
  * the config can load it.
  */
-export const THEME_SCRIPT = `(function(){var root=document.documentElement;var attr=root.getAttribute(${JSON.stringify(THEME_ATTRIBUTE)});var resolved;if(attr===${JSON.stringify(SYSTEM)}){var saved;if(root.hasAttribute(${JSON.stringify(SIGNED_OUT_ATTRIBUTE)})){try{saved=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch(e){}}resolved=saved===${JSON.stringify(DARK)}||saved===${JSON.stringify(LIGHT)}?saved:matchMedia(${JSON.stringify(DARK_SCHEME_QUERY)}).matches?${JSON.stringify(DARK)}:${JSON.stringify(LIGHT)};root.classList.add(resolved)}else if(attr===${JSON.stringify(DARK)}||attr===${JSON.stringify(LIGHT)}){resolved=attr}else if(root.classList.contains(${JSON.stringify(DARK)})){resolved=${JSON.stringify(DARK)}}else if(root.classList.contains(${JSON.stringify(LIGHT)})){resolved=${JSON.stringify(LIGHT)}}if(resolved&&!root.hasAttribute(${JSON.stringify(CUSTOM_THEME_COLOR_ATTRIBUTE)})){var color=resolved===${JSON.stringify(DARK)}?${JSON.stringify(PAPER_DARK)}:${JSON.stringify(PAPER_LIGHT)};var metas=document.querySelectorAll('meta[name="theme-color"]');if(metas.length){for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}}else if(document.head){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}}})()`;
+export const THEME_SCRIPT = `(function(){var root=document.documentElement;var signedOut=root.hasAttribute(${JSON.stringify(SIGNED_OUT_ATTRIBUTE)});if(signedOut){try{if(localStorage.getItem(${JSON.stringify(AMBIENT_STORAGE_KEY)})==="off"){root.setAttribute(${JSON.stringify(APPEARANCE.ambient.attribute)},"off")}}catch(e){}}var attr=root.getAttribute(${JSON.stringify(THEME_ATTRIBUTE)});var resolved;if(attr===${JSON.stringify(SYSTEM)}){var saved;if(signedOut){try{saved=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch(e){}}resolved=saved===${JSON.stringify(DARK)}||saved===${JSON.stringify(LIGHT)}?saved:matchMedia(${JSON.stringify(DARK_SCHEME_QUERY)}).matches?${JSON.stringify(DARK)}:${JSON.stringify(LIGHT)};root.classList.add(resolved)}else if(attr===${JSON.stringify(DARK)}||attr===${JSON.stringify(LIGHT)}){resolved=attr}else if(root.classList.contains(${JSON.stringify(DARK)})){resolved=${JSON.stringify(DARK)}}else if(root.classList.contains(${JSON.stringify(LIGHT)})){resolved=${JSON.stringify(LIGHT)}}if(resolved&&!root.hasAttribute(${JSON.stringify(CUSTOM_THEME_COLOR_ATTRIBUTE)})){var color=resolved===${JSON.stringify(DARK)}?${JSON.stringify(PAPER_DARK)}:${JSON.stringify(PAPER_LIGHT)};var metas=document.querySelectorAll('meta[name="theme-color"]');if(metas.length){for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}}else if(document.head){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}}})()`;

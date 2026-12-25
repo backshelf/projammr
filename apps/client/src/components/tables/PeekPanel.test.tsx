@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { expectLabelInName } from "@workspace/test/label-in-name";
 import { silentEngine } from "@/components/music-player/player-engine";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
@@ -213,8 +214,13 @@ describe("PeekPanel play and statusEdit", () => {
       screen.getByRole("button", { name: /play blue hour/i })
     ).toBeTruthy();
 
+    const statusTrigger = screen.getByRole("button", {
+      name: /idea — change status/i,
+    });
+    expectLabelInName(statusTrigger);
+
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+      fireEvent.click(statusTrigger);
     });
     await act(async () => {
       const option = screen.getByRole("option", { name: "Mixing" });
@@ -224,6 +230,38 @@ describe("PeekPanel play and statusEdit", () => {
 
     expect(onSelect).toHaveBeenCalledWith(2);
     store.destroy();
+  });
+
+  it("preserves Set status in the accessible name when no status is set", () => {
+    render(
+      <MotionProvider>
+        <PeekPanel
+          row={{ id: 1, title: "Blue Hour" }}
+          onClose={mock()}
+          href="/track/1"
+          statusEdit={{
+            statuses: [
+              {
+                id: 1,
+                projectId: 1,
+                name: "Idea",
+                percentage: 10,
+                description: null,
+                colourHex: "var(--ink-soft)",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+            onSelect: mock(async () => true),
+          }}
+        />
+      </MotionProvider>
+    );
+
+    const statusTrigger = screen.getByRole("button", {
+      name: /set status — change status/i,
+    });
+    expectLabelInName(statusTrigger);
   });
 
   it("spaces header action buttons for coarse touch halos and pads top safe area", () => {

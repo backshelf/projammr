@@ -1,6 +1,7 @@
 "use client";
 
 import { ArtField } from "@/components/music-player/ArtField";
+import { AudioLoadErrorNotice } from "@/components/music-player/AudioLoadErrorNotice";
 import {
   useCurrentArt,
   useCurrentTrack,
@@ -11,6 +12,7 @@ import {
   useUpcoming,
 } from "@/components/music-player/player-hooks";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
+import { preloadNowPlaying } from "@/components/music-player/NowPlayingHost";
 import { ownerRoute } from "@/components/music-player/owners";
 import {
   SecondaryControls,
@@ -54,7 +56,7 @@ const DECK_FLOATING = cn(
 const LAB_CHIP = cn(
   LABEL,
   "inline-flex h-4 shrink-0 cursor-pointer items-center rounded-xs border px-1 leading-none",
-  "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
+  "art-chip hover:art-chip-hover",
   "motion-press hover:border-art focus-visible:focus-ring"
 );
 
@@ -97,6 +99,7 @@ function PlayerDeck({
     <div
       data-slot={"music-player"}
       data-bare={bare ? "" : undefined}
+      data-floating={detached ? "" : undefined}
       className={cn(DECK_BASE, className)}
       style={art}
     >
@@ -108,6 +111,8 @@ function PlayerDeck({
       <div className={"flex min-w-0 items-center gap-2.5"}>
         <div
           onClick={() => setOpen(true)}
+          onPointerEnter={preloadNowPlaying}
+          onPointerDown={preloadNowPlaying}
           aria-hidden
           className={
             "group/sleeve relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-xs bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)] motion-press active:scale-[0.97]"
@@ -184,6 +189,8 @@ function PlayerDeck({
           <IconButton
             aria-label={"Now playing"}
             onClick={() => setOpen(true)}
+            onPointerEnter={preloadNowPlaying}
+            onPointerDown={preloadNowPlaying}
             className={"size-6 [&_svg]:size-3.5"}
           >
             <ArrowsDiagonal />
@@ -194,23 +201,7 @@ function PlayerDeck({
 
       {/* Row 2: Inline studio scrubber with tabular timecodes (or recovery banner on error). */}
       {failed ? (
-        <div
-          role={"alert"}
-          className={
-            "flex items-center justify-between gap-2 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-2 py-1 font-mono text-micro text-danger"
-          }
-        >
-          <span className={"truncate"}>Can&apos;t play audio</span>
-          <button
-            type={"button"}
-            onClick={retry}
-            className={
-              "shrink-0 cursor-pointer text-ink underline underline-offset-2 hover:text-art focus-visible:focus-ring"
-            }
-          >
-            Retry
-          </button>
-        </div>
+        <AudioLoadErrorNotice variant={"compact"} onRetry={retry} />
       ) : (
         <Scrub size={"card"} active={active && !nowPlayingOpen} />
       )}
@@ -248,7 +239,7 @@ function PlayerDeck({
                 <span
                   aria-hidden
                   className={
-                    "pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-xs border border-[color-mix(in_oklab,var(--art)_45%,transparent)] bg-[color-mix(in_oklab,var(--paper)_82%,var(--art)_20%)] px-0.5 font-mono text-micro/none text-art tabular-nums"
+                    "pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-xs border art-chip px-0.5 font-mono text-micro/none tabular-nums"
                   }
                 >
                   {upcoming.length}

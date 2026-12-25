@@ -29,11 +29,9 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@workspace/ui/components/sheet";
-import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
-import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { TABLE_THUMB_WIDTH } from "../columns";
 import { PriorityBadge } from "../Priority";
@@ -51,36 +49,44 @@ import type { BoardCardData } from "./board-types";
  * dedicated grip handle (`touchAction: "none"`) so touch scrolling works across
  * the card body.
  */
-export function BoardCard({
+export const BoardCard = memo(function BoardCard({
   card,
   columnId,
   onOpen,
   moveTargets,
   onMoveTo,
   canEdit = true,
+  isMobile = false,
+  coarsePointer = false,
+  layoutEnabled = false,
   overlay = false,
   tabIndex,
   onCardFocus,
-  cardRef,
+  registerCardRef,
   onMenuOpenChange,
 }: {
   card: BoardCardData;
   columnId: number;
   onOpen: (id: number) => void;
   moveTargets?: Status[];
-  onMoveTo?: (rowId: number, statusId: number) => void;
+  onMoveTo?: (
+    rowId: number,
+    sourceStatusId: number,
+    targetStatusId: number
+  ) => void;
   canEdit?: boolean;
+  isMobile?: boolean;
+  coarsePointer?: boolean;
+  layoutEnabled?: boolean;
   overlay?: boolean;
   tabIndex?: number;
-  onCardFocus?: () => void;
-  cardRef?: (node: HTMLDivElement | null) => void;
-  onMenuOpenChange?: (open: boolean) => void;
+  onCardFocus?: (cardId: number) => void;
+  registerCardRef?: (cardId: number, node: HTMLDivElement | null) => void;
+  onMenuOpenChange?: (cardId: number, open: boolean) => void;
 }) {
-  const isMobile = useIsMobile();
-  const coarsePointer = useCoarsePointer();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickingStatus, setPickingStatus] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(false);
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: card.id,
@@ -94,28 +100,37 @@ export function BoardCard({
   const setCardRefs = useCallback(
     (node: HTMLDivElement | null) => {
       if (!overlay) setNodeRef(node);
-      cardRef?.(node);
+      registerCardRef?.(card.id, node);
     },
-    [overlay, setNodeRef, cardRef]
+    [overlay, setNodeRef, registerCardRef, card.id]
   );
+
+  const handleCardFocus = useCallback(() => {
+    onCardFocus?.(card.id);
+  }, [onCardFocus, card.id]);
 
   const handleMenuOpenChange = useCallback(
     (open: boolean) => {
-      setMenuOpen(open);
-      onMenuOpenChange?.(open);
+      menuOpenRef.current = open;
+      onMenuOpenChange?.(card.id, open);
     },
-    [onMenuOpenChange]
+    [onMenuOpenChange, card.id]
   );
 
   useEffect(() => {
-    if (!menuOpen) return;
-    return () => onMenuOpenChange?.(false);
-  }, [menuOpen, onMenuOpenChange]);
+    return () => {
+      if (menuOpenRef.current) {
+        menuOpenRef.current = false;
+        onMenuOpenChange?.(card.id, false);
+      }
+    };
+  }, [onMenuOpenChange, card.id]);
 
   const cover = imageUrl(card.image, TABLE_THUMB_WIDTH);
   const canMove = Boolean(
     canEdit && onMoveTo && moveTargets && moveTargets.length > 0
   );
+  const enableLayout = !overlay && layoutEnabled && !isDragging;
 
   const handleSheetOpenChange = (open: boolean) => {
     setSheetOpen(open);
@@ -125,14 +140,16 @@ export function BoardCard({
   return (
     <m.div
       ref={overlay ? undefined : setCardRefs}
-      layoutId={overlay ? undefined : `board-card-${card.id}`}
-      layout={overlay ? false : !isDragging}
-      transition={SPRING.surface}
+      layoutId={enableLayout ? `board-card-${card.id}` : undefined}
+      layout={enableLayout}
+      transition={enableLayout ? SPRING.surface : undefined}
       role={!overlay && !isMobile ? "article" : undefined}
       aria-label={!overlay && !isMobile ? card.title : undefined}
       tabIndex={!overlay && !isMobile ? tabIndex : undefined}
       data-board-card-id={!overlay ? card.id : undefined}
-      onFocus={!overlay && !isMobile ? onCardFocus : undefined}
+      onFocus={
+        !overlay && !isMobile && onCardFocus ? handleCardFocus : undefined
+      }
       {...(dragOnCard ? listeners : undefined)}
       className={cn(
         "flex w-full flex-col gap-2 rounded-md border border-rule bg-paper p-3 text-left",
@@ -234,7 +251,7 @@ export function BoardCard({
                         className={SHEET_ROW}
                         onClick={() => {
                           handleSheetOpenChange(false);
-                          onMoveTo(card.id, status.id);
+                          onMoveTo(card.id, columnId, status.id);
                         }}
                       >
                         <StatusOption status={status} />
@@ -277,7 +294,7 @@ export function BoardCard({
               </SheetContent>
             </Sheet>
           ) : (
-            <DropdownMenu open={menuOpen} onOpenChange={handleMenuOpenChange}>
+            <DropdownMenu onOpenChange={handleMenuOpenChange}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
@@ -303,7 +320,7 @@ export function BoardCard({
                     {moveTargets.map((status) => (
                       <DropdownMenuItem
                         key={status.id}
-                        onSelect={() => onMoveTo(card.id, status.id)}
+                        onSelect={() => onMoveTo(card.id, columnId, status.id)}
                       >
                         <StatusOption status={status} />
                       </DropdownMenuItem>
@@ -318,4 +335,4 @@ export function BoardCard({
       {card.priority && <PriorityBadge level={card.priority} hideDefault />}
     </m.div>
   );
-}
+});

@@ -215,12 +215,19 @@ describe("Panel", () => {
     await screen.findByRole("heading", { name: "science123" });
 
     await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Can't reach the Keychain."
     );
+    expect(argsOf(calls, "sign_out")).toHaveLength(1);
 
     await openMenuItem("Quit");
     await waitFor(() => expect(argsOf(calls, "quit")).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("heading", { name: "science123" });
 
     await act(() =>
       emit(
@@ -350,11 +357,13 @@ describe("Panel", () => {
     ).toBe("true");
 
     fireEvent.click(
-      await screen.findByRole("button", { name: /^Global shortcut:/ })
+      await screen.findByRole("button", {
+        name: /global shortcut\. Press to change it\.|Record global shortcut/,
+      })
     );
     fireEvent.keyDown(
       screen.getByRole("button", {
-        name: "Press the new keys for the global shortcut",
+        name: "Press keys… for the global shortcut",
       }),
       { key: "Escape", code: "Escape" }
     );
@@ -419,26 +428,45 @@ describe("Panel", () => {
     }
   });
 
-  test("routes to MergeConflictScreen when snapshot.merge is active and hides panel on Esc without aborting", async () => {
+  test("routes to MergeConflictScreen when snapshot.merge is active without blocking Settings, Repos, or Esc", async () => {
     const calls = mockApp(signedIn());
     showPanel();
     await screen.findByRole("heading", { name: "science123" });
 
     await act(() => emit(STATE_EVENT, signedIn({ merge: base.merge })));
     expect(
-      await screen.findByRole("heading", { name: "Resolve rebase conflicts" })
+      await screen.findByRole("heading", { name: "Choose track versions" })
     ).toBeTruthy();
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(argsOf(calls, "hide_panel")).toHaveLength(1));
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
 
+    // Overflow menu still exposes Settings and Repos during a conflict.
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-    await screen.findByRole("menuitem", { name: /^Quit/ });
-    expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Repos" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("menuitem", { name: /^Settings/ });
+    expect(screen.getByRole("menuitem", { name: "Repos" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
 
+    // Settings keyboard shortcut opens Settings without aborting the conflict.
+    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    await screen.findByRole("heading", { name: "Settings" });
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+
+    // Returning from Settings goes back to Choose track versions.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      await screen.findByRole("heading", { name: "Choose track versions" })
+    ).toBeTruthy();
+
+    // Back button on Choose track versions goes to Repos without aborting.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Repos" });
+    expect(argsOf(calls, "close_merge_conflict")).toHaveLength(1);
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+
+    // Switching to an unrelated set clears merge and shows the active set screen.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await act(() => emit(STATE_EVENT, signedIn({ merge: null })));
     expect(
       await screen.findByRole("heading", { name: "science123" })
@@ -505,13 +533,16 @@ describe("Panel", () => {
         })
       )
     );
-    expect(screen.getByRole("status").textContent).toBe(
-      "Pushing to projammr.example…"
-    );
+    const pushStatus = screen
+      .getAllByRole("status")
+      .find((el) => el.textContent === "Pushing to projammr.example…");
+    expect(pushStatus).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry push" })).toBeNull();
 
     await act(() => emit(STATE_EVENT, signedIn({ live: false, open: null })));
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(
+      screen.getAllByRole("status").every((el) => el.textContent === "")
+    ).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -557,5 +588,115 @@ describe("Panel", () => {
         screen.getByRole("region", { name: "The open set" }).className
       ).toContain("-mt-4");
     });
+  });
+
+  test("returns to prior screen on Cancel or Esc from Sign out confirmation without signing out or hiding panel", async () => {
+    const calls = mockApp(
+      signedIn({
+        push: { state: "waiting", pending: 2, message: null, progress: null },
+      })
+    );
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    // Open Sign out from Settings and press Esc -> returns to Settings.
+    await openMenuItem("Settings");
+    await screen.findByRole("heading", { name: "Settings" });
+    await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    expect(
+      screen.getByText(
+        "2 repos have changes waiting to push. Signing out stops background sync until you sign in again."
+      )
+    ).toBeTruthy();
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await screen.findByRole("heading", { name: "Settings" });
+    expect(argsOf(calls, "sign_out")).toHaveLength(0);
+    expect(argsOf(calls, "hide_panel")).toHaveLength(0);
+
+    // Confirming Sign out invokes sign_out and transitions to SignIn once snapshot updates.
+    await openMenuItem("Sign out");
+    await screen.findByRole("heading", { name: "Sign out" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(argsOf(calls, "sign_out")).toHaveLength(1));
+
+    await act(() =>
+      emit(
+        STATE_EVENT,
+        snapshotWith({
+          auth: {
+            state: "signed-out",
+            host: "https://projammr.example",
+            pending: null,
+          },
+        })
+      )
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" })
+    ).toBeTruthy();
+  });
+
+  test("recovers keychain-locked session via Try again -> retry_auth -> signed-in", async () => {
+    const calls = mockApp(
+      snapshotWith({
+        auth: {
+          state: "keychain-locked",
+          host: "https://projammr.example",
+          pending: null,
+        },
+      })
+    );
+    showPanel();
+
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByLabelText("Instance")).toBeNull();
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(argsOf(calls, "retry_auth")).toHaveLength(1));
+
+    await act(() => emit(STATE_EVENT, signedIn()));
+    expect(
+      await screen.findByRole("heading", { name: "science123" })
+    ).toBeTruthy();
+  });
+
+  test("mirrors persisted ambient preference onto <html> on mount", async () => {
+    const originalStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (key === "projammr-ambient" ? "off" : null),
+        setItem: () => {},
+      },
+    });
+    try {
+      document.documentElement.removeAttribute("data-ambient");
+      mockApp(signedIn());
+      showPanel();
+      await waitFor(() =>
+        expect(document.documentElement.getAttribute("data-ambient")).toBe(
+          "off"
+        )
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-ambient");
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: originalStorage,
+      });
+    }
+  });
+
+  test("uses a fluid max-width main container so the panel reflows at 320px", async () => {
+    mockApp(signedIn());
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    const classes = screen.getByRole("main").className.split(/\s+/);
+    expect(classes).toContain("w-full");
+    expect(classes).toContain("max-w-[400px]");
+    expect(classes).not.toContain("w-[400px]");
   });
 });

@@ -13,6 +13,7 @@ export function CenteredPageShell({
   children,
   wide,
   inShell,
+  topStrip,
 }: {
   title: string;
   /** Omitted for a state, such as an error boundary, whose copy has no body line. */
@@ -22,7 +23,50 @@ export function CenteredPageShell({
   wide?: boolean;
   /** Sits inside a page area that already has its own shell (a project's), so it drops the logo and the sunk background. */
   inShell?: boolean;
+  /** Optional top strip (e.g. `TopStrip` or `ShareBackBar`) rendered above the centered content; when present, the strip owns top safe-area padding so it does not double up. */
+  topStrip?: React.ReactNode;
 }) {
+  const content = (
+    <div
+      className={cn(
+        "flex w-full flex-col items-center gap-6 text-center",
+        wide ? "max-w-2xl" : "max-w-sm"
+      )}
+    >
+      {!inShell && <BrandMark />}
+      <div>
+        <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>{title}</h1>
+        {body && (
+          <p className={cn("max-w-[34ch] text-body text-ink-soft", "mt-2")}>
+            {body}
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+
+  if (topStrip) {
+    return (
+      <div
+        className={cn(
+          "flex h-full min-h-0 flex-col",
+          !inShell && "bg-paper-sunk"
+        )}
+      >
+        {topStrip}
+        <div
+          className={cn(
+            "grid min-h-0 flex-1 place-items-center overflow-y-auto pt-(--gutter) pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+max(env(safe-area-inset-bottom),var(--dock,0px))+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))]",
+            !inShell && "bg-paper-sunk"
+          )}
+        >
+          {content}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -35,25 +79,7 @@ export function CenteredPageShell({
         !inShell && "bg-paper-sunk"
       )}
     >
-      <div
-        className={cn(
-          "flex w-full flex-col items-center gap-6 text-center",
-          wide ? "max-w-2xl" : "max-w-sm"
-        )}
-      >
-        {!inShell && <BrandMark />}
-        <div>
-          <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>
-            {title}
-          </h1>
-          {body && (
-            <p className={cn("max-w-[34ch] text-body text-ink-soft", "mt-2")}>
-              {body}
-            </p>
-          )}
-        </div>
-        {children}
-      </div>
+      {content}
     </div>
   );
 }

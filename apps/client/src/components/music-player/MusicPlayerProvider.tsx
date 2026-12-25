@@ -1,6 +1,6 @@
 "use client";
 
-import { MatchEqSync } from "@/components/lab/MatchEqSync";
+import { MatchEqSyncHost } from "@/components/lab/MatchEqSyncHost";
 import { NowPlayingProvider } from "@/components/music-player/now-playing-context";
 import { NowPlayingHost } from "@/components/music-player/NowPlayingHost";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
@@ -88,7 +88,7 @@ export function MusicPlayerProvider({
 
   return (
     <PlayerStoreContext value={store}>
-      <MatchEqSync />
+      <MatchEqSyncHost />
       <NowPlayingProvider>
         {/* The view is a surface over whatever page is showing, so it hangs
             off the provider rather than off either of the surfaces that

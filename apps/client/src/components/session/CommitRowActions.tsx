@@ -111,16 +111,20 @@ function CopyCommandButton({ commit }: { commit: LogCommit }) {
           variant="ghost"
           size="xs"
           onClick={() => copy(ditCheckoutCommand(commit.hash))}
-          aria-label={`Copy dit command for commit ${commit.shortId}`}
         >
           {copied ? (
             <>
-              <Check data-icon="inline-start" />
+              <Check data-icon="inline-start" aria-hidden />
               Copied
             </>
           ) : (
             "Copy dit command"
           )}
+          <span className="sr-only">
+            {copied
+              ? ` dit command for commit ${commit.shortId}`
+              : ` for commit ${commit.shortId}`}
+          </span>
         </Button>
       </TooltipTrigger>
       <TooltipContent>{copied ? "Copied" : COPY_HINT}</TooltipContent>
@@ -192,17 +196,23 @@ export function CommitRowActions({
                 <ApiDownloadLink
                   href={`/api/commits/${commit.id}/archive`}
                   fallbackFilename={`commit-${commit.shortId}.zip`}
-                  aria-label={`Download commit ${commit.shortId} with samples, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
                 >
                   Download with samples
+                  <span className="sr-only">
+                    {` for commit ${commit.shortId}, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
+                  </span>
                 </ApiDownloadLink>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
               onSelect={() => copy(ditCheckoutCommand(commit.hash))}
-              aria-label={`Copy dit command for commit ${commit.shortId}`}
             >
               {copied ? "Copied" : "Copy dit command"}
+              <span className="sr-only">
+                {copied
+                  ? ` dit command for commit ${commit.shortId}`
+                  : ` for commit ${commit.shortId}`}
+              </span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -251,9 +261,11 @@ export function CommitRowActions({
               <ApiDownloadLink
                 href={`/api/commits/${commit.id}/archive`}
                 fallbackFilename={`commit-${commit.shortId}.zip`}
-                aria-label={`Download commit ${commit.shortId} with samples, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
               >
                 Download with samples
+                <span className="sr-only">
+                  {` for commit ${commit.shortId}, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
+                </span>
               </ApiDownloadLink>
             </Button>
           </TooltipTrigger>

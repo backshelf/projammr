@@ -381,7 +381,6 @@ export function PeekPanel({
                           trigger={
                             <button
                               type="button"
-                              aria-label="Change status"
                               className="inline-flex items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring coarse:min-h-11"
                             >
                               {row.status ? (
@@ -394,6 +393,7 @@ export function PeekPanel({
                                   Set status
                                 </StatusChip>
                               )}
+                              <span className="sr-only"> — change status</span>
                             </button>
                           }
                         />
