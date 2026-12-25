@@ -12,6 +12,13 @@ import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 
 mock.module("@/lib/brand", () => ({ cachedBrand: async () => DEFAULT_BRAND }));
 
+const signUpEmail = mock(async (): Promise<unknown> => ({
+  data: null,
+  error: {
+    code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+    message: "User already exists. Use another email.",
+  },
+}));
 const signInEmail = mock(async () => ({
   data: { token: "session-tok" },
   error: null,
@@ -19,7 +26,7 @@ const signInEmail = mock(async () => ({
 mock.module("@workspace/api/lib/auth-client", () => ({
   authClient: {
     signIn: { email: signInEmail },
-    signUp: { email: mock() },
+    signUp: { email: signUpEmail },
   },
 }));
 
@@ -40,6 +47,7 @@ const getInvitePreview = mock(async (): Promise<unknown> => ({
   email: "grace@example.com",
   accepted: false,
   expired: false,
+  memberOf: null,
 }));
 mock.module("@/actions/members", () => ({ acceptInvite, getInvitePreview }));
 mock.module("@/lib/server-data", () => ({
@@ -56,6 +64,7 @@ mock.module("@/lib/server-data", () => ({
   }),
 }));
 
+import { signInUrlFor } from "@/lib/next-path";
 import { sessionUser, type SessionState } from "@/lib/session-state";
 
 let currentSession: SessionState = { kind: "signed-out" };
@@ -66,7 +75,15 @@ mock.module("@/lib/session", () => ({
 
 const routerRefresh = mock();
 const routerReplace = mock();
+class RedirectError extends Error {
+  constructor(readonly url: string) {
+    super(`NEXT_REDIRECT ${url}`);
+  }
+}
 mock.module("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new RedirectError(url);
+  },
   useRouter: () => ({ refresh: routerRefresh, replace: routerReplace }),
 }));
 mock.module("sonner", () => ({
@@ -181,6 +198,26 @@ describe("InviteFlow signed out", () => {
   });
 });
 
+describe("registering an address that has an account", () => {
+  it("points at signing in, not at another address", async () => {
+    renderFlow(false);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Grace" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse-battery" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    });
+    expect(
+      await screen.findByText(
+        "This address already has an account. Sign in with it instead."
+      )
+    ).not.toBeNull();
+  });
+});
+
 describe("InviteFlow signed in", () => {
   it("renders Accept in place of the forms with a Back to projects link", () => {
     renderFlow(true);
@@ -223,7 +260,9 @@ describe("InviteFlow signed in", () => {
 
     await act(async () => {
       fireEvent.click(
-        screen.getByRole("button", { name: "Sign out and switch account" })
+        screen.getByRole("button", {
+          name: "Sign out and use grace@example.com",
+        })
       );
     });
 
@@ -237,7 +276,9 @@ describe("InviteFlow signed in", () => {
       screen.getByRole("button", { name: "Accept invite" })
     ).not.toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Sign out and switch account" })
+      screen.queryByRole("button", {
+        name: "Sign out and use grace@example.com",
+      })
     ).toBeNull();
   });
 });
@@ -329,7 +370,7 @@ describe("the invite page", () => {
 
     expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Sign out and switch account" })
+      screen.getByRole("button", { name: "Sign out and use grace@example.com" })
     ).not.toBeNull();
     expect(
       screen.getByText("Ada invited you to Night Drive as an editor.")
@@ -342,6 +383,54 @@ describe("the invite page", () => {
         .getByRole("link", { name: "Back to projects" })
         .getAttribute("href")
     ).toBe("/projects");
+  });
+
+  const used = (over: object) => ({
+    projectName: "Night Drive",
+    invitedByName: "Ada",
+    role: "editor",
+    email: "grace@example.com",
+    accepted: true,
+    expired: false,
+    memberOf: null,
+    ...over,
+  });
+
+  it("takes a member who opens a used or expired invite to the project", async () => {
+    for (const state of [{}, { accepted: false, expired: true }]) {
+      getInvitePreview.mockResolvedValueOnce(used({ ...state, memberOf: 7 }));
+      const error = await InvitePage({
+        params: Promise.resolve({ token: "tok" }),
+      }).then(
+        () => null,
+        (thrown: unknown) => thrown
+      );
+      expect((error as RedirectError).url).toBe("/project/7");
+    }
+  });
+
+  it("offers a signed-out reader of a dead invite the way in, back to it", async () => {
+    for (const preview of [
+      used({}),
+      used({ accepted: false, expired: true }),
+      { error: "Not found", status: 404 },
+    ]) {
+      getInvitePreview.mockResolvedValueOnce(preview);
+      await renderPage();
+      expect(
+        screen.getByRole("link", { name: "Sign in" }).getAttribute("href")
+      ).toBe(signInUrlFor("/invite/tok"));
+      cleanup();
+    }
+  });
+
+  it("says what the role can do", async () => {
+    await renderPage();
+    expect(
+      screen.getByText(
+        /as an editor\. You can add, change and delete music, and make share links\./
+      )
+    ).not.toBeNull();
   });
 
   it("omits TopStrip and /projects links when signed out on active, invalid, accepted, and expired invites", async () => {
@@ -363,6 +452,7 @@ describe("the invite page", () => {
       email: "grace@example.com",
       accepted: true,
       expired: false,
+      memberOf: null,
     });
     await renderPage();
     expect(screen.queryByTestId("top-strip")).toBeNull();
@@ -376,6 +466,7 @@ describe("the invite page", () => {
       email: "grace@example.com",
       accepted: false,
       expired: true,
+      memberOf: null,
     });
     await renderPage();
     expect(screen.queryByTestId("top-strip")).toBeNull();
@@ -416,6 +507,7 @@ describe("the invite page", () => {
       email: "grace@example.com",
       accepted: true,
       expired: false,
+      memberOf: null,
     });
     await renderPage();
     expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(
@@ -435,6 +527,7 @@ describe("the invite page", () => {
       email: "grace@example.com",
       accepted: false,
       expired: true,
+      memberOf: null,
     });
     await renderPage();
     expect(screen.getByTestId("top-strip").getAttribute("data-back")).toBe(

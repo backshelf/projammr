@@ -114,7 +114,7 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   project's. `loading.tsx` beside them is the hub's skeleton. Reached from the
                                   sidebar's Settings item, the account menu, the phone account sheet, `g ,` and the
                                   palette on every signed-in page. TopStrip back.
-(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a 401 preview (guest access off) → SignInPrompt.
+(app)/invite/[token]/page.tsx     Public; session + getInvitePreview + cachedInstance (the password rule) → InviteFlow; a used or expired invite takes a member of its project (`memberOf`) there and offers anyone else a way on; a 401 preview (guest access off) → SignInPrompt.
 (app)/notes/layout.tsx            Redirects signed-out to "/"; cachedMyNotes + the
                                   `currentProject` cookie → LyricsProvider > NotebookShell(list=<NoteList/>); TopStrip.
 (app)/notes/page.tsx              `DesktopNoteIndex`: auto-redirects desktop to the latest note (only once hydrated, since the server's viewport is a guess) or prompts "Start a note" (hidden below `md:`).
@@ -141,6 +141,8 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   RouteNotFound reads useCurrentRoute() for notFoundCopy(route) and renders
                                   CenteredPageShell inShell inside the layout below, the same way; a `notFound()`
                                   thrown by the layout itself is above this file and still reaches `(app)/not-found.tsx`.
+                                  It asks whether the project still opens for the reader: refused, it says they no longer
+                                  have access to it, by name, rather than that the page is missing.
 (app)/project/[projectId]/page.tsx
                                   projectRoutes.project.Page({route:{kind:"project"}, searchParams}) — forwards
                                   searchParams, so `?view=board` works on the project root. The page is the today
@@ -2394,7 +2396,7 @@ take its project from a server prop. The layout passes `shell={{ id }}`, a new o
 the cookie's answer (cleared by leaving or deleting a project) replaces the one held.
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
-`AppSidebar` (RSC) streams the project list to `AppSidebarHeader({ projects })` (client; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
+`AppSidebar` (RSC) streams the project list and the invites waiting for the reader (`lib/received-invites.ts`) to `AppSidebarHeader({ projects, invites })` (client; a dot on the switcher and Accept/Decline items in it stand for the invites, answered through `invites/use-answer-invite.ts`, which `invites/ReceivedInvites` on the projects page and in the phone's `ProjectSwitcherSheet` shares; it picks the shell's project out of the list, and refreshes the route once for a project the list lacks; square-cover project switcher, which also holds All projects, New project, Project settings, Members and Leave project, with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and renders
 `AppSidebarGroup()` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `SidebarDataProvider({ renderId })` (client, around both; `useSidebarData()`) reads the lists and the `/today` counts through `browserApi`, only at desktop width, and reloads when the project or `renderId` changes: `AppSidebar` makes a new `renderId` each time the server renders it, which every route refresh does (`router.refresh()`, a `written()` action) and a plain navigation does not. A failed list shows an inline `ReadErrorState` with a retry in its own section, and a 401 goes to `/auth/recover`. It wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`SidebarRecentTracks`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
@@ -2416,7 +2418,7 @@ creates — "New track" — since `label` names the group; it doubles as the lin
 and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {label}" with open state). `SidebarReveal`
 (inline reopen trigger inside the floating player deck) + `FloatingSidebarReveal` (standalone bottom-left reopen pill when the sidebar is collapsed with nothing playing). `AppSidebarHeader` wraps the project switcher in
 `LeaveProjectScope` (`LeaveProjectDropdownMenuItem.tsx`), which holds the `LeaveProjectDialog` beside the menu so it
-outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it.
+outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it, or for the project's owner is disabled and says why.
 
 **Phone chrome** (`dock/`, `md:hidden`): `Dock` (in `(app)/layout.tsx`) is the fixed bottom container: `MiniPlayer` above `TabBar`,
 safe-area padded (`hidden` when `hasKeyboard` is true alongside `body[data-keyboard]`); `TabBar`'s `<nav>` carries `data-slot="tabbar"`, which `globals.css` reads with a
@@ -3309,9 +3311,8 @@ first". A reorder (drag or an arrow) sends the whole order as `ids` and disables
 until that call answers, restoring the list on a failure; a refused reorder, default or delete also refreshes the
 route, since a refusal usually means the scale changed elsewhere), `SettingsMembers`
 (`ASSIGNABLE_ROLES` admin/editor/viewer, owner row static, invites; the invite form shows to a role satisfying
-`project-sharing.whoMayInvite` (the pending list stays admin-only), defaults its role to `project-sharing.inviteRole`,
-offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; the caller's own row carries a Leave button, in
-place of Remove, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
+`project-sharing.whoMayInvite`, and so does the pending list, which the server cuts to their own below admin; an expired or declined invite offers "Renew and copy link", the same `createInvite`, whose `renewed` says the link is the one already sent; the form defaults its role to `project-sharing.inviteRole`,
+offers only roles at or below the caller's own, and states "Expires in N days" from `project-sharing.inviteDays`; `RoleSelect` puts what each role can do (`lib/roles.ts` `ROLE_CAN`, also on the invite page) under it; a row's menu holds "Make owner" (owner only) and "Remove from project"; the caller's own row carries a Leave button, or for the only owner the reason there is none, that opens `project/LeaveProjectDialog` — an `AlertDialog` over `leaveProject`, which shows the
 last-owner 409 inside the dialog; on success the action itself clears the `currentProject` cookie and `redirect("/")`s,
 never `written()`, whose refresh would re-render the left project's route as not-found), `SettingsStatuses` and `SettingsLabels` (the Statuses and Labels panes, both
 viewer-visible, built on one shape: `ColourList` is the section head with an Add control that opens a one-line form

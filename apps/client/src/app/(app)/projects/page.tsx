@@ -3,12 +3,16 @@ import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { HomeProjectList } from "@/components/home/HomeProjectList";
 import { AppLink } from "@/components/navigation/AppLink";
+import { ReceivedInvites } from "@/components/invites/ReceivedInvites";
+import { getMembershipHistory } from "@/actions/received-invites";
+import { cachedReceivedInvites } from "@/lib/received-invites";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyProjects } from "@/lib/server-data";
 import { NEW_PROJECT_HREF } from "@/lib/utils";
 import { Plus, SquaresFilled } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
+import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { PAGE } from "@workspace/ui/lib/shell";
 import type { Metadata } from "next";
@@ -16,6 +20,20 @@ import { Suspense } from "react";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 
 export const metadata: Metadata = { title: "Projects" };
+
+/** What someone in no project reads. */
+const FIRST_PROJECT = {
+  title: "Start your first project",
+  body: "Projects hold your synced Ableton Live sessions, audio versions, and collections.",
+};
+const INVITED = {
+  title: "You're invited",
+  body: "Accept to join, or start a project of your own.",
+};
+const IN_NONE_NOW = {
+  title: "You're not in a project right now",
+  body: "If you lost access to one by mistake, ask its owner to invite you again. You can also start your own.",
+};
 
 /** The member's projects; `proxy.ts` sends a signed-out reader to `/` first. */
 export default async function Page() {
@@ -53,6 +71,17 @@ export default async function Page() {
   }
 
   const projects = projectsResult;
+  const invites = await cachedReceivedInvites();
+  const history =
+    projects.length === 0 && invites.length === 0
+      ? await getMembershipHistory()
+      : null;
+  const empty =
+    invites.length > 0
+      ? INVITED
+      : history && !isActionError(history) && history.joinedBefore
+        ? IN_NONE_NOW
+        : FIRST_PROJECT;
 
   return (
     <div className={"flex h-full min-h-0 flex-col"}>
@@ -73,13 +102,17 @@ export default async function Page() {
             <SquaresFilled className={"size-7 text-ink-faint"} />
             <div>
               <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>
-                Start your first project
+                {empty.title}
               </h1>
               <p className={cn("max-w-[38ch] text-body text-ink-soft", "mt-2")}>
-                Projects hold your synced Ableton Live sessions, audio versions,
-                and collections.
+                {empty.body}
               </p>
             </div>
+            {invites.length > 0 && (
+              <div className="w-full">
+                <ReceivedInvites invites={invites} />
+              </div>
+            )}
             <div
               className={"flex flex-wrap items-center justify-center gap-2.5"}
             >
@@ -109,6 +142,12 @@ export default async function Page() {
                 </Button>
               }
             />
+            {invites.length > 0 && (
+              <section className="mb-11">
+                <SectionHead count={invites.length}>INVITES</SectionHead>
+                <ReceivedInvites invites={invites} />
+              </section>
+            )}
             <HomeProjectList projects={projects} />
           </ScrollRoot>
         </div>

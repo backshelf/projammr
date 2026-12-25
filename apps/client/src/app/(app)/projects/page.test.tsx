@@ -1,6 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import type { ActionError, MyProject } from "@workspace/api/api";
+import type {
+  ActionError,
+  MyProject,
+  ReceivedInvite,
+} from "@workspace/api/api";
 import type { ComponentProps } from "react";
 
 class RedirectError extends Error {
@@ -43,6 +47,15 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+let invites: ReceivedInvite[] = [];
+let joinedBefore = false;
+mock.module("@/actions/received-invites", () => ({
+  getReceivedInvites: async () => invites,
+  getMembershipHistory: async () => ({ joinedBefore }),
+  acceptReceivedInvite: mock(),
+  declineReceivedInvite: mock(),
+}));
+
 let projectsResult: MyProject[] | ActionError = [];
 const serverData = await import("@/lib/server-data");
 mock.module("@/lib/server-data", () => ({
@@ -54,6 +67,8 @@ const ProjectsPage = (await import("./page")).default;
 
 beforeEach(() => {
   projectsResult = [];
+  invites = [];
+  joinedBefore = false;
   refresh.mockClear();
 });
 
@@ -110,6 +125,42 @@ describe("/projects page", () => {
     const connectLink = screen.getByRole("link", { name: "Connect dit" });
     expect(connectLink.getAttribute("href")).toBe("/device");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not call it a first project for someone who was in one", async () => {
+    joinedBefore = true;
+    render(await ProjectsPage());
+
+    expect(
+      screen.getByRole("heading", { name: "You're not in a project right now" })
+    ).toBeTruthy();
+    expect(screen.getByText(/ask its owner to invite you again/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /New project/ })).toBeTruthy();
+  });
+
+  it("puts a waiting invite first for someone in no project", async () => {
+    invites = [
+      {
+        id: 4,
+        projectName: "People Band",
+        role: "viewer",
+        invitedByName: "Olive",
+        expiresAt: "9999-01-01T00:00:00.000Z",
+      },
+    ];
+    render(await ProjectsPage());
+
+    expect(
+      screen.getByRole("heading", { name: "You're invited" })
+    ).toBeTruthy();
+    expect(screen.getByText(/viewer · invited by Olive/)).toBeTruthy();
+    for (const answer of ["Accept", "Decline"]) {
+      expect(
+        screen.getByRole("button", {
+          name: `${answer} the invite to People Band`,
+        })
+      ).toBeTruthy();
+    }
   });
 
   it("applies dock and safe-area bottom clearance so the empty state clears the phone dock", async () => {

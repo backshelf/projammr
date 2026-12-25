@@ -3,6 +3,7 @@ import { BackLink } from "@/components/dock/BackLink";
 import { ProjectSwitcherSheet } from "@/components/dock/ProjectSwitcherSheet";
 import { QuickCreateSheet } from "@/components/dock/QuickCreateSheet";
 import { JobsTraySheet } from "@/components/jobs/JobsTray";
+import { cachedReceivedInvites } from "@/lib/received-invites";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedShellData } from "@/lib/server-data";
 import { hrefFromParsedRoute } from "@/lib/utils";
@@ -52,7 +53,10 @@ export async function TopStrip({
   project?: ProjectSummary;
   back?: boolean;
 }) {
-  const { user, projects, currentProject } = await cachedShellData();
+  const [{ user, projects, currentProject }, invites] = await Promise.all([
+    cachedShellData(),
+    cachedReceivedInvites(),
+  ]);
   const activeProject = project ?? currentProject;
   const canEdit = activeProject?.role
     ? roleSatisfies(activeProject.role, "editor")
@@ -72,6 +76,7 @@ export async function TopStrip({
       ) : (
         <ProjectSwitcherSheet
           projects={projects}
+          invites={invites}
           currentProject={activeProject}
         />
       )}
