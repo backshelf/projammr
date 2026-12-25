@@ -1,4 +1,4 @@
-import type { ActivityVocabularies } from "@/components/activity/ActivityList";
+import type { ActivityVocabularies } from "@/components/activity/wording";
 import {
   cachedCustomFields,
   cachedPriorityLevels,
@@ -10,7 +10,7 @@ import { isActionError } from "@workspace/api/lib/action-result";
  * The project's statuses and priority levels, which name the ids a status or
  * priority change records, and its custom fields of every kind, which name a
  * custom value's change and type its values. A vocabulary that fails to load
- * is left out, and the feed prints those ids and keys as they are.
+ * is left out, and the feed says only that the status or priority changed.
  */
 export async function loadActivityVocabularies(
   projectId: number

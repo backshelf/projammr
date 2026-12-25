@@ -25,11 +25,11 @@ const clientApi = await import("@/lib/client-api");
 const { createPlayerStore } =
   await import("@/components/music-player/player-store");
 const readActivity = mock<(...args: unknown[]) => Promise<unknown>>(
-  async () => []
+  async () => ({ entries: [], names: {}, next: null })
 );
 mock.module("@/lib/client-api", () => ({
   ...clientApi,
-  clientGetEntityActivity: readActivity,
+  clientGetProjectFeed: readActivity,
 }));
 const { ProjectProvider } = await import("@/hooks/use-project-role");
 const { PeekPanel } = await import("./PeekPanel");
@@ -364,24 +364,32 @@ describe("PeekPanel details and activity", () => {
   });
 
   it("closes with what lately happened to the row", async () => {
-    readActivity.mockResolvedValueOnce([
-      {
-        id: 1,
-        createdAt: "2026-01-02T00:00:00Z",
-        projectId: 7,
-        entityType: "track",
-        entityId: 1,
-        userId: "u",
-        action: "commented",
-        changes: null,
-        commentId: 4,
-        user: { id: "u", name: "Ada" },
-        entityName: "Blue Hour",
-        comment: { excerpt: "Hats are too loud", positionMs: null },
-      },
-    ]);
+    readActivity.mockResolvedValueOnce({
+      names: {},
+      next: null,
+      entries: [
+        {
+          kind: "change",
+          id: 1,
+          createdAt: "2026-01-02T00:00:00Z",
+          projectId: 7,
+          entityType: "track",
+          entityId: 1,
+          userId: "u",
+          action: "commented",
+          changes: null,
+          commentId: 4,
+          user: { id: "u", name: "Ada" },
+          entityName: "Blue Hour",
+          comment: { excerpt: "Hats are too loud", positionMs: null },
+        },
+      ],
+    });
     renderAs("viewer", { activity: { projectId: 7, kind: "track" } });
     expect(await screen.findByText("Hats are too loud")).toBeTruthy();
-    expect(readActivity).toHaveBeenLastCalledWith(7, "track", 1, 4);
+    expect(readActivity).toHaveBeenLastCalledWith(
+      7,
+      expect.objectContaining({ entityType: "track", entityId: 1, limit: 4 })
+    );
   });
 });

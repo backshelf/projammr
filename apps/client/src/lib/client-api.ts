@@ -8,10 +8,12 @@ import {
 import { browserApi } from "@/lib/browser-api";
 import type { VersionToPlay } from "@/lib/policies/playback";
 import {
+  type FeedQuery,
   type HeatmapFilters,
   myHeatmap,
   myMachines,
   myProjects,
+  projectFeed,
   projectHeatmap,
 } from "@/lib/shared-reads";
 import {
@@ -20,7 +22,6 @@ import {
 } from "@workspace/api/lib/action-result";
 import {
   ActionError,
-  Activity,
   Asset,
   CollectionPrimaryAudios,
   CollectionTrackSummary,
@@ -31,6 +32,7 @@ import {
   MachinePresence,
   MyProject,
   PlayableTrackAudio,
+  ProjectFeed,
   ProjectSave,
   Repo,
   Session,
@@ -80,22 +82,12 @@ export const clientGetTrackAttachments = async (
   return toActionResult(res, "Failed to load attachments");
 };
 
-/** The latest changes to one entity and comments on it, newest first. */
-export const clientGetEntityActivity = async (
+/** A page of what happened in a project, or to one thing in it, newest first. */
+export const clientGetProjectFeed = (
   projectId: number,
-  entityType: TableEntityKind,
-  entityId: number,
-  limit: number
-): Promise<Activity[] | ActionError> => {
-  const res = await browserApi.GET("/api/projects/{id}/activity", {
-    params: {
-      path: { id: String(projectId) },
-      query: { entityType, entityId, limit },
-    },
-  });
-
-  return toActionResult(res, "Failed to load activity");
-};
+  query: FeedQuery
+): Promise<ProjectFeed | ActionError> =>
+  projectFeed(browserApi, projectId, query);
 
 /** One file by id, or null once it is gone. */
 export const clientGetAsset = async (
