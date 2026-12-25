@@ -3274,6 +3274,8 @@ the version that landed), `QuietSection.tsx` + `QuietRow.tsx`
 stream, no props) + `in-flight.ts` (`inFlightJobs`, `inFlightCount`). Each block renders nothing when it has nothing to show.
 
 **Sharing** (`sharing/` owner side, `share/` public): `SharingRail` (async RSC, `listSharelinks`) →
+`LinkReachNote` (client; says, in `ShareDialog` and under `SettingsMembers`' invite form, that a link opens on this
+computer or this network only when `lib/link-reach.ts` reads that from `useOrigin()`),
 `ShareLinkRows` (copy, convert connected↔snapshot, edit, delete) → `ShareDialog` (`shareType` connected|snapshot,
 description, expiry, private comments, downloads; a new link's draft starts from the project's `project-sharing.*`
 settings via `useSetting`, editing a link starts from the link) → `ShareVersionPicker` (per-track version + title when freezing
