@@ -1,7 +1,11 @@
 import type { ProjectRepoItem } from "@/components/settings/ProjectReposList";
 import { machineHref } from "@/lib/settings/href";
 import type { Repo } from "@workspace/api/api";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
+
+/** Said in place of a track by a repo whose sets are linked to none. */
+const NO_TRACK = "No track linked";
 
 /** The machine a repo was last pushed from. */
 export type PushMachine = NonNullable<Repo["lastPushMachine"]>;
@@ -88,19 +92,89 @@ export function combinedRepoStorage(
   );
 }
 
+/** The samples a list of repositories uses but does not hold, all told. */
+export function combinedUnstored(
+  repos: readonly Pick<Repo, "unstoredSamples">[]
+): Repo["unstoredSamples"] {
+  return repos.reduce<Repo["unstoredSamples"]>(
+    (acc, { unstoredSamples }) => ({
+      count: acc.count + unstoredSamples.count,
+      bytes: acc.bytes + unstoredSamples.bytes,
+    }),
+    { count: 0, bytes: 0 }
+  );
+}
+
+/**
+ * What a download or a restore from here would leave out: "Sets only: 12
+ * samples are not stored here", without the "Sets only" once some samples are.
+ * Null when the hub holds every one.
+ */
+function unstoredLine({
+  storage,
+  unstoredSamples: { count },
+}: Pick<Repo, "storage" | "unstoredSamples">): string | null {
+  if (count === 0) return null;
+  const line = `${pluralizeCount(count, "sample")} ${count === 1 ? "is" : "are"} not stored here`;
+  return storage.sampleBytes === 0 ? `Sets only: ${line}` : line;
+}
+
+/** {@link unstoredLine} as a sentence, with what it means for getting a set back. */
+export function unstoredNote(
+  repo: Pick<Repo, "storage" | "unstoredSamples">
+): string | null {
+  const line = unstoredLine(repo);
+  return (
+    line &&
+    `${line}, so downloads and restores leave ${repo.unstoredSamples.count === 1 ? "it" : "them"} out.`
+  );
+}
+
+/** What pushing the samples left behind would take: "About 1.2 GB.", or nothing when dit reported no sizes. */
+export const uploadEstimate = (
+  { bytes }: Repo["unstoredSamples"],
+  format: Pick<Formatters, "bytes">
+): string | null => (bytes > 0 ? `About ${format.bytes(bytes, 1)}.` : null);
+
+/**
+ * A repo's name without the " Project" Live ends every project folder with.
+ */
+export const repoTitle = (name: string): string =>
+  name.replace(/ Project$/, "") || name;
+
 /** Projects repository records into the row shape `ProjectReposList` renders. */
 export function projectRepoItems(
   repos: readonly Pick<
     Repo,
-    "id" | "name" | "lastPushAt" | "lastPushMachine" | "storage"
+    | "id"
+    | "name"
+    | "lastPushAt"
+    | "lastPushMachine"
+    | "storage"
+    | "sets"
+    | "unstoredSamples"
   >[],
   format: Pick<Formatters, "relative" | "bytes">
 ): ProjectRepoItem[] {
-  return repos.map((repo) => ({
-    id: repo.id,
-    name: repo.name,
-    lastPushAt: repo.lastPushAt,
-    totalBytes: repo.storage.setBytes + repo.storage.sampleBytes,
-    meta: `${lastPushLine(repo, format)} · ${storageLine(repo.storage, format)}`,
-  }));
+  return repos.map((repo) => {
+    const tracks = [
+      ...new Set(repo.sets.flatMap((set) => set.trackTitle ?? [])),
+    ];
+    return {
+      id: repo.id,
+      name: repoTitle(repo.name),
+      tracks,
+      lastPushAt: repo.lastPushAt,
+      totalBytes: repo.storage.setBytes + repo.storage.sampleBytes,
+      meta: [
+        tracks.length > 0 ? tracks.join(", ") : NO_TRACK,
+        pluralizeCount(repo.sets.length, "set"),
+        lastPushLine(repo, format),
+        storageLine(repo.storage, format),
+        unstoredLine(repo),
+      ]
+        .filter((part) => part !== null)
+        .join(" · "),
+    };
+  });
 }

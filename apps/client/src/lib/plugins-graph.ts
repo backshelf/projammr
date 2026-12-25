@@ -1,3 +1,4 @@
+import { pluginMeta } from "@/lib/device-meta";
 import type { WebCable } from "@/lib/inventory-web";
 import type { InventoryDefaults } from "@/lib/policies/shell";
 import { setNodes } from "@/lib/set-nodes";
@@ -54,10 +55,7 @@ export function pluginsPageHref(
 /** "Xfer Records · VST3", or "Built-in" for one of the DAW's own devices. */
 export function deviceMeta(plugin: PluginUsage): string {
   if (plugin.origin === "builtin") return "Built-in";
-  const parts = [plugin.manufacturer, plugin.host?.toUpperCase()].filter(
-    Boolean
-  );
-  return parts.length > 0 ? parts.join(" · ") : "Third-party";
+  return pluginMeta(plugin) || "Third-party";
 }
 
 export type PluginsGraphOptions = {

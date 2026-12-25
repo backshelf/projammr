@@ -100,18 +100,80 @@ describe("CommitLog & SaveLog", () => {
         renderSaveActions={actions}
       />
     );
-    expect(unknown).not.toContain("Nothing the diff tracks changed");
+    expect(unknown).not.toContain("clip count changes");
 
     const none = html(
       <CommitLog
-        entries={foldLog([commit(6, "user", [save(16)], { chips: [] })], false)}
+        entries={foldLog(
+          [commit(6, "user", [save(16)], { chips: [], message: "" })],
+          false
+        )}
         format={format}
         asOf={asOf}
         renderCommitActions={actions}
         renderSaveActions={actions}
       />
     );
-    expect(none).toContain("Nothing the diff tracks changed");
+    expect(none).toContain("No track, device or clip count changes");
+  });
+
+  it("does not contradict a message that says what changed", () => {
+    const out = html(
+      <CommitLog
+        entries={foldLog(
+          [
+            commit(6, "user", [save(16)], {
+              chips: [],
+              message: "Edited 4 tracks",
+            }),
+          ],
+          false
+        )}
+        format={format}
+        asOf={asOf}
+        renderCommitActions={actions}
+        renderSaveActions={actions}
+      />
+    );
+    expect(out).toContain("Edited 4 tracks");
+    expect(out).not.toMatch(/nothing|no track/i);
+  });
+
+  it("heads the commit a set was brought in with by its saves' dates, unfolded", () => {
+    const saves = [
+      save(3, { fileUpdatedAt: "2024-05-02T12:00:00.000Z" }),
+      save(2, { fileUpdatedAt: "2023-11-20T12:00:00.000Z" }),
+      save(1, { fileUpdatedAt: "2023-09-04T12:00:00.000Z" }),
+    ];
+    const render = (over: Partial<LogCommit>) =>
+      html(
+        <CommitLog
+          entries={foldLog(
+            [
+              commit(6, "user", saves, {
+                message: "Brought into dit",
+                ...over,
+              }),
+            ],
+            false
+          )}
+          format={format}
+          asOf={asOf}
+          renderCommitActions={actions}
+          renderSaveActions={actions}
+        />
+      );
+
+    const imported = render({});
+    expect(imported).toContain("3 saves, 4 Sept 2023 – 2 May 2024");
+    expect(imported).toContain("Brought into dit");
+    expect(imported).toMatch(/<details[^>]* open/);
+
+    for (const over of [{ message: "first draft" }, { baselineSaveId: 9 }]) {
+      const other = render(over);
+      expect(other).not.toContain("3 saves, ");
+      expect(other).not.toMatch(/<details[^>]* open/);
+    }
   });
 
   it("SaveLog renders chips and unchanged fallback wording", () => {

@@ -577,7 +577,9 @@ describe("SaveDiffCard deep-diff forwarding", () => {
     );
 
     expect(
-      screen.queryByText("Nothing recorded changed between these saves.")
+      screen.queryByText(
+        "No track, device, clip or setting changes between these saves."
+      )
     ).toBeNull();
     const kickBtn = screen.getByRole("button", {
       name: /Kick/i,

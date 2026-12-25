@@ -7,12 +7,16 @@ import { toast } from "sonner";
 /** The plan that attaches an uploaded file to an entity, whose route it refreshes. */
 export const attachPlan = (
   attachTo: AttachTo,
-  parentId: number
+  parentId: number,
+  onAttached?: () => void
 ): UploadPlan => ({
   finishingLabel: `ATTACHING TO ${attachTo.toUpperCase()}`,
   finish: async (asset) => {
     const attached = await attachAssetTo(asset.id, attachTo, parentId);
-    if (!isActionError(attached)) return undefined;
+    if (!isActionError(attached)) {
+      onAttached?.();
+      return undefined;
+    }
     toast.error(`Failed to attach: ${attached.error}`);
     return { error: attached.error };
   },

@@ -6,6 +6,7 @@ import {
   SessionPicker,
   TrackPickerForSession,
 } from "@/components/product-linking/pickers";
+import type { PlacedSet } from "@/components/session/use-set-place";
 import { useProjectRole } from "@/hooks/use-project-role";
 import {
   Dialog,
@@ -39,9 +40,7 @@ type Props = {
     }
   | {
       targetKind: "session";
-      targetId: number;
-      /** The track the session already belongs to. */
-      currentTrackId?: number | null;
+      set: PlacedSet;
     }
 );
 
@@ -55,7 +54,7 @@ type Props = {
  * as one.
  */
 export function LinkToDialog(props: Props) {
-  const { targetId, children } = props;
+  const { children } = props;
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
 
   if (!canEdit) return null;
@@ -70,7 +69,7 @@ export function LinkToDialog(props: Props) {
             className="h-fit"
             aria-label={
               props.targetKind === "session"
-                ? "Assign this session to a track"
+                ? "Link this set to a track"
                 : "Link this track"
             }
           >
@@ -82,12 +81,9 @@ export function LinkToDialog(props: Props) {
         {props.targetKind === "session" ? (
           <>
             <DialogHeader>
-              <DialogTitle>Assign this session to a track</DialogTitle>
+              <DialogTitle>Link this set to a track</DialogTitle>
             </DialogHeader>
-            <TrackPickerForSession
-              sessionId={targetId}
-              currentTrackId={props.currentTrackId}
-            />
+            <TrackPickerForSession set={props.set} />
           </>
         ) : (
           <>
@@ -97,20 +93,20 @@ export function LinkToDialog(props: Props) {
             <Tabs defaultValue={props.defaultTab ?? "collection"}>
               <TabsList className="grid grid-cols-3 gap-2">
                 <TabsTrigger value="collection">Collection</TabsTrigger>
-                <TabsTrigger value="session">Session</TabsTrigger>
+                <TabsTrigger value="session">Set</TabsTrigger>
                 <TabsTrigger value="relation">Relation</TabsTrigger>
               </TabsList>
               <TabsContent value="collection">
                 <CollectionPicker
-                  trackId={targetId}
+                  trackId={props.targetId}
                   linkedIds={props.linkedCollectionIds}
                 />
               </TabsContent>
               <TabsContent value="session">
-                <SessionPicker trackId={targetId} />
+                <SessionPicker trackId={props.targetId} />
               </TabsContent>
               <TabsContent value="relation">
-                <RelationSelector trackId={targetId} />
+                <RelationSelector trackId={props.targetId} />
               </TabsContent>
             </Tabs>
           </>

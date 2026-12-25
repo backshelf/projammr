@@ -169,6 +169,10 @@ export type Session = Omit<
 export type GetSession =
   operations["getApiSessionsById"]["responses"][200]["content"]["application/json"];
 
+/** A session as its track's own list returns it, with its save stats. */
+export type TrackSession =
+  operations["getApiTracksByIdSessions"]["responses"][200]["content"]["application/json"][number];
+
 export type NewSession =
   operations["postApiSessions"]["requestBody"]["content"]["application/json"];
 

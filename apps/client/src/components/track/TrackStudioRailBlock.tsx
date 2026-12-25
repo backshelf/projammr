@@ -1,5 +1,6 @@
 "use client";
 
+import { dawLabel } from "@/lib/daw";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
 import { holderOfRepo, type DitHolder } from "@/components/session/open-in-daw";
 import { registerTrackStudioRepoHolder } from "@/components/track/track-studio-bridge";
@@ -54,8 +55,6 @@ export function TrackStudioRailBlock({
   }
 
   const { mainSession } = studio;
-  const dawLabel =
-    mainSession.dawVersion ?? mainSession.dawName ?? mainSession.daw;
   const stats = [
     `${studio.sessionCount} ${studio.sessionCount === 1 ? "set" : "sets"}`,
     // Saves, as every list counts them; commits are the history tab's.
@@ -89,8 +88,7 @@ export function TrackStudioRailBlock({
             />
           )}
           <span className="truncate">
-            {mainSession.name}
-            {dawLabel ? ` · ${dawLabel}` : ""}
+            {`${mainSession.name} · ${dawLabel(mainSession, mainSession.dawVersion)}`}
           </span>
         </span>
       </MetadataItem>

@@ -18,6 +18,7 @@ const job = partial<Job>({
   queuePosition: null,
   label: "Analysing audio",
   subjectLabel: null,
+  trackId: null,
   error: null,
   startedAt: null,
   finishedAt: null,

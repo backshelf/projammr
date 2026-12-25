@@ -22,6 +22,7 @@ const job = (overrides: Partial<Job> = {}) =>
     queuePosition: null,
     label: "Analysing audio",
     subjectLabel: null,
+    trackId: null,
     startedAt: null,
     finishedAt: null,
     ...overrides,

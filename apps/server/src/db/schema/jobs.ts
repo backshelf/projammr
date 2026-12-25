@@ -106,7 +106,8 @@ export type JobStatus = (typeof rawJobStatusEnum)[number];
 
 /**
  * A job as the API sends it: the row plus the names the server derives on
- * read. `label` names the kind; `subjectLabel` names what the job is about.
+ * read. `label` names the kind; `subjectLabel` names what the job is about, and
+ * `trackId` the track that belongs to, null when it is on none.
  */
 export const jobSchema = createSelectSchema(jobs)
   .omit({
@@ -119,9 +120,14 @@ export const jobSchema = createSelectSchema(jobs)
     steps: z.array(jobStepSchema),
     label: z.string(),
     subjectLabel: z.string().nullable(),
+    trackId: z.number().nullable(),
   });
 
-export type DescribedJob = Job & { label: string; subjectLabel: string | null };
+export type DescribedJob = Job & {
+  label: string;
+  subjectLabel: string | null;
+  trackId: number | null;
+};
 
 /** What a route that queues work answers with: the job to poll at `GET /jobs/:id`. */
 export const queuedJobSchema = z.object({ jobId: z.number() });

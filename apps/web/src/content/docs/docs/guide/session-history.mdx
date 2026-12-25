@@ -67,11 +67,14 @@ was saved on, and small notes on what changed since the save before:
 | +4 samples, −1 sample                 | Samples were added or removed                        |
 | Ableton Live 12.2 → Ableton Live 12.3 | The set was saved in a newer Live for the first time |
 
-A save where none of that changed says "Nothing the diff tracks changed".
+A commit with a message says no more when none of that changed; one without says "No track, device or clip count changes".
+
+A set that was brought into dit with its earlier saves starts with one commit for all of them. It is headed by their
+dates ("60 saves, 4 Sept 2023 – 2 May 2024") and shows them without a click; the day it was brought in is underneath.
 
 ## Restoring commits to any online machine
 
-Every committed save pushed to Projammr carries a **Restore** action. Restore works whenever **any** computer on your
+Every committed save pushed to Projammr carries a **Restore on this computer** action in its **⋯** menu. Restore works whenever **any** computer on your
 account is online with dit running — it does not require that computer to already track the set's repository:
 
 - If an online machine already tracks the repository, Projammr targets that machine and dit fetches only the missing
@@ -87,7 +90,7 @@ account is online with dit running — it does not require that computer to alre
 1. On the history page, pick a save or commit in the timeline — or click any two commit nodes in the **Branch graph**
    (including commits on different branches). The comparison appears under **Comparing**.
 
-2. To compare a different pair, change **From** and **To** at the top of the comparison. **Clear** starts again.
+2. To compare a different pair, change **From** and **To** at the top of the comparison. **Clear** starts again, and **Back to log** returns to the row you came from.
 
 </Steps>
 
@@ -113,7 +116,8 @@ with **From** as the older baseline:
 The comparison starts on **Changes**, which lists only the tracks that changed; **Whole set** shows every track. The
 arrows beside them, or `]` and `[`, step through the changed tracks one at a time.
 
-If the two saves are the same in everything Projammr reads, it says "Nothing recorded changed between these saves."
+If the two saves are the same in everything Projammr reads, it says "No track, device, clip or setting changes
+between these saves."
 
 The page's address holds `?branch=`, `?from=` and `?to=`, so you can send someone a link to the exact branch and
 comparison.

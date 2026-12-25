@@ -2,12 +2,6 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
-class RedirectError extends Error {
-  constructor(readonly url: string) {
-    super(`NEXT_REDIRECT ${url}`);
-  }
-}
-
 type Deferred<T> = {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -101,14 +95,6 @@ const getSessionPresence = mock(() => presenceDeferred.promise);
 const getProjectSamples = mock(async () => []);
 const cachedFormatters = mock(() => formatDeferred.promise);
 const cachedPolicies = mock(() => policiesDeferred.promise);
-
-const navigation = await import("next/navigation");
-mock.module("next/navigation", () => ({
-  ...navigation,
-  redirect: (url: string) => {
-    throw new RedirectError(url);
-  },
-}));
 
 const serverDataMod = await import("@/lib/server-data");
 mock.module("@/lib/server-data", () => ({
@@ -245,7 +231,25 @@ describe("SessionPage", () => {
     expect(getSessionCommits).toHaveBeenCalledTimes(1);
   });
 
-  it("redirects linked sessions without unhandled rejections if eager fetches reject", async () => {
+  it("shows a set that is on a track on its own page, where its links point", async () => {
+    const pagePromise = SessionPage({
+      projectId: 7,
+      collectionId: 3,
+      sessionId: 10,
+      searchParams: { branch: "chorus", setComment: "77" },
+    });
+    sessionDeferred.resolve(
+      fakeSession({
+        trackId: 99,
+        track: { id: 99, title: "Track", collections: [{ id: 3 }] },
+      })
+    );
+    resolveSecondary();
+
+    expect(await pagePromise).toBeTruthy();
+  });
+
+  it("leaves no unhandled rejections when the set is gone and the eager fetches reject", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on("unhandledRejection", onUnhandled);
@@ -255,20 +259,10 @@ describe("SessionPage", () => {
         projectId: 7,
         collectionId: 3,
         sessionId: 10,
-        searchParams: { branch: "chorus", setComment: "77" },
+        searchParams: { branch: "chorus" },
       });
-
-      sessionDeferred.resolve(
-        fakeSession({
-          trackId: 99,
-          track: { id: 99, title: "Track", collections: [{ id: 3 }] },
-        })
-      );
-
-      await expect(pagePromise).rejects.toMatchObject({
-        url: "/project/7/collection/3/track/99?studio=overview&session=10&return=1&branch=chorus&setComment=77",
-      });
-      expect(getProjectSamples).not.toHaveBeenCalled();
+      sessionDeferred.resolve({ error: "Session not found", status: 404 });
+      await expect(pagePromise).rejects.toThrow();
 
       projectDeferred.reject(new Error("aborted"));
       collectionDeferred.reject(new Error("aborted"));

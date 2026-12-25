@@ -38,7 +38,7 @@ import {
   ProjectToday,
   ProjectSave,
   Repo,
-  Session,
+  TrackSession,
   SessionCommit,
   SessionSave,
   SessionSaveDiff,
@@ -68,7 +68,7 @@ export type { HeatmapFilters };
  */
 export const clientGetTrackSessions = async (
   trackId: number
-): Promise<Session[] | ActionError> => {
+): Promise<TrackSession[] | ActionError> => {
   const res = await browserApi.GET("/api/tracks/{id}/sessions", {
     params: { path: { id: String(trackId) } },
   });

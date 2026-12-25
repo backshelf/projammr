@@ -40,8 +40,8 @@ export function commentHref(
     return `${versionHref(projectId, id, version, positionMs)}&${COMMENT_PARAM}=${commentId}`;
   }
   const page = hrefFromParsedRoute(ENTITIES[type].pageRoute(id, {}), projectId);
-  // A set linked to a track opens in the track's studio drawer, which the
-  // session page redirects to with the comment to show.
+  // A set and a track as a whole name theirs apart from `comment`, since the
+  // track's page can show a set in its studio drawer.
   const param =
     type === "session"
       ? SET_COMMENT_PARAM

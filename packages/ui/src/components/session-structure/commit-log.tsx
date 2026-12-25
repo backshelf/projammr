@@ -1,6 +1,7 @@
 import { DiffChipList } from "@workspace/ui/components/session-structure/diff-chip-list";
 import { SaveRowBody } from "@workspace/ui/components/session-structure/save-row-body";
 import {
+  broughtIn,
   commitRowId,
   saveRowId,
   type LogCommit,
@@ -46,6 +47,7 @@ function SaveRow({
   return (
     <li
       id={saveRowId(save.id)}
+      data-compare-end={end}
       className={cn(
         "flex scroll-mt-24 flex-col gap-1 py-2 pr-2 pl-3 motion-ink",
         end && "bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]"
@@ -100,11 +102,14 @@ function SaveRows({
 /** "Name · machine · 2d ago", the line every commit's byline reads. */
 function Byline({
   commit,
+  lead,
   timeInSet,
   format,
   asOf,
 }: {
   commit: LogCommit;
+  /** What the line opens with, before who and when. */
+  lead?: string;
   /** The time the row stands for, which a named row sums from its checkpoints. */
   timeInSet: number | null;
   format: Formatters;
@@ -113,7 +118,7 @@ function Byline({
   // The same name as author and machine reads once.
   const parts = [
     ...new Set(
-      [commit.authorName, commit.machineName].filter(
+      [lead, commit.authorName, commit.machineName].filter(
         (part): part is string => part != null && part !== ""
       )
     ),
@@ -140,13 +145,16 @@ function Byline({
 /** The disclosure a row's saves sit behind: a native `<details>`, so its state is announced with no script. */
 function SavesFold({
   label,
+  open,
   children,
 }: {
   label: string;
+  /** Whether the fold starts open. */
+  open?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="group/disclosure min-w-0">
+    <details open={open} className="group/disclosure min-w-0">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-micro text-ink-soft hover:text-ink coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={12}
@@ -178,10 +186,12 @@ function CommitRow({
   const { commit, checkpoints } = entry;
   const label = foldLabel(entry);
   const end = ends.get(commit.saveId);
+  const imported = broughtIn(commit);
 
   return (
     <li
       id={commitRowId(commit.id)}
+      data-compare-end={end}
       className={cn(
         "flex scroll-mt-24 flex-col gap-1.5 border-t border-rule px-2 py-3",
         end && "bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]"
@@ -190,12 +200,15 @@ function CommitRow({
       <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 text-body [overflow-wrap:anywhere] text-ink">
-            {commit.message}
+            {imported
+              ? `${pluralizeCount(imported.count, "save")}, ${format.date(imported.first)} – ${format.date(imported.last)}`
+              : commit.message}
           </span>
           <EndMark end={end} />
         </span>
         <Byline
           commit={commit}
+          lead={imported ? commit.message : undefined}
           timeInSet={foldedTimeInSet(entry)}
           format={format}
           asOf={asOf}
@@ -204,9 +217,9 @@ function CommitRow({
       <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
         {commit.chips.length > 0 ? (
           <DiffChipList chips={commit.chips} />
-        ) : commit.chipsKnown ? (
+        ) : commit.chipsKnown && commit.message.trim() === "" ? (
           <span className="text-micro text-ink-soft">
-            Nothing the diff tracks changed
+            No track, device or clip count changes
           </span>
         ) : (
           <span />
@@ -216,7 +229,7 @@ function CommitRow({
         </span>
       </span>
       {label != null && (
-        <SavesFold label={label}>
+        <SavesFold label={label} open={imported != null}>
           <SaveRows
             saves={commit.saves}
             format={format}
@@ -273,6 +286,7 @@ function CheckpointRow({
   return (
     <li
       id={commitRowId(commit.id)}
+      data-compare-end={end}
       className={cn(
         "flex scroll-mt-24 flex-col gap-1 border-t border-rule px-2 py-2",
         end && "bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]"
@@ -323,6 +337,9 @@ function CheckpointRow({
  * A session's dit commits, newest first: each named commit a row with its
  * message, author, machine and time since, its chips against the previous
  * commit, a fold of the saves it covers and the actions the caller hands over.
+ * The commit a set was brought in with is headed by the dates of its saves,
+ * which start unfolded. A message says what changed in its author's words, so
+ * a row whose counts all stayed the same adds nothing under it.
  * Checkpoints arrive already folded or as quiet rows (`foldLog`). The page's
  * two uses draw the same rows: the history page's whole log and the session
  * page's first six.

@@ -18,6 +18,7 @@ import {
 import {
   deriveTrackMusicMeta,
   getQuietTracks,
+  getTrackSessions,
   getTrackSummaries,
   getTracksPage,
   trackQuerySchema,
@@ -183,6 +184,31 @@ describe("getQuietTracks", () => {
       lastSaveAt: day(20),
     });
     expect(summaries[1]?.lastSaveAt).toBeNull();
+  });
+
+  it("lists a track's sessions main first, then by their last save, whatever was edited since", async () => {
+    const trackId = await mkQuietTrack("Many sets", { saveAt: day(1) });
+    const [main] = await getTrackSessions(trackId);
+    const add = async (name: string, savesAt: Date[], updatedAt: Date) => {
+      const { id } = await suite.mkSession({ trackId, name });
+      for (const fileUpdatedAt of savesAt) {
+        await db.insert(saves).values({
+          sessionId: id,
+          projectId: suite.projectId,
+          fileUpdatedAt,
+          source: "scan",
+        });
+      }
+      await db.update(sessions).set({ updatedAt }).where(eq(sessions.id, id));
+    };
+    await add("mix v2", [day(3), day(2)], RECENT);
+    await add("mix v3", [day(9)], LONG_AGO);
+
+    expect(await getTrackSessions(trackId)).toMatchObject([
+      { id: main!.id, main: true, saveCount: 1 },
+      { name: "mix v3", lastSaveAt: day(9), saveCount: 1 },
+      { name: "mix v2", lastSaveAt: day(3), saveCount: 2 },
+    ]);
   });
 
   it("excludes archived and 100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {

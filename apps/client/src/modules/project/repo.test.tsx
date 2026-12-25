@@ -44,6 +44,7 @@ const REPO: Repo = {
   pushSamples: true,
   pushSamplesForced: false,
   storage: { setBytes: 0, sampleBytes: 0, sharedBytes: 0 },
+  unstoredSamples: { count: 0, bytes: 0 },
   sets: [],
 };
 
@@ -70,5 +71,40 @@ describe("RepoPage", () => {
       ["REPOSITORIES", "/project/7/repos"],
       ["ALBUM-SESSIONS", "/project/7/repo/11"],
     ]);
+    expect(screen.queryByText(/not in dit/)).toBeNull();
+  });
+
+  it("names each set's track, and what a download leaves out", async () => {
+    const set = {
+      ditSetId: "a",
+      sessionId: 5,
+      sessionName: "Nightfall v2",
+      trackId: 3,
+      trackTitle: "Nightfall",
+      localFilepath: null,
+      relativePath: "",
+      currentBranch: null,
+      branches: [],
+    };
+    cachedRepo.mockResolvedValue({
+      ...REPO,
+      name: "Nightfall Project",
+      unstoredSamples: { count: 1, bytes: 0 },
+      sets: [set, { ...set, sessionId: 6, trackId: null, trackTitle: null }],
+    });
+    render(<>{await RepoPage({ projectId: 7, repoId: 11 })}</>);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Nightfall" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Nightfall" }).getAttribute("href")
+    ).toBe("/project/7/track/3");
+    expect(screen.getByText("No track linked")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Sets only: 1 sample is not stored here, so downloads and restores leave it out."
+      )
+    ).toBeTruthy();
   });
 });

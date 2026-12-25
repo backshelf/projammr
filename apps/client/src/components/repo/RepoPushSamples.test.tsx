@@ -42,7 +42,18 @@ describe("RepoPushSamples", () => {
 
   it("writes the flip for an editor and shows it at once", async () => {
     render(
-      <RepoPushSamples repoId={4} pushSamples={false} forced={false} canEdit />
+      <RepoPushSamples
+        repoId={4}
+        pushSamples={false}
+        forced={false}
+        canEdit
+        estimate="About 1.2 GB."
+      />
+    );
+    expect(toggle().getAttribute("aria-describedby")).toBe(
+      screen.getByText(
+        "Upload the samples in this project so collaborators get them. Uses storage. About 1.2 GB."
+      ).id
     );
     fireEvent.click(toggle());
     expect(setRepoPushSamples).toHaveBeenCalledWith(4, true);

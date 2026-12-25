@@ -83,6 +83,7 @@ import { projectPolicy } from "../../db/queries/project-policy.js";
 import { trackHasPlayableAudio } from "../../db/queries/playable.js";
 import {
   latestDate,
+  sessionSaveStats,
   trackLastActivityAt,
   trackLastTouchedAt,
   trackLastSaveAt,
@@ -332,11 +333,34 @@ export function deriveTrackMusicMeta(
  * expand-a-track fetch, so it returns whole session rows where the track
  * listing carries only `trackSessionSummarySchema`.
  */
-export async function getTrackSessions(trackId: number): Promise<Session[]> {
-  return db.query.sessions.findMany({
-    where: { trackId },
-    orderBy: { main: "desc", updatedAt: "desc" },
-  });
+export const trackSessionSchema = sessionSchema.extend({
+  /** The session's newest save, or null when it has none. */
+  lastSaveAt: z.date().nullable(),
+  saveCount: z.number(),
+});
+
+export type TrackSession = z.infer<typeof trackSessionSchema>;
+
+/** A track's sessions: the main one, then the one worked on last. */
+export async function getTrackSessions(
+  trackId: number
+): Promise<TrackSession[]> {
+  const rows = await db.query.sessions.findMany({ where: { trackId } });
+  const stats = await sessionSaveStats(rows.map((row) => row.id));
+  const workedOn = (row: TrackSession) =>
+    (row.lastSaveAt ?? row.localFileUpdatedAt ?? row.updatedAt).getTime();
+  return rows
+    .map((row) => ({
+      ...row,
+      lastSaveAt: stats.get(row.id)?.lastSaveAt ?? null,
+      saveCount: stats.get(row.id)?.saveCount ?? 0,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.main) - Number(a.main) ||
+        workedOn(b) - workedOn(a) ||
+        b.id - a.id
+    );
 }
 
 /** A track with everything its page reads. */

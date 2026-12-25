@@ -1,5 +1,5 @@
+import { pluginMeta } from "@/lib/device-meta";
 import type { GetSession } from "@workspace/api/api";
-import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 
 export type StudioTab = "overview" | "history" | "gear";
 const VALID_TABS = new Set<StudioTab>(["overview", "history", "gear"]);
@@ -7,26 +7,6 @@ const VALID_TABS = new Set<StudioTab>(["overview", "history", "gear"]);
 export function parseTab(raw: string | null): StudioTab | null {
   if (!raw) return null;
   return VALID_TABS.has(raw as StudioTab) ? (raw as StudioTab) : "overview";
-}
-
-export function notePreview(notes: GetSession["notes"]): string {
-  if (!notes || isBlankStoredDocument(notes)) return "";
-  const lines: string[] = [];
-  for (const block of notes) {
-    const content = block.content;
-    if (Array.isArray(content)) {
-      const text = content
-        .map((node) =>
-          typeof node === "object" && node !== null && "text" in node
-            ? String((node as { text?: unknown }).text ?? "")
-            : ""
-        )
-        .join("")
-        .trim();
-      if (text) lines.push(text);
-    }
-  }
-  return lines.join("\n");
 }
 
 export function extractDevices(structure: GetSession["structure"]) {
@@ -46,7 +26,7 @@ export function extractDevices(structure: GetSession["structure"]) {
       thirdParty.push({
         name,
         count,
-        meta: [info.manufacturer, info.host].filter(Boolean).join(" · "),
+        meta: pluginMeta(info),
       });
     } else {
       builtins.push({ name, count });

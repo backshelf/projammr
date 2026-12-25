@@ -18,6 +18,7 @@ const job = (overrides: Partial<Job> = {}) =>
     queuePosition: null,
     label: "Converting",
     subjectLabel: null,
+    trackId: null,
     result: null,
     error: null,
     startedAt: null,

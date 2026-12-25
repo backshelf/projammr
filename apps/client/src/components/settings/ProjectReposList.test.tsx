@@ -24,12 +24,16 @@ describe("ProjectReposList", () => {
         name: "zeta-sessions",
         lastPushAt: "2026-06-05T00:00:00.000Z",
         storage: { setBytes: 250, sampleBytes: 250, sharedBytes: 0 },
+        unstoredSamples: { count: 0, bytes: 0 },
+        sets: [] as Repo["sets"],
       },
       {
         id: 2,
         name: "alpha-bounces",
         lastPushAt: "2026-06-01T00:00:00.000Z",
         storage: { setBytes: 2500, sampleBytes: 2500, sharedBytes: 0 },
+        unstoredSamples: { count: 0, bytes: 0 },
+        sets: [] as Repo["sets"],
       },
     ] as Repo[];
 

@@ -79,13 +79,14 @@ export const settings = [
       z.object({
         id: z.enum(SIDEBAR_SECTIONS),
         shown: z.boolean(),
-        collapsed: z.boolean(),
+        // Null until the viewer folds or unfolds it: the sidebar decides.
+        collapsed: z.boolean().nullable(),
       })
     ),
     default: SIDEBAR_SECTIONS.map((id) => ({
       id,
       shown: true,
-      collapsed: id === "studio",
+      collapsed: id === "studio" ? null : false,
     })),
     control: {
       kind: "custom",

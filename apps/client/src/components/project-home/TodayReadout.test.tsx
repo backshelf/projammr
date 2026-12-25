@@ -42,6 +42,7 @@ function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
     quiet: { tracks: [], total: 0 },
     unassignedSets: { sessions: [], total: 0 },
     missingSamples: 0,
+    hasSets: true,
     ...overrides,
   };
 }

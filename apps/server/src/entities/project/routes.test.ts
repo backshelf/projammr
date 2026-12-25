@@ -488,11 +488,20 @@ describe("projects", () => {
 
     const summaries = (await (
       await request("owner", `/projects/${suite.projectId}/sessions/summary`)
-    ).json()) as { id: number; archived: boolean }[];
+    ).json()) as {
+      id: number;
+      archived: boolean;
+      trackTitle: string | null;
+    }[];
     const flag = (id: number) => summaries.find((s) => s.id === id)?.archived;
     expect(flag(shelvedSession.id)).toBe(true);
     expect(flag(liveSession.id)).toBe(false);
     expect(flag(loose.id)).toBe(false);
+    // Each names the track it is on, for a picker that would take it from there.
+    const trackOf = (id: number) =>
+      summaries.find((s) => s.id === id)?.trackTitle;
+    expect(trackOf(liveSession.id)).toBe("Arch live new");
+    expect(trackOf(loose.id)).toBeNull();
 
     const detail = async (id: number) =>
       (await (await request("owner", `/sessions/${id}`)).json()) as {
@@ -3575,6 +3584,7 @@ describe("project today", () => {
       total: number;
     };
     missingSamples: number;
+    hasSets: boolean;
   };
 
   async function readToday(caller: "viewer" | "owner" = "viewer") {
@@ -3635,7 +3645,10 @@ describe("project today", () => {
       quiet: { tracks: [], total: 0 },
       unassignedSets: { sessions: [], total: 0 },
       missingSamples: 0,
+      hasSets: false,
     });
+    await today.mkSession({ trackId: await today.mkTrack("Holds a set") });
+    expect((await readToday()).hasSets).toBe(true);
   });
 
   it("lists unassigned undismissed DAW sets newest-saved first, capped at 5 with total", async () => {

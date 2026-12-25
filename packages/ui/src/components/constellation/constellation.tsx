@@ -60,6 +60,8 @@ type NodeAttributes = {
   size: number;
   label: string;
   type: ConstellationNode["shape"];
+  /** Named whatever its size, room allowing. */
+  forceLabel: boolean;
 };
 type EdgeAttributes = { size: number };
 type Web = Sigma<NodeAttributes, EdgeAttributes>;
@@ -84,6 +86,8 @@ const DIM = 0.22;
  *  190 labels would be one grey smudge. The held node's own name is always in
  *  its note. */
 const NAMED_NEIGHBOURHOOD = 40;
+/** A web up to this many nodes names every one of them at rest. */
+const NAMED_WEB = 24;
 /** Maximum rendered width (px) for a canvas node label before ellipsis truncation. */
 const MAX_LABEL_WIDTH_PX = 180;
 /** Minimum horizontal and vertical clearance (px) between placed label boxes. */
@@ -236,6 +240,7 @@ const noSubscription = () => () => {};
 function graphOf({ nodes, edges }: ConstellationData) {
   // One edge per set and item: the server merged repeats before laying out.
   const graph = new UndirectedGraph<NodeAttributes, EdgeAttributes>();
+  const forceLabel = nodes.length <= NAMED_WEB;
   nodes.forEach((node, index) =>
     graph.addNode(String(index), {
       // The renderer's y axis points up; the layout's, like the page's, down.
@@ -244,6 +249,7 @@ function graphOf({ nodes, edges }: ConstellationData) {
       size: node.size,
       label: node.label,
       type: node.shape,
+      forceLabel,
     })
   );
   edges.forEach(([source, target, , thickness], index) =>

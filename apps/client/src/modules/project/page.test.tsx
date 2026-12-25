@@ -139,6 +139,7 @@ const cachedProjectToday = mock(async () => ({
   quiet: { tracks: [], total: 0 },
   unassignedSets: { sessions: [], total: 1 },
   missingSamples: 0,
+  hasSets: true,
 }));
 
 const realServerData = await import("@/lib/server-data");

@@ -87,7 +87,7 @@ export function ProjectQuickstart({
               action={
                 <Button variant={variant("dit")} asChild>
                   <AppLink href={settingsHref({ section: "devices" })}>
-                    Manage devices
+                    Manage machines
                   </AppLink>
                 </Button>
               }

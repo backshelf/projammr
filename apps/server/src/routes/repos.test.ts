@@ -128,6 +128,8 @@ describe("repos", () => {
             {
               ditSetId: "set-listed",
               sessionId,
+              trackId: null,
+              trackTitle: null,
               sessionName: "Listed",
               localFilepath: null,
               relativePath: "Listed.als",
@@ -430,6 +432,25 @@ describe("repos", () => {
     });
   });
 
+  describe("PATCH /projects/:id/repos", () => {
+    it("lets an editor switch every repo of the project at once", async () => {
+      requireProject();
+      const ids = [(await mkRepo("All one")).id, (await mkRepo("All two")).id];
+      await expectAccess(
+        "PATCH",
+        `/projects/${suite.projectId}/repos`,
+        { viewer: 403, editor: 200, outsider: 404 },
+        { pushSamples: true },
+        (rows) => {
+          const on = (rows as { id: number; pushSamples: boolean }[]).filter(
+            (repo) => ids.includes(repo.id)
+          );
+          expect(on.map((repo) => repo.pushSamples)).toEqual([true, true]);
+        }
+      );
+    });
+  });
+
   describe("PATCH /dit/v1/repos/:id", () => {
     it("lets an editor switch push-samples on and off, and answers the repo shape", async () => {
       requireProject();
@@ -612,6 +633,10 @@ describe("repo reads with branches and tips", () => {
           const list = rows as RepoRead[];
           expect(list.map((row) => row.id)).toEqual([set.repoId]);
           expect(list[0]?.sets[0]?.branches).toHaveLength(2);
+          expect(list[0]?.sets[0]).toMatchObject({
+            trackId,
+            trackTitle: "Repo track",
+          });
           expect(list[0]).toMatchObject({
             pushSamples: false,
             pushSamplesForced: false,

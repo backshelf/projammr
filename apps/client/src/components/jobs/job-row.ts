@@ -113,8 +113,8 @@ export function groupFailures(failed: readonly Job[]): FailureGroup[] {
 }
 
 /**
- * Best navigation target for a background job row: prefers a specific entity
- * id carried in `job.result`, then falls back to the project surface the job
+ * Best navigation target for a background job row: the track what it works on
+ * belongs to, else a specific entity id carried in `job.result`, then falls back to the project surface the job
  * acts on.
  */
 export function jobTargetHref(job: Job): string | null {
@@ -124,13 +124,11 @@ export function jobTargetHref(job: Job): string | null {
   if (job.projectId == null) return null;
 
   const result = job.result;
+  const trackId = job.trackId ?? result?.trackId;
+  if (typeof trackId === "number") {
+    return hrefFromParsedRoute({ kind: "track", trackId }, job.projectId);
+  }
   if (result) {
-    if (typeof result.trackId === "number") {
-      return hrefFromParsedRoute(
-        { kind: "track", trackId: result.trackId },
-        job.projectId
-      );
-    }
     if (typeof result.collectionId === "number") {
       return hrefFromParsedRoute(
         { kind: "collection", collectionId: result.collectionId },

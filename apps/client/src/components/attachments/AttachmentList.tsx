@@ -12,6 +12,7 @@ export const AttachmentList = ({
   parentId,
   trackId,
   trackVersions = [],
+  onChange,
 }: {
   attachments: AttachedAsset[];
   attachTo: "project" | "collection" | "track" | "session";
@@ -19,6 +20,8 @@ export const AttachmentList = ({
   trackId?: number | null;
   /** The files that are versions of `trackId`, so each can say which it is. */
   trackVersions?: GetSession["trackVersions"];
+  /** Told once a file is attached or deleted, for a caller that holds the list itself. */
+  onChange?: () => void;
 }) => (
   <div className={"@container"}>
     {attachments.length > 0 && (
@@ -44,6 +47,7 @@ export const AttachmentList = ({
                 attachTo={attachTo}
                 parentId={parentId}
                 trackId={trackId}
+                onDeleted={onChange}
                 version={
                   trackVersions.find((v) => v.assetId === asset.id)?.version
                 }
@@ -53,6 +57,10 @@ export const AttachmentList = ({
         </AnimatePresence>
       </div>
     )}
-    <FileUploader attachTo={attachTo} parentId={parentId} />
+    <FileUploader
+      attachTo={attachTo}
+      parentId={parentId}
+      onAttached={onChange}
+    />
   </div>
 );

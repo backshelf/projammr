@@ -84,7 +84,12 @@ const section = (label: string) => ({
 const ALL = {
   collections: section("Collections"),
   tracks: section("Tracks"),
-  studio: { label: "Studio", separator: true, children: <p>Studio list</p> },
+  studio: {
+    label: "Studio",
+    separator: true,
+    startsCollapsed: true,
+    children: <p>Studio list</p>,
+  },
   notebook: { ...section("Notebook"), separator: true, hint: "Personal" },
 };
 

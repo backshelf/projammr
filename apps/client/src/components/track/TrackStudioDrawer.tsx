@@ -12,6 +12,7 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { SessionPicker } from "@/components/product-linking/pickers";
 import { LastPushLine } from "@/components/repo/LastPush";
 import { CompareControls } from "@/components/session/CompareControls";
+import { ComparingSection } from "@/components/session/ComparingSection";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import { ShowCheckpointsToggle } from "@/components/session/LogControls";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
@@ -40,20 +41,18 @@ import {
 } from "@/components/track/track-studio-bridge";
 import {
   extractDevices,
-  notePreview,
   parseTab,
   type StudioTab,
 } from "@/components/track/track-studio-devices";
-import {
-  removeTrackSession,
-  renameSession,
-  trackSessionsChanged,
-  unlinkSessionFromTrack,
-} from "@/entities/mutations";
+import Description from "@/components/editing/Description";
+import { AttachmentList } from "@/components/attachments/AttachmentList";
+import { SetActionsMenu } from "@/components/session/SetActionsMenu";
+import { AddSetMenu, SetSwitcher } from "@/components/track/SetSwitcher";
+import { trackSessionsChanged } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
 import { useCloseStudio } from "@/components/track/use-close-studio";
-import { onInvalidated } from "@/lib/mutation";
+import { notifyInvalidated, onInvalidated } from "@/lib/mutation";
 import {
   clientGetSession,
   clientGetSessionBranches,
@@ -63,44 +62,27 @@ import {
   clientGetTrackRepos,
   clientGetTrackSessions,
 } from "@/lib/client-api";
-import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
-import { pluginsPageHref } from "@/lib/plugins-graph";
-import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
-import { confirmPolicy } from "@/lib/policies/shell";
-import { hrefFromParsedRoute, mediaDownloadUrl } from "@/lib/utils";
 import {
-  Check,
-  ChevronDown,
-  DotsHorizontal,
-  ExternalLink,
-  Link as LinkIcon,
-  LinkOff,
-  Pencil,
-  Plus,
-  Star,
-  StarFilled,
-  Trash,
-} from "@backshelf/icons";
+  dawCanReport,
+  dawLabel,
+  isHandAdded,
+  structureEmptyLabel,
+} from "@/lib/daw";
+import { SINCE_PREVIOUS_SAVE } from "@/components/session/SessionSaveDiffCard";
+import { pluginsPageHref } from "@/lib/plugins-graph";
+import { useShellPolicy } from "@/lib/policies/provider";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import { Link as LinkIcon, Plus, Star, StarFilled } from "@backshelf/icons";
 import type {
   GetSession,
   GetTrack,
   MachinePresence,
   Repo,
-  Session,
   SessionCommit,
   SessionSave,
+  TrackSession,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@workspace/ui/components/alert-dialog";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -111,20 +93,10 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { IconButton } from "@workspace/ui/components/icon-button";
-import { Input } from "@workspace/ui/components/input";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import {
   Row,
@@ -134,13 +106,6 @@ import {
   Rows,
 } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import {
   SaveDiffCard,
   stampOf,
@@ -155,7 +120,6 @@ import {
   SheetContent,
   SheetDescription,
   SheetHeader,
-  SheetTitle,
 } from "@workspace/ui/components/sheet";
 import { Spinner } from "@workspace/ui/components/spinner";
 import {
@@ -173,6 +137,7 @@ import {
   resolveBranchName,
   type SessionBranch,
 } from "@workspace/ui/lib/commit-log";
+import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { changedTrackCount } from "@workspace/session-diff";
@@ -246,7 +211,6 @@ export function TrackStudioDrawer({
   const isMobile = useIsMobile();
   const format = useFormat();
   const shell = useShellPolicy();
-  const feedback = useFeedbackPolicy();
   const openDeepLink = useOpenDeepLink();
 
   const studioTab = parseTab(searchParams.get("studio"));
@@ -265,7 +229,7 @@ export function TrackStudioDrawer({
   const requestedBranch = searchParams.get("branch");
 
   const [sessionsFetch, setSessionsFetch] = useState<
-    KeyedFetchState<number, Session[]>
+    KeyedFetchState<number, TrackSession[]>
   >({ status: "idle" });
   const [sessionsRetrySeq, setSessionsRetrySeq] = useState(0);
   const [reposFetch, setReposFetch] = useState<KeyedFetchState<number, Repo[]>>(
@@ -305,15 +269,11 @@ export function TrackStudioDrawer({
     branch: string;
   } | null>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [notesOpen, setNotesOpen] = useState(false);
   const [builtinsOpen, setBuiltinsOpen] = useState(false);
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
   const [, startTransition] = useTransition();
 
-  const { close: closeDrawer, dismiss: dismissDrawer } = useCloseStudio(open);
+  const closeDrawer = useCloseStudio();
 
   const openStudio = useCallback(
     (tab: StudioTab = "overview") => {
@@ -814,13 +774,14 @@ export function TrackStudioDrawer({
     };
   }, [open, trackId, activeSessionId, write, closeDrawer]);
 
-  const [mutating, setMutating] = useState(false);
+  // The drawer holds the set it fetched, so what is edited in place is read again.
+  const reloadSet = useCallback(() => notifyInvalidated("track-sessions"), []);
+
   const mutatingRef = useRef(false);
 
   const handleSetMain = (nextMain: boolean) => {
     if (activeSessionId == null || mutatingRef.current) return;
     mutatingRef.current = true;
-    setMutating(true);
     startTransition(async () => {
       try {
         const res = await setSessionMain(activeSessionId, nextMain);
@@ -831,63 +792,8 @@ export function TrackStudioDrawer({
         await mutate(trackSessionsChanged());
       } finally {
         mutatingRef.current = false;
-        setMutating(false);
       }
     });
-  };
-
-  const handleUnlink = async () => {
-    if (activeSessionId == null || mutatingRef.current) return;
-    mutatingRef.current = true;
-    setMutating(true);
-    try {
-      const res = await mutate(unlinkSessionFromTrack(activeSessionId));
-      if (isActionError(res)) {
-        toast.error(res.error);
-        return;
-      }
-      toast("Unlinked from track");
-    } finally {
-      mutatingRef.current = false;
-      setMutating(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (activeSessionId == null || mutatingRef.current) return;
-    mutatingRef.current = true;
-    setMutating(true);
-    try {
-      const res = await mutate(removeTrackSession(activeSessionId));
-      if (isActionError(res)) {
-        toast.error(res.error);
-        return;
-      }
-      toast("Session deleted");
-      setDeleteDialogOpen(false);
-    } finally {
-      mutatingRef.current = false;
-      setMutating(false);
-    }
-  };
-
-  const handleRename = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = editName.trim();
-    if (activeSessionId == null || !trimmed || mutatingRef.current) return;
-    mutatingRef.current = true;
-    setMutating(true);
-    try {
-      const res = await mutate(renameSession(activeSessionId, trimmed));
-      if (isActionError(res)) {
-        toast.error(res.error);
-        return;
-      }
-      setEditDialogOpen(false);
-    } finally {
-      mutatingRef.current = false;
-      setMutating(false);
-    }
   };
 
   const loadingSession =
@@ -953,12 +859,6 @@ export function TrackStudioDrawer({
     activeSessionId != null &&
     !historyReady &&
     !historyLoadError;
-  const dawDisplayName =
-    session?.dawName ??
-    session?.daw ??
-    studio.mainSession?.dawName ??
-    studio.mainSession?.daw ??
-    "DAW";
 
   const branchView = useMemo(() => {
     if (!session) return null;
@@ -1059,33 +959,34 @@ export function TrackStudioDrawer({
   );
 
   const sessionsForPicker = sessionsList ?? [];
-  const standaloneHref =
-    activeSessionId != null
-      ? (() => {
-          const base = hrefFromParsedRoute(
-            {
-              kind: "session",
-              sessionId: activeSessionId,
-              trackId,
-              collectionId,
-            },
-            projectId
-          );
-          const qs = new URLSearchParams({ standalone: "1" });
-          if (
-            requestedBranch ||
-            (sessionBranches.length > 0 &&
-              activeBranchName !== (session?.currentBranchName ?? "main"))
-          ) {
-            qs.set("branch", activeBranchName);
-          }
-          return `${base}?${qs.toString()}`;
-        })()
-      : null;
+  const onOtherBranch =
+    requestedBranch != null ||
+    (sessionBranches.length > 0 &&
+      activeBranchName !== (session?.currentBranchName ?? "main"));
+  const fullPageHref =
+    activeSessionId == null
+      ? null
+      : hrefFromParsedRoute(
+          {
+            kind: "session",
+            sessionId: activeSessionId,
+            trackId,
+            collectionId,
+          },
+          projectId
+        ) +
+        (onOtherBranch
+          ? `?branch=${encodeURIComponent(activeBranchName)}`
+          : "");
+  const activeSet = sessionsForPicker.find((s) => s.id === activeSessionId);
+  // A set that is only what someone typed has no history, gear or file: its
+  // overview is all there is.
+  const handAdded = session != null && isHandAdded(session);
+  const shownTab: StudioTab = handAdded ? "overview" : activeTab;
 
   return (
     <>
-      <Sheet open={open} onOpenChange={(next) => !next && dismissDrawer()}>
+      <Sheet open={open} onOpenChange={(next) => !next && closeDrawer()}>
         <SheetContent
           side={isMobile ? "bottom" : "right"}
           className={cn(
@@ -1122,74 +1023,25 @@ export function TrackStudioDrawer({
 
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
-                {sessionsForPicker.length >= 2 && activeSessionId != null ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <Select
-                      value={String(activeSessionId)}
-                      onValueChange={(val) =>
-                        write({
-                          session: val,
-                          branch: null,
-                          from: null,
-                          to: null,
-                        })
-                      }
-                      items={sessionsForPicker.map((s) => ({
-                        value: String(s.id),
-                        label: s.main ? `${s.name} (Main)` : s.name,
-                      }))}
-                    >
-                      <SelectTrigger className="max-w-[min(100%,18rem)] text-body font-medium">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sessionsForPicker.map((s) => (
-                          <SelectItem key={s.id} value={String(s.id)}>
-                            {s.main ? `${s.name} (Main)` : s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {canEdit && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm">
-                            <Plus data-icon="inline-start" />
-                            Set
-                            <ChevronDown data-icon="inline-end" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <DropdownMenuItem
-                            onSelect={() => setLinkDialogOpen(true)}
-                          >
-                            <LinkIcon />
-                            Link existing set…
-                          </DropdownMenuItem>
-                          <DropdownMenuItem asChild>
-                            <AppLink
-                              href={hrefFromParsedRoute(
-                                {
-                                  kind: "session-new",
-                                  collectionId,
-                                  trackId,
-                                },
-                                projectId
-                              )}
-                            >
-                              <Plus />
-                              New manual session
-                            </AppLink>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                ) : (
-                  <SheetTitle className="truncate text-lead">
-                    {session?.name ?? studio.mainSession?.name ?? "No DAW set"}
-                  </SheetTitle>
-                )}
+                <SetSwitcher
+                  sets={sessionsForPicker}
+                  activeId={activeSessionId}
+                  fallbackName={
+                    session?.name ?? studio.mainSession?.name ?? "No DAW set"
+                  }
+                  onSelect={(id) =>
+                    write({ session: id, branch: null, from: null, to: null })
+                  }
+                >
+                  {canEdit && activeSessionId != null && (
+                    <AddSetMenu
+                      projectId={projectId}
+                      collectionId={collectionId}
+                      trackId={trackId}
+                      onLink={() => setLinkDialogOpen(true)}
+                    />
+                  )}
+                </SetSwitcher>
                 <SheetDescription className="sr-only">
                   Inspect linked DAW set details, save history, plugins, and
                   samples for {trackTitle}.
@@ -1206,11 +1058,13 @@ export function TrackStudioDrawer({
                       shallow
                     />
                   )}
-                  <OpenInDawButton
-                    sessionId={activeSessionId}
-                    holder={holder}
-                    branch={activeBranchName}
-                  />
+                  {!handAdded && (
+                    <OpenInDawButton
+                      sessionId={activeSessionId}
+                      holder={holder}
+                      branch={activeBranchName}
+                    />
+                  )}
                   {canEdit ? (
                     <Button
                       variant={session?.main ? "secondary" : "ghost"}
@@ -1239,58 +1093,12 @@ export function TrackStudioDrawer({
                     )
                   )}
 
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <IconButton
-                        variant="icon"
-                        size="touch"
-                        aria-label="Session actions"
-                      >
-                        <DotsHorizontal />
-                      </IconButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {standaloneHref && (
-                        <DropdownMenuItem asChild>
-                          <AppLink href={standaloneHref}>
-                            <ExternalLink />
-                            Open full session page ↗
-                          </AppLink>
-                        </DropdownMenuItem>
-                      )}
-                      {canEdit && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setEditName(session?.name ?? "");
-                              setEditDialogOpen(true);
-                            }}
-                          >
-                            <Pencil />
-                            Edit set details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={handleUnlink}>
-                            <LinkOff />
-                            Unlink from this track
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              if (confirmPolicy("session", feedback)) {
-                                setDeleteDialogOpen(true);
-                              } else {
-                                void handleDelete();
-                              }
-                            }}
-                          >
-                            <Trash />
-                            Delete session
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {fullPageHref && (
+                    <Button variant="ghost" size="sm" asChild>
+                      <AppLink href={fullPageHref}>Open full page</AppLink>
+                    </Button>
+                  )}
+                  {canEdit && activeSet && <SetActionsMenu set={activeSet} />}
                 </div>
               )}
             </div>
@@ -1339,7 +1147,7 @@ export function TrackStudioDrawer({
                       )}
                     >
                       <Plus data-icon="inline-start" />
-                      New manual session
+                      Add a set by hand
                     </AppLink>
                   </Button>
                 </div>
@@ -1347,19 +1155,21 @@ export function TrackStudioDrawer({
             </div>
           ) : (
             <Tabs
-              value={activeTab}
+              value={shownTab}
               onValueChange={(next) =>
                 write({ studio: next, from: null, to: null })
               }
               className="flex min-h-0 flex-1 flex-col"
             >
-              <div className="border-b border-rule px-6">
-                <TabsList variant="line">
-                  <TabsTrigger value="overview">Overview</TabsTrigger>
-                  <TabsTrigger value="history">History</TabsTrigger>
-                  <TabsTrigger value="gear">Gear &amp; Samples</TabsTrigger>
-                </TabsList>
-              </div>
+              {!handAdded && (
+                <div className="border-b border-rule px-6">
+                  <TabsList variant="line">
+                    <TabsTrigger value="overview">Overview</TabsTrigger>
+                    <TabsTrigger value="history">History</TabsTrigger>
+                    <TabsTrigger value="gear">Gear &amp; Samples</TabsTrigger>
+                  </TabsList>
+                </div>
+              )}
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
                 {loadingSession ? (
@@ -1368,7 +1178,7 @@ export function TrackStudioDrawer({
                   </div>
                 ) : sessionLoadError || !session ? (
                   <ReadErrorState
-                    title="Couldn't load session details."
+                    title="Couldn't load this set."
                     detail="Your DAW set and saves are safe. Retry when your connection stabilizes."
                     onRetry={retryLoadSession}
                   />
@@ -1384,12 +1194,38 @@ export function TrackStudioDrawer({
                         />
                       )}
                       <section className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+                        {branchView?.savedAt && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              LAST SAVED
+                            </p>
+                            <MetadataItem>
+                              <time
+                                dateTime={branchView.savedAt}
+                                title={format.dateTime(branchView.savedAt)}
+                              >
+                                {format.relative(branchView.savedAt)}
+                              </time>
+                            </MetadataItem>
+                          </div>
+                        )}
+                        {branchView?.machineName && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              MACHINE
+                            </p>
+                            <MetadataItem>
+                              {branchView.machineName}
+                            </MetadataItem>
+                          </div>
+                        )}
                         <div>
                           <p className={cn(LABEL, "text-ink-faint")}>DAW</p>
                           <MetadataItem>
-                            {branchView?.meta.dawVersion ??
-                              session.dawVersion ??
-                              dawDisplayName}
+                            {dawLabel(
+                              session,
+                              branchView?.meta.dawVersion ?? session.dawVersion
+                            )}
                           </MetadataItem>
                         </div>
                         {dawCanReport(session, "tempo") && (
@@ -1428,10 +1264,20 @@ export function TrackStudioDrawer({
                         {dawCanReport(session, "structure") && (
                           <div>
                             <p className={cn(LABEL, "text-ink-faint")}>
-                              TRACKS
+                              SET TRACKS
                             </p>
                             <MetadataItem>
                               {branchView?.meta.tracksCount ?? "—"}
+                            </MetadataItem>
+                          </div>
+                        )}
+                        {branchView?.meta.scenesCount != null && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              SCENES
+                            </p>
+                            <MetadataItem>
+                              {branchView.meta.scenesCount}
                             </MetadataItem>
                           </div>
                         )}
@@ -1442,6 +1288,16 @@ export function TrackStudioDrawer({
                             </p>
                             <MetadataItem>
                               {format.timeInSet(session.history.timeInSet)}
+                            </MetadataItem>
+                          </div>
+                        )}
+                        {session.localFilepath && (
+                          <div className="col-span-full min-w-0">
+                            <p className={cn(LABEL, "text-ink-faint")}>FILE</p>
+                            <MetadataItem>
+                              <span className="break-all">
+                                {session.localFilepath}
+                              </span>
                             </MetadataItem>
                           </div>
                         )}
@@ -1464,11 +1320,11 @@ export function TrackStudioDrawer({
                             <SaveDiffCard
                               diff={branchView.latestSave}
                               saves={branchView.latestSaves}
-                              daw={
-                                branchView.meta.dawVersion ??
-                                session.dawVersion ??
-                                dawDisplayName
-                              }
+                              daw={dawLabel(
+                                session,
+                                branchView.meta.dawVersion ?? session.dawVersion
+                              )}
+                              changesHeading={SINCE_PREVIOUS_SAVE}
                               format={format}
                               actions={
                                 <>
@@ -1480,7 +1336,7 @@ export function TrackStudioDrawer({
                             />
                           </SaveDiffControls>
                         </section>
-                      ) : !overviewLoadError ? (
+                      ) : !overviewLoadError && !handAdded ? (
                         <p className="text-small text-ink-soft">
                           {structureEmptyLabel(session)}
                         </p>
@@ -1555,51 +1411,38 @@ export function TrackStudioDrawer({
                         </section>
                       ) : null}
 
-                      {(notePreview(session.notes) ||
-                        session.attachments.length > 0) && (
-                        <Collapsible
-                          open={notesOpen}
-                          onOpenChange={setNotesOpen}
-                          className="border-t border-rule pt-4"
-                        >
-                          <CollapsibleTrigger className="flex w-full items-center gap-2 text-left text-small text-ink-soft hover:text-ink">
-                            <CollapsibleChevron />
-                            <span>
-                              Session notes &amp; attachments (
-                              {session.attachments.length})
-                            </span>
-                          </CollapsibleTrigger>
-                          <CollapsibleContent className="space-y-3 pt-3 text-small">
-                            {notePreview(session.notes) && (
-                              <p className="whitespace-pre-wrap text-ink-soft">
-                                {notePreview(session.notes)}
-                              </p>
-                            )}
-                            {session.attachments.length > 0 && (
-                              <Rows as="ul">
-                                {session.attachments.map((att) => (
-                                  <Row as="li" key={att.id}>
-                                    <RowMain>
-                                      <RowTitle>
-                                        <a
-                                          href={mediaDownloadUrl(att.assetPath)}
-                                          download={att.name}
-                                          className="hover:underline"
-                                          title={att.name}
-                                        >
-                                          {att.name}
-                                        </a>
-                                      </RowTitle>
-                                    </RowMain>
-                                    <span className="text-micro text-ink-soft tabular-nums">
-                                      {format.bytes(att.size, 1)}
-                                    </span>
-                                  </Row>
-                                ))}
-                              </Rows>
-                            )}
-                          </CollapsibleContent>
-                        </Collapsible>
+                      {(canEdit || !isBlankStoredDocument(session.notes)) && (
+                        <section className="border-t border-rule pt-5">
+                          <Description
+                            key={session.id}
+                            entityType="session"
+                            entityId={session.id}
+                            fieldName="notes"
+                            text={
+                              session.notes ? JSON.stringify(session.notes) : ""
+                            }
+                            label="NOTES"
+                            onSaved={reloadSet}
+                          />
+                        </section>
+                      )}
+
+                      {(canEdit || session.attachments.length > 0) && (
+                        <section className="border-t border-rule pt-5">
+                          <SectionHead
+                            count={session.attachments.length || undefined}
+                          >
+                            FILES
+                          </SectionHead>
+                          <AttachmentList
+                            attachments={session.attachments}
+                            attachTo="session"
+                            parentId={session.id}
+                            trackId={session.trackId}
+                            trackVersions={session.trackVersions}
+                            onChange={reloadSet}
+                          />
+                        </section>
                       )}
 
                       <SetComments
@@ -1710,8 +1553,9 @@ export function TrackStudioDrawer({
                           {compareSelection?.toSave &&
                             (compareDiffState.diff ||
                               compareDiffState.loading) && (
-                              <section>
-                                <SectionHead>COMPARING</SectionHead>
+                              <ComparingSection
+                                compareKey={`${compareSelection.fromSave?.id ?? "first"}:${compareSelection.toSave.id}`}
+                              >
                                 {compareDiffState.diff ? (
                                   <SaveDiffControls
                                     key={`${compareSelection.fromSave?.id ?? "first"}:${compareSelection.toSave.id}`}
@@ -1730,13 +1574,13 @@ export function TrackStudioDrawer({
                                             : null,
                                         after: stampOf(compareSelection.toSave),
                                       }}
-                                      daw={
+                                      daw={dawLabel(
+                                        session,
                                         compareDiffState.dawVersion ??
-                                        compareSelection.toSave.dawVersion ??
-                                        compareSelection.toSave.meta
-                                          ?.dawVersion ??
-                                        dawDisplayName
-                                      }
+                                          compareSelection.toSave.dawVersion ??
+                                          compareSelection.toSave.meta
+                                            ?.dawVersion
+                                      )}
                                       format={format}
                                       when={
                                         <CompareControls
@@ -1760,7 +1604,7 @@ export function TrackStudioDrawer({
                                     <Spinner />
                                   </div>
                                 )}
-                              </section>
+                              </ComparingSection>
                             )}
 
                           <section>
@@ -1837,8 +1681,10 @@ export function TrackStudioDrawer({
                                       )}
                                     </RowMain>
                                     <span className="text-micro text-ink-soft tabular-nums">
-                                      {plugin.count}{" "}
-                                      {plugin.count === 1 ? "track" : "tracks"}
+                                      {pluralizeCount(
+                                        plugin.count,
+                                        "set track"
+                                      )}
                                     </span>
                                   </Row>
                                 ))}
@@ -1880,8 +1726,10 @@ export function TrackStudioDrawer({
                                           </RowTitle>
                                         </RowMain>
                                         <span className="text-micro text-ink-soft tabular-nums">
-                                          {dev.count}{" "}
-                                          {dev.count === 1 ? "track" : "tracks"}
+                                          {pluralizeCount(
+                                            dev.count,
+                                            "set track"
+                                          )}
                                         </span>
                                       </Row>
                                     ))}
@@ -1921,57 +1769,6 @@ export function TrackStudioDrawer({
           />
         </DialogContent>
       </Dialog>
-
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename DAW set</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleRename} className="space-y-4">
-            <Input
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              placeholder="Set name"
-              autoFocus={!isMobile}
-            />
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditDialogOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={mutating || !editName.trim()}>
-                <Check data-icon="inline-start" />
-                Save
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete session?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes &ldquo;{session?.name}&rdquo; and its
-              recorded save history from Projammr.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={mutating}
-              onClick={handleDelete}
-            >
-              Delete session
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

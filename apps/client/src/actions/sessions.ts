@@ -95,18 +95,6 @@ export const setSessionMain = async (
   return written(toActionResult(res, "Failed to update session"));
 };
 
-export const assignSessionToTrack = async (
-  sessionId: number,
-  trackId: number
-): Promise<Session | ActionError> => {
-  const res = await serverApi.PATCH("/api/sessions/{id}", {
-    params: { path: { id: String(sessionId) } },
-    body: { trackId },
-  });
-
-  return written(toActionResult(res, "Failed to assign session to track"));
-};
-
 /**
  * A session's save history — one row per recorded save, newest
  * first. `limit` defaults to the route's own default (100) when omitted.

@@ -6,23 +6,30 @@ import { Switch } from "@workspace/ui/components/switch";
 import { useId, useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 
+/** What the switch does, and what it costs. */
+const PUSH_SAMPLES_NOTE =
+  "Upload the samples in this project so collaborators get them. Uses storage.";
+
 /**
  * The repo's "Push samples" switch, optimistic like the other page toggles. An
  * editor flips it and the hub answers; a viewer sees the setting read-only (the
  * server refuses their write), and an instance that forces samples on shows it
- * on and locked, with the reason beneath.
+ * on and locked, with the reason beneath. `estimate` is what turning it on
+ * would upload, when dit said.
  */
 export function RepoPushSamples({
   repoId,
   pushSamples,
   forced,
   canEdit,
+  estimate = null,
 }: {
   repoId: number;
   /** The effective setting: on whenever the instance forces it. */
   pushSamples: boolean;
   forced: boolean;
   canEdit: boolean;
+  estimate?: string | null;
 }) {
   const labelId = useId();
   const noteId = useId();
@@ -46,17 +53,21 @@ export function RepoPushSamples({
         </span>
         <Switch
           aria-labelledby={labelId}
-          aria-describedby={forced ? noteId : undefined}
+          aria-describedby={noteId}
           checked={forced || checked}
           disabled={forced || !canEdit || pending}
           onCheckedChange={onChange}
         />
       </div>
-      {forced && (
-        <p id={noteId} className="text-micro text-ink-soft">
-          On for every repository on this instance.
-        </p>
-      )}
+      <p
+        id={noteId}
+        className="max-w-[44ch] text-micro text-pretty text-ink-soft sm:text-right"
+      >
+        {forced
+          ? "On for every repository on this instance."
+          : PUSH_SAMPLES_NOTE}
+        {estimate && ` ${estimate}`}
+      </p>
     </div>
   );
 }

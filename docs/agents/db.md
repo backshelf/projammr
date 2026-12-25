@@ -876,12 +876,12 @@ duplicates`; the removal runs `deleteAssetsInProject`'s delete inside its own tr
   `user.deleteUser` `beforeDelete` hook body; see **Account deletion** in `server-api.md` for the sequence.
   `deletionPlanSchema`/`DeletionPlan` are the `{blocking, deleted}` shape both `GET /me/deletion-plan` and a
   refusal's 409 body carry.
-- **jobs.ts** — `registerJobHandler(kind, handler, {label, maxAttempts, steps, subjectLabels, outstanding})` registers a
+- **jobs.ts** — `registerJobHandler(kind, handler, {label, maxAttempts, steps, subjects, outstanding})` registers a
   kind beside its implementation (retry policy default 1 attempt; no `steps` means the one-step ladder `run` named by
   `label`; a ladder with no weight throws); `enqueueJob`/`enqueueInstanceJob(kind)` (a project-less job, skipped while one of the kind is queued or running)/`lastInstanceJob(kind, statuses?)`/`startInstanceJobs(enqueue, failure, timer)` (queue now and on a policy timer, shared by the storage audit and the save content sweep)/`enqueueJobsOnce` (the last dedupes by `subjectId` against any
   already `queued`/`running` job of that kind — a burst of identical requests collapses onto one job);
   `findJob`/`getJob`/`getProjectJobs(projectId, {statuses, recentMs})`/`projectIdForJob`; `describeJobs` (adds `label`
-  and `subjectLabel`, one `subjectLabels` call per kind; `labelsBySubject` builds a resolver from a subject-name
+  `subjectLabel` and `trackId`, one `subjects` call per kind; `subjectsById` builds a resolver from a subject-name
   lookup); `overallPercent`; `runJob`/`cancelJob`/`retryJob`/`resumeInterruptedJobs`/`pruneFinishedJobs`/
   `startJobRunner` drive the queued→running→done/failed/cancelled lifecycle; every row update publishes to
   `lib/job-events.ts`; finished rows are kept for the instance policy's `jobRetentionDays` (7 by default), pruned at
@@ -1063,7 +1063,7 @@ preceding and 1 preceding) < batchSize`) cuts the walk at the row that brings th
 - **search.ts & search-match.ts** — hybrid tokenized `ILIKE` + `pg_trgm` (`%` similarity `0.15` + `<%` `word_similarity` `0.35`, transaction-local GUCs) across 9 types (`collection`, `track` incl. artists, labels, notes & decrypted linked-note summaries, `session`, `repo`, `commit`, `plugin`, `sample`, `comment` across all 5 targets, `asset`), ordered live-first by group priority and relevance with fair multi-type quotas; `columnMatchesQuery` in `search-match.ts` is also shared by multi-field entity table `?q=` filters (`tracks`, `collections`, `sessions`, `assets`).
 - **session-archive.ts** — `sessionArchived` SQL predicate shared by `search.ts` and `entities/session/queries.ts`.
 - **session-samples.ts** — `replaceSessionSamples(tx, sessionId, projectId, samples)` (deletes the session's rows,
-  inserts the list with `position` from the index, in batches under the bind limit; a repeated path keeps the last entry);
+  inserts the list with `position` from the index, in batches under the bind limit; a repeated path keeps the last entry; a file in the DAW's own `App-Resources/Builtin` folder is kept as `library`, whatever dit reports);
   `samplesForSessions(sessionIds, executor = db)` → `Map<sessionId, SessionSample[]>` in position order, no query
   for `[]`; pass the transaction as `executor` to read rows it has not committed;
   `heldSampleObjects(sessionId, repoId)` → path → object id for the newest-save references whose object the repo holds (the detail's `held` and `object`);

@@ -11,11 +11,14 @@ import {
   RowTitle,
   Rows,
 } from "@workspace/ui/components/layout/rows";
+import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import { useMemo, useState } from "react";
 
 export type ProjectRepoItem = {
   id: number;
   name: string;
+  /** The titles of the tracks its sets are linked to. */
+  tracks: readonly string[];
   lastPushAt: string | null;
   totalBytes: number;
   meta: string;
@@ -37,13 +40,18 @@ export function ProjectReposList({
   repos: readonly ProjectRepoItem[];
 }) {
   const [query, setQuery] = useState("");
+  const [unlinked, setUnlinked] = useState(false);
   const [sort, setSort] = useState<RepoSort>("recent");
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = q
-      ? repos.filter((repo) => repo.name.toLowerCase().includes(q))
-      : [...repos];
+    const filtered = repos.filter(
+      (repo) =>
+        (!unlinked || repo.tracks.length === 0) &&
+        [repo.name, ...repo.tracks].some((text) =>
+          text.toLowerCase().includes(q)
+        )
+    );
 
     filtered.sort((a, b) => {
       if (sort === "name") return a.name.localeCompare(b.name);
@@ -56,7 +64,7 @@ export function ProjectReposList({
       );
     });
     return filtered;
-  }, [repos, query, sort]);
+  }, [repos, query, sort, unlinked]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -66,7 +74,7 @@ export function ProjectReposList({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search repositories…"
+            placeholder="Search repositories or tracks…"
             aria-label="Search repositories"
             className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
@@ -79,7 +87,12 @@ export function ProjectReposList({
             <option value="name">Name</option>
             <option value="size">Size</option>
           </NativeSelect>
-          {query.trim().length > 0 && (
+          {repos.some((repo) => repo.tracks.length === 0) && (
+            <TogglePill pressed={unlinked} onPressedChange={setUnlinked}>
+              Unlinked
+            </TogglePill>
+          )}
+          {(unlinked || query.trim().length > 0) && (
             <span className="font-mono text-micro text-ink-soft tabular-nums">
               {visible.length} of {repos.length}
             </span>

@@ -49,6 +49,7 @@ type LoadedSidebarData =
       statuses: Status[];
       unassignedCount: number;
       missingSampleCount: number;
+      hasSets: boolean;
     };
 
 function isUnauthorized(value: unknown): boolean {
@@ -223,6 +224,7 @@ export function SidebarDataProvider({
           today && !isActionError(today) ? today.unassignedSets.total : 0,
         missingSampleCount:
           today && !isActionError(today) ? today.missingSamples : 0,
+        hasSets: today != null && !isActionError(today) && today.hasSets,
       });
     }
 
