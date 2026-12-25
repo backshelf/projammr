@@ -21,6 +21,7 @@ import {
   stepDitherEnvelope,
 } from "@workspace/ui/lib/dither";
 import { useReducedMotion } from "@workspace/ui/lib/motion";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef } from "react";
 
@@ -358,6 +359,14 @@ export function MastheadDither({
       );
     };
 
+    const initialRect = canvas.getBoundingClientRect();
+    if (initialRect.width > 0 || initialRect.height > 0) {
+      sizeRef.current = {
+        width: Math.round(initialRect.width),
+        height: Math.round(initialRect.height),
+      };
+    }
+
     if (!imageUrl) {
       gridRef.current = null;
       syncStyleAndDraw();
@@ -402,19 +411,18 @@ export function MastheadDither({
       img.src = imageUrl;
     }
 
-    const ro = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) {
-        sizeRef.current = {
-          width: Math.round(entry.contentRect.width),
-          height: Math.round(entry.contentRect.height),
-        };
-      } else {
-        sizeRef.current = { width: 0, height: 0 };
+    const stopResize = observeDebouncedResize(canvas, ({ width, height }) => {
+      const nextWidth = Math.round(width);
+      const nextHeight = Math.round(height);
+      if (
+        sizeRef.current.width === nextWidth &&
+        sizeRef.current.height === nextHeight
+      ) {
+        return;
       }
+      sizeRef.current = { width: nextWidth, height: nextHeight };
       syncStyleAndDraw();
     });
-    ro.observe(canvas);
 
     const rootObserver = new MutationObserver(() => syncStyleAndDraw());
     rootObserver.observe(document.documentElement, {
@@ -446,7 +454,7 @@ export function MastheadDither({
 
     return () => {
       cancelled = true;
-      ro.disconnect();
+      stopResize();
       rootObserver.disconnect();
       parentObserver?.disconnect();
       io?.disconnect();

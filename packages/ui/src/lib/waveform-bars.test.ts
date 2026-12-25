@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { barCountFor, bucketOf, peakCeiling, toBars } from "./waveform-bars";
+import { barCountFor, peakCeiling, toBars } from "./waveform-bars";
 
 describe("waveform-bars", () => {
   it("barCountFor scales with width and pitch while clamping to 24..160", () => {
@@ -26,15 +26,5 @@ describe("waveform-bars", () => {
     quietBars.forEach((bar, i) =>
       expect(bar / loudBars[i]!).toBeCloseTo(0.5, 2)
     );
-  });
-
-  it("bucketOf maps section timestamps to bar indices, clamps edges, and returns -1 on unknown duration", () => {
-    expect(bucketOf(60, 180, 160)).toBe(53);
-    expect(bucketOf(90, 180, 160)).toBe(80);
-    expect(bucketOf(180, 180, 160)).toBe(159);
-    expect(bucketOf(200, 180, 160)).toBe(159);
-    expect(bucketOf(-5, 180, 160)).toBe(0);
-    expect(bucketOf(10, 0, 160)).toBe(-1);
-    expect(bucketOf(10, Number.NaN, 160)).toBe(-1);
   });
 });

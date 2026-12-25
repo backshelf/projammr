@@ -16,6 +16,7 @@ function repo(name: string, changes: Partial<RepoRow> = {}): RepoRow {
     lastCommit: null,
     lastActiveAt: null,
     webPath: null,
+    pausedConflict: null,
     bound: true,
     failedBind: null,
     ...changes,
@@ -148,6 +149,30 @@ describe("Repos", () => {
     expect(stickyHeader).not.toBeNull();
     expect(stickyHeader?.className).toContain("bg-paper");
     expect(stickyHeader?.className).not.toContain("bg-panel");
+  });
+
+  test("marks repos with a paused conflict and opens them on demand via Choose versions", async () => {
+    const calls = mockApp(base);
+    const paused = repo("canopy Project", {
+      pausedConflict: {
+        mode: "merge",
+        set: "canopy ambient outro",
+        targetBranch: "main",
+        sourceBranch: "ambient-mix",
+        resolved: 1,
+        total: 3,
+      },
+    });
+    renderScreen(<Repos repos={[paused, repo("clean Project")]} />, "repos");
+
+    expect(screen.getByText("Versions to choose · 1/3 resolved")).toBeTruthy();
+    const chooseBtn = screen.getByRole("button", { name: "Choose versions" });
+    fireEvent.click(chooseBtn);
+    await waitFor(() =>
+      expect(argsOf(calls, "open_merge_conflict")).toEqual([
+        { repo: "/Music/canopy Project" },
+      ])
+    );
   });
 
   test("unreachable row surfaces inline Relocate… button, holds panel during picker, and reports errors", async () => {

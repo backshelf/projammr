@@ -1,11 +1,14 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { RESIZE_SETTLE_MS } from "@workspace/ui/lib/resize-observer";
+import { afterEach, describe, expect, it, jest, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
   PlayerActions,
@@ -14,7 +17,6 @@ import type {
 } from "@/components/music-player/player-store";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { Profiler, type ReactNode } from "react";
 import { SpectrogramStrip } from "./SpectrogramStrip";
 
@@ -87,6 +89,7 @@ function stubSuccessfulDecode(pixelByte = 0) {
 }
 
 afterEach(() => {
+  jest.useRealTimers();
   cleanup();
   unstubAllGlobals();
   HTMLCanvasElement.prototype.getContext = originalGetContext;
@@ -154,6 +157,70 @@ describe("SpectrogramStrip", () => {
     expect(crosshair?.style.opacity).toBe("0");
     expect(ghost?.style.opacity).toBe("0");
     expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
+  });
+
+  it("coalesces rapid ResizeObserver width changes into one settled render", () => {
+    jest.useFakeTimers();
+    let roCallback: ResizeObserverCallback | null = null;
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          roCallback = cb;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+
+    const onRender = mock();
+    render(
+      <Profiler id="spectrogram-resize" onRender={onRender}>
+        <SpectrogramStrip
+          spectrogramKey="analysis/spec.png"
+          durationSeconds={120}
+          getSeconds={() => 0}
+          onSeek={mock()}
+        />
+      </Profiler>,
+      { wrapper: Wrapper }
+    );
+
+    // First non-zero resize commits immediately on initial layout.
+    act(() => {
+      roCallback!(
+        [
+          {
+            contentRect: { width: 600, height: 112 } as DOMRectReadOnly,
+          } as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver
+      );
+    });
+    const rendersAfterInitial = onRender.mock.calls.length;
+
+    // Rapid resize updates during window drag or animation do not re-render per frame.
+    act(() => {
+      for (const width of [640, 680, 720, 760, 820]) {
+        roCallback!(
+          [
+            {
+              contentRect: { width, height: 112 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver
+        );
+        jest.advanceTimersByTime(30);
+      }
+    });
+    expect(onRender).toHaveBeenCalledTimes(rendersAfterInitial);
+
+    // Once resize settles, SpectrogramStrip commits exactly once.
+    act(() => {
+      jest.advanceTimersByTime(RESIZE_SETTLE_MS);
+    });
+    expect(onRender).toHaveBeenCalledTimes(rendersAfterInitial + 1);
   });
 
   it("shows a loading skeleton and suppresses ticks, crosshair, and dB readout while decoding", () => {

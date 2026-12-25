@@ -1,5 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, jest, mock } from "bun:test";
+import { RESIZE_SETTLE_MS } from "../lib/resize-observer";
 
 import { MastheadDither } from "./masthead-dither";
 
@@ -132,6 +133,72 @@ describe("MastheadDither", () => {
       window.requestAnimationFrame = originalRaf;
       window.cancelAnimationFrame = originalCancel;
       window.IntersectionObserver = originalIO;
+    }
+  });
+
+  it("coalesces rapid ResizeObserver width changes into one settled style read and canvas redraw", () => {
+    jest.useFakeTimers();
+    const originalRO = window.ResizeObserver;
+    const originalGetComputedStyle = window.getComputedStyle;
+    let roCallback: ResizeObserverCallback | null = null;
+
+    window.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof window.ResizeObserver;
+
+    const getComputedStyleSpy = mock((el: Element) =>
+      originalGetComputedStyle.call(window, el)
+    );
+    window.getComputedStyle =
+      getComputedStyleSpy as unknown as typeof window.getComputedStyle;
+
+    try {
+      render(<MastheadDither imageUrl={null} />);
+
+      // Initial mount draws synchronously once.
+      const callsAfterMount = getComputedStyleSpy.mock.calls.length;
+      expect(callsAfterMount).toBeGreaterThan(0);
+
+      // First non-zero resize paints immediately.
+      roCallback!(
+        [
+          {
+            contentRect: { width: 600, height: 220 } as DOMRectReadOnly,
+          } as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver
+      );
+      const callsAfterInitialSize = getComputedStyleSpy.mock.calls.length;
+      expect(callsAfterInitialSize).toBeGreaterThan(callsAfterMount);
+
+      // Rapid width changes during a drag do not trigger intermediate style reads/redraws.
+      for (const width of [640, 680, 720, 760, 800]) {
+        roCallback!(
+          [
+            {
+              contentRect: { width, height: 220 } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver
+        );
+        jest.advanceTimersByTime(30);
+      }
+      expect(getComputedStyleSpy.mock.calls.length).toBe(callsAfterInitialSize);
+
+      // Once resize settles, syncStyleAndDraw runs exactly once.
+      jest.advanceTimersByTime(RESIZE_SETTLE_MS);
+      expect(getComputedStyleSpy.mock.calls.length).toBe(
+        callsAfterInitialSize + 1
+      );
+    } finally {
+      jest.useRealTimers();
+      window.ResizeObserver = originalRO;
+      window.getComputedStyle = originalGetComputedStyle;
     }
   });
 });

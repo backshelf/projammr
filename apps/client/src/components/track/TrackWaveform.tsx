@@ -32,6 +32,7 @@ import {
   type CommentMark,
   type WaveSize,
 } from "@workspace/ui/components/waveform";
+import { observeDebouncedResize } from "@workspace/ui/lib/resize-observer";
 import { cn } from "@workspace/ui/lib/utils";
 import { barCountFor, toBars } from "@workspace/ui/lib/waveform-bars";
 import {
@@ -88,11 +89,9 @@ function useWaveBars<T extends HTMLElement>({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
+    return observeDebouncedResize(el, ({ width: nextWidth }) => {
+      if (nextWidth > 0) setWidth(nextWidth);
     });
-    observer.observe(el);
-    return () => observer.disconnect();
   }, []);
   const bars = useMemo(
     () => toBars(peaks, count, scale),

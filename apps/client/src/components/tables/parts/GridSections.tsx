@@ -1,19 +1,11 @@
 "use client";
 
 import type { RowData } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCanvasRoot } from "@workspace/ui/components/layout/scroll-root";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { TableCell, TableRow } from "@workspace/ui/components/table";
 import { useDensity } from "@workspace/ui/lib/appearance";
 import { LayoutGroup } from "@workspace/ui/lib/motion";
-import React, {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from "react";
+import React, { type ReactNode, useMemo } from "react";
 
 import {
   type TableRowModel,
@@ -27,6 +19,7 @@ import { useCellGridState } from "./cell-grid-context";
 import { DraftTableRow, SeededDraftRow, sectionSeed } from "./Draft";
 import { GridRow } from "./GridRow";
 import { LoadMoreRetry } from "./LoadMoreRetry";
+import { useVirtualizedTableRows } from "./use-virtualized-table-rows";
 
 const NO_SELECTED_IDS: number[] = [];
 const EMPTY_BOUNDS: readonly { minRowIndex: number; maxRowIndex: number }[] =
@@ -63,11 +56,6 @@ function rowCellSelectionKey<TData extends RowData>(
   return key;
 }
 
-/** How many items past the viewport the virtualiser keeps mounted, each side;
- *  also the sentinel's trigger distance, there being no page size in the
- *  context to measure "a page from the end" against. */
-const OVERSCAN = 10;
-
 /** The entity table's base row height at density 1 (`--table-row-h`: 2.75rem). */
 const BASE_ROW_HEIGHT = 44;
 
@@ -80,6 +68,9 @@ const ROW_BORDER_HEIGHT = 1;
 const estimatedItemHeight = (density: number) =>
   Math.round(BASE_ROW_HEIGHT * density) + ROW_BORDER_HEIGHT;
 
+const getTheadHeight = (container: HTMLElement) =>
+  container.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+
 /** One slot of the flattened list the virtualiser indexes: a group's header,
  *  or a row — top-level or sub-row, the virtualiser does not tell them apart. */
 type GridItem<TData extends RowData> =
@@ -91,6 +82,9 @@ type GridItem<TData extends RowData> =
       /** Unique across the flattened list: grouped, one row can sit in several sections. */
       key: string;
     };
+
+const getGridItemRowIndex = <TData extends RowData>(item: GridItem<TData>) =>
+  item.kind === "row" ? item.rowIndex : null;
 
 /**
  * The grid's body: grouped, a header per section with its count, drill-in and
@@ -147,11 +141,6 @@ export function GridSections<
     disarmSection,
   } = draft;
 
-  // `undefined` where nothing published a scroll root (a test, an embedded
-  // table with no page scroller); the fallback below renders unwindowed.
-  const canvasRoot = useCanvasRoot();
-  const windowed = canvasRoot !== undefined;
-
   const pageRows = table.getRowModel().rows;
 
   // The pinned actions cell is rendered outside the column model, so a row
@@ -205,77 +194,20 @@ export function GridSections<
     return flattened;
   }, [sections, pageRows]);
 
-  // `canvasRoot` is a ref, attached during the same commit's layout phase as
-  // this component's own layout effects — an ancestor's ref can still be
-  // unattached the first time this runs, so the very first render can find no
-  // scroll element. One extra render once mount has fully settled (every ref
-  // in the tree attached by the time a passive effect runs) lets both the
-  // margin below and the virtualiser see it.
-  const [refsSettled, setRefsSettled] = useState(0);
-  useEffect(() => {
-    // eslint-disable-next-line @eslint-react/set-state-in-effect -- the state exists only to force this one extra render; see the comment above
-    setRefsSettled((n) => n + 1);
-  }, []);
-
-  // The tbody's own offset inside the scroll root: content above it (the
-  // toolbar, the sticky header) is real height the virtualiser's coordinate
-  // system otherwise knows nothing about, so a long scroll down would read as
-  // still being near the top. Measured once the scroll root and the grid
-  // wrapper both exist — `gridRef` is the grid's own wrapper, the closest
-  // marker to the tbody the config half hands this part.
-  const [scrollMargin, setScrollMargin] = useState(0);
-  useLayoutEffect(() => {
-    const root = canvasRoot?.current;
-    const grid = gridRef.current;
-    if (!root || !grid) return;
-    const theadHeight =
-      grid.querySelector("thead")?.getBoundingClientRect().height ?? 0;
-    setScrollMargin(
-      grid.getBoundingClientRect().top -
-        root.getBoundingClientRect().top +
-        root.scrollTop +
-        theadHeight
-    );
-  }, [canvasRoot, gridRef, refsSettled]);
-
   const density = useDensity();
-  const virtualizer = useVirtualizer({
-    count: items.length,
-    getScrollElement: () => canvasRoot?.current ?? null,
-    estimateSize: () => estimatedItemHeight(density),
-    overscan: OVERSCAN,
-    scrollMargin,
-  });
-
-  // The scroll handle takes a row index (a row's position in `pageRows`);
-  // grouped, a section header is its own slot in `items`, so a row's index
-  // there can run ahead of its row index. Row items already carry their row
-  // index, so this maps back from it to find the handle's target slot.
-  const flatIndexByRowIndex = useMemo(() => {
-    const map = new Map<number, number>();
-    items.forEach((item, flatIndex) => {
-      if (item.kind === "row") map.set(item.rowIndex, flatIndex);
+  const { windowed, virtualizer, virtualItems, lastVirtualItem, scrollMargin } =
+    useVirtualizedTableRows({
+      items,
+      getRowIndex: getGridItemRowIndex,
+      containerRef: gridRef,
+      getExtraOffset: getTheadHeight,
+      estimateSize: () => estimatedItemHeight(density),
+      grouped: Boolean(sections),
+      loaded,
+      loadMore,
+      scrollToIndex,
     });
-    return map;
-  }, [items]);
 
-  // Later tasks (the row cursor, peek, the cell grid) walk past the loaded
-  // window through this ref instead of reaching for the virtualiser
-  // themselves, which only this part holds.
-  useEffect(() => {
-    if (!windowed) return;
-    scrollToIndex.current = (rowIndex) => {
-      const flatIndex = flatIndexByRowIndex.get(rowIndex);
-      if (flatIndex == null) return;
-      virtualizer.scrollToIndex(flatIndex, { align: "auto" });
-    };
-    return () => {
-      scrollToIndex.current = null;
-    };
-  }, [windowed, virtualizer, scrollToIndex, flatIndexByRowIndex]);
-
-  const virtualItems = virtualizer.getVirtualItems();
-  const lastVirtualItem = virtualItems.at(-1);
   const paddingTop =
     windowed && virtualItems[0]
       ? Math.max(virtualItems[0].start - scrollMargin, 0)
@@ -287,19 +219,6 @@ export function GridSections<
           0
         )
       : 0;
-
-  // Grouped mode is a per-group preview, not a page, so there is nothing to
-  // append (the root reports no more rows while grouped, too). Ungrouped only,
-  // and only once there is a window to have scrolled to the end of.
-  const nearEnd =
-    windowed &&
-    !sections &&
-    lastVirtualItem !== undefined &&
-    items.length - 1 - lastVirtualItem.index <= OVERSCAN;
-  useEffect(() => {
-    if (!nearEnd || !loaded.hasMore || loaded.state !== "idle") return;
-    void loadMore();
-  }, [nearEnd, loaded.hasMore, loaded.state, loadMore]);
 
   const selectionBounds =
     cellSelection.length > 0 ? table.getCellSelectionBounds() : EMPTY_BOUNDS;

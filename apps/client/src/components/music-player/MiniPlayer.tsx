@@ -110,7 +110,7 @@ export function MiniPlayer() {
 
       <button
         type={"button"}
-        onClick={openFromCover}
+        onClick={failed ? retry : openFromCover}
         onPointerDownCapture={startPull}
         onClickCapture={swallowPullClick}
         className={"min-w-0 flex-1 touch-none text-left"}
@@ -145,7 +145,9 @@ export function MiniPlayer() {
             </span>
           </span>
         </TrackCell>
-        <span className={"sr-only"}> — Now playing</span>
+        <span className={"sr-only"}>
+          {failed ? " — Retry playback" : " — Now playing"}
+        </span>
       </button>
 
       {labAltering && (
@@ -161,7 +163,7 @@ export function MiniPlayer() {
             "relative inline-flex h-4 shrink-0 items-center rounded-xs border px-1 leading-none",
             "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
             "motion-press hover:border-art focus-visible:focus-ring",
-            "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']"
+            "coarse:after:absolute coarse:after:-inset-x-2 coarse:after:-inset-y-3.5 coarse:after:content-['']"
           )}
         >
           LAB

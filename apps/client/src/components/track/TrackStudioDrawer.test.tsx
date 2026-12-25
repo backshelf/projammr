@@ -1802,4 +1802,46 @@ describe("TrackStudioDrawer", () => {
     expect(buildCommitsSpy).not.toHaveBeenCalled();
     expect(diffSavesSpy).not.toHaveBeenCalled();
   });
+
+  it("truncates eyebrow trackTitle, bounds session SelectTrigger, and enables horizontal scroll on the tab bar", async () => {
+    const secondSession: Session = {
+      ...BASE_SESSION_ROW,
+      id: 813,
+      name: "Alternate_Very_Long_Live_Performance_Arrangement_Master_Final.als",
+      main: false,
+    };
+    getTrackSessionsMock.mockResolvedValueOnce([
+      BASE_SESSION_ROW,
+      secondSession,
+    ]);
+
+    renderDrawer({ search: "studio=overview&session=812" });
+
+    const eyebrowLabel = await screen.findByText("STUDIO / DAW");
+    expect(eyebrowLabel.className).toContain("shrink-0");
+
+    const eyebrowTrackTitle = screen.getByText("· Nightfall");
+    expect(eyebrowTrackTitle.className).toContain("min-w-0");
+    expect(eyebrowTrackTitle.className).toContain("truncate");
+
+    await waitFor(() => {
+      const trigger = document.querySelector<HTMLElement>(
+        '[data-slot="select-trigger"]'
+      );
+      expect(trigger).not.toBeNull();
+      expect(trigger!.className).toContain("max-w-[min(100%,18rem)]");
+      expect(trigger!.className).toContain("min-w-0");
+    });
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:max-w-full"
+    );
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:overflow-x-auto"
+    );
+    expect(tablist.className).toContain(
+      "group-data-horizontal/tabs:overflow-y-hidden"
+    );
+  });
 });

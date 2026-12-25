@@ -16,7 +16,7 @@ const BODY_LINES = [
 export function NotePaneSkeleton({ label }: { label: string }) {
   return (
     <div
-      className="flex min-h-full w-full max-w-full flex-col px-(--gutter) pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:pb-11"
+      className="flex min-h-full w-full max-w-full flex-col px-(--gutter) pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:pb-[calc(2.75rem+var(--dock,0px))]"
       aria-busy
       aria-label={label}
     >
