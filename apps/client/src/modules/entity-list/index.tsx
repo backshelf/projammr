@@ -211,7 +211,15 @@ export default async function EntityList<K extends TableEntityKind>({
                   place={kind}
                 />
               )}
-              {takesAudio && <ImportAudioButton size="lg" variant="outline" />}
+              {/* A phone's header has room for one button beside the views;
+                  the top bar's + offers the import there. */}
+              {takesAudio && (
+                <ImportAudioButton
+                  size="lg"
+                  variant="outline"
+                  className="phone:hidden"
+                />
+              )}
               {newButton}
             </div>
           ) : (
