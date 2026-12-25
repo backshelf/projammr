@@ -21,7 +21,10 @@ import {
   StudioSearchRow,
   TrackSearchRow,
 } from "@/components/command-palette/SearchRows";
-import type { SettingResult } from "@/components/command-palette/settings-results";
+import {
+  settingResultKey,
+  type SettingResult,
+} from "@/components/command-palette/settings-results";
 import type { TabQuickJump } from "@/components/command-palette/tab-shortcuts";
 import type { SearchResult } from "@/components/command-palette/use-search";
 import type { ListedCommand } from "@/components/commands/types";
@@ -385,8 +388,8 @@ export function PaletteEmptyView({
           <CommandGroup heading="Settings">
             {settings.slice(0, 12).map((setting) => (
               <SettingSearchRow
-                key={`setting-${setting.key}`}
-                value={`setting-${setting.key}`}
+                key={settingResultKey(setting)}
+                value={settingResultKey(setting)}
                 setting={setting}
                 onSelect={() => onGo(setting.href)}
               />

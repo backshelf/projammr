@@ -175,6 +175,7 @@ describe("CommandPalette", () => {
           key: "appearance.theme",
           label: "Theme",
           group: "Appearance",
+          section: "Personal",
           href: "/settings/personal/appearance#appearance.theme",
         },
       ],
@@ -224,6 +225,43 @@ describe("CommandPalette", () => {
       "Commands & Settings",
       "Switch project",
     ]);
+  });
+
+  it("lists a setting once per section that has it, and drops both rows when the query stops matching", async () => {
+    const row = (section: string, path: string): SettingResult => ({
+      key: "project-conventions.quietAfterDays",
+      label: "Quiet after",
+      group: "Quiet tracks",
+      section,
+      href: `${path}/quiet#project-conventions.quietAfterDays`,
+    });
+    renderPalette({
+      recents: undefined,
+      settings: [
+        row("Project", "/settings/project/1"),
+        row("Instance", "/settings/instance"),
+      ],
+    });
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    const type = (value: string) =>
+      act(() => {
+        fireEvent.change(input, { target: { value } });
+      });
+
+    type("quiet after");
+    expect(screen.getAllByText("Quiet after")).toHaveLength(2);
+    expect(screen.getByText("Project · Quiet tracks")).toBeTruthy();
+    expect(screen.getByText("Instance · Quiet tracks")).toBeTruthy();
+    const values = screen
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("data-value"));
+    expect(new Set(values).size).toBe(values.length);
+
+    type("quiet");
+    type("zzz");
+    expect(screen.queryByText("Quiet after")).toBeNull();
   });
 
   it("renders studio metadata and matched snippet disambiguation on track hits", async () => {

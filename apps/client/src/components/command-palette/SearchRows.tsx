@@ -393,7 +393,9 @@ export function SettingSearchRow({
       </SearchIconSlot>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ink">{setting.label}</span>
-        <CommandItemDetail className="block">{setting.group}</CommandItemDetail>
+        <CommandItemDetail className="block">
+          {setting.section} · {setting.group}
+        </CommandItemDetail>
       </span>
       <CommandItemKind>Setting</CommandItemKind>
     </CommandItem>
