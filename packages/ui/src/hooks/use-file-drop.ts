@@ -11,7 +11,9 @@ import { toast } from "sonner";
  * drop and a pick. Spread `rootProps` on the target and `inputProps` on a
  * hidden file input inside it. With `accept`, a file of another kind is
  * refused by name rather than handed on. A file the input already holds when it
- * hydrates is taken as a pick: its change event had nobody listening.
+ * hydrates is taken as a pick: its change event had nobody listening. After
+ * that the input's own `change` is listened to rather than React's, which React
+ * drops while it is starting a view transition.
  */
 export function useFileDrop({
   onFiles,
@@ -57,6 +59,20 @@ export function useFileDrop({
     if (input?.files?.length) takePickedRef.current(input);
   }, [takePickedRef]);
 
+  // A ref callback, so an input that is rendered later is listened to as well.
+  const attachInput = React.useCallback(
+    (input: HTMLInputElement) => {
+      inputRef.current = input;
+      const onChange = () => takePickedRef.current(input);
+      input.addEventListener("change", onChange);
+      return () => {
+        input.removeEventListener("change", onChange);
+        inputRef.current = null;
+      };
+    },
+    [takePickedRef]
+  );
+
   const rootProps = {
     role: "button" as const,
     tabIndex: 0,
@@ -85,11 +101,10 @@ export function useFileDrop({
   };
 
   const inputProps = {
-    ref: inputRef,
+    ref: attachInput,
     type: "file" as const,
     accept: accepted,
     className: "hidden",
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => takePicked(e.target),
   };
 
   return { dragging, open, rootProps, inputProps };

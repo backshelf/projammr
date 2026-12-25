@@ -7,6 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import * as React from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
@@ -99,6 +100,66 @@ describe("useFileDrop", () => {
     } finally {
       await act(async () => root.unmount());
       container.remove();
+    }
+  });
+
+  it("takes a file chosen while a view transition is starting", async () => {
+    // React hears no events from the moment it starts a transition until the
+    // browser calls `update`, which it does a frame or more later.
+    let update: (() => unknown) | undefined;
+    const original = document.startViewTransition;
+    document.startViewTransition = ((options: { update: () => unknown }) => {
+      update = options.update;
+      return {
+        ready: new Promise(() => {}),
+        finished: new Promise(() => {}),
+        updateCallbackDone: Promise.resolve(),
+        types: new Set(),
+        skipTransition() {},
+      };
+    }) as unknown as typeof document.startViewTransition;
+    // React reads the fonts' status in `update`; the test DOM has none.
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { status: "unloaded" },
+    });
+
+    const onFiles = mock<(files: File[]) => void>();
+    function Page() {
+      const [shown, setShown] = React.useState(false);
+      return (
+        <>
+          <DropTarget onFiles={onFiles} />
+          <button onClick={() => React.startTransition(() => setShown(true))}>
+            Reveal
+          </button>
+          {shown && (
+            <React.ViewTransition>
+              <p>Arrived</p>
+            </React.ViewTransition>
+          )}
+        </>
+      );
+    }
+
+    try {
+      const { container } = render(<Page />);
+      await act(async () => void fireEvent.click(screen.getByText("Reveal")));
+      expect(update).toBeDefined();
+
+      const input = container.querySelector("input")!;
+      const mix = new File(["x"], "mix.wav", { type: "audio/wav" });
+      const chosen = new DataTransfer();
+      chosen.items.add(mix);
+      input.files = chosen.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+
+      await act(async () => void update!());
+      expect(onFiles.mock.calls).toEqual([[[mix]]]);
+      expect(input.value).toBe("");
+    } finally {
+      document.startViewTransition = original;
+      Reflect.deleteProperty(document, "fonts");
     }
   });
 });

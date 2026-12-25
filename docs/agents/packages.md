@@ -678,7 +678,9 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
 - `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
 inputProps}`; drives `DropZone`. Give it `accept` rather than putting it on the input: a drop ignores the
   input's own filter, so the hook checks each file (`lib/accept.ts` `matchesAccept`) and names the refused ones in a
-  toast (`refusedFilesMessage`). A file already in the input when it hydrates is taken as a pick.
+  toast (`refusedFilesMessage`). A file already in the input when it hydrates is taken as a pick. The input's native
+  `change` is listened to, not `onChange`: React drops every event between starting a view transition and the browser
+  calling its `update`, and a file picked then would sit in the input unheard.
 - **Before hydration** a page is visible but nothing listens. `components/submit-button.tsx` (what `Button type="submit"`
   renders) keeps a form's submit button disabled until then, because the browser would submit by itself and put every
   field, a password included, in the address; never write a bare `<button type="submit">` in a form the server renders.
