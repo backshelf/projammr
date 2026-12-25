@@ -21,6 +21,11 @@ mock.module("next/navigation", () => ({
 }));
 
 mock.module("server-only", () => ({}));
+const headers = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...headers,
+  cookies: async () => ({ get: () => undefined }),
+}));
 mock.module("@/components/dock/TopStrip", () => ({
   TopStrip: () => <div data-testid="top-strip" />,
   TopStripFallback: () => <div data-testid="top-strip-fallback" />,
