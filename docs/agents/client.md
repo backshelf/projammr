@@ -99,8 +99,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
 (app)/admin/[[...tab]]/page.tsx   Redirects only: `/admin` → `/settings/instance`, `/admin/registration` →
                                   `/settings/instance/instance-access`, any other `/admin/<tab>` → the Instance
                                   pane of that id; deeper is a 404. The hub's Instance page is the admin gate.
-(app)/not-found.tsx               `notFound()` and any unmatched route under the shell: CenteredPageShell "Not
-                                  found" + a link back to "/".
+(app)/not-found.tsx               `notFound()` under the shell: CenteredPageShell "Not found" + "Back to projects".
+not-found.tsx                     An address no route matches, outside the shell: the same page.
 (app)/error.tsx                   Client component (error boundaries must be); CenteredPageShell + "Try again"
                                   (calls the `retry` prop — the Next 16.3 replacement for `reset` that re-fetches
                                   the segment) and a link back to "/".
