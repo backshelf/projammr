@@ -1,3 +1,4 @@
+import { INLINE_LINK } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import type { ReactNode } from "react";
 
@@ -17,10 +18,7 @@ export function DocsLink({
       href={href}
       target="_blank"
       rel="noreferrer"
-      className={cn(
-        "text-ink underline decoration-rule underline-offset-4 motion-ink hover:decoration-ink-soft focus-visible:decoration-ink coarse:inline-flex coarse:min-h-11 coarse:items-center",
-        className
-      )}
+      className={cn(INLINE_LINK, className)}
     >
       {children}
       <span className="sr-only"> (opens in a new tab)</span>

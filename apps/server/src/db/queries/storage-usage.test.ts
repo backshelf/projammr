@@ -11,6 +11,7 @@ import { priorityLevels } from "../schema/priority-levels.js";
 import { saves } from "../schema/saves.js";
 import { sessions } from "../schema/sessions.js";
 import { storageUsage } from "../schema/storage-usage.js";
+import { trackAudios } from "../schema/tracks.js";
 import { createOrGetRepo } from "./repos.js";
 import {
   baseUrl,
@@ -25,9 +26,9 @@ import {
   newRepoObjectScopes,
   projectScope,
   recomputeUsage,
-  repoBytes,
+  partsOf,
   repoStorages,
-  repositoryBytesByProject,
+  storageParts,
   sharedRepoStorage,
   usageFor,
   userScope,
@@ -187,8 +188,37 @@ describe("GET /projects/:id/storage", () => {
       scopeId: String(suite.projectId),
       usedBytes: await usageFor(projectScope(suite.projectId)),
       limitBytes: null,
-      repositoryBytes: 0,
+      parts: partsOf(await storageParts(), suite.projectId),
     });
+  });
+
+  it("splits the usage into audio, attachments, images and repositories that add up to it", async () => {
+    requireProject();
+    const trackId = await suite.mkTrack("Storage parts");
+    const version = await upload("version.wav");
+    const attachment = await upload("attachment.txt");
+    const before = partsOf(
+      await storageParts(suite.projectId),
+      suite.projectId
+    );
+    await db.insert(trackAudios).values({
+      trackId,
+      version: 1,
+      assetId: version.id,
+      spectrogramBytes: 11,
+    });
+    await recomputeUsage([projectScope(suite.projectId)]);
+
+    const parts = partsOf(await storageParts(suite.projectId), suite.projectId);
+    expect(parts.audioBytes - before.audioBytes).toBe(version.size + 11);
+    expect(before.attachmentBytes - parts.attachmentBytes).toBe(version.size);
+    expect(parts.attachmentBytes).toBeGreaterThanOrEqual(attachment.size);
+    expect(
+      parts.audioBytes +
+        parts.attachmentBytes +
+        parts.imageBytes +
+        parts.repositoryBytes
+    ).toBe(await usageFor(projectScope(suite.projectId)));
   });
 
   it("refuses a caller who is not in the project", async () => {
@@ -301,7 +331,9 @@ describe("repo objects", () => {
     await recomputeUsage([projectScope(home.id), projectScope(elsewhere.id)]);
 
     expect(await usageFor(projectScope(home.id))).toBe(110);
-    expect(await repoBytes(home.id)).toBe(110);
+    expect(partsOf(await storageParts(home.id), home.id).repositoryBytes).toBe(
+      110
+    );
     expect(await usageFor(projectScope(elsewhere.id))).toBe(1000);
   });
 
@@ -371,7 +403,12 @@ describe("repo objects", () => {
       scopeId: String(home.id),
       usedBytes: 48,
       limitBytes: null,
-      repositoryBytes: 48,
+      parts: {
+        audioBytes: 0,
+        attachmentBytes: 0,
+        imageBytes: 0,
+        repositoryBytes: 48,
+      },
     });
   });
 
@@ -432,9 +469,9 @@ describe("repo objects", () => {
     await listAsSample(home, repoA, shared);
     await listAsSample(elsewhere, foreign, shared);
 
-    const paid = await repositoryBytesByProject();
-    expect(paid.get(home.id)).toBe(60);
-    expect(paid.get(elsewhere.id) ?? 0).toBe(7);
+    const paid = await storageParts();
+    expect(paid.get(home.id)?.repositoryBytes).toBe(60);
+    expect(partsOf(paid, elsewhere.id).repositoryBytes).toBe(7);
     expect((await repoStorages([repoA])).get(repoA)).toEqual({
       setBytes: 0,
       sampleBytes: 60,

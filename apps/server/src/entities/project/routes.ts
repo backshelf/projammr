@@ -41,7 +41,8 @@ import {
 } from "../../db/queries/session-samples.js";
 import {
   projectScope,
-  repoBytes,
+  partsOf,
+  storageParts,
   reportFor,
 } from "../../db/queries/storage-usage.js";
 import { projectSchema } from "../../db/schema/projects.js";
@@ -625,9 +626,9 @@ app.get(
 app.get(
   "/:id/storage",
   describe(
-    "How much storage a project is using. Also how much of that is the " +
-      "objects its repos hold, and the cap it is measured against, where " +
-      "the instance sets one.",
+    "How much storage a project is using, what that is made of (audio, " +
+      "attachments, images and repositories), and the cap it is measured " +
+      "against, where the instance sets one.",
     { schema: projectStorageReportSchema, description: "Storage usage" },
     400
   ),
@@ -636,7 +637,7 @@ app.get(
     const { id } = c.req.valid("param");
     return respond(c, projectStorageReportSchema, {
       ...(await reportFor(projectScope(id))),
-      repositoryBytes: await repoBytes(id),
+      parts: partsOf(await storageParts(id), id),
     });
   }
 );

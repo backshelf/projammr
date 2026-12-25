@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { projectRepoItems } from "@/lib/repo-copy";
 import type { Repo } from "@workspace/api/api";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
 import { afterEach, describe, expect, it, mock } from "bun:test";
@@ -11,51 +12,11 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
-const { ProjectRepos } = await import("./ProjectRepos");
-
-const SAMPLE_REPO: Repo = {
-  id: 11,
-  name: "album-repo",
-  lastPushAt: "2026-06-01T00:00:00.000Z",
-  storage: { setBytes: 512, sampleBytes: 512, sharedBytes: 0 },
-} as Repo;
+const { ProjectReposList } = await import("./ProjectReposList");
 
 afterEach(cleanup);
 
-describe("ProjectRepos", () => {
-  it("renders id='repos' on the section so #repos links scroll to it", () => {
-    const { container } = render(
-      <ProjectRepos
-        projectId={7}
-        repos={[SAMPLE_REPO]}
-        format={defaultFormatters("UTC")}
-      />
-    );
-    const section = container.querySelector("section#repos");
-    expect(section).not.toBeNull();
-  });
-
-  it("renders nothing when the project has no repositories or the read failed", () => {
-    const empty = render(
-      <ProjectRepos
-        projectId={7}
-        repos={[]}
-        format={defaultFormatters("UTC")}
-      />
-    );
-    expect(empty.container.querySelector("section#repos")).toBeNull();
-    cleanup();
-
-    const failed = render(
-      <ProjectRepos
-        projectId={7}
-        repos={{ error: "Failed to read repositories", status: 500 }}
-        format={defaultFormatters("UTC")}
-      />
-    );
-    expect(failed.container.querySelector("section#repos")).toBeNull();
-  });
-
+describe("ProjectReposList", () => {
   it("filters repositories by name and sorts by name or size", () => {
     const repos = [
       {
@@ -73,10 +34,9 @@ describe("ProjectRepos", () => {
     ] as Repo[];
 
     render(
-      <ProjectRepos
+      <ProjectReposList
         projectId={7}
-        repos={repos}
-        format={defaultFormatters("UTC")}
+        repos={projectRepoItems(repos, defaultFormatters("UTC"))}
       />
     );
 

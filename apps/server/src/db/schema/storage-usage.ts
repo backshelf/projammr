@@ -51,10 +51,20 @@ export const storageReportSchema = z.object({
 
 export type StorageReport = z.infer<typeof storageReportSchema>;
 
-/**
- * A project's storage report, which also says how much of `usedBytes` is the
- * objects its repos hold.
- */
-export const projectStorageReportSchema = storageReportSchema.extend({
+/** What a project's `usedBytes` is made of; what is in the trash counts. */
+const storagePartsSchema = z.object({
+  /** Its tracks' versions, with their spectrograms. */
+  audioBytes: z.number(),
+  /** Files that are no track's version. */
+  attachmentBytes: z.number(),
+  imageBytes: z.number(),
+  /** The objects its repos hold and it pays for. */
   repositoryBytes: z.number(),
+});
+
+export type StorageParts = z.infer<typeof storagePartsSchema>;
+
+/** A project's storage report, which also says what the bytes are. */
+export const projectStorageReportSchema = storageReportSchema.extend({
+  parts: storagePartsSchema,
 });

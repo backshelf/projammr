@@ -17,6 +17,10 @@ export const COLUMN = "mx-auto w-full max-w-(--column)";
  *  their own spacing and layout. */
 export const LABEL = "font-sub text-micro tracking-[0.1em] uppercase";
 
+/** A link that stands on its own line or in a run of small text: underlined at rest, a 44px target under a finger. */
+export const INLINE_LINK =
+  "text-ink underline decoration-rule underline-offset-4 motion-ink hover:decoration-ink-soft focus-visible:decoration-ink coarse:inline-flex coarse:min-h-11 coarse:items-center";
+
 /** The label above a value or a section. */
 export const EYEBROW = `mb-2 ${LABEL} text-ink-soft`;
 

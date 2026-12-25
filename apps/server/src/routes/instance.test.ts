@@ -315,7 +315,7 @@ describe("a disabled account", () => {
 });
 
 describe("GET /admin/storage repositories and sharing", () => {
-  it("gives each project a repositoryBytes and the instance a sharing line", async () => {
+  it("says what each project's bytes are, and gives the instance a sharing line", async () => {
     suite.requireProject();
     // A project is listed once it stores something.
     await suite.uploadAsset("stored.jpeg");
@@ -324,12 +324,17 @@ describe("GET /admin/storage repositories and sharing", () => {
     const res = await suite.request("owner", "/admin/storage");
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      projects: { repositoryBytes: number }[];
+      projects: { usedBytes: number; parts: Record<string, number> }[];
       sharing: { projects: number; savedBytes: number };
     };
     expect(body.projects.length).toBeGreaterThan(0);
     for (const project of body.projects) {
-      expect(typeof project.repositoryBytes).toBe("number");
+      expect(Object.keys(project.parts).sort()).toEqual([
+        "attachmentBytes",
+        "audioBytes",
+        "imageBytes",
+        "repositoryBytes",
+      ]);
     }
     expect(typeof body.sharing.projects).toBe("number");
     expect(typeof body.sharing.savedBytes).toBe("number");

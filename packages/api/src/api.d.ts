@@ -392,6 +392,9 @@ export type TrashedNote =
 export type ProjectStorage =
   operations["getApiProjectsByIdStorage"]["responses"][200]["content"]["application/json"];
 
+/** What a project's stored bytes are: audio, attachments, images, repositories. */
+export type StorageParts = ProjectStorage["parts"];
+
 /** One page of a project's files. */
 export type AssetsPage =
   operations["getApiAssetsProjectByProjectId"]["responses"][200]["content"]["application/json"];
@@ -689,8 +692,9 @@ export type AdminResetLink =
 export type AdminStorage =
   operations["getApiAdminStorage"]["responses"][200]["content"]["application/json"];
 
-/** One project's or account's usage, as the admin storage pane lists it. */
-export type StorageReport = AdminStorage["projects"][number];
+/** One project's or account's usage, as the admin storage pane lists it. Only a project's says what it is made of. */
+export type StorageReport = AdminStorage["users"][number] &
+  Partial<Pick<AdminStorage["projects"][number], "parts">>;
 
 /** A patch of settings at one scope: `{[key]: value}`, null clearing a key. */
 export type SettingsPatch =

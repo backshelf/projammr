@@ -3,6 +3,7 @@
 import { useDitPlatform } from "@/hooks/use-dit-platform";
 import { Download } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import { INLINE_LINK } from "@workspace/ui/lib/shell";
 import { DIT_DOWNLOADS } from "@workspace/ui/lib/site";
 
 /**
@@ -44,10 +45,7 @@ export function DitDownloads() {
           })),
         ].map(({ asset, href, label }) => (
           <li key={asset}>
-            <a
-              href={href}
-              className="text-ink underline decoration-rule underline-offset-4 motion-ink hover:decoration-ink-soft focus-visible:decoration-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
-            >
+            <a href={href} className={INLINE_LINK}>
               {label}
             </a>
           </li>

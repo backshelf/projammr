@@ -584,6 +584,7 @@
                         "formats.clock": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "24h",
                             "12h"
                           ]
@@ -598,6 +599,7 @@
                         "formats.weekStart": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "sunday",
                             "monday",
                             "saturday"
@@ -7536,8 +7538,7 @@
         "tags": [
           "Projects"
         ],
-        "summary": "How much storage a project is using",
-        "description": "How much storage a project is using. Also how much of that is the objects its repos hold, and the cap it is measured against, where the instance sets one.",
+        "summary": "How much storage a project is using, what that is made of (audio, attachments, images and repositories), and the cap it is measured against, where the instance sets one",
         "responses": {
           "200": {
             "description": "Storage usage",
@@ -7571,8 +7572,29 @@
                         "null"
                       ]
                     },
-                    "repositoryBytes": {
-                      "type": "number"
+                    "parts": {
+                      "type": "object",
+                      "properties": {
+                        "audioBytes": {
+                          "type": "number"
+                        },
+                        "attachmentBytes": {
+                          "type": "number"
+                        },
+                        "imageBytes": {
+                          "type": "number"
+                        },
+                        "repositoryBytes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "audioBytes",
+                        "attachmentBytes",
+                        "imageBytes",
+                        "repositoryBytes"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -7580,7 +7602,7 @@
                     "scopeId",
                     "usedBytes",
                     "limitBytes",
-                    "repositoryBytes"
+                    "parts"
                   ],
                   "additionalProperties": false
                 }
@@ -52252,8 +52274,29 @@
                               "null"
                             ]
                           },
-                          "repositoryBytes": {
-                            "type": "number"
+                          "parts": {
+                            "type": "object",
+                            "properties": {
+                              "audioBytes": {
+                                "type": "number"
+                              },
+                              "attachmentBytes": {
+                                "type": "number"
+                              },
+                              "imageBytes": {
+                                "type": "number"
+                              },
+                              "repositoryBytes": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "audioBytes",
+                              "attachmentBytes",
+                              "imageBytes",
+                              "repositoryBytes"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -52261,7 +52304,7 @@
                           "scopeId",
                           "usedBytes",
                           "limitBytes",
-                          "repositoryBytes"
+                          "parts"
                         ],
                         "additionalProperties": false
                       }
@@ -55540,6 +55583,7 @@
                         "formats.clock": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "24h",
                             "12h"
                           ]
@@ -55554,6 +55598,7 @@
                         "formats.weekStart": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "sunday",
                             "monday",
                             "saturday"
@@ -60566,6 +60611,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "24h",
                             "12h"
                           ]
@@ -60623,6 +60669,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -60630,6 +60677,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -60637,6 +60685,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -60798,6 +60847,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "sunday",
                             "monday",
                             "saturday"
@@ -60856,6 +60906,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -60864,6 +60915,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -60872,6 +60924,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -89002,6 +89055,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "24h",
                             "12h"
                           ]
@@ -89059,6 +89113,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -89066,6 +89121,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -89073,6 +89129,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -89234,6 +89291,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "sunday",
                             "monday",
                             "saturday"
@@ -89292,6 +89350,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -89300,6 +89359,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -89308,6 +89368,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -113823,6 +113884,7 @@
                   "formats.clock": {
                     "type": "string",
                     "enum": [
+                      "auto",
                       "24h",
                       "12h"
                     ]
@@ -113837,6 +113899,7 @@
                   "formats.weekStart": {
                     "type": "string",
                     "enum": [
+                      "auto",
                       "sunday",
                       "monday",
                       "saturday"
@@ -121648,6 +121711,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "24h",
                             "12h"
                           ]
@@ -121705,6 +121769,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -121712,6 +121777,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -121719,6 +121785,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "24h",
                                 "12h"
                               ]
@@ -121880,6 +121947,7 @@
                         "effective": {
                           "type": "string",
                           "enum": [
+                            "auto",
                             "sunday",
                             "monday",
                             "saturday"
@@ -121938,6 +122006,7 @@
                             "user": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -121946,6 +122015,7 @@
                             "project": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
@@ -121954,6 +122024,7 @@
                             "instance": {
                               "type": "string",
                               "enum": [
+                                "auto",
                                 "sunday",
                                 "monday",
                                 "saturday"
