@@ -145,11 +145,10 @@ function parseBoundedText(raw: FieldValue): ParsedValue {
  * no `..`, or an end that does not parse is no filter at all. `from` above
  * `to` is a real, empty range.
  */
-function rangeFilter<T extends number | string>(
+function rangeWhere<T extends number | string>(
   raw: string,
   parse: (end: string) => T | undefined,
-  column: PgColumn,
-  rows: ValueRows
+  column: PgColumn | SQL
 ): SQL | undefined {
   const split = raw.indexOf("..");
   if (split < 0) return undefined;
@@ -157,12 +156,27 @@ function rangeFilter<T extends number | string>(
   if (ends.every((end) => end === "")) return undefined;
   const [from, to] = ends.map((end) => (end === "" ? null : parse(end)));
   if (from === undefined || to === undefined) return undefined;
-  return rows.having(
-    and(
-      from === null ? undefined : gte(column, from),
-      to === null ? undefined : lte(column, to)
-    )
+  // `gte` and `lte` take a column or an expression, though no one overload
+  // of theirs names both.
+  const bounded = column as PgColumn;
+  return and(
+    from === null ? undefined : gte(bounded, from),
+    to === null ? undefined : lte(bounded, to)
   );
+}
+
+/** A number `column` within the range `raw` writes, or no filter for none. */
+export const numberRangeWhere = (raw: string, column: PgColumn | SQL) =>
+  rangeWhere(raw, parseNumber, column);
+
+function rangeFilter<T extends number | string>(
+  raw: string,
+  parse: (end: string) => T | undefined,
+  column: PgColumn,
+  rows: ValueRows
+): SQL | undefined {
+  const where = rangeWhere(raw, parse, column);
+  return where && rows.having(where);
 }
 
 const valueColumn = (key: ValueColumnKey) => customFieldValues[key];

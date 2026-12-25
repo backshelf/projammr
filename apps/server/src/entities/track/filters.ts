@@ -33,6 +33,10 @@ export const trackFilterSchema = z.object({
   label: z.coerce.number().int().optional(),
   artist: z.string().optional(),
   explicit: z.stringbool().optional(),
+  /** `<root note> <scale>`, "F# Minor": the track's own key, else the detected one. */
+  key: z.string().optional(),
+  /** `<from>..<to>` in BPM, either end open: the track's own tempo, else the detected one. */
+  bpm: z.string().optional(),
 });
 
 /**

@@ -108,8 +108,9 @@ curl -s -X POST https://music.example.com/api/tracks/7/audios \
 
 - `assetIds` can name several files at once; files that are not audio are skipped. The audio types are `.wav`,
   `.mp3`, `.aiff`, `.aif`, `.flac`, `.m4a`, `.aac` and `.ogg`.
-- Versions are numbered by when each file was made, oldest first: the `localFileCreatedAt` dit records, or
-  the upload time for a file uploaded without one. Linking renumbers the track's versions to keep that order.
+- A new version takes the number after the highest one the track has ever used, and keeps it: removing a version
+  leaves a gap. Files linked in one call are numbered by when each was made, oldest first: the
+  `localFileCreatedAt` dit records, or the upload time for a file uploaded without one.
 - Add `"primaryAssetId": 12` to make that file the track's primary version. Without it, a track that had no primary
   version gets its newest one.
 - Linking a file that is already a version of the track changes nothing, so the call is safe to repeat.
@@ -119,6 +120,10 @@ that measure the newly linked ones (duration, waveform, loudness, spectrum, temp
 those fields on the version are `null`. [Jobs and event streams](/docs/api/jobs/) covers following them.
 
 `GET /api/tracks/{id}/audios` lists a track's versions with their measurements and the asset behind each.
+
+`PATCH /api/track-audios/{id}` takes `label` and `note`, a few words of your own about the version. `DELETE` on the
+same path stops the file being a version: the version's comments are deleted, and the file stays attached to the
+track.
 
 ## Attach a file
 

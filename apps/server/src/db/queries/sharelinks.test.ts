@@ -293,6 +293,9 @@ describe("sharelink column projections and single-track lookups", () => {
     const baseKeys = Object.keys(sharedTrackAudioColumns());
     expect(baseKeys).not.toContain("primaryPinned");
     expect(baseKeys).not.toContain("bouncedFromSaveId");
+    // What the team writes about a version is theirs, not a listener's.
+    expect(baseKeys).not.toContain("label");
+    expect(baseKeys).not.toContain("note");
     for (const col of LAZY_TRACK_AUDIO_COLUMNS) {
       expect(baseKeys).not.toContain(col);
     }

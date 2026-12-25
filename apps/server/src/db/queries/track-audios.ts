@@ -41,8 +41,10 @@ import { db, type Tx } from "../index.js";
 import { z } from "zod";
 import { assets, assetSchema } from "../schema/assets.js";
 import { sessionAttachments, trackAttachments } from "../schema/attachments.js";
+import { comments } from "../schema/comments.js";
 import { type JobStep } from "../schema/jobs.js";
-import { ROOT_NOTES, sessions } from "../schema/sessions.js";
+import { ROOT_NOTES } from "../schema/musical-key.js";
+import { sessions } from "../schema/sessions.js";
 import {
   trackAudioDiffs,
   trackAudioFeatures,
@@ -50,6 +52,7 @@ import {
 } from "../schema/track-audio-analysis.js";
 import {
   type BouncedFrom,
+  retiredTrackVersions,
   trackAudioLazyColumns,
   trackAudios,
   trackAudioWithAssetSchema,
@@ -78,45 +81,58 @@ export { enqueueAudioAnalysis, enqueueAudioBackfill };
 const logger = log("track-audios");
 
 /**
- * Rewrites every `version` for a track so the set is dense and 1-based,
- * ordered by `COALESCE(assets.local_file_created_at, assets.created_at) ASC,
- * assets.id ASC`. `local_file_created_at` is only ever set by the scanner, so
- * browser uploads (where it is null) sort by upload time via `created_at`.
- *
- * `version` is `NOT NULL`, so it cannot be cleared to null between passes.
- * Negating every row first works instead: negatives never collide with the
- * positive values written next, so the `track_audio_version` unique
- * constraint holds at every step.
+ * When an asset's file was made. `local_file_created_at` is only ever set by
+ * the scanner, so a browser upload (where it is null) goes by its upload time.
  */
-async function resequenceVersions(tx: Tx, trackId: number) {
-  await tx
-    .update(trackAudios)
-    .set({ version: sql`-${trackAudios.version}` })
-    .where(eq(trackAudios.trackId, trackId));
+const fileMadeAt = sql`COALESCE(${assets.localFileCreatedAt}, ${assets.createdAt})`;
 
-  const rows = await tx
+/**
+ * The number the track's next version takes: one past every number the track
+ * has given out, removed versions included. A version keeps its number for
+ * good, so a removal leaves a gap and nothing is ever renumbered.
+ */
+async function nextVersionNumber(tx: Tx, trackId: number): Promise<number> {
+  const [linked] = await tx
+    .select({ highest: sql<number>`COALESCE(MAX(${trackAudios.version}), 0)` })
+    .from(trackAudios)
+    .where(eq(trackAudios.trackId, trackId));
+  const [retired] = await tx
+    .select({ highest: retiredTrackVersions.version })
+    .from(retiredTrackVersions)
+    .where(eq(retiredTrackVersions.trackId, trackId));
+  return Math.max(linked?.highest ?? 0, retired?.highest ?? 0) + 1;
+}
+
+/** Records that `version` of the track is spent, for {@link nextVersionNumber}. */
+async function retireVersion(tx: Tx, trackId: number, version: number) {
+  await tx
+    .insert(retiredTrackVersions)
+    .values({ trackId, version })
+    .onConflictDoUpdate({
+      target: retiredTrackVersions.trackId,
+      set: {
+        version: sql`greatest(${retiredTrackVersions.version}, excluded.version)`,
+      },
+    });
+}
+
+/**
+ * The version an unpinned primary follows: the one whose file was made last,
+ * not the highest number, so linking an older bounce does not take over what
+ * the track plays.
+ */
+async function newestVersionId(
+  tx: Tx,
+  trackId: number
+): Promise<number | undefined> {
+  const [newest] = await tx
     .select({ id: trackAudios.id })
     .from(trackAudios)
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
     .where(eq(trackAudios.trackId, trackId))
-    .orderBy(
-      sql`COALESCE(${assets.localFileCreatedAt}, ${assets.createdAt}) ASC`,
-      assets.id
-    );
-
-  if (rows.length === 0) return;
-
-  // One statement for the whole track: raw SQL bypasses the `$onUpdate` hook
-  // that a drizzle `update` would run, so `updated_at` is set here.
-  await tx.execute(sql`
-    update ${trackAudios} as ta
-    set version = v.version, updated_at = now()
-    from (values ${sql.join(
-      rows.map((row, i) => sql`(${row.id}::int, ${i + 1}::int)`),
-      sql`, `
-    )}) as v(id, version)
-    where ta.id = v.id
-  `);
+    .orderBy(sql`${fileMadeAt} DESC`, desc(trackAudios.version))
+    .limit(1);
+  return newest?.id;
 }
 
 /**
@@ -252,21 +268,25 @@ export async function bouncedFromOf(
   const { rows } = await db.execute<{
     save_id: number;
     session_id: number;
+    session_name: string;
     saved_at: Date;
     commit_id: number | null;
     message: string | null;
     committed_at: Date | null;
     branch: string | null;
     kind: NonNullable<BouncedFrom["commit"]>["kind"] | null;
+    newer_commits: string | null;
+    newest_save_id: number | null;
   }>(sql`
     -- A raw read skips drizzle's decoding: the columns are timestamps without
     -- a zone holding UTC, which the driver would parse as the process's local
     -- time. Reading them at time zone 'UTC' hands it an instant instead.
-    select s.id as save_id, s.session_id,
+    select s.id as save_id, s.session_id, sessions.name as session_name,
       s.file_updated_at at time zone 'UTC' as saved_at,
       c.id as commit_id, c.message, c.committed_at at time zone 'UTC' as committed_at,
-      b.name as branch, c.kind
+      b.name as branch, c.kind, newer.newer_commits, newer.newest_save_id
     from saves s
+    join sessions on sessions.id = s.session_id
     left join lateral (
       select c.* from commits c
       join saves cs on cs.id = c.save_id
@@ -276,6 +296,16 @@ export async function bouncedFromOf(
       limit 1
     ) c on true
     left join branches b on b.id = c.branch_id
+    left join lateral (
+      select count(*) as newer_commits,
+        (array_agg(n.save_id order by n.committed_at desc, n.id desc))[1]
+          as newest_save_id
+      from commits n
+      where n.session_id = c.session_id
+        and n.branch_id = c.branch_id
+        and n.kind = 'user'
+        and (n.committed_at, n.id) > (c.committed_at, c.id)
+    ) newer on true
     where s.id in (${sql.join(ids, sql`, `)})
   `);
   return new Map(
@@ -300,8 +330,16 @@ export async function bouncedFromOf(
         {
           saveId: row.save_id,
           sessionId: row.session_id,
+          sessionName: row.session_name,
           savedAt: new Date(row.saved_at),
           commit,
+          newer:
+            row.newest_save_id === null
+              ? null
+              : {
+                  commits: Number(row.newer_commits),
+                  saveId: row.newest_save_id,
+                },
         },
       ];
     })
@@ -456,9 +494,11 @@ async function analysesOnLink(trackId: number): Promise<boolean> {
 }
 
 /**
- * Links audio asset ids to a track inside a caller-owned transaction,
- * resequences versions, and updates the primary version. Callers must invoke
- * {@link enqueueLinkedAnalysis} after the transaction commits.
+ * Links audio asset ids to a track inside a caller-owned transaction, numbers
+ * the new versions after the ones the track already gave out, and updates the
+ * primary version. Files linked together are numbered in the order they were
+ * made. Callers must invoke {@link enqueueLinkedAnalysis} after the
+ * transaction commits.
  */
 export async function linkTrackAudiosWithin(
   tx: Tx,
@@ -484,31 +524,33 @@ export async function linkTrackAudiosWithin(
     columns: { id: true, primaryPinned: true },
   });
 
-  // Insert past the current max version so the whole set stays positive and
-  // distinct; resequenceVersions then renumbers everything by asset date.
-  const versionRows = await tx
-    .select({
-      maxVersion: sql<number>`COALESCE(MAX(${trackAudios.version}), 0)`,
-    })
-    .from(trackAudios)
-    .where(eq(trackAudios.trackId, trackId));
-  const maxVersion = versionRows[0]?.maxVersion ?? 0;
-
-  const rows = await tx
-    .insert(trackAudios)
-    .values(
-      audioIds.map((assetId, i) => ({
-        trackId,
-        assetId,
-        version: maxVersion + 1 + i,
-      }))
+  // Only the files that are not versions yet take a number, so linking one
+  // again leaves no gap. The lock held above keeps this read true.
+  const unlinked = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(
+      and(
+        inArray(assets.id, audioIds),
+        sql`not exists (select 1 from ${trackAudios} where ${trackAudios.assetId} = ${assets.id} and ${trackAudios.trackId} = ${trackId})`
+      )
     )
-    .onConflictDoNothing({
-      target: [trackAudios.trackId, trackAudios.assetId],
-    })
-    .returning({ id: trackAudios.id });
+    .orderBy(sql`${fileMadeAt} ASC`, assets.id);
+  const firstVersion = await nextVersionNumber(tx, trackId);
 
-  await resequenceVersions(tx, trackId);
+  const rows =
+    unlinked.length === 0
+      ? []
+      : await tx
+          .insert(trackAudios)
+          .values(
+            unlinked.map((asset, i) => ({
+              trackId,
+              assetId: asset.id,
+              version: firstVersion + i,
+            }))
+          )
+          .returning({ id: trackAudios.id });
 
   if (primaryAssetId !== undefined) {
     const [row] = await tx
@@ -522,13 +564,8 @@ export async function linkTrackAudiosWithin(
       );
     if (row) await setPrimaryWithin(tx, trackId, row.id, true);
   } else if (!hadPrimary || !hadPrimary.primaryPinned) {
-    const [newest] = await tx
-      .select({ id: trackAudios.id })
-      .from(trackAudios)
-      .where(eq(trackAudios.trackId, trackId))
-      .orderBy(sql`${trackAudios.version} DESC`)
-      .limit(1);
-    if (newest) await setPrimaryWithin(tx, trackId, newest.id);
+    const newest = await newestVersionId(tx, trackId);
+    if (newest !== undefined) await setPrimaryWithin(tx, trackId, newest);
   }
 
   return rows;
@@ -549,10 +586,10 @@ export async function enqueueLinkedAnalysis(
 /**
  * Links assets to a track as audios. Ids that are not audio files are dropped,
  * so the returned list is the authority on what was linked. Idempotent: an
- * asset already linked is left untouched via `onConflictDoNothing` on
- * `track_audio_asset`. After linking, the track's versions are resequenced. If
- * `primaryAssetId` is given it becomes the primary; otherwise, if the track had
- * no primary, the newest linked row (highest version) becomes primary.
+ * asset already linked is left untouched. A new version takes the number after
+ * the highest one the track ever gave out, and keeps it. If `primaryAssetId`
+ * is given it becomes the primary; otherwise, unless a primary was pinned by
+ * hand, the version whose file was made last does.
  *
  * Alongside the resulting audios, this returns the ids of the `audio_analysis`
  * jobs it queued for the newly linked rows, so a caller can follow them
@@ -586,10 +623,47 @@ export async function linkTrackAudios(
   };
 }
 
+/** The words a person gives a version; a blank one clears it. */
+const versionTextSchema = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+
+export const editTrackAudioSchema = z.object({
+  label: versionTextSchema(80),
+  note: versionTextSchema(500),
+});
+
+/** Sets a version's label and note; a field left out keeps its value. */
+export async function editTrackAudio(
+  id: number,
+  edit: z.infer<typeof editTrackAudioSchema>
+): Promise<{ id: number } | undefined> {
+  const columns = { id: trackAudios.id };
+  const [row] =
+    edit.label === undefined && edit.note === undefined
+      ? await db.select(columns).from(trackAudios).where(eq(trackAudios.id, id))
+      : await db
+          .update(trackAudios)
+          .set(edit)
+          .where(eq(trackAudios.id, id))
+          .returning(columns);
+  return row;
+}
+
+/**
+ * Stops a file being a version of its track. The version's number is retired
+ * and its comments go with it; the file stays, attached to the track so it can
+ * be found and linked again.
+ */
 export async function unlinkTrackAudio(id: number) {
   const owner = await db.query.trackAudios.findFirst({
     where: { id },
-    columns: { trackId: true },
+    columns: { trackId: true, assetId: true },
     with: { track: { columns: { projectId: true } } },
   });
   if (!owner) return undefined;
@@ -598,13 +672,26 @@ export async function unlinkTrackAudio(id: number) {
   // standing between two others can leave the cascade taking their diff row
   // with it, and the repair below reads the track's other current versions
   // the same way a concurrent analysis would.
-  const deleted = await withTrackAnalysisLock(owner.trackId, async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
+    // The attachment written below key-share-locks the asset, which has to
+    // come before the track's lock (`docs/agents/db.md`, Lock order).
+    await tx
+      .select({ id: assets.id })
+      .from(assets)
+      .where(eq(assets.id, owner.assetId))
+      .for("key share");
+    await lockTracksForAnalysis(tx, [owner.trackId]);
+
     const [deleted] = await tx
       .delete(trackAudios)
       .where(eq(trackAudios.id, id))
       .returning();
     if (!deleted) return undefined;
 
+    await tx
+      .insert(trackAttachments)
+      .values({ trackId: owner.trackId, assetId: deleted.assetId })
+      .onConflictDoNothing();
     await deleteCommentsForTargets(tx, "track_audio", deleted.id);
     await closeVersionGaps(tx, [deleted]);
 
@@ -699,14 +786,9 @@ export async function unpinPrimaryTrackAudio(id: number) {
     });
     if (!stillThere) return undefined;
 
-    const [newest] = await tx
-      .select({ id: trackAudios.id })
-      .from(trackAudios)
-      .where(eq(trackAudios.trackId, audio.trackId))
-      .orderBy(sql`${trackAudios.version} DESC`)
-      .limit(1);
-    if (!newest) return undefined;
-    return setPrimaryWithin(tx, audio.trackId, newest.id, false);
+    const newest = await newestVersionId(tx, audio.trackId);
+    if (newest === undefined) return undefined;
+    return setPrimaryWithin(tx, audio.trackId, newest, false);
   });
 }
 
@@ -717,16 +799,20 @@ export const candidateAudioSchema = assetSchema.extend({
       id: z.number(),
       version: z.number(),
       isPrimary: z.boolean(),
+      label: z.string().nullable(),
+      note: z.string().nullable(),
+      /** Every comment on the version, replies included. */
+      commentCount: z.number(),
     })
     .nullable(),
 });
 
 /**
- * Every audio asset that could be a version of this track: the track's own
- * attachments plus the attachments of every session pointing at it, deduped
- * by asset id and filtered to audio by file extension. Each row carries the
- * matching `track_audios` row (or null) so the manage dialog can show what is
- * already linked rather than hiding it.
+ * Every audio asset that is or could be a version of this track: the files
+ * already linked, the track's own attachments and the attachments of every
+ * session pointing at it, deduped by asset id and filtered to audio by file
+ * extension. Each row carries the matching `track_audios` row (or null) so the
+ * versions dialog can tell a version from a file that could become one.
  */
 export async function getCandidateAudios(trackId: number) {
   const trackAssetIds = db
@@ -740,6 +826,11 @@ export async function getCandidateAudios(trackId: number) {
     .innerJoin(sessions, eq(sessions.id, sessionAttachments.sessionId))
     .where(eq(sessions.trackId, trackId));
 
+  const linkedAssetIds = db
+    .select({ assetId: trackAudios.assetId })
+    .from(trackAudios)
+    .where(eq(trackAudios.trackId, trackId));
+
   const rows = await db
     .select({
       asset: assets,
@@ -747,6 +838,12 @@ export async function getCandidateAudios(trackId: number) {
         id: trackAudios.id,
         version: trackAudios.version,
         isPrimary: trackAudios.isPrimary,
+        label: trackAudios.label,
+        note: trackAudios.note,
+        commentCount:
+          sql<number>`(select count(*) from ${comments} where ${comments.targetType} = 'track_audio' and ${comments.targetId} = ${trackAudios.id})`.mapWith(
+            Number
+          ),
       },
     })
     .from(assets)
@@ -754,11 +851,10 @@ export async function getCandidateAudios(trackId: number) {
       trackAudios,
       and(eq(trackAudios.assetId, assets.id), eq(trackAudios.trackId, trackId))
     )
-    .where(sql`${assets.id} IN (${trackAssetIds} UNION ${sessionAssetIds})`)
-    .orderBy(
-      sql`COALESCE(${assets.localFileCreatedAt}, ${assets.createdAt}) DESC`,
-      assets.id
-    );
+    .where(
+      sql`${assets.id} IN (${trackAssetIds} UNION ${sessionAssetIds} UNION ${linkedAssetIds})`
+    )
+    .orderBy(sql`${fileMadeAt} DESC`, assets.id);
 
   const seen = new Set<number>();
   const result = [];
@@ -879,7 +975,7 @@ export async function lockTrackVersions(tx: Tx, trackIds: number[]) {
  * Locks the assets `doomed` matches for a cascading delete, and answers their
  * track-audio rows: the versions the delete is about to remove, for
  * {@link closeVersionGaps} to repair once it has. Read after the tracks'
- * analysis locks, since a holder of one may have renumbered its track.
+ * analysis locks, since a holder of one may have changed its versions.
  *
  * The locks go in the one order every path taking more than one of them
  * keeps (`docs/agents/db.md`, Lock order): the asset rows, then their
@@ -1116,8 +1212,9 @@ type RemovedVersion = { trackId: number; version: number };
 
 /**
  * Repairs each track's version chain after `removed` are deleted, cascaded
- * or direct: renumbers the track dense again, and stores the diff between
- * every two current versions that now stand next to each other across a gap
+ * or direct: retires their numbers, so no later version is given one of them,
+ * and stores the diff between every two current versions that now stand next
+ * to each other across a gap
  * (a run of adjacent removals leaves one gap, bridged by one diff). The diffs
  * that named a removed version went with it in the cascade.
  *
@@ -1135,10 +1232,6 @@ export async function closeVersionGaps(tx: Tx, removed: RemovedVersion[]) {
 
   let dsp: Dsp | undefined;
   for (const [trackId, versions] of removedByTrack) {
-    // Paired by the removed rows' own version numbers — read before
-    // `resequenceVersions` renumbers everyone else, but a diff is keyed by
-    // id, so what their version numbers become afterward does not matter to
-    // the pairs found here.
     const siblings = await currentSiblingVersions(tx, trackId);
     const bridged = siblings.flatMap((next, i) => {
       const previous = siblings[i - 1];
@@ -1148,7 +1241,7 @@ export async function closeVersionGaps(tx: Tx, removed: RemovedVersion[]) {
         : [];
     });
 
-    await resequenceVersions(tx, trackId);
+    await retireVersion(tx, trackId, Math.max(...versions));
 
     // If the removed rows included the primary audio, re-elect the newest
     // surviving version so a track with audio never stays primary-less.
@@ -1160,13 +1253,8 @@ export async function closeVersionGaps(tx: Tx, removed: RemovedVersion[]) {
       )
       .limit(1);
     if (!existingPrimary) {
-      const [newest] = await tx
-        .select({ id: trackAudios.id })
-        .from(trackAudios)
-        .where(eq(trackAudios.trackId, trackId))
-        .orderBy(sql`${trackAudios.version} DESC`)
-        .limit(1);
-      if (newest) await setPrimaryWithin(tx, trackId, newest.id);
+      const newest = await newestVersionId(tx, trackId);
+      if (newest !== undefined) await setPrimaryWithin(tx, trackId, newest);
     }
 
     for (const { previous, next } of bridged) {

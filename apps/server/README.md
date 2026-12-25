@@ -188,8 +188,8 @@ bulk patch and delete, label and attachment routes from `src/routes/generic.ts` 
   `/summary` (light rows for sidebars and pickers); prefer `/summary` for lists, the heavy endpoints are far larger.
 - Uploads are multipart to `POST /api/assets/upload` and `POST /api/images/upload`; `GET /api/uploads/limits`
   reports the cap. Attachments are separate JSON calls that link an existing `assetId` to an entity.
-- A track's audio versions: `POST /tracks/:id/audios` links assets (idempotent, resequences versions, queues
-  analysis), `/track-audios/:id/measures/:measure` serves the lazy measurement columns, `/track-audios/:id/diff/:otherId`
+- A track's audio versions: `POST /tracks/:id/audios` links assets (idempotent, queues analysis; a version keeps its number
+  for good), `PATCH /track-audios/:id` sets its label and note, `/track-audios/:id/measures/:measure` serves the lazy measurement columns, `/track-audios/:id/diff/:otherId`
   the comparison between two versions.
 - Sessions: `/sessions/:id/saves` and `/projects/:id/saves` read a session's saves back; `/projects/:id/heatmap`
   and `/me/heatmap` count them by day; `/projects/:id/plugins` inventories the devices they name.
