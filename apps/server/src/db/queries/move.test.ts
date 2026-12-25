@@ -2128,7 +2128,7 @@ describe("cross-project move invariants (server-db-and-queries-07)", () => {
 
     await moveTrackToProject(movingTrack, target, actorId);
 
-    // Remaining audio is resequenced to version 1 and re-elected primary.
+    // Remaining audio keeps its number and is re-elected primary.
     const remaining = await db
       .select({
         id: trackAudios.id,
@@ -2138,7 +2138,7 @@ describe("cross-project move invariants (server-db-and-queries-07)", () => {
       .from(trackAudios)
       .where(eq(trackAudios.trackId, movingTrack));
     expect(remaining).toEqual([
-      { id: survivingAudio!.id, version: 1, isPrimary: true },
+      { id: survivingAudio!.id, version: 2, isPrimary: true },
     ]);
 
     // Dropped audio's comment is deleted; surviving audio's comment is rehomed to target.

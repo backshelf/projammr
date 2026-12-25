@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   real,
   text,
@@ -34,6 +35,11 @@ import {
   scopeIgnores,
 } from "./base.js";
 import { commitKindEnum } from "./enums.js";
+import {
+  rootNoteWireSchema,
+  scaleWireSchema,
+  tempoWireSchema,
+} from "./musical-key.js";
 import { priorityLevels } from "./priority-levels.js";
 import { projects } from "./projects.js";
 import { saves } from "./saves.js";
@@ -78,6 +84,15 @@ export const tracks = pgTable(
     iswc: varchar("iswc", { length: 26 }),
     releaseDate: date("release_date"),
 
+    /**
+     * The tempo and key a person gave the track. They win over its main
+     * session's and over a detected one, and are null where nobody gave any;
+     * see `deriveTrackMusicMeta`.
+     */
+    tempo: numeric("tempo"),
+    rootNote: varchar("root_note", { length: 4 }),
+    scale: varchar("scale", { length: 64 }),
+
     /** Carries explicit content (a parental advisory on release). */
     explicit: boolean("explicit").notNull().default(false),
 
@@ -117,6 +132,12 @@ const trackDocuments = { artists: true, notes: true } as const;
 /** Columns only the archive routes write, so neither create nor edit can set them. */
 const trackArchiveIgnores = { archivedAt: true } as const;
 
+const trackMusicFields = {
+  tempo: tempoWireSchema,
+  rootNote: rootNoteWireSchema,
+  scale: scaleWireSchema,
+};
+
 export const trackSchema = createSelectSchema(tracks)
   .omit(trackDocuments)
   .extend({
@@ -131,6 +152,7 @@ export const newTrackSchema = createInsertSchema(tracks)
     ...trackArchiveIgnores,
   })
   .extend({
+    ...trackMusicFields,
     title: z.string().trim().min(1),
     // Omitted, the project's default artists, status and explicit flag apply
     // (`createTrack`); every track has a status, since the track response's
@@ -151,6 +173,7 @@ export const editTrackSchema = createUpdateSchema(tracks)
     ...trackArchiveIgnores,
   })
   .extend({
+    ...trackMusicFields,
     title: z.string().trim().min(1).optional(),
     artists: z.array(z.string()).optional(),
     notes: blockDocumentSchema.nullish(),
@@ -216,7 +239,12 @@ export const trackAudios = pgTable(
     assetId: integer("asset_id")
       .references(() => assets.id, { onDelete: "cascade" })
       .notNull(),
+    /** Given once, when the file is linked, and never changed after. */
     version: integer("version").notNull(),
+    /** A short name for the version, such as "Vocal up"; null for none. */
+    label: text("label"),
+    /** What is different about it, in a sentence or two; null for none. */
+    note: text("note"),
     isPrimary: boolean("is_primary").notNull().default(false),
     audioPeaks: jsonb("audio_peaks").$type<number[]>(),
     /** Long-term average spectrum, tilted band levels. Null until first measured from the file. */
@@ -301,6 +329,22 @@ export const trackAudios = pgTable(
   ]
 );
 
+/**
+ * The highest version number a removed version of the track held; a track that
+ * never lost one has no row. The next version is numbered past it, so a number
+ * people have written down is never given to another file.
+ *
+ * A table of its own rather than a column of `tracks`: a removal writes it
+ * while holding the track's analysis lock, and a project move holds the
+ * `tracks` row while it waits for that lock.
+ */
+export const retiredTrackVersions = pgTable("retired_track_versions", {
+  trackId: integer("track_id")
+    .primaryKey()
+    .references(() => tracks.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+});
+
 export type TrackAudio = typeof trackAudios.$inferSelect;
 export type NewTrackAudio = typeof trackAudios.$inferInsert;
 
@@ -327,6 +371,8 @@ export type LazyTrackAudioColumn = (typeof LAZY_TRACK_AUDIO_COLUMNS)[number];
 const SHARED_TRACK_AUDIO_OMITTED = new Set<string>([
   "primaryPinned",
   "bouncedFromSaveId",
+  "label",
+  "note",
   ...LAZY_TRACK_AUDIO_COLUMNS,
 ]);
 
@@ -338,20 +384,27 @@ type TrackAudioColumns = ReturnType<typeof getColumns<typeof trackAudios>>;
 
 type SharedTrackAudioColumnsBase = Omit<
   TrackAudioColumns,
-  "primaryPinned" | "bouncedFromSaveId" | LazyTrackAudioColumn
+  | "primaryPinned"
+  | "bouncedFromSaveId"
+  | "label"
+  | "note"
+  | LazyTrackAudioColumn
 >;
 
 type SharedTrackAudioColumnsWithPeaks = Omit<
   TrackAudioColumns,
   | "primaryPinned"
   | "bouncedFromSaveId"
+  | "label"
+  | "note"
   | Exclude<LazyTrackAudioColumn, "audioPeaks">
 >;
 
 /**
  * A version's columns as a share reader may see them. Project-internal
- * bookkeeping (`primaryPinned`, `bouncedFromSaveId`) and all lazy DSP analysis
- * blobs are omitted by default; pass `{ includeAudioPeaks: true }` only for
+ * bookkeeping (`primaryPinned`, `bouncedFromSaveId`), the team's own words
+ * about a version (`label`, `note`) and all lazy DSP analysis blobs are
+ * omitted by default; pass `{ includeAudioPeaks: true }` only for
  * guest share page loads that draw waveforms.
  */
 export function sharedTrackAudioColumns(options: {
@@ -433,6 +486,7 @@ const bouncedFromSchema = z.object({
   saveId: z.number(),
   /** The session the save belongs to, where the version links back to. */
   sessionId: z.number(),
+  sessionName: z.string(),
   savedAt: z.date(),
   commit: z
     .object({
@@ -443,6 +497,11 @@ const bouncedFromSchema = z.object({
       kind: z.enum(commitKindEnum.enumValues),
     })
     .nullable(),
+  /**
+   * What the set has gained on that commit's branch since: how many commits a
+   * person made, and the newest one's save. Null when the bounce is current.
+   */
+  newer: z.object({ commits: z.number(), saveId: z.number() }).nullable(),
 });
 
 export type BouncedFrom = z.infer<typeof bouncedFromSchema>;

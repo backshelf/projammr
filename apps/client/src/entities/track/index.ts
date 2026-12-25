@@ -13,5 +13,5 @@ export const track = {
   }),
   listRoute: { kind: "track-all" },
   newRoute: { kind: "track-new" },
-  dropPrompt: "Drop a bounce, stems or a reference",
+  dropPrompt: "Drop stems, references or artwork",
 } satisfies EntityModule<"track">;

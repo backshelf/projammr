@@ -1,6 +1,6 @@
+import { ImportAudioButton } from "@/components/audio-import/AudioImport";
 import { AppLink } from "@/components/navigation/AppLink";
 import { settingsHref } from "@/lib/settings/href";
-import { hrefFromParsedRoute } from "@/lib/utils";
 import type { ActionError, Machine, ProjectCounts } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -64,7 +64,6 @@ export function ProjectQuickstart({
   const extraMachines =
     machines.length > 1 ? ` (+${machines.length - 1} more)` : "";
   const devicesHref = settingsHref({ section: "devices" });
-  const uploadHref = hrefFromParsedRoute({ kind: "track-new" }, projectId);
   const membersHref = settingsHref({
     section: "project",
     projectId,
@@ -107,13 +106,13 @@ export function ProjectQuickstart({
               Upload first audio version
             </h3>
             <p className="mt-1 max-w-[54ch] text-small text-ink-soft">
-              Drop a bounce or demo directly into a new track to start listening
-              and commenting.
+              Drop bounces or demos anywhere on this page. Each becomes a track
+              you can listen to and comment on.
             </p>
           </RowMain>
-          <Button variant={primaryMachine ? "default" : "outline"} asChild>
-            <AppLink href={uploadHref}>Upload audio</AppLink>
-          </Button>
+          <ImportAudioButton variant={primaryMachine ? "default" : "outline"}>
+            Upload audio
+          </ImportAudioButton>
         </Row>
 
         <Row

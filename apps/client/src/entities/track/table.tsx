@@ -46,6 +46,7 @@ import type { MutationRouter } from "@/lib/mutation";
 import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { keyParts } from "@workspace/session-diff/musical-key";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
@@ -54,9 +55,11 @@ import { toast } from "sonner";
 import {
   type SessionRow,
   SessionTitle,
+  TrackBpm,
   trackColumns,
   trackCoverImage,
   trackHref,
+  TrackKey,
 } from "./columns";
 
 /** The ids `trackToPeekRow` gives its fields — what a card's `keyFields` may name. */
@@ -83,18 +86,12 @@ function trackToPeekRow(row: ListTrack): PeekRow {
     {
       id: "bpm",
       label: "BPM",
-      value: row.bpm && (
-        <Formatted>{(format) => format.tempo(row.bpm!)}</Formatted>
-      ),
+      value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
     },
     {
       id: "key",
       label: "Key",
-      value: row.key && (
-        <Formatted>
-          {(format) => format.key(row.keyTonic, row.keyScale)}
-        </Formatted>
-      ),
+      value: (row.key ?? row.detectedKey) != null && <TrackKey row={row} />,
     },
     { id: "id", label: "ID", value: row.id, mono: true },
     { id: "isrc", label: "ISRC", value: row.isrc, mono: true, span: 2 },
@@ -229,6 +226,7 @@ export const trackTable = {
   }) => {
     const mutate = useMutate();
     const router = useRouter();
+    const format = useFormat();
 
     const actions = useMemo(
       () => trackTableActions(projectId, tracks, router),
@@ -359,6 +357,24 @@ export const trackTable = {
             { value: "false", label: "Not explicit" },
           ],
         },
+        {
+          id: "key",
+          label: "Key",
+          param: "key",
+          options: Object.keys(facets?.key ?? {})
+            .map((key) => {
+              const { tonic, scale } = keyParts(key);
+              return { value: key, label: format.key(tonic, scale) ?? key };
+            })
+            .sort((a, b) => a.label.localeCompare(b.label)),
+        },
+        {
+          id: "bpm",
+          label: "BPM",
+          param: "bpm",
+          control: "range",
+          input: "number",
+        },
         ...customFieldFilterColumns(customFields),
       ],
       [
@@ -369,6 +385,7 @@ export const trackTable = {
         projectLabels,
         facets,
         customFields,
+        format,
       ]
     );
 
@@ -618,7 +635,6 @@ export const trackTable = {
         ]
       );
 
-    const format = useFormat();
     const cards = useMemo(
       () => ({
         keyFields: TRACK_CARD_FIELDS,

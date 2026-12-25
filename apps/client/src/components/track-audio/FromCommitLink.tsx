@@ -1,15 +1,15 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   fromCommitHref,
-  fromCommitLabel,
+  fromSetLabel,
 } from "@/components/track-audio/version-rows";
 import { GitCommit } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 
 /**
- * Compact `GitCommit 'added strings'` link opening the track's Studio
- * history drawer on the commit the version was bounced from; nothing when no
- * commit recorded it, and plain text for an unlisted branch.
+ * Compact "from Coast Road.als, 'added strings'" link opening the track's
+ * Studio history drawer on the commit the version was bounced from; nothing for
+ * a version no set recorded, and plain text when no commit covers the bounce.
  */
 export function FromCommitLink({
   audio,
@@ -18,9 +18,8 @@ export function FromCommitLink({
   audio: TrackAudioWithAsset;
   trackId: number;
 }) {
-  const label = fromCommitLabel(audio.bouncedFrom);
-  const message = audio.bouncedFrom?.commit?.message;
-  if (label == null || message == null) return null;
+  const label = fromSetLabel(audio.bouncedFrom);
+  if (label == null) return null;
 
   const href = fromCommitHref(audio.bouncedFrom, {
     projectId: audio.asset.projectId,
@@ -30,7 +29,7 @@ export function FromCommitLink({
   const content = (
     <>
       <GitCommit className="size-3.5 shrink-0 text-ink-faint" aria-hidden />
-      <span className="truncate">{`'${message}'`}</span>
+      <span className="truncate">{label}</span>
     </>
   );
 
@@ -38,7 +37,6 @@ export function FromCommitLink({
     return (
       <span
         className="inline-flex min-w-0 items-center gap-1 truncate"
-        aria-label={label}
         title={label}
       >
         {content}
@@ -49,7 +47,6 @@ export function FromCommitLink({
   return (
     <AppLink
       href={href}
-      aria-label={label}
       title={label}
       className="inline-flex min-w-0 items-center gap-1 truncate motion-ink hover:text-ink"
     >

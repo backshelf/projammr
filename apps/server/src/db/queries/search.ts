@@ -295,6 +295,16 @@ function hasMatchedLabelSql(
   )`;
 }
 
+/**
+ * One half of the key a track goes by: the half a person gave the track when
+ * they gave it a key at all, else the same half of its main session's
+ * (`deriveTrackMusicMeta`).
+ */
+const ownKeyHalf = (half: PgColumn, ofSession: SQL) =>
+  sql<
+    string | null
+  >`case when ${tracks.rootNote} is null and ${tracks.scale} is null then ${ofSession} else ${half} end`;
+
 const OUTER_TRACK_ID = sql`"tracks"."id"`;
 const OUTER_COLLECTION_ID = sql`"collections"."id"`;
 const OUTER_REPO_ID = sql`"repos"."id"`;
@@ -390,9 +400,9 @@ async function searchLinkedTrackLyrics(
     statusColour: string | null;
     statusPct: number | null;
     firstCollectionTitle: string | null;
-    mainTempo: string | null;
-    mainRootNote: string | null;
-    mainScale: string | null;
+    ownTempo: string | null;
+    ownRootNote: string | null;
+    ownScale: string | null;
     detectedBpm: number | null;
     detectedKey: string | null;
     image: Artwork | null;
@@ -405,9 +415,9 @@ async function searchLinkedTrackLyrics(
       ${statuses.colourHex} as "statusColour",
       ${statuses.percentage} as "statusPct",
       first_collection.title as "firstCollectionTitle",
-      main_session.tempo as "mainTempo",
-      main_session.root_note as "mainRootNote",
-      main_session.scale as "mainScale",
+      coalesce(${tracks.tempo}, main_session.tempo) as "ownTempo",
+      ${ownKeyHalf(tracks.rootNote, sql`main_session.root_note`)} as "ownRootNote",
+      ${ownKeyHalf(tracks.scale, sql`main_session.scale`)} as "ownScale",
       primary_audio.bpm as "detectedBpm",
       primary_audio.musical_key as "detectedKey",
       ${artworkJsonFromPath(
@@ -446,10 +456,10 @@ async function searchLinkedTrackLyrics(
     const row = byId.get(match.trackId);
     if (!row) continue;
 
-    const bpm = formatBpm(row.mainTempo ?? row.detectedBpm);
+    const bpm = formatBpm(row.ownTempo ?? row.detectedBpm);
     const musicalKey = formatMusicalKey(
-      row.mainRootNote,
-      row.mainScale,
+      row.ownRootNote,
+      row.ownScale,
       row.detectedKey
     );
     const subtitleParts = [
@@ -518,27 +528,33 @@ export async function searchTracks(
           order by ct.collection_id asc
           limit 1
         )`,
-        mainTempo: sql<string | null>`(
+        ownTempo: sql<string | null>`coalesce(${tracks.tempo}, (
           select s.tempo
           from ${sessions} s
           where s.track_id = ${OUTER_TRACK_ID}
           order by s.main desc, s.updated_at desc
           limit 1
-        )`,
-        mainRootNote: sql<string | null>`(
+        ))`,
+        ownRootNote: ownKeyHalf(
+          tracks.rootNote,
+          sql`(
           select s.root_note
           from ${sessions} s
           where s.track_id = ${OUTER_TRACK_ID}
           order by s.main desc, s.updated_at desc
           limit 1
-        )`,
-        mainScale: sql<string | null>`(
+        )`
+        ),
+        ownScale: ownKeyHalf(
+          tracks.scale,
+          sql`(
           select s.scale
           from ${sessions} s
           where s.track_id = ${OUTER_TRACK_ID}
           order by s.main desc, s.updated_at desc
           limit 1
-        )`,
+        )`
+        ),
         detectedBpm: sql<number | null>`(
           select ta.bpm
           from ${trackAudios} ta
@@ -631,10 +647,10 @@ export async function searchTracks(
         row.updatedAt
       );
 
-      const bpm = formatBpm(row.mainTempo ?? row.detectedBpm);
+      const bpm = formatBpm(row.ownTempo ?? row.detectedBpm);
       const musicalKey = formatMusicalKey(
-        row.mainRootNote,
-        row.mainScale,
+        row.ownRootNote,
+        row.ownScale,
         row.detectedKey
       );
       const subtitleParts = [

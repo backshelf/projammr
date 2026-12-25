@@ -36,6 +36,34 @@ export const unlinkTrackAudio = async (
   );
 };
 
+/** Sets a version's label and note; a blank one is cleared. */
+export const editTrackAudio = async (
+  trackAudioId: number,
+  words: { label: string; note: string }
+): Promise<{ ok: true } | ActionError> => {
+  const res = await serverApi.PATCH("/api/track-audios/{id}", {
+    params: { path: { id: String(trackAudioId) } },
+    body: words,
+  });
+
+  return written(
+    toActionOutcome(res, "Failed to label the version", {
+      ok: true,
+    } as const)
+  );
+};
+
+/** Queues the measuring of a version that was not measured when it was added. */
+export const analyseTrackAudio = async (
+  trackAudioId: number
+): Promise<{ jobId: number } | ActionError> => {
+  const res = await serverApi.POST("/api/track-audios/{id}/analysis", {
+    params: { path: { id: String(trackAudioId) } },
+  });
+
+  return written(toActionResult(res, "Failed to start the analysis"));
+};
+
 export const setPrimaryTrackAudio = async (
   trackAudioId: number
 ): Promise<{ ok: true } | ActionError> => {

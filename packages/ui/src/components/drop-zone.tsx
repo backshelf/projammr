@@ -39,7 +39,7 @@ export function DropZone({
   multiple?: boolean;
   disabled?: boolean;
 }) {
-  const { rootProps, inputProps } = useFileDrop({ onFiles, disabled });
+  const { rootProps, inputProps } = useFileDrop({ onFiles, accept, disabled });
   return (
     <div
       data-slot="drop-zone"
@@ -48,7 +48,7 @@ export function DropZone({
       {...props}
     >
       {children}
-      <input {...inputProps} accept={accept} multiple={multiple} />
+      <input {...inputProps} multiple={multiple} />
     </div>
   );
 }

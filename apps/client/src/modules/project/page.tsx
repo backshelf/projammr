@@ -33,6 +33,10 @@ import { QuietSection } from "@/components/project-home/QuietSection";
 import { TodayReadout } from "@/components/project-home/TodayReadout";
 import type { InitialHeatmap } from "@/components/project-home/WeekStrip";
 import { UnassignedSetsSection } from "@/components/project-home/UnassignedSetsSection";
+import {
+  AudioImportProvider,
+  ImportAudioButton,
+} from "@/components/audio-import/AudioImport";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
@@ -170,126 +174,128 @@ export default async function ProjectPage({
   );
 
   return (
-    <ArtProvider
-      artwork={project.artwork}
-      className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
-    >
-      <Masthead
-        className={MASTHEAD_AREA}
-        hasRail
-        cover={
-          <ImageUploader
-            kind={"project"}
-            parentId={projectId}
-            currentImage={project.image}
-            variant="sleeve"
-          />
-        }
-        crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
-        eyebrow={"Project"}
-        title={
-          <InlineTitleEditor
-            value={project.name}
-            entityType="project"
-            entityId={projectId}
-            fieldName="name"
-          />
-        }
-        byline={
-          <Suspense fallback={<ProjectBylineFallback />}>
-            <ProjectBylineSection
+    <AudioImportProvider projectId={projectId}>
+      <ArtProvider
+        artwork={project.artwork}
+        className={cn(CANVAS, "h-full w-full max-w-full overflow-y-auto")}
+      >
+        <Masthead
+          className={MASTHEAD_AREA}
+          hasRail
+          cover={
+            <ImageUploader
+              kind={"project"}
+              parentId={projectId}
+              currentImage={project.image}
+              variant="sleeve"
+            />
+          }
+          crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
+          eyebrow={"Project"}
+          title={
+            <InlineTitleEditor
+              value={project.name}
+              entityType="project"
+              entityId={projectId}
+              fieldName="name"
+            />
+          }
+          byline={
+            <Suspense fallback={<ProjectBylineFallback />}>
+              <ProjectBylineSection
+                collectionsPromise={collectionsPromise}
+                countsPromise={countsPromise}
+              />
+            </Suspense>
+          }
+        >
+          <Suspense fallback={<TodayReadoutFallback />}>
+            <ProjectMastheadReadout
+              projectId={projectId}
+              today={todayPromise}
+              initialHeatmap={heatmapPromise}
+              canEdit={canEdit}
+              isEmptyPromise={isEmptyPromise}
+            />
+          </Suspense>
+        </Masthead>
+        <div className={BODY}>
+          <Suspense fallback={<ProjectBodyFallback />}>
+            <ProjectHomeBody
+              project={project}
+              projectId={projectId}
+              links={links}
+              canEdit={canEdit}
+              view={view}
+              query={query}
+              library={library}
+              order={shell.projectHomeSections}
+              collectionsAction={collectionsAction}
+              isEmptyPromise={isEmptyPromise}
+              todayPromise={todayPromise}
+              collectionsPromise={collectionsPromise}
+              collectionsPagePromise={collectionsPagePromise}
+              statusesPromise={statusesPromise}
+              labelsPromise={labelsPromise}
+              countsPromise={countsPromise}
+              heatmapPromise={heatmapPromise}
+            />
+          </Suspense>
+        </div>
+        <RightSideBlur
+          more={
+            <>
+              <RailBlock>
+                <RailLabel>LINKS</RailLabel>
+                <MetadataItem>
+                  {pluralizeCount(links.length, "link")}
+                </MetadataItem>
+              </RailBlock>
+              <RailBlock>
+                <RailLabel>MEMBERS</RailLabel>
+                <Suspense fallback={<MetadataItem />}>
+                  <ProjectMembers projectId={projectId} />
+                </Suspense>
+              </RailBlock>
+              <RailBlock rows>
+                <div>
+                  <RailLabel>CREATED</RailLabel>
+                  <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
+                </div>
+                <div>
+                  <RailLabel>UPDATED</RailLabel>
+                  <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
+                </div>
+              </RailBlock>
+            </>
+          }
+        >
+          <Suspense
+            fallback={
+              <RailIdentity
+                title={project.name}
+                action={<RailCollapseButton />}
+              />
+            }
+          >
+            <ProjectRailCounts
+              projectId={projectId}
+              name={project.name}
+              action={<RailCollapseButton />}
               collectionsPromise={collectionsPromise}
               countsPromise={countsPromise}
             />
           </Suspense>
-        }
-      >
-        <Suspense fallback={<TodayReadoutFallback />}>
-          <ProjectMastheadReadout
-            projectId={projectId}
-            today={todayPromise}
-            initialHeatmap={heatmapPromise}
-            canEdit={canEdit}
-            isEmptyPromise={isEmptyPromise}
-          />
-        </Suspense>
-      </Masthead>
-      <div className={BODY}>
-        <Suspense fallback={<ProjectBodyFallback />}>
-          <ProjectHomeBody
-            project={project}
-            projectId={projectId}
-            links={links}
-            canEdit={canEdit}
-            view={view}
-            query={query}
-            library={library}
-            order={shell.projectHomeSections}
-            collectionsAction={collectionsAction}
-            isEmptyPromise={isEmptyPromise}
-            todayPromise={todayPromise}
-            collectionsPromise={collectionsPromise}
-            collectionsPagePromise={collectionsPagePromise}
-            statusesPromise={statusesPromise}
-            labelsPromise={labelsPromise}
-            countsPromise={countsPromise}
-            heatmapPromise={heatmapPromise}
-          />
-        </Suspense>
-      </div>
-      <RightSideBlur
-        more={
-          <>
-            <RailBlock>
-              <RailLabel>LINKS</RailLabel>
-              <MetadataItem>
-                {pluralizeCount(links.length, "link")}
-              </MetadataItem>
-            </RailBlock>
-            <RailBlock>
-              <RailLabel>MEMBERS</RailLabel>
-              <Suspense fallback={<MetadataItem />}>
-                <ProjectMembers projectId={projectId} />
-              </Suspense>
-            </RailBlock>
-            <RailBlock rows>
-              <div>
-                <RailLabel>CREATED</RailLabel>
-                <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
-              </div>
-              <div>
-                <RailLabel>UPDATED</RailLabel>
-                <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
-              </div>
-            </RailBlock>
-          </>
-        }
-      >
-        <Suspense
-          fallback={
-            <RailIdentity
-              title={project.name}
-              action={<RailCollapseButton />}
+          <Suspense fallback={<ProjectStudioRailFallback />}>
+            <ProjectStudioRailBlock
+              projectId={projectId}
+              countsPromise={countsPromise}
+              todayPromise={todayPromise}
             />
-          }
-        >
-          <ProjectRailCounts
-            projectId={projectId}
-            name={project.name}
-            action={<RailCollapseButton />}
-            collectionsPromise={collectionsPromise}
-            countsPromise={countsPromise}
-          />
-        </Suspense>
-        <Suspense fallback={<ProjectStudioRailFallback />}>
-          <ProjectStudioRailBlock
-            projectId={projectId}
-            countsPromise={countsPromise}
-            todayPromise={todayPromise}
-          />
-        </Suspense>
-      </RightSideBlur>
-    </ArtProvider>
+          </Suspense>
+        </RightSideBlur>
+      </ArtProvider>
+    </AudioImportProvider>
   );
 }
 
@@ -553,13 +559,19 @@ async function ProjectMastheadReadout({
   const empty = await isEmptyPromise;
 
   return (
-    <TodayReadout
-      projectId={projectId}
-      today={today}
-      initialHeatmap={initialHeatmap}
-      canEdit={canEdit}
-      empty={empty}
-    />
+    <>
+      <TodayReadout
+        projectId={projectId}
+        today={today}
+        initialHeatmap={initialHeatmap}
+        canEdit={canEdit}
+        empty={empty}
+      />
+      {/* An empty project's quickstart has its own. */}
+      {!empty && (
+        <ImportAudioButton variant="outline" size="sm" className="mt-4" />
+      )}
+    </>
   );
 }
 

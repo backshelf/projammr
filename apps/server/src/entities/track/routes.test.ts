@@ -292,6 +292,40 @@ describe("tracks", () => {
     expect(lyricsOf(without)).toBe(false);
   });
 
+  it("takes a key and tempo typed on the track over its main session's", async () => {
+    requireProject();
+    const trackId = await mkTrack("Typed Key Track");
+    const patch = (body: object) =>
+      request("owner", `/tracks/${trackId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+
+    expect(
+      (await patch({ rootNote: "F#", scale: "Minor", tempo: "92.5" })).status
+    ).toBe(200);
+    await mkSession({
+      trackId,
+      main: true,
+      tempo: "185",
+      rootNote: "A",
+      scale: "Major",
+    });
+    const typed = await (await request("viewer", `/tracks/${trackId}`)).json();
+    expect(typed).toMatchObject({ key: "F# Minor", bpm: "92.5" });
+
+    // Cleared, the track goes by its main session again.
+    await patch({ rootNote: null, scale: null, tempo: null });
+    const cleared = await (
+      await request("viewer", `/tracks/${trackId}`)
+    ).json();
+    expect(cleared).toMatchObject({ key: "A Major", bpm: "185" });
+
+    for (const tempo of ["fast", "0", "-3", "1e2"]) {
+      expect((await patch({ tempo })).status).toBe(400);
+    }
+  });
+
   it("gates track endpoints by role", async () => {
     requireProject();
     const trackId = await mkTrack("Gated Track");
