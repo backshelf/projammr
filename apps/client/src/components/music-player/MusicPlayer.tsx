@@ -68,7 +68,13 @@ function PlayerDeck({
   active?: boolean;
   className?: string;
 }) {
-  const { open: nowPlayingOpen, setOpen } = useNowPlaying();
+  const { open: nowPlayingOpen, setOpen, setView } = useNowPlaying();
+  // The artwork and its button are the way to the artwork, whatever pane the
+  // sheet was last left on.
+  const openPlayer = () => {
+    setView("player");
+    setOpen(true);
+  };
   const upcoming = useUpcoming();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
@@ -104,7 +110,7 @@ function PlayerDeck({
       {/* Row 1: Crisp square sleeve, track identity, and corner expand/sidebar actions. */}
       <div className={"flex min-w-0 items-center gap-2.5"}>
         <div
-          onClick={() => setOpen(true)}
+          onClick={openPlayer}
           onPointerEnter={preloadNowPlaying}
           onPointerDown={preloadNowPlaying}
           aria-hidden
@@ -173,7 +179,7 @@ function PlayerDeck({
         >
           <IconButton
             aria-label={"Now playing"}
-            onClick={() => setOpen(true)}
+            onClick={openPlayer}
             onPointerEnter={preloadNowPlaying}
             onPointerDown={preloadNowPlaying}
             className={"size-6 [&_svg]:size-3.5"}

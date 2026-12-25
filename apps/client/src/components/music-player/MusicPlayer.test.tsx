@@ -235,6 +235,13 @@ describe("MusicPlayer", () => {
     expect(screen.queryByText(/Lab on/)).toBeNull();
   });
 
+  it("opens on the artwork from the artwork, wherever the sheet was left", () => {
+    render(wrap(makeStore(track), <MusicPlayer />));
+    fireEvent.click(screen.getByRole("button", { name: "Now playing" }));
+    expect(setView).toHaveBeenCalledWith("player");
+    expect(setOpen).toHaveBeenCalledWith(true);
+  });
+
   it("surfaces audio load errors with a one-click Retry action", () => {
     const retry = mock();
     render(
