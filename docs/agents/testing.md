@@ -53,7 +53,8 @@ The same workspace holds the browser suite, Playwright with Chromium and WebKit 
 three projects (`setup`, `chromium`, and `webkit` for `overlay-back.spec.ts`): the
 first sign-up through the UI (Playwright's `setup` project: it asserts the account is the instance admin and saves
 its session, which every other project loads); creating a project, a collection and a track; the
-sidebar following a move between projects by link (`project-switch.spec.ts`); uploading a WAV to a
+sidebar following a move between projects by link (`project-switch.spec.ts`); a sign-in typed before the
+page's scripts have run (`early-input.spec.ts`); uploading a WAV to a
 track and playing it in the player; a comment left at a seeked position whose timecode moves the playhead back
 (`timecoded-comment.spec.ts`); the tracks table walked with Tab and the arrow keys alone, an edit and a picker opened
 with Enter and left with Escape (`tracks-keyboard.spec.ts`); a share link opened signed out, where a guest comments

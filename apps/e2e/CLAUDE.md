@@ -73,7 +73,7 @@ Playback has no `<audio>` element to read: the player bar's control turns from P
 slider (inside `main`) steps five seconds per arrow key, Home and End go to the ends, and its `aria-valuetext` reads
 `0:10 of 1:00`. The comments popover is a `dialog` named after its pill ("Comments on v1", then "1 comment on v1"),
 and it fades in: wait for `opacity` 1 before running axe over it, or axe reads its text mid-fade as low contrast. `expectNoSeriousViolations` itself waits for
-the page's title and for the entrances motion draws with an inline `opacity`. The
+the page's title and for entrances to finish. The
 tracks table is at `/project/<id>/track/all`; the first row's title cell is the grid's one tab stop, reached by Tab
 after the sidebar, player and toolbar controls.
 

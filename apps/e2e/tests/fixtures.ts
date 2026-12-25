@@ -100,19 +100,29 @@ const BLOCKING_IMPACTS = ["serious", "critical"];
  * rests below full opacity and is left out.
  */
 async function fadesSettled(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')].every(
-      (element) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return (
-          element.style.opacity === "" ||
-          Number(element.style.opacity) === 1 ||
-          element.closest("[aria-hidden=true]") !== null ||
-          bottom <= 0 ||
-          top >= window.innerHeight
-        );
-      }
-    )
+  await page.waitForFunction(
+    () =>
+      // Entrances drawn by a stylesheet, or handed to the browser by motion.
+      document.getAnimations().every(
+        (animation) =>
+          animation.playState !== "running" ||
+          // Driven by scrolling: it runs for as long as it is on the page.
+          animation.timeline !== document.timeline ||
+          animation.effect?.getComputedTiming().endTime === Infinity
+      ) &&
+      // Entrances motion draws itself, frame by frame.
+      [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')].every(
+        (element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          return (
+            element.style.opacity === "" ||
+            Number(element.style.opacity) === 1 ||
+            element.closest("[aria-hidden=true]") !== null ||
+            bottom <= 0 ||
+            top >= window.innerHeight
+          );
+        }
+      )
   );
 }
 
