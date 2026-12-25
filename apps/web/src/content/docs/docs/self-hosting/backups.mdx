@@ -44,6 +44,10 @@ When the API starts and finds database migrations it has not applied yet, it fir
 `pre-<migration>-<time>.dump` in the same volume. `<migration>` names the first pending migration and `<time>` is a
 Unix time in milliseconds. It keeps the newest five pre-migrate dumps and deletes older ones.
 
+The images include `pg_dump`, which takes the dump. [Running without Docker](/docs/self-hosting/without-docker/), it
+has to be on the machine that migrates: if it is missing, the log says "No backup was taken before this migration" and
+the migration goes ahead with no copy to go back to.
+
 If the dump fails, the API applies no migration and does not start. Setting `MIGRATE_BACKUP=0` in `.env` skips the
 dump. [Upgrades and migrations](/docs/self-hosting/upgrades/) covers when it runs.
 
