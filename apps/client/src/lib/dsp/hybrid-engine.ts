@@ -6,11 +6,8 @@ import type {
   PlaybackSource,
 } from "@/components/music-player/player-engine";
 import type { PlayerPrefs } from "@/components/music-player/player-storage";
-import {
-  LabUnavailable,
-  type Handover,
-  type LabEngine,
-} from "@/lib/dsp/lab-engine";
+import type { Handover, LabEngine } from "@/lib/dsp/lab-engine";
+import { LabUnavailable } from "@/lib/dsp/lab-error";
 import {
   DEFAULT_LAB,
   elementRate,

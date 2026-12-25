@@ -27,7 +27,10 @@ describe("BackfillRoot", () => {
         <BackfillRoot store={createBackfillStore()} />
       </MotionProvider>
     );
-    expect(screen.getByText("Waiting for the app…")).toBeTruthy();
+    const waitingStatus = screen.getByRole("status");
+    expect(waitingStatus.textContent).toBe("Waiting for the app…");
+    expect(waitingStatus.getAttribute("aria-live")).toBe("polite");
+    expect(waitingStatus.getAttribute("aria-atomic")).toBe("true");
     expect(
       await screen.findByText("Choose the folders your Live projects are in.")
     ).toBeTruthy();
@@ -60,7 +63,8 @@ describe("BackfillRoot", () => {
         <BackfillRoot store={createBackfillStore()} />
       </MotionProvider>
     );
-    expect(await screen.findByText("The app isn't running.")).toBeTruthy();
+    const bootAlert = await screen.findByRole("alert");
+    expect(bootAlert.textContent).toBe("The app isn't running.");
   });
 
   test("handles Esc inside open pickers without closing window, allows ⌘↩ from pickers, and scopes step keys", async () => {

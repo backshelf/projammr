@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use dit_daemon::queue::PushEvent;
 
-use crate::snapshot::{Connection, PushPhase, PushProgress, PushState, RepoRow};
+use crate::snapshot::{Connection, FailedBind, PushPhase, PushProgress, PushState, RepoRow};
 
 use super::{Reducer, Wait, name_of};
 
@@ -31,6 +31,8 @@ impl Reducer {
                     last_commit: None,
                     last_active_at: None,
                     web_path: None,
+                    bound: false,
+                    failed_bind: None,
                 });
                 self.snapshot.repos.len() - 1
             }
@@ -197,6 +199,114 @@ impl Reducer {
             message,
             progress,
         };
+    }
+
+    /// Records a failed hub project bind for `repo` so its row offers one-click retry or project selection.
+    pub fn record_failed_bind(&mut self, repo: &Path, project: String, message: String) {
+        self.failed_binds
+            .insert(repo.to_path_buf(), FailedBind { project, message });
+        self.derive();
+    }
+
+    /// Re-reads `repo` after a hub bind succeeds, clearing any recorded bind failure.
+    pub fn repo_bound(&mut self, repo: &Path) {
+        self.failed_binds.remove(repo);
+        self.reread_repo(repo);
+        self.reread_if_open(repo);
+        self.derive();
+    }
+
+    /// Removes `repo` from the tracked list and clears its per-repo reducer state.
+    pub fn remove_repo(&mut self, repo: &Path) {
+        let target = repo.display().to_string();
+        let canonical = repo.canonicalize().ok();
+        let matches = |candidate: &Path| {
+            candidate == repo
+                || canonical.as_deref().is_some_and(|canon| {
+                    candidate == canon || candidate.canonicalize().ok().as_deref() == Some(canon)
+                })
+        };
+
+        self.snapshot
+            .repos
+            .retain(|row| row.path != target && !matches(Path::new(&row.path)));
+        self.waits.retain(|path, _| !matches(path));
+        self.burst.retain(|path| !matches(path));
+        self.hub_repos.retain(|path, _| !matches(path));
+        self.repo_sets.retain(|path, _| !matches(path));
+        self.failed_binds.retain(|path, _| !matches(path));
+        self.merges.retain(|path, _| !matches(path));
+        if self.last_merge_repo.as_deref().is_some_and(&matches) {
+            self.last_merge_repo = self.merges.keys().next().cloned();
+        }
+        if self.adopting.as_deref().is_some_and(&matches) {
+            self.adopting = None;
+            self.snapshot.adopting = None;
+        }
+        self.snapshot
+            .rename_proposals
+            .retain(|proposal| !matches(Path::new(&proposal.repo)));
+        if self
+            .focus
+            .as_ref()
+            .is_some_and(|focus| matches(&focus.repo))
+        {
+            self.focus = None;
+            self.read = Default::default();
+            self.snapshot.open = None;
+        }
+        self.derive();
+    }
+
+    /// Updates a tracked repo's path after relocation, clearing unreachable status and re-reading its facts.
+    pub fn relocate_repo(&mut self, old_path: &Path, new_path: &Path) {
+        let old_str = old_path.display().to_string();
+        let new_str = new_path.display().to_string();
+        let old_canonical = old_path.canonicalize().ok();
+        let matches_old = |candidate: &Path| {
+            candidate == old_path
+                || old_canonical.as_deref().is_some_and(|canon| {
+                    candidate == canon || candidate.canonicalize().ok().as_deref() == Some(canon)
+                })
+        };
+
+        if let Some(pos) = self
+            .snapshot
+            .repos
+            .iter()
+            .position(|row| row.path == old_str || matches_old(Path::new(&row.path)))
+        {
+            let row = &mut self.snapshot.repos[pos];
+            row.path = new_str;
+            row.name = name_of(new_path);
+            row.unreachable = None;
+            row.busy = false;
+        } else {
+            let row = self.row(new_path);
+            row.unreachable = None;
+            row.busy = false;
+        }
+
+        if old_path != new_path {
+            self.waits.retain(|path, _| !matches_old(path));
+            self.burst.retain(|path| !matches_old(path));
+            self.hub_repos.retain(|path, _| !matches_old(path));
+            self.repo_sets.retain(|path, _| !matches_old(path));
+            if let Some(failed) = self.failed_binds.remove(old_path) {
+                self.failed_binds.insert(new_path.to_path_buf(), failed);
+            }
+            self.merges.retain(|path, _| !matches_old(path));
+            if self.last_merge_repo.as_deref().is_some_and(&matches_old) {
+                self.last_merge_repo = self.merges.keys().next().cloned();
+            }
+            self.snapshot
+                .rename_proposals
+                .retain(|proposal| !matches_old(Path::new(&proposal.repo)));
+        }
+
+        self.reread_repo(new_path);
+        self.reread_if_open(new_path);
+        self.derive();
     }
 
     /// Returns tracked repository paths with failed, waiting, or queued pushes to retry immediately.

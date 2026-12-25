@@ -1,7 +1,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { samplesPageHref, type SamplesDefaults } from "@/lib/samples-graph";
 import { sampleDownloadHref, sampleState } from "@/lib/sample-state";
-import type { SampleUsage, Session } from "@workspace/api/api";
+import type { Session } from "@workspace/api/api";
 import {
   Row,
   RowMain,
@@ -17,22 +17,18 @@ import { cn } from "@workspace/ui/lib/utils";
 /**
  * The samples a session's file references: the filename over its folder, what
  * Live cannot find called out above the rows, and, per sample, how many other
- * sets in the project use it. `usage` is the project's samples list; without it
- * (it failed to load) the rows simply carry no reach. A reach links to the
- * sample's row on the samples page, written against the viewer's `defaults`
- * for that page.
+ * sets in the project use it (from each sample's `otherSessions` count). A
+ * reach links to the sample's row on the samples page, written against the
+ * viewer's `defaults` for that page.
  */
 export function SessionSamples({
   session,
-  usage,
   defaults,
 }: {
   session: Pick<Session, "id" | "projectId" | "samples" | "repoId">;
-  usage: SampleUsage[] | undefined;
   defaults: SamplesDefaults;
 }) {
   const samples = session.samples ?? [];
-  const usageByPath = new Map(usage?.map((u) => [u.path, u]));
   const missing = samples.filter((s) => s.status === "missing").length;
   const hasOutside = samples.some((s) => s.kind === "outside");
 
@@ -61,10 +57,7 @@ export function SessionSamples({
           const state = sampleState(sample, session.repoId != null);
           const isMissing = state === "missing";
           const download = sampleDownloadHref(session.repoId, sample.object);
-          const others = Math.max(
-            (usageByPath.get(sample.path)?.sessions ?? 0) - 1,
-            0
-          );
+          const others = sample.otherSessions;
 
           return (
             <Row as="li" key={key}>

@@ -5,6 +5,7 @@ import { ArchivedCountNote } from "@/components/project/ProjectStats";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { Input } from "@workspace/ui/components/input";
+import { NativeSelect } from "@workspace/ui/components/native-select";
 import {
   Row,
   RowMain,
@@ -71,16 +72,15 @@ export function HomeProjectListClient({
             aria-label="Search projects"
             className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
-          <select
+          <NativeSelect
             value={sort}
             onChange={(event) => setSort(event.target.value as ProjectSort)}
             aria-label="Sort projects"
-            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="recent">Recent</option>
             <option value="name">Name</option>
             <option value="tracks">Tracks</option>
-          </select>
+          </NativeSelect>
           {query.trim().length > 0 && (
             <span className="font-mono text-micro text-ink-soft tabular-nums">
               {visible.length} of {projects.length}

@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLink } from "@/components/navigation/AppLink";
+import { PROJECTS_HREF } from "@/lib/utils";
 import { authClient } from "@workspace/api/lib/auth-client";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -162,11 +164,16 @@ export function DeviceApproval({ initialCode }: { initialCode?: string }) {
 
   if (view.kind === "done") {
     return (
-      <p role="status" className="text-body text-ink">
-        {view.outcome === "approved"
-          ? "dit is signed in. You can close this tab."
-          : "Denied. dit was not signed in. You can close this tab."}
-      </p>
+      <div className="flex flex-col items-center gap-4">
+        <p role="status" className="text-body text-ink">
+          {view.outcome === "approved"
+            ? "dit is signed in. You can return to your projects or close this tab."
+            : "Denied. dit was not signed in. You can return to your projects or close this tab."}
+        </p>
+        <Button asChild className="phone:min-h-11">
+          <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+        </Button>
+      </div>
     );
   }
 

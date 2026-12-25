@@ -235,7 +235,7 @@ describe("read tools over /api/mcp", () => {
       }
     ).result.structuredContent;
     expect(sessDetail.samples).toEqual([
-      { ...sample, held: false, object: null },
+      { ...sample, held: false, object: null, otherSessions: 0 },
     ]);
     expect(sessDetail.structure).toEqual(structure);
 
