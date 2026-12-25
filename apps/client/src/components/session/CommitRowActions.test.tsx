@@ -145,7 +145,7 @@ describe("CommitRowActions", () => {
   it("hides desktop-only Restore and folds secondary commit actions into a menu on coarse pointers", () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},
@@ -218,7 +218,7 @@ describe("SaveRowActions", () => {
     const infoSpy = mock();
     toast.info = infoSpy as unknown as typeof toast.info;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

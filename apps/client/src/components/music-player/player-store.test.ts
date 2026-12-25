@@ -1965,7 +1965,9 @@ describe("compare mode on a coarse pointer", () => {
   function coarse() {
     stubGlobal("window", {
       ...globalThis,
-      matchMedia: (query: string) => ({ matches: query.includes("coarse") }),
+      matchMedia: (query: string) => ({
+        matches: query === "(pointer: coarse)",
+      }),
     });
   }
 

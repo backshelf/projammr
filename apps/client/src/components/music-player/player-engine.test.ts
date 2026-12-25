@@ -302,7 +302,9 @@ describe("createAudioEngine analysis routing", () => {
     const context = stubAudioContext({ startsRunning: true });
     stubGlobal("window", {
       ...(globalThis.window as object),
-      matchMedia: (query: string) => ({ matches: query.includes("coarse") }),
+      matchMedia: (query: string) => ({
+        matches: query === "(pointer: coarse)",
+      }),
     });
     const engine = engineWith(events);
 

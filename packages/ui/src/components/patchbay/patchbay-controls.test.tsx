@@ -250,7 +250,7 @@ describe("PatchbayControls", () => {
   it("opens an accessible popover on tap instead of a hover note on coarse pointers", async () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},
@@ -280,7 +280,7 @@ describe("PatchbayControls", () => {
   it("prevents immediate navigation on coarse tap of a linked node, pins cables, and exposes Open link in popover", async () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

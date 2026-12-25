@@ -380,7 +380,7 @@ describe("Constellation", () => {
   it("guards single-finger page scroll on coarse pointers until tapped and releases on Done or outside tap", async () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},

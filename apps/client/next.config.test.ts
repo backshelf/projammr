@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { MAX_REQUEST_BODY_BYTES } from "@workspace/settings/bounds";
 import nextConfig from "./next.config";
+import { OFFLINE_RELOAD_SCRIPT } from "./src/lib/offline-reload";
 import { THEME_SCRIPT } from "./src/lib/theme/script";
 
 async function sitePolicy() {
@@ -14,18 +15,22 @@ async function sitePolicy() {
 }
 
 describe("next.config headers", () => {
-  it("allows the theme script by the sha256 hash of its exact text", async () => {
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(THEME_SCRIPT)
+  it("allows each inline script by the sha256 hash of its exact text, and no other", async () => {
+    const hashes = await Promise.all(
+      [THEME_SCRIPT, OFFLINE_RELOAD_SCRIPT].map(async (script) => {
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(script)
+        );
+        return `'sha256-${Buffer.from(digest).toString("base64")}'`;
+      })
     );
-    const hash = Buffer.from(digest).toString("base64");
 
     const scriptSrc = (await sitePolicy())
       ?.split("; ")
       .find((directive) => directive.startsWith("script-src "));
     expect(scriptSrc).toBe(
-      `script-src 'self' 'wasm-unsafe-eval' 'sha256-${hash}'`
+      `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(" ")}`
     );
   });
 });

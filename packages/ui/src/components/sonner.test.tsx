@@ -56,7 +56,7 @@ describe("Toaster", () => {
     const { Toaster: FreshToaster } = await import("./sonner");
 
     stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("coarse"),
+      matches: query === "(pointer: coarse)",
       media: query,
       addEventListener() {},
       removeEventListener() {},
