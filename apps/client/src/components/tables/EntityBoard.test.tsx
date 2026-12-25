@@ -101,11 +101,21 @@ const fetchTracksPageMock = mock(
 // Held still, as a kind's own memos hold theirs.
 const PARTS = {
   columns: [
-    { id: "title", header: "Title" },
-    { id: "status", header: "Status" },
-    { id: "lastSaveAt", header: "Last save" },
-    { id: "lastActivityAt", header: "Last activity" },
-    { id: "labels", header: "Labels", enableSorting: false },
+    { id: "play" },
+    { id: "title", header: "Title", accessorKey: "title" },
+    { id: "status", header: "Status", accessorKey: "status" },
+    { id: "lastSaveAt", header: "Last save", accessorKey: "lastSaveAt" },
+    {
+      id: "lastActivityAt",
+      header: "Last activity",
+      accessorKey: "lastActivityAt",
+    },
+    {
+      id: "labels",
+      header: "Labels",
+      accessorKey: "labels",
+      enableSorting: false,
+    },
   ],
   newRow: {
     entityLabel: "track",

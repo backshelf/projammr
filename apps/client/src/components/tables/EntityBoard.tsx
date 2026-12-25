@@ -233,7 +233,12 @@ export function EntityBoard<K extends TableEntityKind>({
     () =>
       parts.columns.flatMap((column) => {
         const { id, header, enableSorting } = column;
-        return id && id !== "status" && enableSorting !== false
+        // A column with nothing to read from the row, such as the play button,
+        // has nothing to sort by either.
+        const sortable =
+          enableSorting !== false &&
+          ("accessorFn" in column || "accessorKey" in column);
+        return id && id !== "status" && sortable
           ? [{ id, columnDef: { header } }]
           : [];
       }),

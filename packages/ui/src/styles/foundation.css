@@ -244,10 +244,11 @@ body:has([data-slot="editor-accessory-bar"]) {
     --masthead-band: 62vh;
     --masthead-head: 28vh;
 
-    /* Sideways, the tabs lay their icon and label in a row and give the rest
-       of the height to the page. */
+    /* Sideways, the tabs lay their icon and label in a row and the player is no
+       taller than its cover, giving the rest of the height to the page. */
     @variant short {
       --tabbar-height: 2.75rem;
+      --miniplayer-height: 3rem;
     }
   }
 
