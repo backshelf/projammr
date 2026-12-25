@@ -346,6 +346,7 @@ describe("FileUploader attach", () => {
     fireEvent.change(view.container.querySelector("input[type=file]")!, {
       target: { files: [new File(["x"], "take.wav", { type: "audio/wav" })] },
     });
+    // The live region follows the row by one render, so its text is waited for.
     const status = view.getByRole("status");
 
     await waitFor(() =>
@@ -355,7 +356,7 @@ describe("FileUploader attach", () => {
       view.container.querySelector("[data-state=processing]")
     ).not.toBeNull();
     expect(view.container.querySelector("[data-state=done]")).toBeNull();
-    expect(status.textContent).toBe("Attaching take.wav");
+    await waitFor(() => expect(status.textContent).toBe("Attaching take.wav"));
 
     await act(async () => {
       resolveFirstAttach({ error: "Uploaded, but could not link to track" });
@@ -368,8 +369,10 @@ describe("FileUploader attach", () => {
     );
     expect(view.container.querySelector("[data-state=error]")).not.toBeNull();
     expect(view.container.querySelector("[data-state=done]")).toBeNull();
-    expect(status.textContent).toBe(
-      "take.wav: Uploaded, but could not link to track"
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        "take.wav: Uploaded, but could not link to track"
+      )
     );
 
     fireEvent.click(view.getByRole("button", { name: "Retry" }));
@@ -377,7 +380,9 @@ describe("FileUploader attach", () => {
     await waitFor(() => expect(finish).toHaveBeenCalledTimes(2));
     expect(uploadAsset).toHaveBeenCalledTimes(1);
     expect(finish.mock.calls[1]?.[0]).toEqual({ id: 5, name: "take.wav" });
-    expect(status.textContent).toBe("Retrying attach for take.wav");
+    await waitFor(() =>
+      expect(status.textContent).toBe("Retrying attach for take.wav")
+    );
 
     await act(async () => {
       resolveSecondAttach(undefined);
@@ -385,7 +390,7 @@ describe("FileUploader attach", () => {
     await waitFor(() =>
       expect(view.container.querySelector("[data-state=done]")).not.toBeNull()
     );
-    expect(status.textContent).toBe("Uploaded take.wav");
+    await waitFor(() => expect(status.textContent).toBe("Uploaded take.wav"));
   });
 
   it("retries attachAssetTo without re-uploading bytes when attachAssetTo fails", async () => {
