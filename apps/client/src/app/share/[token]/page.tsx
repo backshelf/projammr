@@ -1,4 +1,5 @@
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
+import { passwordRecovery } from "@/components/auth/password-recovery";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { ShareBackBar } from "@/components/share/ShareBackBar";
 import { ShareComments } from "@/components/share/ShareComments";
@@ -16,6 +17,7 @@ import {
   shareErrorKind,
 } from "@/lib/share-links";
 import { requestOrigin } from "@/lib/request-origin";
+import { cachedInstance } from "@/lib/server-data";
 import { loadSharelink } from "@/lib/share-read";
 import {
   SHARE_LOCKED_METADATA,
@@ -45,16 +47,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function SharePage({ params }: Props) {
   const { token } = await params;
-  const [session, sharelink] = await Promise.all([
+  const [session, sharelink, instance] = await Promise.all([
     getCachedSession(),
     loadSharelink(token),
+    cachedInstance(),
   ]);
+  const sharePath = `/share/${token}`;
   const isMember = session.kind === "member";
 
   if (isActionError(sharelink)) {
     // An instance that keeps its share links to accounts answers a signed-out
     // reader, or a guest, 401: the ordinary sign-in card is the way in.
-    if (sharelink.status === 401) return <SignInPrompt />;
+    if (sharelink.status === 401) return <SignInPrompt next={sharePath} />;
     if (isPasswordRequired(sharelink)) return <ShareUnlock token={token} />;
     const kind = shareErrorKind(sharelink);
     if (kind === null) throw new Error(sharelink.error);
@@ -80,6 +84,10 @@ export default async function SharePage({ params }: Props) {
         <ShareTrackList />
         <ShareComments
           commenter={viewer ? { name: viewer.name, isGuest: !isMember } : null}
+          recovery={passwordRecovery(
+            isActionError(instance) ? undefined : instance,
+            sharePath
+          )}
         />
         <ShareFooter />
       </div>

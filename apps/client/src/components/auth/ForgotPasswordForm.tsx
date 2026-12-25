@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLink } from "@/components/navigation/AppLink";
+import { signInUrlFor } from "@/lib/next-path";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { authClient } from "@workspace/api/lib/auth-client";
 import { Button } from "@workspace/ui/components/button";
@@ -15,6 +16,7 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { withNext } from "./password-recovery";
 
 const forgotPasswordSchema = z.object({
   email: z.email("Enter a valid email address"),
@@ -25,7 +27,7 @@ const forgotPasswordSchema = z.object({
  * not the address has an account — the confirmation copy below says so
  * rather than either promising or denying that one exists.
  */
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ next = "/" }: { next?: string }) {
   const [sent, setSent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function ForgotPasswordForm() {
 
     const { error } = await authClient.requestPasswordReset({
       email,
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${window.location.origin}${withNext("/reset-password", next)}`,
     });
 
     if (error) {
@@ -87,7 +89,7 @@ export function ForgotPasswordForm() {
           </Field>
           <Field>
             <AppLink
-              href={"/sign-in"}
+              href={next === "/" ? "/sign-in" : signInUrlFor(next)}
               className={"text-micro text-ink-soft hover:text-ink"}
             >
               Back to sign in

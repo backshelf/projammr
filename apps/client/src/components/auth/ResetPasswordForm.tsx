@@ -28,16 +28,16 @@ type ResetPasswordValues = z.infer<ReturnType<typeof resetPasswordSchemaFor>>;
 
 /**
  * Consumes the token from a mailed or admin-issued link (`?token=` on this
- * page) to set a new password, held to the instance's password rule. A
- * missing token means the link was mistyped or already used to mint the page
- * some other way — there is nothing to submit, so the form never renders for
- * one.
+ * page) to set a new password, held to the instance's password rule.
  */
 export function ResetPasswordForm({
   token,
+  signInHref,
   passwordRule = WIDEST_PASSWORD_RULE,
 }: {
-  token: string | null;
+  token: string;
+  /** Where signing in with it goes: on to the page the reset was asked from. */
+  signInHref: string;
   /** From `GET /api/instance`; the widest rule any instance can set when absent. */
   passwordRule?: PasswordRule;
 }) {
@@ -50,7 +50,6 @@ export function ResetPasswordForm({
   });
 
   const onSubmit = async ({ newPassword }: ResetPasswordValues) => {
-    if (!token) return;
     setFormError(null);
 
     const { error } = await authClient.resetPassword({
@@ -66,19 +65,6 @@ export function ResetPasswordForm({
     setDone(true);
   };
 
-  if (!token) {
-    return (
-      <div className={"flex w-full max-w-sm flex-col gap-4 text-center"}>
-        <p className={"text-body text-ink-soft"}>
-          This link is invalid or has expired.
-        </p>
-        <Button asChild>
-          <AppLink href={"/forgot-password"}>Send a new link</AppLink>
-        </Button>
-      </div>
-    );
-  }
-
   if (done) {
     return (
       <div className={"flex w-full max-w-sm flex-col gap-4 text-center"}>
@@ -86,7 +72,7 @@ export function ResetPasswordForm({
           Your password has been reset.
         </p>
         <Button asChild>
-          <AppLink href={"/sign-in"}>Sign in</AppLink>
+          <AppLink href={signInHref}>Sign in</AppLink>
         </Button>
       </div>
     );

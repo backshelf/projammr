@@ -28,9 +28,10 @@ export default async function SignInPage({
   const session = await getCachedSession();
   const sp = await searchParams;
 
+  const next = nextPath(paramString(sp.next));
   if (session.kind === "member" && !hasOAuthQuery(sp)) {
-    redirect(nextPath(paramString(sp.next)));
+    redirect(next);
   }
 
-  return <SignInPrompt />;
+  return <SignInPrompt next={next} />;
 }

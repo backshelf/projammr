@@ -1,5 +1,6 @@
 import { getInvitePreview } from "@/actions/members";
 import InviteFlow from "@/components/auth/InviteFlow";
+import { passwordRecovery } from "@/components/auth/password-recovery";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
@@ -48,6 +49,7 @@ export default async function InvitePage({ params }: Props) {
     cachedInstance(),
   ]);
   const signedIn = session.kind === "member";
+  const invitePath = `/invite/${token}`;
   const signedInEmail = signedIn ? sessionUser(session)?.email : undefined;
   const topStrip = signedIn ? (
     <Suspense fallback={<TopStripFallback />}>
@@ -67,7 +69,7 @@ export default async function InvitePage({ params }: Props) {
   if (isActionError(preview)) {
     // An instance that keeps invite links to accounts answers a signed-out
     // caller 401: the ordinary sign-in card is the way in.
-    if (preview.status === 401) return <SignInPrompt />;
+    if (preview.status === 401) return <SignInPrompt next={invitePath} />;
     return (
       <CenteredPageShell
         title="This invite link isn't valid"
@@ -126,6 +128,10 @@ export default async function InvitePage({ params }: Props) {
         signedIn={signedIn}
         signedInEmail={signedInEmail}
         passwordRule={isActionError(instance) ? undefined : instance}
+        recovery={passwordRecovery(
+          isActionError(instance) ? undefined : instance,
+          invitePath
+        )}
       />
     </CenteredPageShell>
   );

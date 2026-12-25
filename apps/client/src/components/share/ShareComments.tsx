@@ -6,6 +6,7 @@ import { useShareRoom } from "@/components/share/ShareRoom";
 import { ShareSignIn } from "@/components/share/ShareSignIn";
 import { AudioCommentSection } from "@/components/track-audio/AudioCommentSection";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
+import type { LoginRecovery } from "@workspace/ui/components/forms/login-card";
 import { cn } from "@workspace/ui/lib/utils";
 
 /** Who can see comments on a share, next to where a reader would compose one.
@@ -38,7 +39,13 @@ function CommentThread() {
 
 /** What a reader with no session sees: the thread, and the way to be able to
  *  join it. */
-function ReadOnlyThread({ onArt }: { onArt: boolean }) {
+function ReadOnlyThread({
+  onArt,
+  recovery,
+}: {
+  onArt: boolean;
+  recovery?: LoginRecovery;
+}) {
   const { seek, thread } = useShareRoom();
 
   return (
@@ -55,7 +62,7 @@ function ReadOnlyThread({ onArt }: { onArt: boolean }) {
       >
         Add your name to leave a comment.
       </p>
-      <ShareSignIn onArt={onArt} />
+      <ShareSignIn onArt={onArt} recovery={recovery} />
     </>
   );
 }
@@ -66,9 +73,12 @@ function ReadOnlyThread({ onArt }: { onArt: boolean }) {
  */
 export function ShareComments({
   commenter = null,
+  recovery,
 }: {
   /** Whose name a comment would go under, once the reader has a session. */
   commenter?: { name: string; isGuest: boolean } | null;
+  /** What a member signing in here can do about a forgotten password. */
+  recovery?: LoginRecovery;
 }) {
   const { sharelink, viewerId, entry, artwork, thread } = useShareRoom();
   if (!entry) return null;
@@ -92,7 +102,11 @@ export function ShareComments({
           " Comments made in the app aren't shown here."}
       </p>
       {viewerId && commenter && <ShareIdentity {...commenter} onArt={onArt} />}
-      {viewerId ? <CommentThread /> : <ReadOnlyThread onArt={onArt} />}
+      {viewerId ? (
+        <CommentThread />
+      ) : (
+        <ReadOnlyThread onArt={onArt} recovery={recovery} />
+      )}
     </section>
   );
 }
