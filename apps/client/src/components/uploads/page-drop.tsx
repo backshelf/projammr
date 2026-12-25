@@ -36,12 +36,16 @@ const overlayOpen = () =>
 
 const pageTarget = () => (overlayOpen() ? undefined : targets.at(-1)?.current);
 
+const isOver = (event: DragEvent, selector: string) =>
+  event.target instanceof Element && event.target.closest(selector) !== null;
+
 /** Whether an event is a file drag that nothing under the pointer has taken. */
 const unclaimed = (event: DragEvent) =>
-  !event.defaultPrevented &&
-  !(
-    event.target instanceof Element && event.target.closest("input[type=file]")
-  );
+  !event.defaultPrevented && !isOver(event, "input[type=file]");
+
+/** An editor decides about a file as it lands, not while it is dragged over, so
+ *  a drag over one has to be left alone for the drop to reach it. */
+const EDITOR = "[contenteditable]:not([contenteditable=false])";
 
 /**
  * Mounted once around the app: hands a file dropped outside every drop zone to
@@ -57,7 +61,7 @@ export function PageDropGuard() {
 
     const onDragOver = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
-      if (!unclaimed(event)) {
+      if (!unclaimed(event) || isOver(event, EDITOR)) {
         setLabel(null);
         return;
       }
@@ -73,6 +77,8 @@ export function PageDropGuard() {
       setLabel(null);
       if (!carriesFiles(event) || !unclaimed(event)) return;
       event.preventDefault();
+      // The editor had its chance, and the page never offered to take it here.
+      if (isOver(event, EDITOR)) return;
       const files = Array.from(event.dataTransfer!.files);
       if (files.length > 0) pageTarget()?.onFiles(files);
     };
