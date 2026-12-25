@@ -16,6 +16,21 @@ import { sessions } from "../schema/sessions.js";
 import { tracks } from "../schema/tracks.js";
 
 /**
+ * A file inside the DAW's own application folder, wherever it is installed:
+ * "…/Ableton Live 12 Suite.app/Contents/App-Resources/Builtin/…" on a Mac and
+ * "…\Live 12 Suite\Resources\Builtin\…" on Windows.
+ */
+const BUILT_IN = /[/\\](?:App-)?Resources[/\\]Builtin[/\\]/i;
+
+/**
+ * What a sample is kept as. A file the DAW ships with is a library sample, not
+ * one that lives outside the project: every install has it and nothing would
+ * collect it.
+ */
+const storedKind = ({ path, kind }: SessionSample): SampleKind =>
+  BUILT_IN.test(path) ? "library" : kind;
+
+/**
  * The list as it is stored: a path listed twice keeps the last entry's kind
  * and status, at the last entry's place.
  */
@@ -48,7 +63,7 @@ export async function replaceSessionSamples(
     sessionId,
     projectId,
     path: sample.path,
-    kind: sample.kind,
+    kind: storedKind(sample),
     status: sample.status,
     position,
   }));

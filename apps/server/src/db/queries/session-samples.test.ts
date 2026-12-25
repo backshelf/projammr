@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { setBindParamLimitForTest } from "../../lib/chunk.js";
 import { setupSuite } from "../../test/fixtures.js";
 import { db } from "../index.js";
@@ -31,6 +31,45 @@ const hat: SessionSample = {
 };
 
 describe("session samples", () => {
+  it("keeps a file the DAW ships with as a library sample, stored now or before", async () => {
+    suite.requireProject();
+    const mac =
+      "/Applications/Ableton Live 12 Suite.app/Contents/App-Resources/Builtin/Samples/Tick.wav";
+    const windows =
+      "C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Builtin\\Samples\\Tick.wav";
+    const { id } = await suite.mkSession();
+    const reported = [mac, windows, "/Users/x/Resources/Builtin.wav"].map(
+      (path): SessionSample => ({
+        path,
+        kind: "outside",
+        status: "present",
+      })
+    );
+    const kinds = async () =>
+      (await samplesForSessions([id])).get(id)!.map((sample) => sample.kind);
+
+    await db.transaction((tx) =>
+      replaceSessionSamples(tx, id, suite.projectId, reported)
+    );
+    expect(await kinds()).toEqual(["library", "library", "outside"]);
+
+    await db
+      .update(sessionSamples)
+      .set({ kind: "outside" })
+      .where(eq(sessionSamples.sessionId, id));
+    await db.execute(
+      sql.raw(
+        await Bun.file(
+          new URL(
+            "../migrations/20261225122602_builtin-samples-are-library/migration.sql",
+            import.meta.url
+          )
+        ).text()
+      )
+    );
+    expect(await kinds()).toEqual(["library", "library", "outside"]);
+  });
+
   it("deduplicates repeated paths to the last entry in order and cascades on session delete", async () => {
     suite.requireProject();
     const { id } = await suite.mkSession();

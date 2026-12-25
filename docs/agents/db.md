@@ -1062,7 +1062,7 @@ preceding and 1 preceding) < batchSize`) cuts the walk at the row that brings th
 - **search.ts & search-match.ts** — hybrid tokenized `ILIKE` + `pg_trgm` (`%` similarity `0.15` + `<%` `word_similarity` `0.35`, transaction-local GUCs) across 9 types (`collection`, `track` incl. artists, labels, notes & decrypted linked-note summaries, `session`, `repo`, `commit`, `plugin`, `sample`, `comment` across all 5 targets, `asset`), ordered live-first by group priority and relevance with fair multi-type quotas; `columnMatchesQuery` in `search-match.ts` is also shared by multi-field entity table `?q=` filters (`tracks`, `collections`, `sessions`, `assets`).
 - **session-archive.ts** — `sessionArchived` SQL predicate shared by `search.ts` and `entities/session/queries.ts`.
 - **session-samples.ts** — `replaceSessionSamples(tx, sessionId, projectId, samples)` (deletes the session's rows,
-  inserts the list with `position` from the index, in batches under the bind limit; a repeated path keeps the last entry);
+  inserts the list with `position` from the index, in batches under the bind limit; a repeated path keeps the last entry; a file in the DAW's own `App-Resources/Builtin` folder is kept as `library`, whatever dit reports);
   `samplesForSessions(sessionIds, executor = db)` → `Map<sessionId, SessionSample[]>` in position order, no query
   for `[]`; pass the transaction as `executor` to read rows it has not committed;
   `heldSampleObjects(sessionId, repoId)` → path → object id for the newest-save references whose object the repo holds (the detail's `held` and `object`);
