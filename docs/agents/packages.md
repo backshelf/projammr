@@ -678,7 +678,7 @@ matches)` → `Lit` `{ held, nodes, edges }` or `null` (a held node lights its n
 - `hooks/use-file-drop.ts` — `useFileDrop({onFiles, accept, disabled})` → `{dragging, open, rootProps,
 inputProps}`; drives `DropZone`. Give it `accept` rather than putting it on the input: a drop ignores the
   input's own filter, so the hook checks each file (`lib/accept.ts` `matchesAccept`) and names the refused ones in a
-  toast (`refusedFilesMessage`).
+  toast (`refusedFilesMessage`). A file already in the input when it hydrates is taken as a pick.
 - `hooks/use-latest-ref.ts` — `useLatestRef<T>(value)`: a ref that always holds the most recently
   committed value, for callbacks (debounced saves, unmount cleanup) that outlive the render that made
   them.
