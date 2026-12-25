@@ -3252,7 +3252,7 @@ titled with the set's name, `SessionBranchPicker` (`components/session/SessionBr
 (`48 commits · 212 saves · 3 machines · first seen 14 Mar 2026 · 38h in the set`, the last only once time was counted, from `GET /sessions/:id` and never the loaded
 window; "No saves yet." with none),
 `SessionBranchGraph` (`components/session/SessionBranchGraph.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchGraph` consuming all-branch `getSessionCommits(sessionId, { limit })` with fork and merge edges, clicking branch chips to switch `?branch=` and clicking any two commits — same or different branches — to write `?from=&to=`, Escape to clear),
-then COMPARING (the `SessionSaveDiffCard` below, only with `?from=&to=`), then LOG. The page fetches the session's active branches (`getSessionBranches`), saves (500, for the
+then COMPARING (`ComparingSection` around the `SessionSaveDiffCard` below, only with `?from=&to=`; a compare started from the log scrolls to it and focuses it, one from the ruler, graph or pickers above leaves focus alone, and "Back to log" returns to the `data-compare-end="to"` row), then LOG. The page fetches the session's active branches (`getSessionBranches`), saves (500, for the
 compare pickers and the chips' baselines), commits for `activeBranchName` (`getSessionCommits(sessionId, { branch, limit })`,
 `FIRST_COMMITS` 30, or `MOST_COMMITS` 500 once `?commits=500`, which "Older commits" writes in place with its progress
 shown on the button; at 500 it says "Showing the latest 500 commits."), and all-branch commits for `SessionBranchGraph`. `?from=`/`?to=` are checked against saves across all active branches (`knownSaves(saves, [...commits, ...allCommits])`), so cross-branch comparisons and commits older than the 500th save
@@ -3262,7 +3262,7 @@ the state). The log's model is `@workspace/ui/lib/commit-log`:
 `buildCommits({ commits, saves?, capabilities?, format? })` words each commit's chips against the previous commit's
 own save and each covered save's against the save before it on its branch (a baseline beyond what was loaded leaves
 `chipsKnown` false, drawing nothing rather than a wrong diff; a commit that covers no save has no row),
-`foldLog(commits, showCheckpoints)` folds a
+`broughtIn(commit)` is the saves an import commit stands for (first on its branch, automatic message, two or more saves): the row is headed by their count and dates and its fold starts open, `foldLog(commits, showCheckpoints)` folds a
 checkpoint under the next named commit ("2 checkpoints · 14 saves", `foldLabel`) and leaves those newer than the
 latest named commit as quiet rows (newest first), `uncommittedSaves` is the saves after the newest commit (their own fold at the head
 of the log), `compareHref(historyHref, fromId, toId)`, `clearCompareHref(historyHref)`, `withBranchHref`, and `ditCheckoutCommand(hash)`
@@ -3271,11 +3271,7 @@ as it is shown (the page builds it from its own query), so a compare or a clear 
 `commits`, `checkpoints` and `branch`. `CommitLog` (`session-structure/commit-log.tsx`, server-rendered,
 native `<details>` folds) draws the rows, each with the time in the set it stands for (`format.timeInSet`; a named row sums its folded checkpoints, `foldedTimeInSet`; nothing, never "0m", when none was counted), and takes `renderCommitActions`/`renderSaveActions`; `SaveLog` draws saves with
 no commit at all ("Every save is here. Name one with dit to make it a commit."). `SessionCommitLog` /
-`SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare = the commit's save as `to` and the previous
-commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` — prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null); otherwise pressing it opens the same "This needs dit" dialog as an unanswered link (`useNeedsDit()`), and its tooltip says why;
-Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with the tooltip "12 of 15 samples included" (`samplesIncluded`, `lib/sample-state.ts`); Copy dit command, with the "Run it in the project
-folder…" tooltip and a "Copied" state). Compare and Download set carry tooltips naming what they act on ("Compare with
-the commit before it on main", "Download the set from main · studio"), as do `SaveRowActions` (Compare with the save
+`SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare on the row = the commit's save as `to` and the previous commit's as `from`, tooltip "Compare with the commit before it on main"; everything else in one "…" menu, the same on every pointer: Download set, an anchor to `/api/commits/:id/set`; Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with "12 of 15 samples included" under it (`samplesIncluded`, `lib/sample-state.ts`); Restore on this computer, for editors off touch devices, a `projammr://dit/checkout/:commitId` link with "Restores on <name>" under it whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null), otherwise the "This needs dit" dialog (`useNeedsDit()`); Copy dit command, whose toast says where to run it) and `SaveRowActions` (Compare with the save
 before; Download set at
 `/api/saves/:id/set`, tooltip "Download the set saved on studio", disabled for a `pruned` save with "Content of uncommitted saves is kept for <n> days; this one
 has expired." — `n` is the session detail's `history.contentRetentionDays`, the instance's retention setting, told to every member). A viewer gets everything but Restore.
@@ -3292,7 +3288,7 @@ session's `dawCapabilities`. `components/session/branch-state.ts`'s `resolveBran
 Both standalone session/history pages (via `components/session/SessionSaveDiffCard.tsx`) and `TrackStudioDrawer` wire `useSessionDeepDiff(sessionId, fromRef, toRef)` (`components/session/use-session-deep-diff.ts`) into `SaveDiffCard` / `StructureOutline`: it stays `"idle"` with zero requests on mount, fetches `GET /sessions/:id/deep-diff` lazily when the user first expands a changed track row (or retries an error), caches up to 64 resolved (`"ok"` | `"pruned"` | `"unavailable"`) answers in memory keyed by `(sessionId, fromRef, toRef)`, and aborts stale in-flight requests whenever the session, branch, or compared pair changes.
 The session page's STRUCTURE uses `SessionSaveDiffCard` (`defaultMode="whole"`,
 keyed by the compared pair) with `SaveDiffModeSwitch` and `SaveDiffStepper` in its `actions`, and `daw` is the
-active branch's `dawVersion`. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by
+`dawLabel(session, version)` (`lib/daw.ts`, "Ableton Live 12.2.1" however the file spells it), with `changesHeading` set ("Since the previous save"), so the card says nothing about changes when there are none. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by
 `from:to`, since a `?from=&to=` navigation keeps the segment mounted) with `CompareControls` in its `when` slot
 in place of the save times and the `to` save's `dawVersion` as `daw`, inside a wrapper carrying the session's art
 vars (`artVarsFromArtwork`), since the history page has no `ArtProvider`. The render-only primitives under `@workspace/ui/components/session-structure/` are

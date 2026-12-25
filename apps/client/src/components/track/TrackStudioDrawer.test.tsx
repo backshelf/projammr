@@ -648,6 +648,13 @@ describe("TrackStudioDrawer", () => {
     expect(screen.getByText("4/4")).toBeTruthy();
     expect(screen.getByText("14")).toBeTruthy();
     expect(screen.getByText("REPOSITORY")).toBeTruthy();
+    // When and where it was last saved lead, then what the set holds.
+    const labels = [...document.querySelectorAll("section.grid p")]
+      .map((label) => label.textContent)
+      .filter((text) => text === text?.toUpperCase());
+    expect(labels.slice(0, 2)).toEqual(["LAST SAVED", "MACHINE"]);
+    expect(labels).toContain("SCENES");
+    expect(screen.getByText("Ableton Live 12.1")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
     const standaloneLink = await screen.findByRole("menuitem", {
@@ -1057,10 +1064,13 @@ describe("TrackStudioDrawer", () => {
       expect(openBtn.getAttribute("data-holder")).toBe("");
       expect(openBtn.getAttribute("data-branch")).toBe("alt");
 
-      const restoreBtn = screen.getByRole("button", {
-        name: "Restore on this computer",
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /More actions for commit/ })[0]!
+      );
+      const restore = await screen.findByRole("menuitem", {
+        name: /Restore on this computer/,
       });
-      expect(restoreBtn.getAttribute("aria-disabled")).toBeNull();
+      expect(restore.textContent).toContain("Restores on ");
     } finally {
       getSessionBranchesMock.mockImplementation(async () => []);
       getSessionPresenceMock.mockImplementation(async () => []);

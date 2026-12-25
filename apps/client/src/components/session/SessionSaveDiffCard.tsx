@@ -17,6 +17,9 @@ import {
 } from "@workspace/ui/components/session-structure/save-diff-controls";
 import { useMemo, type ReactNode } from "react";
 
+/** Heads what the newest save changed, on a page about the set as it is. */
+export const SINCE_PREVIOUS_SAVE = "Since the previous save";
+
 type SessionSaveDiffCardProps = {
   sessionId: number;
   fromRef: string | null;
@@ -27,6 +30,7 @@ type SessionSaveDiffCardProps = {
   controlsKey: string;
   defaultMode: SaveDiffMode;
   when?: ReactNode;
+  changesHeading?: string;
 } & (
   | {
       wireDiff: SessionSaveDiff;
@@ -63,6 +67,7 @@ export function SessionSaveDiffCard({
   controlsKey,
   defaultMode,
   when,
+  changesHeading,
 }: SessionSaveDiffCardProps) {
   const format = useFormat();
   const diff = useMemo(
@@ -91,6 +96,7 @@ export function SessionSaveDiffCard({
         asOf={asOfDate}
         format={format}
         when={when}
+        changesHeading={changesHeading}
         actions={
           <>
             <SaveDiffModeSwitch />

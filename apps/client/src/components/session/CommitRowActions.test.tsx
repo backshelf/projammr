@@ -1,9 +1,19 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import {
   expectLabelInName,
   getAccessibleName,
 } from "@workspace/test/label-in-name";
-import type { LogCommit, LogSave } from "@workspace/ui/lib/commit-log";
+import {
+  ditCheckoutCommand,
+  type LogCommit,
+  type LogSave,
+} from "@workspace/ui/lib/commit-log";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { toast } from "sonner";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
@@ -52,37 +62,56 @@ const renderCommit = (
     </CopyTextProvider>
   );
 
+const openMenu = () =>
+  fireEvent.click(
+    screen.getByRole("button", { name: "More actions for commit a1b2c3d4" })
+  );
+const menuItem = (name: RegExp) => screen.findByRole("menuitem", { name });
+
 describe("CommitRowActions", () => {
-  it("offers Download with samples only when the hub holds at least one", () => {
+  it("shows Compare on the row and keeps the rest in one menu", async () => {
+    renderCommit(true, { samplesReferenced: 2, samplesHeld: 2 }, "studio");
+    expect(
+      screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))
+    ).toEqual(["Compare commit a1b2c3d4"]);
+
+    openMenu();
+    await menuItem(/Download set/);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(4);
+  });
+
+  it("offers Download with samples only when the hub holds at least one", async () => {
     const { unmount } = renderCommit(false, {
       samplesReferenced: 3,
       samplesHeld: 0,
     });
-    expect(screen.queryByRole("link", { name: /with samples/ })).toBeNull();
+    openMenu();
+    await menuItem(/Download set/);
+    expect(screen.queryByRole("menuitem", { name: /with samples/ })).toBeNull();
     unmount();
 
     renderCommit(false, { samplesReferenced: 15, samplesHeld: 12 });
-    const link = screen.getByRole("link", { name: /Download with samples/ });
+    openMenu();
+    const link = await menuItem(/Download with samples/);
     expectLabelInName(link);
     expect(link.getAttribute("href")).toBe("/api/commits/14/archive");
     expect(getAccessibleName(link)).toContain("12 of 15 samples included");
   });
 
-  it("links set download and compare while preserving existing history query params", () => {
+  it("links set download and compare while preserving existing history query params", async () => {
     renderCommit(true, {}, null, `${HISTORY}?commits=500`);
     expect(
       screen
         .getByRole("link", { name: "Compare commit a1b2c3d4" })
         .getAttribute("href")
     ).toBe(`${HISTORY}?commits=500&from=31&to=40`);
-    expect(
-      screen
-        .getByRole("link", { name: /Download set as of commit a1b2c3d4/ })
-        .getAttribute("href")
-    ).toBe("/api/commits/14/set");
+    openMenu();
+    expect((await menuItem(/Download set/)).getAttribute("href")).toBe(
+      "/api/commits/14/set"
+    );
   });
 
-  it("offers Restore to an editor (saying where to get dit without a tracked machine, deep-linking once tracked)", () => {
+  it("offers Restore to an editor (saying where to get dit without a tracked machine, deep-linking once tracked)", async () => {
     const { unmount } = render(
       <DeepLinkProvider>
         <CopyTextProvider>
@@ -95,45 +124,40 @@ describe("CommitRowActions", () => {
         </CopyTextProvider>
       </DeepLinkProvider>
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Restore on this computer" })
-    );
+    openMenu();
+    fireEvent.click(await menuItem(/Restore on this computer/));
     expect(
-      screen.getByRole("link", { name: "Get dit" }).getAttribute("href")
+      (await screen.findByRole("link", { name: "Get dit" })).getAttribute(
+        "href"
+      )
     ).toBe("/device");
     unmount();
 
     renderCommit(true, {}, "studio");
-    const restore = screen.getByRole("button", {
-      name: "Restore on this computer",
-    }) as HTMLButtonElement;
-    expect(restore.disabled).toBe(false);
+    openMenu();
+    const restore = await menuItem(/Restore on this computer/);
+    expect(restore.textContent).toContain("Restores on studio");
     fireEvent.click(restore);
     expect(window.location.href).toContain("projammr://dit/checkout/14");
   });
 
-  it("never offers Restore to a viewer, even when a machine tracks the repo", async () => {
+  it("never offers Restore to a viewer, who can still copy the command", async () => {
     const origClipboard = navigator.clipboard;
+    const writeText = mock(async () => {});
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
-      value: { writeText: mock(async () => {}) },
+      value: { writeText },
     });
     try {
       renderCommit(false, {}, "studio");
-      expect(
-        screen.queryByRole("button", { name: "Restore on this computer" })
-      ).toBeNull();
-      const copyButton = screen.getByRole("button", {
-        name: "Copy dit command for commit a1b2c3d4",
-      });
-      expectLabelInName(copyButton);
-      fireEvent.click(copyButton);
-      expect(
-        await screen.findByRole("button", {
-          name: "Copied dit command for commit a1b2c3d4",
-        })
-      ).toBe(copyButton);
-      expectLabelInName(copyButton);
+      openMenu();
+      const copy = await menuItem(/Copy dit command/);
+      expect(screen.queryByRole("menuitem", { name: /Restore/ })).toBeNull();
+      expectLabelInName(copy);
+      fireEvent.click(copy);
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(ditCheckoutCommand(commit.hash))
+      );
     } finally {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -142,7 +166,7 @@ describe("CommitRowActions", () => {
     }
   });
 
-  it("hides desktop-only Restore and folds secondary commit actions into a menu on coarse pointers", () => {
+  it("leaves Restore out on a touch device, which has no dit to answer it", async () => {
     const orig = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query.includes("coarse"),
@@ -152,17 +176,9 @@ describe("CommitRowActions", () => {
     })) as unknown as typeof window.matchMedia;
     try {
       renderCommit(true, { samplesReferenced: 2, samplesHeld: 2 }, "studio");
-      expect(
-        screen.queryByRole("button", { name: "Restore on this computer" })
-      ).toBeNull();
-      expect(
-        screen.getByRole("link", { name: "Compare commit a1b2c3d4" })
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("button", {
-          name: "More actions for commit a1b2c3d4",
-        })
-      ).toBeTruthy();
+      openMenu();
+      await menuItem(/Download set/);
+      expect(screen.queryByRole("menuitem", { name: /Restore/ })).toBeNull();
     } finally {
       window.matchMedia = orig;
     }

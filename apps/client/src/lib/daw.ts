@@ -9,6 +9,35 @@ export type DawIdentity = {
   dawCapabilities: string[];
 };
 
+/** Whether the set was added by hand, so no file or save ever stands behind it. */
+export const isManualSet = ({ daw }: Pick<DawIdentity, "daw">): boolean =>
+  daw === "manual";
+
+/** The DAW a set was made in as a reader knows it; "Added by hand" for a set
+ *  whose DAW nobody named. */
+export const dawNameOf = (set: Pick<DawIdentity, "daw" | "dawName">): string =>
+  set.dawName ?? (isManualSet(set) ? "Added by hand" : set.daw);
+
+/**
+ * The DAW and its version, "Ableton Live 12.2.1". A set reports the version as
+ * its file spells it: the whole name, the tail of it ("Live 12") or the bare
+ * number, so whatever of the name is missing is put in front.
+ */
+export function dawLabel(
+  set: Pick<DawIdentity, "daw" | "dawName">,
+  version: string | null | undefined
+): string {
+  const name = dawNameOf(set);
+  if (!version || version === name) return name;
+  const words = name.split(" ");
+  const overlap = words.findIndex((_, at) =>
+    version.startsWith(`${words.slice(at).join(" ")} `)
+  );
+  return [...(overlap < 0 ? words : words.slice(0, overlap)), version].join(
+    " "
+  );
+}
+
 /** Whether `session`'s DAW module claims `capability`. A session added by
  *  hand (`daw: "manual"`) claims none, so every gated field folds away
  *  rather than reading "Not set" for something no DAW will ever fill. */
@@ -28,7 +57,7 @@ export function dawCanReport(
  * cannot work.
  */
 export function structureEmptyLabel(session: DawIdentity): string {
-  if (session.daw === "manual") {
+  if (isManualSet(session)) {
     return "Sessions added by hand have no structure to show.";
   }
   if (!dawCanReport(session, "structure")) {

@@ -6,6 +6,7 @@ import {
   getSessionSaves,
 } from "@/actions/sessions";
 import { CompareControls } from "@/components/session/CompareControls";
+import { ComparingSection } from "@/components/session/ComparingSection";
 import { restoreHolderOfSession } from "@/components/session/open-in-daw";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@workspace/ui/lib/commit-log";
 import { stampOf } from "@workspace/ui/components/session-structure/save-diff-card";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { dawLabel } from "@/lib/daw";
 import { artVarsFromArtwork } from "@/lib/art";
 import {
   cachedCollection,
@@ -323,8 +325,10 @@ export default async function SessionHistoryPage({
       {toSave && compareDiff && (
         // Lit by the session's own artwork, as the session page is, so the
         // additions read in its colour.
-        <div style={artVarsFromArtwork(session.artwork)}>
-          <SectionHead>COMPARING</SectionHead>
+        <ComparingSection
+          compareKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
+          style={artVarsFromArtwork(session.artwork)}
+        >
           <SessionSaveDiffCard
             sessionId={sessionId}
             fromRef={deepDiffRefs?.from ?? null}
@@ -334,12 +338,7 @@ export default async function SessionHistoryPage({
               before: comparable && fromSave ? stampOf(fromSave) : null,
               after: stampOf(toSave),
             }}
-            daw={
-              compareDiff.dawVersion ??
-              toSave.dawVersion ??
-              session.dawName ??
-              session.daw
-            }
+            daw={dawLabel(session, compareDiff.dawVersion ?? toSave.dawVersion)}
             asOf={renderedAt}
             controlsKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
             defaultMode="changes"
@@ -351,7 +350,7 @@ export default async function SessionHistoryPage({
               />
             }
           />
-        </div>
+        </ComparingSection>
       )}
       {(history.saves > 0 || historyError != null) && (
         <section>

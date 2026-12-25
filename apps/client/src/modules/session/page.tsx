@@ -55,12 +55,20 @@ import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
 import { CommentSectionFallback } from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
-import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
+import {
+  dawCanReport,
+  dawLabel,
+  dawNameOf,
+  structureEmptyLabel,
+} from "@/lib/daw";
 import {
   SessionCommitLog,
   SessionSaveLog,
 } from "@/components/session/SessionCommitLog";
-import { SessionSaveDiffCard } from "@/components/session/SessionSaveDiffCard";
+import {
+  SessionSaveDiffCard,
+  SINCE_PREVIOUS_SAVE,
+} from "@/components/session/SessionSaveDiffCard";
 import {
   buildCommits,
   FIRST_COMMITS,
@@ -265,14 +273,14 @@ export default async function SessionPage({
       ? null
       : format.tempo(activeMeta.tempo, { unit: true });
 
-  const dawDisplayName = session.dawName ?? session.daw;
+  const dawDisplayName = dawNameOf(session);
 
   // A field a DAW never reports stays off the rail entirely — showing it
   // with "Not set" reads as pending, as though scanning again could fill it
   // in. `SCENES` folds away on the same reasoning, but by whether the DAW
   // actually reported a count rather than by its declared capabilities.
   const dawMetadata: { label: string; value: string | number | null }[] = [
-    { label: "DAW", value: dawDisplayName },
+    { label: "DAW", value: dawLabel(session, activeMeta.dawVersion) },
     ...(dawCanReport(session, "tempo")
       ? [{ label: "TEMPO", value: tempo }]
       : []),
@@ -288,9 +296,6 @@ export default async function SessionPage({
     ...(activeMeta.scenesCount == null
       ? []
       : [{ label: "SCENES", value: activeMeta.scenesCount }]),
-    ...(dawCanReport(session, "dawVersion")
-      ? [{ label: "DAW VERSION", value: activeMeta.dawVersion }]
-      : []),
   ];
 
   const samplePaths =
@@ -442,7 +447,8 @@ export default async function SessionPage({
                         afterMeta={activeMeta}
                         capabilities={session.dawCapabilities}
                         saves={latestSaves}
-                        daw={activeMeta.dawVersion ?? dawDisplayName}
+                        daw={dawLabel(session, activeMeta.dawVersion)}
+                        changesHeading={SINCE_PREVIOUS_SAVE}
                         asOf={renderedAt}
                         controlsKey={`${activeBranchName}:${previous?.id ?? "first"}:${savedAt ?? "none"}`}
                         defaultMode="whole"

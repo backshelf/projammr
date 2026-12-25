@@ -12,6 +12,7 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { SessionPicker } from "@/components/product-linking/pickers";
 import { LastPushLine } from "@/components/repo/LastPush";
 import { CompareControls } from "@/components/session/CompareControls";
+import { ComparingSection } from "@/components/session/ComparingSection";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import { ShowCheckpointsToggle } from "@/components/session/LogControls";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
@@ -63,7 +64,8 @@ import {
   clientGetTrackRepos,
   clientGetTrackSessions,
 } from "@/lib/client-api";
-import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
+import { dawCanReport, dawLabel, structureEmptyLabel } from "@/lib/daw";
+import { SINCE_PREVIOUS_SAVE } from "@/components/session/SessionSaveDiffCard";
 import { pluginsPageHref } from "@/lib/plugins-graph";
 import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
@@ -953,12 +955,6 @@ export function TrackStudioDrawer({
     activeSessionId != null &&
     !historyReady &&
     !historyLoadError;
-  const dawDisplayName =
-    session?.dawName ??
-    session?.daw ??
-    studio.mainSession?.dawName ??
-    studio.mainSession?.daw ??
-    "DAW";
 
   const branchView = useMemo(() => {
     if (!session) return null;
@@ -1384,12 +1380,38 @@ export function TrackStudioDrawer({
                         />
                       )}
                       <section className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+                        {branchView?.savedAt && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              LAST SAVED
+                            </p>
+                            <MetadataItem>
+                              <time
+                                dateTime={branchView.savedAt}
+                                title={format.dateTime(branchView.savedAt)}
+                              >
+                                {format.relative(branchView.savedAt)}
+                              </time>
+                            </MetadataItem>
+                          </div>
+                        )}
+                        {branchView?.machineName && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              MACHINE
+                            </p>
+                            <MetadataItem>
+                              {branchView.machineName}
+                            </MetadataItem>
+                          </div>
+                        )}
                         <div>
                           <p className={cn(LABEL, "text-ink-faint")}>DAW</p>
                           <MetadataItem>
-                            {branchView?.meta.dawVersion ??
-                              session.dawVersion ??
-                              dawDisplayName}
+                            {dawLabel(
+                              session,
+                              branchView?.meta.dawVersion ?? session.dawVersion
+                            )}
                           </MetadataItem>
                         </div>
                         {dawCanReport(session, "tempo") && (
@@ -1435,6 +1457,16 @@ export function TrackStudioDrawer({
                             </MetadataItem>
                           </div>
                         )}
+                        {branchView?.meta.scenesCount != null && (
+                          <div>
+                            <p className={cn(LABEL, "text-ink-faint")}>
+                              SCENES
+                            </p>
+                            <MetadataItem>
+                              {branchView.meta.scenesCount}
+                            </MetadataItem>
+                          </div>
+                        )}
                         {session.history.timeInSet > 0 && (
                           <div>
                             <p className={cn(LABEL, "text-ink-faint")}>
@@ -1464,11 +1496,11 @@ export function TrackStudioDrawer({
                             <SaveDiffCard
                               diff={branchView.latestSave}
                               saves={branchView.latestSaves}
-                              daw={
-                                branchView.meta.dawVersion ??
-                                session.dawVersion ??
-                                dawDisplayName
-                              }
+                              daw={dawLabel(
+                                session,
+                                branchView.meta.dawVersion ?? session.dawVersion
+                              )}
+                              changesHeading={SINCE_PREVIOUS_SAVE}
                               format={format}
                               actions={
                                 <>
@@ -1710,8 +1742,9 @@ export function TrackStudioDrawer({
                           {compareSelection?.toSave &&
                             (compareDiffState.diff ||
                               compareDiffState.loading) && (
-                              <section>
-                                <SectionHead>COMPARING</SectionHead>
+                              <ComparingSection
+                                compareKey={`${compareSelection.fromSave?.id ?? "first"}:${compareSelection.toSave.id}`}
+                              >
                                 {compareDiffState.diff ? (
                                   <SaveDiffControls
                                     key={`${compareSelection.fromSave?.id ?? "first"}:${compareSelection.toSave.id}`}
@@ -1730,13 +1763,13 @@ export function TrackStudioDrawer({
                                             : null,
                                         after: stampOf(compareSelection.toSave),
                                       }}
-                                      daw={
+                                      daw={dawLabel(
+                                        session,
                                         compareDiffState.dawVersion ??
-                                        compareSelection.toSave.dawVersion ??
-                                        compareSelection.toSave.meta
-                                          ?.dawVersion ??
-                                        dawDisplayName
-                                      }
+                                          compareSelection.toSave.dawVersion ??
+                                          compareSelection.toSave.meta
+                                            ?.dawVersion
+                                      )}
                                       format={format}
                                       when={
                                         <CompareControls
@@ -1760,7 +1793,7 @@ export function TrackStudioDrawer({
                                     <Spinner />
                                   </div>
                                 )}
-                              </section>
+                              </ComparingSection>
                             )}
 
                           <section>
