@@ -3,6 +3,7 @@ import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { HomeProjectList } from "@/components/home/HomeProjectList";
 import { AppLink } from "@/components/navigation/AppLink";
+import { DIT_SETUP_HREF } from "@/lib/dit";
 import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyProjects } from "@/lib/server-data";
 import { NEW_PROJECT_HREF } from "@/lib/utils";
@@ -76,8 +77,8 @@ export default async function Page() {
                 Start your first project
               </h1>
               <p className={cn("max-w-[38ch] text-body text-ink-soft", "mt-2")}>
-                Projects hold your synced Ableton Live sessions, audio versions,
-                and collections.
+                A project is one artist or band. Your songs, EPs and Ableton
+                sets live inside it.
               </p>
             </div>
             <div
@@ -90,7 +91,7 @@ export default async function Page() {
                 </AppLink>
               </Button>
               <Button variant="outline" asChild>
-                <AppLink href="/device">Connect dit</AppLink>
+                <AppLink href={DIT_SETUP_HREF}>Connect dit</AppLink>
               </Button>
             </div>
           </div>

@@ -86,8 +86,9 @@ path. Everything else has a default; `apps/server/README.md` and `apps/client/RE
    cd apps/client && bun run dev
    ```
 
-4. Open `http://localhost:3000` and create the first account. To push sessions and bounces, point [dit](/dit/) at
-   `http://localhost:8080`.
+4. Open `http://localhost:3000` and create the first account. To push sessions and bounces, choose **Connect dit**:
+   the page has the download for your platform and the address to put in [dit](/dit/), which is the same
+   `http://localhost:3000`.
 
 </Steps>
 
@@ -102,7 +103,8 @@ the PostgreSQL server's own time zone for some dates. If yours was not set to UT
 
 New dates are right as soon as you run the current version, with nothing to change in PostgreSQL. The old ones stay
 as they are: a wrong date looks the same as a right one in the database, so there is no safe way to correct them
-automatically. Only the dates shown and the order of recent things are affected, never your audio or your notes.
+automatically. Only the dates shown and the order of recent things are affected; what you uploaded and wrote is
+unchanged.
 
 If you connect to the database yourself, with `psql` for example, run `SET TIME ZONE 'UTC'` before you write a date
 with `now()`.
