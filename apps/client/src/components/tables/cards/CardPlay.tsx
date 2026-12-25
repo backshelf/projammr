@@ -15,16 +15,19 @@ import type { RowCardPlay } from "./row-card-model";
 export function CardPlayButton({
   play,
   entityLabel,
+  className = "on-art absolute inset-0",
 }: {
   play: RowCardPlay;
   entityLabel: string;
+  /** Where the control sits: over the artwork, unless told otherwise. */
+  className?: string;
 }) {
   const { showPause: playing, loading: resolving, toggle } = usePlayback(play);
   return (
     <IconButton
       variant="play"
       size="touch"
-      className="on-art absolute inset-0"
+      className={className}
       aria-label={`${playing ? "Pause" : "Play"} ${entityLabel} ${play.title}`}
       disabled={resolving}
       onClick={() => void toggle()}

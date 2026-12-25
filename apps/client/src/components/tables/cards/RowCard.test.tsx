@@ -73,7 +73,7 @@ describe("RowCard long-press", () => {
       name: "Play track Midnight Echo",
     });
     const expandButton = screen.getByRole("button", {
-      name: "Expand track Midnight Echo",
+      name: /^Show .* of track Midnight Echo$/,
     });
     const actionsButton = screen.getByRole("button", {
       name: "Actions for track Midnight Echo",
@@ -114,6 +114,52 @@ describe("RowCard long-press", () => {
     expect(screen.getByText(/Alex/).parentElement!.textContent).toBe(
       "Alex·120 BPM·Longshore"
     );
+  });
+
+  it("gives a disclosed track its own play button and status", () => {
+    render(
+      <div role="list">
+        <RowCard
+          row={{
+            ...ROW,
+            childrenLabel: "2 tracks",
+            children: [
+              {
+                id: 5,
+                title: "Intro",
+                href: "/project/1/track/5",
+                status: {
+                  id: 3,
+                  name: "Mixing",
+                  percentage: 60,
+                  colourHex: "#336699",
+                },
+                play: { kind: "track", id: 5, title: "Intro" },
+              },
+              {
+                id: 6,
+                title: "Outro",
+                play: { kind: "track", id: 6, title: "Outro", noAudio: true },
+              },
+            ],
+          }}
+          entityLabel="collection"
+          onToggleExpand={() => {}}
+          expanded
+        />
+      </div>
+    );
+    const toggle = screen.getByRole("button", {
+      name: "Hide 2 tracks of collection Midnight Echo",
+    });
+    expect(toggle.textContent).toBe("2 tracks");
+    expect(
+      screen.getByRole("button", { name: "Play track Intro" })
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Intro/ }).textContent).toBe(
+      "IntroMIXING"
+    );
+    expect(screen.queryByRole("button", { name: /Outro/ })).toBeNull();
   });
 
   it("renders a 64px lazy-loaded thumbnail img with async decoding", () => {

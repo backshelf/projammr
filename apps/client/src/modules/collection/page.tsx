@@ -64,7 +64,10 @@ import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import { ViewSwitcher } from "@/components/tables/ViewSwitcher";
 import { lastLayoutOf } from "@/lib/table-layout";
+import { leadingOnPhone } from "@/lib/policies/shell";
 import type { TableSearchParams } from "@/lib/table-params";
+import { resolveViewportTier } from "@/lib/viewport";
+import { COLLECTION_PAGE_SECTIONS } from "@workspace/settings/groups/pages";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
@@ -81,6 +84,7 @@ import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
+import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
@@ -126,6 +130,7 @@ export default async function CollectionPage({
     format,
     { shell },
     settings,
+    requestHeaders,
   ] = await Promise.all([
     cachedProject(projectId),
     cachedCollection(collectionId),
@@ -135,6 +140,7 @@ export default async function CollectionPage({
     cachedFormatters(projectId),
     cachedPolicies(projectId),
     cachedEffectiveSettings(projectId),
+    headers(),
   ]);
 
   const project = loaded(projectResult);
@@ -190,6 +196,15 @@ export default async function CollectionPage({
   const keys = isActionError(totalStatus) ? [] : totalStatus.keys;
 
   const canEdit = roleSatisfies(project.role, "editor");
+
+  const sectionOrder =
+    resolveViewportTier(requestHeaders) === "mobile"
+      ? leadingOnPhone(
+          shell.entityPageSections.collection,
+          COLLECTION_PAGE_SECTIONS,
+          "tracks"
+        )
+      : shell.entityPageSections.collection;
 
   const archived = collection.archivedAt !== null;
   const collectionRef = {
@@ -311,7 +326,7 @@ export default async function CollectionPage({
         <div className={BODY}>
           <SectionFold>
             <PageSections
-              order={shell.entityPageSections.collection}
+              order={sectionOrder}
               sections={{
                 overview: (
                   <EmptySection
@@ -445,6 +460,51 @@ export default async function CollectionPage({
           </SectionFold>
         </div>
         <RightSideBlur
+          phoneMore={
+            <>
+              {isActionError(totalStatus) || (
+                <RailBlock>
+                  <CollectionProgress
+                    value={totalStatus.totalStatus}
+                    trackCount={totalStatus.trackCount}
+                    completeCount={totalStatus.completeTrackCount}
+                  />
+                </RailBlock>
+              )}
+              <RailBlock>
+                <InlinePropertyEditor
+                  label="RELEASE DATE"
+                  value={collection.releaseDate || undefined}
+                  displayValue={
+                    collection.releaseDate
+                      ? format.date(collection.releaseDate)
+                      : undefined
+                  }
+                  hint={release?.label}
+                  type="date"
+                  entityType="collection"
+                  entityId={collectionId}
+                  fieldName="releaseDate"
+                />
+              </RailBlock>
+              {canEdit && (
+                <RailBlock>
+                  <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
+                    <SafeStreamSection
+                      fallback={<RailLabel>SHARING</RailLabel>}
+                      render={() =>
+                        SharingRail({
+                          entityType: "collection",
+                          entityId: collectionId,
+                          projectId,
+                        })
+                      }
+                    />
+                  </Suspense>
+                </RailBlock>
+              )}
+            </>
+          }
           more={
             <>
               {loudness && (
@@ -545,47 +605,6 @@ export default async function CollectionPage({
               variant={"icon-title"}
             />
           </RailBlock>
-          {isActionError(totalStatus) || (
-            <RailBlock>
-              <CollectionProgress
-                value={totalStatus.totalStatus}
-                trackCount={totalStatus.trackCount}
-                completeCount={totalStatus.completeTrackCount}
-              />
-            </RailBlock>
-          )}
-          <RailBlock>
-            <InlinePropertyEditor
-              label="RELEASE DATE"
-              value={collection.releaseDate || undefined}
-              displayValue={
-                collection.releaseDate
-                  ? format.date(collection.releaseDate)
-                  : undefined
-              }
-              hint={release?.label}
-              type="date"
-              entityType="collection"
-              entityId={collectionId}
-              fieldName="releaseDate"
-            />
-          </RailBlock>
-          {canEdit && (
-            <RailBlock>
-              <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
-                <SafeStreamSection
-                  fallback={<RailLabel>SHARING</RailLabel>}
-                  render={() =>
-                    SharingRail({
-                      entityType: "collection",
-                      entityId: collectionId,
-                      projectId,
-                    })
-                  }
-                />
-              </Suspense>
-            </RailBlock>
-          )}
         </RightSideBlur>
       </ArtProvider>
     </AudioImportProvider>

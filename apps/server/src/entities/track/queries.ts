@@ -269,6 +269,10 @@ export const listTrackSchema = withFieldValues(
     trackNumber: z.number().nullable().optional(),
     /** Integrated loudness of the primary audio, null until measured. */
     lufs: z.number().nullable(),
+    /** The primary audio's version number, null with no primary audio. */
+    primaryVersion: z.number().nullable(),
+    /** How long the primary audio runs, null until measured. */
+    durationMs: z.number().nullable(),
     /** The version the primary audio's fingerprint duplicates, null when it
      *  is not a duplicate or has no primary audio. */
     duplicateOfVersion: z.number().nullable(),
@@ -1357,6 +1361,8 @@ export async function getTracksPage(
           },
           primaryAudio: {
             columns: {
+              version: true,
+              durationMs: true,
               lufs: true,
               duplicateOfId: true,
               bpm: true,
@@ -1482,6 +1488,8 @@ export async function getTracksPage(
     const rows = hydrated.map(({ primaryAudio, ...row }) => ({
       ...row,
       lufs: primaryAudio?.lufs ?? null,
+      primaryVersion: primaryAudio?.version ?? null,
+      durationMs: primaryAudio?.durationMs ?? null,
       duplicateOfVersion:
         primaryAudio?.duplicateOfId != null
           ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)

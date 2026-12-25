@@ -40746,6 +40746,79 @@
                                     "null"
                                   ]
                                 },
+                                "status": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "integer",
+                                          "minimum": -2147483648,
+                                          "maximum": 2147483647
+                                        },
+                                        "createdAt": {
+                                          "type": "string",
+                                          "format": "date-time"
+                                        },
+                                        "updatedAt": {
+                                          "type": "string",
+                                          "format": "date-time"
+                                        },
+                                        "name": {
+                                          "type": "string",
+                                          "maxLength": 255
+                                        },
+                                        "percentage": {
+                                          "type": "integer",
+                                          "minimum": -2147483648,
+                                          "maximum": 2147483647
+                                        },
+                                        "rank": {
+                                          "type": "integer",
+                                          "minimum": -2147483648,
+                                          "maximum": 2147483647
+                                        },
+                                        "description": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "colourHex": {
+                                          "type": "string",
+                                          "maxLength": 9
+                                        },
+                                        "projectId": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": -2147483648,
+                                              "maximum": 2147483647
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "createdAt",
+                                        "updatedAt",
+                                        "name",
+                                        "percentage",
+                                        "rank",
+                                        "description",
+                                        "colourHex",
+                                        "projectId"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "priority": {
                                   "$ref": "#/components/schemas/PriorityLevel"
                                 },
@@ -40757,6 +40830,7 @@
                                 "id",
                                 "title",
                                 "image",
+                                "status",
                                 "priority",
                                 "hasPlayableAudio"
                               ],
@@ -41676,6 +41750,18 @@
                               "null"
                             ]
                           },
+                          "primaryVersion": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "durationMs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "duplicateOfVersion": {
                             "type": [
                               "number",
@@ -41768,6 +41854,8 @@
                           "detectedKey",
                           "detectedBpm",
                           "lufs",
+                          "primaryVersion",
+                          "durationMs",
                           "duplicateOfVersion",
                           "lastSaveAt",
                           "saveCount",

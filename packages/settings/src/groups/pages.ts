@@ -148,7 +148,8 @@ export const settings = [
     key: "pages.collectionSections",
     group: "pages",
     label: "Collection page",
-    description: "The sections a collection's page shows, in what order.",
+    description:
+      "The sections a collection's page shows, in what order. Until you arrange them, a phone puts the tracks first.",
     keywords: ["collection", "sections", "order", "hide"],
     scopes: ["user", "instance"],
     ...sectionList(COLLECTION_PAGE_SECTIONS),

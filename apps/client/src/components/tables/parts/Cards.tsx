@@ -2,6 +2,7 @@
 
 import { ListCheck } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { cn } from "@workspace/ui/lib/utils";
 import { type ReactNode, useCallback, useMemo } from "react";
 
@@ -67,6 +68,7 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
   const buildRowActions = useRowActions<TData, TChild>(context);
 
   const childCard = cards?.childCard;
+  const childNoun = cards?.childNoun ?? entityLabel;
   const getChildRows = subRows?.getRows;
 
   // `scrollToIndex` takes a row's position among `table.getRowModel().rows`,
@@ -86,12 +88,21 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
       const original = row.original as TData;
       const peekRow = peek.toPeekRow(original);
       const fields = cardFieldsFrom(peekRow, cards.keyFields);
+      const children =
+        childCard && getChildRows
+          ? (getChildRows(original) ?? []).map(childCard)
+          : undefined;
+      const childrenLabel = children?.length
+        ? pluralizeCount(children.length, childNoun)
+        : undefined;
       return {
         id: peekRow.id,
         trackNumber: peekRow.trackNumber,
         href: peek.href(original),
         title: peekRow.title,
-        subtitle: peekRow.subtitle,
+        // A subtitle that only counts the children is on the disclosure already.
+        subtitle:
+          peekRow.subtitle === childrenLabel ? undefined : peekRow.subtitle,
         image: peekRow.image,
         flag: peekRow.flag,
         status: peekRow.status,
@@ -105,10 +116,8 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
         ]),
         fields,
         play: cards.play?.(original),
-        children:
-          childCard && getChildRows
-            ? (getChildRows(original) ?? []).map(childCard)
-            : undefined,
+        children,
+        childrenLabel,
         rowIndex: rowIndexById.get(row.id) ?? 0,
       };
     });
@@ -117,6 +126,7 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
     peek,
     cards,
     childCard,
+    childNoun,
     getChildRows,
     rowIndexById,
     hiddenMatch,

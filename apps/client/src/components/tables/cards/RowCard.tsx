@@ -3,8 +3,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import type { DraggableAttributes } from "@dnd-kit/core";
 import type { SyntheticListenerMap } from "@dnd-kit/core/dist/hooks/utilities";
-import { DotsVertical, GripVertical } from "@backshelf/icons";
-import { CollapsibleChevron } from "@workspace/ui/components/collapsible";
+import { ChevronDown, DotsVertical, GripVertical } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { ReorderControls } from "@workspace/ui/components/reorder-controls";
 import { StatusChip } from "@workspace/ui/components/status-chip";
@@ -112,9 +111,10 @@ function Identity({ row }: { row: RowCardModel }) {
   );
 }
 
-const CHILD_LINE =
-  "flex min-h-11 items-center gap-2 py-1.5 pr-(--gutter) pl-14 text-small";
+const CHILD_IDENTITY =
+  "flex min-h-11 min-w-0 flex-1 items-center gap-2 py-1.5 text-small";
 
+/** One disclosed row, its play button under the card's own. */
 function ChildLine({ child }: { child: RowCardChild }) {
   const line = (
     <>
@@ -122,14 +122,34 @@ function ChildLine({ child }: { child: RowCardChild }) {
       {child.subtitle ? (
         <span className="truncate text-ink-soft">{child.subtitle}</span>
       ) : null}
+      {child.status ? (
+        <StatusDisplay
+          status={child.status}
+          variant="chip"
+          className="ml-auto max-w-36 shrink-0 truncate"
+        />
+      ) : null}
     </>
   );
-  return child.href ? (
-    <AppLink href={child.href} className={CHILD_LINE}>
-      {line}
-    </AppLink>
-  ) : (
-    <div className={CHILD_LINE}>{line}</div>
+  return (
+    <div className="flex items-center gap-3 px-(--gutter)">
+      <div className="grid size-11 shrink-0 place-items-center">
+        {child.play && !child.play.noAudio ? (
+          <CardPlayButton
+            play={child.play}
+            entityLabel={child.play.kind}
+            className="text-ink"
+          />
+        ) : null}
+      </div>
+      {child.href ? (
+        <AppLink href={child.href} className={CHILD_IDENTITY}>
+          {line}
+        </AppLink>
+      ) : (
+        <div className={CHILD_IDENTITY}>{line}</div>
+      )}
+    </div>
   );
 }
 
@@ -305,15 +325,23 @@ export const RowCard = memo(function RowCard({
         )}
 
         {canExpand ? (
-          <IconButton
-            size="touch"
-            className="group/collapsible-trigger"
+          // Points down and says what it opens, since a chevron to the right on
+          // a card that is itself a link reads as another way into it.
+          <button
+            type="button"
+            className="flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md text-ink-soft outline-none focus-visible:focus-ring"
             aria-expanded={expanded ?? false}
-            aria-label={`${expanded ? "Collapse" : "Expand"} ${entityLabel} ${row.title}`}
+            aria-label={`${expanded ? "Hide" : "Show"} ${row.childrenLabel ?? children.length} of ${entityLabel} ${row.title}`}
             onClick={() => onToggleExpand(row.id)}
           >
-            <CollapsibleChevron />
-          </IconButton>
+            <ChevronDown
+              className={cn("size-4 motion-move", expanded && "rotate-180")}
+              aria-hidden
+            />
+            <span className="text-micro whitespace-nowrap">
+              {row.childrenLabel ?? children.length}
+            </span>
+          </button>
         ) : null}
         {dragHandle ? (
           <div

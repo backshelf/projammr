@@ -53,7 +53,12 @@ const KIDS: Record<number, Kid[]> = {
 // hierarchy reaches it through the one cast that hands over the child type.
 const hierarchy: Pick<DataTableProps<Row>, "cards" | "subRows"> = {
   cards: {
-    childCard: (child: Kid) => ({ id: child.id, title: child.title }),
+    childCard: (child: Kid) => ({
+      id: child.id,
+      title: child.title,
+      status: { id: 3, name: "Mixing", percentage: 60, colourHex: "#336699" },
+    }),
+    childNoun: "take",
   },
   subRows: {
     getRows: (row) => KIDS[row.id] as never[] | undefined,
@@ -149,21 +154,37 @@ describe("Cards", () => {
   });
 
   it("expands a card with children to show them, and collapses it again", async () => {
-    await renderCards(hierarchy);
+    await renderCards({
+      ...hierarchy,
+      peek: {
+        ...peek,
+        toPeekRow: (row: Row) => ({
+          ...peek.toPeekRow(row),
+          subtitle: row.id === 10 ? "2 takes" : undefined,
+        }),
+      },
+    });
 
     expect(screen.queryByText("One (demo)")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Expand row Two/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /of row Two/ })).toBeNull();
 
-    const expand = screen.getByRole("button", { name: "Expand row One" });
+    // The control counts what it opens, so the subtitle does not as well.
+    expect(screen.getAllByText("2 takes")).toHaveLength(1);
+    const expand = screen.getByRole("button", {
+      name: "Show 2 takes of row One",
+    });
     await act(async () => {
       fireEvent.click(expand);
     });
 
     expect(screen.getByText("One (demo)")).toBeTruthy();
     expect(screen.getByText("One (radio edit)")).toBeTruthy();
+    expect(screen.getAllByText("MIXING")).toHaveLength(2);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Collapse row One" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hide 2 takes of row One" })
+      );
     });
 
     expect(screen.queryByText("One (demo)")).toBeNull();

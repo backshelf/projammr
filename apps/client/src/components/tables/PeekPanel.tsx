@@ -36,6 +36,7 @@ import type {
 } from "@workspace/api/api";
 import * as React from "react";
 
+import { isEmptyField } from "./peek-fields";
 import { PeekActivity } from "./PeekActivity";
 import { PeekTitleEditor } from "./PeekTitleEditor";
 import { PriorityBadge } from "./Priority";
@@ -63,9 +64,6 @@ export type PeekField = {
     placeholder?: string;
   };
 };
-
-const isEmptyField = ({ value }: PeekField) =>
-  value === null || value === undefined || value === "";
 
 /** A named list of related records, shown as pills under the metadata grid. */
 type PeekRelated = {
