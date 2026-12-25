@@ -29,8 +29,9 @@ type Helper<T extends RowData> = ReturnType<typeof createAppColumnHelper<T>>;
 export const TABLE_THUMB_WIDTH: ImageWidth = 64;
 
 /** The identity column's link: the row's thumb and title, underlined on hover. */
+// As wide as its title, so the rest of the cell is there to take an edit.
 const TITLE_LINK =
-  "block min-w-0 text-body font-medium text-ink underline-offset-4 hover:underline";
+  "block w-fit max-w-full min-w-0 text-body font-medium text-ink underline-offset-4 hover:underline";
 
 /**
  * The columns a grid navigates and copies: every editable column plus the

@@ -230,6 +230,14 @@ export function DataTable<TData extends RowData, TChild = never>(
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const draft = useDraft();
 
+  const titleField = view.peek?.titleField;
+  const titleEditColumnId =
+    editing.canSave &&
+    titleField !== undefined &&
+    editing.editableCells?.[titleField] === undefined
+      ? titleField
+      : undefined;
+
   const buildRowActions = useRowActions<TData, TChild>({
     entityLabel,
     canEdit,
@@ -317,6 +325,7 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
+      titleEditColumnId,
       selectableColumnIds: view.selectableColumnIds,
       openCellRef,
       gridRef,
@@ -345,6 +354,7 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
+      titleEditColumnId,
       gridHandlers,
       hasRows,
       moveToProject,

@@ -131,6 +131,8 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   pinnedColumnId: DataTableProps<TData, TChild>["pinnedColumnId"];
   /** Undefined unless the table can edit. */
   editableCells: DataTableProps<TData, TChild>["editableCells"];
+  /** The title column, when its cells take an edit; unset for a viewer. */
+  titleEditColumnId: string | undefined;
   /** The first column the cell grid can navigate to; it holds the tab stop until a cell has focus. */
   firstNavigableColumnId: string | undefined;
   /** How many columns the table puts before the caller's own (disclosure, selection). */

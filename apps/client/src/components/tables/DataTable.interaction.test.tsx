@@ -65,6 +65,78 @@ describe("DataTable editing outlives its row", () => {
   });
 });
 
+describe("a title edited in its cell", () => {
+  const { status, genre, mastered } = EDITABLE;
+  const linked = [
+    createDataTableHelper<Row>().accessor((row) => row.title, {
+      id: "title",
+      header: "Title",
+      cell: (info) => <a href={`#${info.row.id}`}>{info.getValue()}</a>,
+    }),
+    ...columns.slice(1),
+  ] as typeof columns;
+  const titles = (role: MemberRole = "editor") => {
+    const onCellSave = mock(async () => true);
+    const view = renderGrid(role, undefined, {
+      columns: linked,
+      editableCells: { status, genre, mastered } as typeof EDITABLE,
+      navigableColumns: NAVIGABLE,
+      onCellSave,
+      peek: {
+        titleField: "title",
+        href: (row) => `/track/${row.id}`,
+      } as TestDataTableProps<Row>["peek"],
+    });
+    const editor = () => view.cell("10::title").querySelector("input");
+    return { ...view, onCellSave, editor };
+  };
+
+  it("opens on Enter, F2 or a double click beside the link, and saves on Enter", async () => {
+    const { cell, editor, onCellSave } = titles();
+    fireEvent.doubleClick(cell("10::title"));
+    expect(editor()!.value).toBe("One");
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Escape" });
+    });
+    expect(editor()).toBeNull();
+
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "Enter" });
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Escape" });
+    });
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "F2" });
+    fireEvent.change(editor()!, { target: { value: "One, renamed" } });
+    await act(async () => {
+      fireEvent.keyDown(editor()!, { key: "Enter" });
+    });
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "One, renamed");
+    expect(cell("10::title").textContent).toBe("One, renamed");
+  });
+
+  it("stays a link: clicks and Enter on it, and typed letters, do not edit the title", () => {
+    const { cell, editor } = titles();
+    const link = cell("10::title").querySelector("a")!;
+    press(link);
+    press(link);
+    fireEvent.doubleClick(link);
+    expect(editor()).toBeNull();
+
+    act(() => cell("10::title").focus());
+    fireEvent.keyDown(cell("10::title"), { key: "q" });
+    act(() => link.focus());
+    fireEvent.keyDown(link, { key: "Enter" });
+    expect(editor()).toBeNull();
+  });
+
+  it("is not offered to a viewer", () => {
+    const { cell, editor } = titles("viewer");
+    fireEvent.doubleClick(cell("10::title"));
+    expect(editor()).toBeNull();
+  });
+});
+
 describe("DataTable cell interaction", () => {
   it("selects a text cell on first click and opens the editor on the second", () => {
     const { cell } = renderGrid();
@@ -433,7 +505,7 @@ describe("DataTable type-to-edit", () => {
 
     press(cell("10::notes"));
     fireEvent.keyDown(cell("10::notes"), { key: " " });
-    fireEvent.keyDown(cell("10::notes"), { key: "F2" });
+    fireEvent.keyDown(cell("10::notes"), { key: "F5" });
     fireEvent.keyDown(cell("10::notes"), { key: "x", isComposing: true });
     fireEvent.keyDown(cell("10::notes"), { key: "c", metaKey: true });
     fireEvent.keyDown(cell("10::notes"), { key: "x", ctrlKey: true });

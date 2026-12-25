@@ -18,6 +18,7 @@ import {
   type RowMenuRequest,
 } from "@/components/tables/RowActions";
 import { useRowActions } from "@/components/tables/use-row-actions";
+import type { EditableCellConfig } from "../generic-table-types";
 import { useCellGridConfig } from "./cell-grid-context";
 import type { RowData } from "@tanstack/react-table";
 import { PanelRightOpen } from "@backshelf/icons";
@@ -34,6 +35,9 @@ import {
 } from "@workspace/ui/components/table";
 import { cn } from "@workspace/ui/lib/utils";
 import { memo, type ReactNode } from "react";
+
+/** A title takes any text but none. */
+const TITLE_EDITOR: EditableCellConfig = { type: "text", required: true };
 
 /**
  * What marks a cell as editable, on a fine pointer hover: a 1px inset hairline
@@ -151,6 +155,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
     pinnedColumnId,
     subRows,
     editableCells,
+    titleEditColumnId,
     firstNavigableColumnId,
     leadingColumnCount,
     setMenuRequest,
@@ -200,6 +205,24 @@ function GridRowBody<TData extends RowData, TChild = never>({
             isEditing ? editSeed : undefined
           )
         : cellGrid.renderOwnControl(kind, value, editable, target);
+    }
+
+    if (cell.column.id === titleEditColumnId && rowId != null) {
+      if (editingColumnId === cell.column.id) {
+        return cellGrid.renderEditableCell(
+          (cell.getValue() ?? null) as FieldValue,
+          null,
+          TITLE_EDITOR,
+          {
+            field: cell.column.id,
+            columnId: cell.column.id,
+            rowId,
+            rowKey: row.id,
+          },
+          true,
+          undefined
+        );
+      }
     }
 
     return <table.FlexRender cell={cell} />;
@@ -317,24 +340,27 @@ function GridRowBody<TData extends RowData, TChild = never>({
                 {(appCell) => renderCellContent(appCell, rowId)}
               </table.AppCell>
             </div>
-            {peekable && cell.column.id === peek?.titleField && (
-              // Most of a row is cells that take the click for editing, so the
-              // panel gets a button where the pointer already is.
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                title="Open in side panel"
-                aria-label={`Open ${entityLabel} in side panel`}
-                className="absolute top-1/2 right-1 hidden -translate-y-1/2 bg-paper fine:inline-flex fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-visible:opacity-100"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setPeekId(rowId ?? null);
-                }}
-              >
-                <PanelRightOpen />
-              </Button>
-            )}
+            {peekable &&
+              !isEditingCell &&
+              cell.column.id === peek?.titleField && (
+                // Most of a row is cells that take the click for editing, so the
+                // panel gets a button where the pointer already is.
+                <Button
+                  type="button"
+                  data-title-control
+                  variant="outline"
+                  size="icon-sm"
+                  title="Open in side panel"
+                  aria-label={`Open ${entityLabel} in side panel`}
+                  className="absolute top-1/2 right-1 hidden -translate-y-1/2 bg-paper fine:inline-flex fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-visible:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setPeekId(rowId ?? null);
+                  }}
+                >
+                  <PanelRightOpen />
+                </Button>
+              )}
           </TableCell>
         );
       })}
