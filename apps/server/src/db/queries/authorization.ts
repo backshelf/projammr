@@ -377,8 +377,8 @@ export function assertInProject(
 }
 
 /**
- * A status is usable by a project when it is the project's own or a seeded
- * global one, which every project shares.
+ * A status is usable by a project when it is the project's own. A seeded
+ * global one serves only a project with none of its own.
  */
 export async function isStatusUsable(
   statusId: number,
@@ -388,8 +388,15 @@ export async function isStatusUsable(
     .select({ projectId: statuses.projectId })
     .from(statuses)
     .where(eq(statuses.id, statusId));
+  if (!row) return false;
+  if (row.projectId !== null) return row.projectId === projectId;
 
-  return row != null && (row.projectId == null || row.projectId === projectId);
+  const [own] = await db
+    .select({ id: statuses.id })
+    .from(statuses)
+    .where(eq(statuses.projectId, projectId))
+    .limit(1);
+  return !own;
 }
 
 /** {@link isStatusUsable} as a gate: a status the project cannot use is a 404. */

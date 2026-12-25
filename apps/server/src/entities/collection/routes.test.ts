@@ -528,6 +528,9 @@ describe("collection create under the project's defaults", () => {
       { defaults: { collectionStatusId: 2_000_000_000 } },
       () => createCollection({ title: "Missing Default Collection" })
     );
-    expect(fallback.statusId).toBe(1);
+    const [first] = (await (
+      await request("owner", `/projects/${suite.projectId}/statuses`)
+    ).json()) as { id: number }[];
+    expect(fallback.statusId).toBe(first!.id);
   });
 });

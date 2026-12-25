@@ -12,6 +12,7 @@ import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
 import { deleteSharelinksForProject } from "../../db/queries/polymorphic-cleanup.js";
 import { seedPriorityLevels } from "../../db/queries/priority-levels.js";
+import { seedStatuses } from "../../db/queries/statuses.js";
 import { seedRelationTypes } from "../../db/queries/track-relation-types.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import {
@@ -252,7 +253,7 @@ export async function getProjectToday(
 
 /**
  * Creates a project with its first membership, its starting priority scale
- * and its starting relation types. A project with no owner is unreachable —
+ * its starting statuses and its starting relation types. A project with no owner is unreachable —
  * nobody can see it, nobody can delete it, and it resolves to no member for
  * authorization — and one with no scale has no level to give its first track,
  * so the inserts share a transaction.
@@ -276,6 +277,7 @@ export async function createProject(
         .insert(members)
         .values({ userId: ownerId, projectId: result.id, role: "owner" });
       await seedPriorityLevels(tx, result.id);
+      await seedStatuses(tx, result.id);
       await seedRelationTypes(tx, result.id);
 
       return result;

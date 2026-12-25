@@ -29,7 +29,7 @@ import {
   artworkSchema,
   withArtwork,
 } from "../../db/queries/artwork.js";
-import { isStatusUsable } from "../../db/queries/authorization.js";
+import { defaultStatusId } from "../../db/queries/statuses.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -662,7 +662,7 @@ export async function removeTrackFromCollection(
 
 /**
  * Creates a collection. A body that leaves out its status gets the project's
- * default one if the project can still use it (the column default if not),
+ * default one if the project can still use it (its first status if not),
  * one that leaves out its priority gets the project's default level, and the
  * new collection carries the project's default labels it still has, linked in
  * the same transaction as the row.
@@ -672,16 +672,15 @@ export async function createCollection(
   existingTx?: Tx
 ): Promise<Collection> {
   const { defaults } = await projectPolicy(collection.projectId);
-  const defaultStatus =
-    collection.statusId === undefined &&
-    (await isStatusUsable(defaults.collectionStatusId, collection.projectId))
-      ? { statusId: defaults.collectionStatusId }
-      : {};
+  const statusId =
+    collection.statusId === undefined
+      ? await defaultStatusId(collection.projectId, defaults.collectionStatusId)
+      : collection.statusId;
 
   const run = async (tx: Tx) => {
     const [result] = await tx
       .insert(collections)
-      .values(await withDefaultLevel({ ...collection, ...defaultStatus }, tx))
+      .values(await withDefaultLevel({ ...collection, statusId }, tx))
       .onConflictDoNothing()
       .returning();
 
@@ -1052,7 +1051,7 @@ export const collectionSortColumns = {
   priority: priorityLevels.rank,
   upc: collections.upc,
   releaseDate: collections.releaseDate,
-  status: statuses.percentage,
+  status: statuses.rank,
   createdAt: collections.createdAt,
   updatedAt: collections.updatedAt,
 } as const;
@@ -1081,7 +1080,7 @@ const collectionSortJoins: Partial<
 const collectionGroupKeys: Record<string, GroupKey> = {
   status: {
     keyColumn: collections.statusId,
-    orderColumn: statuses.percentage,
+    orderColumn: statuses.rank,
     labelColumn: statuses.name,
     joins: [statusJoin],
     noneLabel: "No status",

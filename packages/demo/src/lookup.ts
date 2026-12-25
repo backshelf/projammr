@@ -9,8 +9,8 @@ import type {
 } from "./model";
 
 /**
- * The statuses every instance starts with (the `seed-statuses` migration).
- * A track or collection may name one of these instead of a project status.
+ * The statuses every project starts with (`seedStatuses` on the server).
+ * A track or collection may name one of these instead of one the demo adds.
  */
 export const GLOBAL_STATUSES = ["To Do", "In Progress", "Complete"] as const;
 

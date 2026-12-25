@@ -36,7 +36,7 @@ export interface DemoAccount {
   password: string;
 }
 
-/** A status the project defines, or one of the three the instance seeds. */
+/** A status the demo adds to the three every project starts with. */
 export interface DemoStatus {
   name: string;
   colourHex: string;

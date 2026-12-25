@@ -978,7 +978,7 @@ describe("track create under the project's defaults", () => {
     expect(track.explicit).toBe(false);
   });
 
-  it("skips a default status and labels the project no longer has, falling to the column default", async () => {
+  it("skips a default status and labels the project no longer has, falling to its first status", async () => {
     requireProject();
     const elsewhere = await suite.throwawayProject("Foreign Defaults");
     const foreignLabel = await mkLabel(
@@ -1009,7 +1009,10 @@ describe("track create under the project's defaults", () => {
       () => createTrack({ title: "Skipped Defaults Track" })
     );
 
-    expect(track.statusId).toBe(1);
+    const [first] = (await (
+      await request("owner", `/projects/${suite.projectId}/statuses`)
+    ).json()) as { id: number }[];
+    expect(track.statusId).toBe(first!.id);
     expect(track.labels).toEqual([]);
   });
 });

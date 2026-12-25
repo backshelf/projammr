@@ -25,7 +25,7 @@ import {
   withArtwork,
 } from "../../db/queries/artwork.js";
 import { recordActivityDiffs } from "../../db/queries/activity.js";
-import { isStatusUsable } from "../../db/queries/authorization.js";
+import { defaultStatusId } from "../../db/queries/statuses.js";
 import {
   fieldBagOf,
   fieldFilterWhere,
@@ -562,7 +562,7 @@ export type TrackCreate = Omit<DefaultableLevel<NewTrack>, "artists"> & {
 /**
  * Creates a track, filling what the body leaves out from the project's
  * defaults: artists, the explicit flag, a status the project can use (one it
- * no longer has falls to the column default) and the project's default
+ * no longer has falls to its first status) and the project's default
  * priority level, and the default labels it still has, linked in the same
  * transaction as the row.
  */
@@ -571,11 +571,10 @@ export async function createTrack(
   existingTx?: Tx
 ): Promise<Track> {
   const { defaults } = await projectPolicy(track.projectId);
-  const defaultStatus =
-    track.statusId === undefined &&
-    (await isStatusUsable(defaults.trackStatusId, track.projectId))
-      ? { statusId: defaults.trackStatusId }
-      : {};
+  const statusId =
+    track.statusId === undefined
+      ? await defaultStatusId(track.projectId, defaults.trackStatusId)
+      : track.statusId;
 
   const run = async (tx: Tx) => {
     const [result] = await tx
@@ -586,7 +585,7 @@ export async function createTrack(
             ...track,
             artists: track.artists ?? defaults.artists,
             explicit: track.explicit ?? defaults.explicit,
-            ...defaultStatus,
+            statusId,
           },
           tx
         )
@@ -642,7 +641,7 @@ const trackSortColumns = {
   releaseDate: tracks.releaseDate,
   explicit: tracks.explicit,
   tracks: sessions.tracksCount,
-  status: statuses.percentage,
+  status: statuses.rank,
   lufs: primaryAudioLufs,
   lastSaveAt: trackLastSaveAt,
   saveCount: trackSaveCount,
@@ -682,7 +681,7 @@ const trackSortJoins: Partial<
 const trackGroupKeys: Record<string, GroupKey> = {
   status: {
     keyColumn: tracks.statusId,
-    orderColumn: statuses.percentage,
+    orderColumn: statuses.rank,
     labelColumn: statuses.name,
     joins: [statusJoin],
     noneLabel: "No status",

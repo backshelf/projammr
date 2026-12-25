@@ -909,7 +909,7 @@ const setStatusTool = defineTool({
   title: "Set status",
   description:
     "Moves a track or collection to a status named in the project's own " +
-    "vocabulary (its own statuses plus the global ones). The name must match exactly.",
+    "vocabulary. The name must match exactly.",
   scope: "write",
   auth: {
     kind: "entity",
@@ -1096,7 +1096,7 @@ const deleteStatusTool = defineTool({
   name: "delete_status",
   title: "Delete status",
   description:
-    "Deletes a project's own status. A global status cannot be deleted.",
+    "Deletes a project's own status, moving its tracks and collections to the first one left. A global status cannot be deleted.",
   scope: "write",
   auth: {
     kind: "custom",

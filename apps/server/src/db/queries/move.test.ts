@@ -811,7 +811,27 @@ describe("remapping a moved entity's status", () => {
     expect(row?.statusId).toBe(targetStatus);
   });
 
-  it("falls back to the default global status when the target has no matching name", async () => {
+  it("falls back to the target's first status when it has none of that name", async () => {
+    const { source, target } = await seedPair();
+    const first = await seedStatus(target, unique("First"));
+    const trackId = await seedTrack(source);
+    const shared = await seedStatus(null, unique("Shared"));
+    await db
+      .update(tracks)
+      .set({ statusId: shared })
+      .where(eq(tracks.id, trackId));
+
+    await moveTrackToProject(trackId, target, actorId);
+
+    const [row] = await db
+      .select({ statusId: tracks.statusId })
+      .from(tracks)
+      .where(eq(tracks.id, trackId));
+    expect(row?.statusId).toBe(first);
+    await db.delete(statuses).where(eq(statuses.id, shared));
+  });
+
+  it("falls back to the default global status when the target has none of its own", async () => {
     const { source, target } = await seedPair();
     const sourceStatus = await seedStatus(source, unique("Only Here"));
     const collectionId = await seedCollection(source);
@@ -845,7 +865,7 @@ describe("remapping a moved entity's status", () => {
     expect(fetchedColl.status).toMatchObject({ id: 1 });
   });
 
-  it("leaves a global status alone", async () => {
+  it("leaves a global status alone when the target has none of its own", async () => {
     const { source, target } = await seedPair();
     const globalStatus = await seedStatus(null, unique("Global"));
     const trackId = await seedTrack(source);

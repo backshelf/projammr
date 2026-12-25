@@ -32,7 +32,11 @@ import {
   savedViewWithOwnerSchema,
   updateSavedView,
 } from "../../db/queries/saved-views.js";
-import { getStatusesInProject } from "../../db/queries/statuses.js";
+import {
+  getStatusesInProject,
+  reorderStatuses,
+  statusOrderSchema,
+} from "../../db/queries/statuses.js";
 import {
   createRelationType,
   deleteRelationType,
@@ -87,6 +91,24 @@ app.get(
       c,
       statusesSchema,
       await getStatusesInProject(c.req.valid("param").id)
+    )
+);
+
+app.put(
+  "/:id/statuses/order",
+  describe(
+    "Put a project's statuses in order. `ids` names every one of them " +
+      "exactly once, first to last.",
+    { schema: statusesSchema, description: "Statuses reordered" },
+    400
+  ),
+  idParam(),
+  validator("json", statusOrderSchema),
+  async (c) =>
+    respond(
+      c,
+      statusesSchema,
+      await reorderStatuses(c.req.valid("param").id, c.req.valid("json").ids)
     )
 );
 

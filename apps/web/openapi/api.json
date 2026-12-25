@@ -5673,6 +5673,11 @@
                         "minimum": -2147483648,
                         "maximum": 2147483647
                       },
+                      "rank": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
                       "description": {
                         "type": [
                           "string",
@@ -5702,6 +5707,7 @@
                       "updatedAt",
                       "name",
                       "percentage",
+                      "rank",
                       "description",
                       "colourHex",
                       "projectId"
@@ -5756,6 +5762,161 @@
             "required": true
           }
         ]
+      }
+    },
+    "/api/projects/{id}/statuses/order": {
+      "put": {
+        "operationId": "putApiProjectsByIdStatusesOrder",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Put a project's statuses in order",
+        "description": "Put a project's statuses in order. `ids` names every one of them exactly once, first to last.",
+        "responses": {
+          "200": {
+            "description": "Statuses reordered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "name": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "percentage": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "rank": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "colourHex": {
+                        "type": "string",
+                        "maxLength": 9
+                      },
+                      "projectId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "createdAt",
+                      "updatedAt",
+                      "name",
+                      "percentage",
+                      "rank",
+                      "description",
+                      "colourHex",
+                      "projectId"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/projects/{id}/labels": {
@@ -14226,6 +14387,11 @@
                                 "minimum": -2147483648,
                                 "maximum": 2147483647
                               },
+                              "rank": {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
                               "description": {
                                 "type": [
                                   "string",
@@ -14255,6 +14421,7 @@
                               "updatedAt",
                               "name",
                               "percentage",
+                              "rank",
                               "description",
                               "colourHex",
                               "projectId"
@@ -14729,6 +14896,11 @@
                                 "minimum": -2147483648,
                                 "maximum": 2147483647
                               },
+                              "rank": {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
                               "description": {
                                 "type": [
                                   "string",
@@ -14758,6 +14930,7 @@
                               "updatedAt",
                               "name",
                               "percentage",
+                              "rank",
                               "description",
                               "colourHex",
                               "projectId"
@@ -16361,6 +16534,11 @@
                           "minimum": -2147483648,
                           "maximum": 2147483647
                         },
+                        "rank": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
                         "description": {
                           "type": [
                             "string",
@@ -16390,6 +16568,7 @@
                         "updatedAt",
                         "name",
                         "percentage",
+                        "rank",
                         "description",
                         "colourHex",
                         "projectId"
@@ -22654,6 +22833,11 @@
                           "minimum": -2147483648,
                           "maximum": 2147483647
                         },
+                        "rank": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
                         "description": {
                           "type": [
                             "string",
@@ -22683,6 +22867,7 @@
                         "updatedAt",
                         "name",
                         "percentage",
+                        "rank",
                         "description",
                         "colourHex",
                         "projectId"
@@ -33227,6 +33412,11 @@
                                     "minimum": -2147483648,
                                     "maximum": 2147483647
                                   },
+                                  "rank": {
+                                    "type": "integer",
+                                    "minimum": -2147483648,
+                                    "maximum": 2147483647
+                                  },
                                   "description": {
                                     "type": [
                                       "string",
@@ -33256,6 +33446,7 @@
                                   "updatedAt",
                                   "name",
                                   "percentage",
+                                  "rank",
                                   "description",
                                   "colourHex",
                                   "projectId"
@@ -33844,6 +34035,11 @@
                                     "minimum": -2147483648,
                                     "maximum": 2147483647
                                   },
+                                  "rank": {
+                                    "type": "integer",
+                                    "minimum": -2147483648,
+                                    "maximum": 2147483647
+                                  },
                                   "description": {
                                     "type": [
                                       "string",
@@ -33873,6 +34069,7 @@
                                   "updatedAt",
                                   "name",
                                   "percentage",
+                                  "rank",
                                   "description",
                                   "colourHex",
                                   "projectId"
@@ -41931,6 +42128,11 @@
                       "minimum": -2147483648,
                       "maximum": 2147483647
                     },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
                     "description": {
                       "type": [
                         "string",
@@ -41960,6 +42162,7 @@
                     "updatedAt",
                     "name",
                     "percentage",
+                    "rank",
                     "description",
                     "colourHex",
                     "projectId"
@@ -42083,6 +42286,11 @@
                       "minimum": -2147483648,
                       "maximum": 2147483647
                     },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
                     "description": {
                       "type": [
                         "string",
@@ -42112,6 +42320,7 @@
                     "updatedAt",
                     "name",
                     "percentage",
+                    "rank",
                     "description",
                     "colourHex",
                     "projectId"
@@ -42267,7 +42476,7 @@
           "Statuses"
         ],
         "summary": "Delete a status",
-        "description": "Delete a status. Global statuses cannot be deleted.",
+        "description": "Delete a status. Its tracks and collections move to the project's first remaining status, so the last one is a 409. Global statuses cannot be deleted.",
         "responses": {
           "204": {
             "description": "Status deleted successfully"
@@ -42367,6 +42576,38 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -42419,6 +42660,11 @@
                       "minimum": -2147483648,
                       "maximum": 2147483647
                     },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
                     "description": {
                       "type": [
                         "string",
@@ -42448,6 +42694,7 @@
                     "updatedAt",
                     "name",
                     "percentage",
+                    "rank",
                     "description",
                     "colourHex",
                     "projectId"

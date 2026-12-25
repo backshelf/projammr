@@ -360,7 +360,7 @@ export async function facetCounts(
  * One group key of a paginated list. `keyColumn` is the stable value a row is
  * bucketed by (a status id, a priority level id, a track id); `orderColumn` is
  * what both the id-page query and the summary query sort groups by (often the
- * same, but status groups order by `statuses.percentage` and priority groups
+ * same, but status groups order by `statuses.rank` and priority groups
  * by the level's rank while keying on the id); `joins` are the joins the
  * ordering/labelling needs;
  * `labelColumn` supplies the header text when it lives on a joined table;
