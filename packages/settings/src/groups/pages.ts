@@ -116,7 +116,7 @@ export const group = defineGroup({
   section: "personal",
   label: "Pages",
   description:
-    "The sections each page shows, what the inventories open on, and what happens after you create something.",
+    "The sections each page shows, what the plugins and samples pages list first, and what happens after you create something.",
   order: 70,
   advanced: true,
 });
@@ -197,9 +197,9 @@ export const settings = [
   defineSetting({
     key: "pages.pluginsStock",
     group: "pages",
-    label: "Plugins page draws the stock chain",
+    label: "Show stock devices in plugin chains",
     description:
-      "Whether the plugins page draws the stock chain when it opens.",
+      "Include Ableton's own devices when the plugins page draws a chain.",
     keywords: ["plugins", "stock", "chain", "inventory"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -225,9 +225,9 @@ export const settings = [
   defineSetting({
     key: "pages.samplesLibrary",
     group: "pages",
-    label: "Samples page lists library samples",
+    label: "List library samples",
     description:
-      "Whether Core Library, pack and User Library samples are listed when the page opens.",
+      "Include samples from Ableton's libraries and packs on the samples page.",
     keywords: ["samples", "library", "packs", "inventory"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -238,9 +238,9 @@ export const settings = [
   defineSetting({
     key: "pages.samplesStock",
     group: "pages",
-    label: "Samples page draws the stock chain",
+    label: "Show stock devices in sample chains",
     description:
-      "Whether the samples page draws the stock chain when it opens.",
+      "Include Ableton's own devices when the samples page draws a chain.",
     keywords: ["samples", "stock", "chain", "inventory"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -252,7 +252,7 @@ export const settings = [
     key: "pages.afterCreate",
     group: "pages",
     label: "After creating",
-    description: "What a create form does once the new record exists.",
+    description: "Where you go once something new is made.",
     keywords: ["create", "new", "form", "redirect"],
     scopes: ["user", "instance"],
     schema: z.enum(["open", "stay", "add-another"]),

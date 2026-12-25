@@ -104,7 +104,7 @@ describe("HubSearchResults", () => {
     expect(summary()).toBe("3 settings match “rhyme”");
     cleanup();
 
-    results("synonym menu");
+    results("list of synonyms");
     expect(shownLabels()).toEqual(["Synonym prefix"]);
     cleanup();
 

@@ -58,7 +58,7 @@ export const group = defineGroup({
   section: "project",
   label: "Sharing",
   description:
-    "What a new share link and a new invite default to, and who this project lets create an invite.",
+    "What a new share link and a new invite start with, and who may invite people.",
   order: 80,
 });
 
@@ -68,7 +68,7 @@ export const settings = [
     group: "project-sharing",
     label: "New share link plays",
     description:
-      "What a new share link plays when its creation names none: the current version, or a snapshot frozen at the moment it was made.",
+      "Always the latest version, or the one that was current when the link was made.",
     keywords: ["share", "link", "snapshot", "connected", "default"],
     scopes: ["project", "instance"],
     schema: z.enum(SHARE_KINDS),
@@ -81,8 +81,7 @@ export const settings = [
     key: "project-sharing.shareExpiresDays",
     group: "project-sharing",
     label: "New share links expire after",
-    description:
-      "Days a new share link stays open before it expires. Empty never expires.",
+    description: "How many days a new link works for. Empty never expires.",
     keywords: ["share", "link", "expiry", "expires", "default"],
     scopes: ["project", "instance"],
     schema: wholeNumber(1, 3650).nullable(),
@@ -102,7 +101,7 @@ export const settings = [
     group: "project-sharing",
     label: "New share link comments",
     description:
-      "Whether a new share link's guests see each other's comments, or only their own, when its creation names neither.",
+      "Whether people with the link see each other's comments, or only their own.",
     keywords: ["share", "link", "comments", "privacy", "default"],
     scopes: ["project", "instance"],
     schema: z.enum(SHARE_COMMENT_PRIVACIES),
@@ -118,8 +117,7 @@ export const settings = [
     key: "project-sharing.shareDownloads",
     group: "project-sharing",
     label: "New share links allow downloads",
-    description:
-      "Whether a new share link lets its guests download, when its creation names none.",
+    description: "People with the link can download the audio.",
     keywords: ["share", "link", "download", "default"],
     scopes: ["project", "instance"],
     schema: z.boolean(),
@@ -132,7 +130,7 @@ export const settings = [
     key: "project-sharing.guestComments",
     group: "project-sharing",
     label: "Guests may comment",
-    description: "Whether a share link takes new comments from guests at all.",
+    description: "People with a link can comment without an account.",
     keywords: ["share", "link", "comments", "guest"],
     scopes: ["project", "instance"],
     schema: z.boolean(),
@@ -145,7 +143,7 @@ export const settings = [
     key: "project-sharing.inviteRole",
     group: "project-sharing",
     label: "New invites grant",
-    description: "The role a new invite grants when its creation names none.",
+    description: "The role an invited person gets, unless you choose another.",
     keywords: ["invite", "role", "default"],
     scopes: ["project", "instance"],
     schema: z.enum(INVITE_ROLES),
@@ -158,7 +156,7 @@ export const settings = [
     key: "project-sharing.inviteDays",
     group: "project-sharing",
     label: "Invites stay acceptable for",
-    description: "Days a new invite stays acceptable before it expires.",
+    description: "How many days someone has to accept an invite.",
     keywords: ["invite", "expiry", "expires", "default"],
     scopes: ["project", "instance"],
     schema: wholeNumber(1, 365),
@@ -171,8 +169,7 @@ export const settings = [
     key: "project-sharing.whoMayInvite",
     group: "project-sharing",
     label: "Who may invite",
-    description:
-      "The lowest role that may create an invite. A caller below this role cannot create one.",
+    description: "The lowest role that can invite people.",
     keywords: ["invite", "role", "who", "gate"],
     scopes: ["project", "instance"],
     schema: z.enum(WHO_MAY_INVITE_ROLES),

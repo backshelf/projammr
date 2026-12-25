@@ -16,7 +16,7 @@ export const group = defineGroup({
   id: "navigation",
   section: "personal",
   label: "Start page",
-  description: "What “/” opens to when you sign in.",
+  description: "Where you start when you open the app.",
   order: 75,
 });
 
@@ -24,10 +24,10 @@ export const settings = [
   defineSetting({
     key: "navigation.landing",
     group: "navigation",
-    label: "Landing page",
+    label: "Open the app at",
     common: true,
     description:
-      "What “/” opens: your last project, a project you choose, the projects list, or your notebook.",
+      "Your last project, a project you choose, the projects list, or your notebook.",
     keywords: ["home", "start", "default page", "open"],
     scopes: ["user", "instance"],
     schema: z.enum(LANDING_VALUES),
@@ -49,7 +49,7 @@ export const settings = [
     label: "Default project",
     common: true,
     description:
-      "The project “Landing page” opens to when it is set to a chosen project.",
+      "The project to open when “Open the app at” is set to a chosen project.",
     keywords: ["home", "start", "default project"],
     scopes: ["user", "instance"],
     schema: chosenProject,

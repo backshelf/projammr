@@ -12,7 +12,8 @@ export const group = defineGroup({
   id: "commands",
   section: "personal",
   label: "Command bar",
-  description: "The desktop command bar: whether it shows, and where.",
+  description:
+    "The bar along the edge of a desktop screen that shows keys and takes typed commands.",
   order: 85,
   advanced: true,
 });
@@ -22,7 +23,8 @@ export const settings = [
     key: "commands.barEnabled",
     group: "commands",
     label: "Show the command bar",
-    description: "A bar of the keys and the “:” prompt, on desktop only.",
+    description:
+      "Shows the keys you can press, and takes a command after “:”. Desktop only.",
     keywords: ["command", "bar", "keys", "shortcuts", "prompt"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
@@ -50,7 +52,7 @@ export const settings = [
     group: "commands",
     label: "Bar mode",
     description:
-      "“Always” keeps the bar showing on desktop. “Only while pending” shows it only while a chord, a count or the “:” prompt is pending.",
+      "“Always” keeps the bar in view. “Only while pending” shows it when you are part way through a shortcut or typing a command.",
     keywords: ["command", "bar", "mode", "pending"],
     scopes: ["user", "instance"],
     schema: z.enum(COMMAND_BAR_MODES),

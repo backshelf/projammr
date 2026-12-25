@@ -26,8 +26,7 @@ export const settings = [
     key: "visuals.loudnessReference",
     group: "visuals",
     label: "Loudness reference",
-    description:
-      "The level the loudness scales and strip mark with a dotted line.",
+    description: "The level marked with a dotted line on loudness scales.",
     keywords: ["lufs", "loudness", "meter", "target", "streaming"],
     scopes: ["user", "project", "instance"],
     schema: z.number().min(-30).max(0),
@@ -40,7 +39,7 @@ export const settings = [
     group: "visuals",
     label: "Meter speed",
     description:
-      "How quickly live meters follow the audio: below 1 faster, above it slower.",
+      "How closely live meters follow the audio: below 1 is faster, above it is slower.",
     keywords: ["meter", "ballistics", "rise", "fall", "decay"],
     scopes: ["user", "instance"],
     schema: z.number().min(0.25).max(4),
@@ -80,7 +79,7 @@ export const settings = [
     key: "visuals.strips",
     group: "visuals",
     label: "Strips",
-    description: "The analysis strips shown under a track's waveform.",
+    description: "What is drawn under a track's waveform.",
     keywords: ["loudness", "spectrogram", "change", "analysis"],
     scopes: ["user", "instance"],
     // Any id, so a strip a later build retires drops out where the list is

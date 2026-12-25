@@ -47,7 +47,7 @@ export const settings = [
     group: "layout",
     label: "Recent items",
     description:
-      "How many recently edited tracks, sessions and notes the sidebar and the palette list.",
+      "How many recently edited tracks, sessions and notes the sidebar and Search list.",
     keywords: ["recent", "history", "sidebar", "palette"],
     scopes: ["user", "instance"],
     schema: z.number().int().min(0).max(20),

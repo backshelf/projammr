@@ -90,7 +90,7 @@ export const settings = [
     ...fromAppearance(APPEARANCE.ambient, {
       label: "Ambient motion",
       description:
-        "Whether the colour field behind a page drifts on its own. Off stops the drift and nothing else.",
+        "The colours behind a page drift slowly. Off keeps them still.",
       keywords: ["drift", "background", "animation", "field"],
       labels: { on: "On", off: "Off" },
     }),
@@ -109,7 +109,7 @@ export const settings = [
     ...fromAppearance(APPEARANCE.dither, {
       label: "Glyph dither",
       description:
-        "The cover-sampled symbol matrix dissolved across masthead artwork.",
+        "A pattern of small symbols, coloured from the cover, over the artwork at the top of a page.",
       keywords: ["dither", "glyph", "matrix", "pattern", "masthead"],
       labels: { off: "Off", subtle: "Subtle", full: "Full" },
     }),
@@ -118,8 +118,7 @@ export const settings = [
     key: "appearance.glow",
     ...fromAppearance(APPEARANCE.glow, {
       label: "Glow",
-      description:
-        "How strongly artwork colours the masthead and the wash behind a page.",
+      description: "How strongly artwork colours the page around it.",
       keywords: ["artwork", "colour", "wash", "masthead"],
       labels: { off: "Off", soft: "Soft", full: "Full" },
     }),
@@ -129,7 +128,7 @@ export const settings = [
     ...fromAppearance(APPEARANCE.masthead, {
       label: "Masthead",
       description:
-        "How much of the screen an entity page's artwork band takes.",
+        "How tall the artwork at the top of a track or collection page is.",
       keywords: ["header", "artwork", "banner", "height"],
       labels: { tall: "Tall", short: "Short" },
     }),
@@ -149,7 +148,7 @@ export const settings = [
     ...fromAppearance(APPEARANCE.font, {
       label: "Body font",
       description:
-        "The face of body text and notes. Labels and titles keep their own.",
+        "The font of text and notes. Labels and titles keep their own.",
       keywords: ["typeface", "mono", "sans", "serif"],
       labels: { mono: "Mono", sans: "Sans", serif: "Serif" },
     }),
@@ -184,7 +183,7 @@ export const settings = [
     key: "appearance.density",
     ...fromAppearance(APPEARANCE.density, {
       label: "Density",
-      description: "How much room a table row and a list row take.",
+      description: "How much room each row of a table or a list takes.",
       keywords: ["compact", "spacing", "rows", "padding"],
       labels: {
         compact: "Compact",
@@ -207,7 +206,7 @@ export const settings = [
     ...fromAppearance(APPEARANCE.editor, {
       label: "Editor type",
       description:
-        "Notes and lyrics in the compact face, or larger with more space between lines.",
+        "Notes and lyrics in compact type, or larger with more space between lines.",
       keywords: ["notes", "lyrics", "reading", "typography"],
       labels: { compact: "Compact", reading: "Reading" },
     }),

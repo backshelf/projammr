@@ -124,7 +124,7 @@ export const settings = [
     group: "instance-access",
     label: "Members can delete their account",
     description:
-      "Anyone can delete their own account from their profile. Off leaves it to an admin.",
+      "Anyone can delete their own account from Settings. Off leaves it to an admin.",
     keywords: ["delete account", "remove account", "profile"],
     schema: z.boolean(),
     default: true,
