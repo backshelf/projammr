@@ -41,7 +41,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   redirects to `lib/landing.ts`'s `landingHref(...)` (Settings, below).
 (app)/projects/page.tsx           "/projects": the list, moved out of `/` unchanged; `proxy.ts` gates it like
                                   `/notes`, so it has no session guard of its own. `cachedMyProjects()`: none
-                                  → "No project open" empty state (NEW_PROJECT_HREF); otherwise PageHead "Projects"
+                                  → "Start your first project" (New project, and Connect dit to `DIT_SETUP_HREF`);
+                                  otherwise PageHead "Projects"
                                   (ghost "Create a project" action) + HomeProjectList, a hairline row per project
                                   (cover, track count, relative last-activity date, falling back to `updatedAt`
                                   when `lastActivityAt` is null).
@@ -72,8 +73,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (`components/dit/`), four steps: `DitDownloads` (the installer for this computer
                                   first, from `DIT_DOWNLOADS` and `useDitPlatform`; no platform leads on a phone or a
                                   tablet), `InstanceAddress` (`useOrigin()` with a copy button, the address to put in
-                                  dit's Instance field), the code box, and tracking a folder. Every "Connect dit" and
-                                  "Get dit" link goes here through `DIT_SETUP_HREF` (`lib/dit.ts`). With a code it wraps
+                                  dit's Instance field), the code box, and tracking a folder. The "Connect dit" buttons
+                                  and "Get dit" links go here through `DIT_SETUP_HREF` (`lib/dit.ts`). With a code it wraps
                                   `DeviceApproval` (`components/auth/`; `inline` left-aligns it inside the steps).
                                   `DeviceApproval` looks the code up on arrival through the shared client's
                                   `authClient.device(...)` (the server claims it for the caller there), or asks for
