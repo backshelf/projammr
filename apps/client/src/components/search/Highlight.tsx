@@ -16,6 +16,10 @@ export function Searched({
   return <SearchedContext value={query ?? ""}>{children}</SearchedContext>;
 }
 
+/** `RegExp.escape`, which Safari before 18.2 does not have. */
+const escapeRegExp = (text: string) =>
+  text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+
 /** Text with the searched words marked in it, and plain where nothing is searched. */
 export function Highlight({ children: text }: { children: string }) {
   const words = tokenizeSearch(use(SearchedContext));
@@ -25,7 +29,7 @@ export function Highlight({ children: text }: { children: string }) {
   // captured group leaves the matches at the odd places.
   const pattern = words
     .toSorted((a, b) => b.length - a.length)
-    .map((word) => RegExp.escape(word))
+    .map(escapeRegExp)
     .join("|");
   const parts = text.split(new RegExp(`(${pattern})`, "gi"));
   if (parts.length === 1) return text;
