@@ -309,8 +309,9 @@ type Note = { key: string; index: number; pinned: boolean };
  * dims the rest, and shows its note; a click or a tap pins it, and the pinned
  * note carries the node's link out, since the node itself never navigates. A
  * second click, Escape or a click on empty paper lets go. `highlight` lights
- * the matching nodes while nothing is held. Drag pans, the wheel and a pinch
- * zoom, and the canvas takes arrows, `+`, `-` and `0` once focused.
+ * the matching nodes while nothing is held. Drag pans, Ctrl/Cmd + wheel and
+ * a pinch zoom (plain wheel scrolls the page), and the canvas takes arrows,
+ * `+`, `-` and `0` once focused.
  *
  * Colours are the page's own tokens, read off the computed style and read
  * again when the theme changes; the lighting goes through the renderer's
@@ -507,7 +508,20 @@ function Stage({
       attributes: true,
       attributeFilter: ["class", "style"],
     });
+    // Plain wheel events stop before Sigma's inner mouse captor so the page
+    // scrolls natively; Ctrl/Cmd + wheel and trackpad pinch (ctrlKey) pass
+    // through to zoom the camera.
+    const onWheel = (event: globalThis.WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) {
+        event.stopPropagation();
+      }
+    };
+    element.addEventListener("wheel", onWheel, {
+      capture: true,
+      passive: true,
+    });
     return () => {
+      element.removeEventListener("wheel", onWheel, { capture: true });
       observer.disconnect();
       canvasRef.current = null;
     };

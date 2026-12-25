@@ -46,6 +46,7 @@
 html {
   caret-color: var(--art);
   scrollbar-color: var(--rule-strong) var(--paper);
+  scrollbar-gutter: stable;
   scroll-padding-top: 1.5rem;
 }
 

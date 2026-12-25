@@ -9,6 +9,7 @@ import type {
   ProjectMember,
   ProjectStorage,
   RelationTypeEntry,
+  Repo,
   Status,
 } from "@workspace/api/api";
 import {
@@ -54,6 +55,7 @@ let storageRes: ProjectStorage | ActionError = {
   limitBytes: null,
   repositoryBytes: 0,
 };
+let reposRes: Repo[] | ActionError = [];
 
 mock.module("@/actions/statuses", () => ({
   getStatuses: async () => statusesRes,
@@ -108,10 +110,14 @@ mock.module("@/lib/formatters", () => ({
 
 mock.module("@/lib/server-data", () => ({
   cachedInstance: async () => ({ emailEnabled: false }),
+  cachedProjectRepos: async () => reposRes,
 }));
 
 mock.module("@/components/settings/ProjectRepos", () => ({
-  ProjectRepos: () => <div data-testid="project-repos" />,
+  ProjectRepos: ({ repos }: { repos: Repo[] | ActionError }) =>
+    Array.isArray(repos) && repos.length > 0 ? (
+      <div data-testid="project-repos">repos:{repos.length}</div>
+    ) : null,
 }));
 mock.module("@/components/settings/DuplicateAudioAudit", () => ({
   DuplicateAudioAudit: () => <div data-testid="duplicate-audio-audit" />,
@@ -209,6 +215,7 @@ beforeEach(() => {
     limitBytes: null,
     repositoryBytes: 0,
   };
+  reposRes = [];
   refresh.mockClear();
 });
 
@@ -315,10 +322,34 @@ describe("Project Settings panes read error handling", () => {
 
     expect(screen.getByText("STORAGE")).toBeTruthy();
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
+    expect(screen.queryByTestId("project-repos")).toBeNull();
     expect(screen.queryByTestId("assets-table")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project assets from the server."
     );
+  });
+
+  it("renders ProjectRepos atomically with AssetsPane when repositories exist and omits it on error", async () => {
+    reposRes = [
+      {
+        id: 1,
+        name: "album-repo",
+        lastPushAt: "2026-06-01T00:00:00.000Z",
+        storage: { setBytes: 512, sampleBytes: 512, sharedBytes: 0 },
+      } as Repo,
+    ];
+
+    render(await AssetsPane.Content({ project, searchParams: {} }));
+    expect(screen.getByTestId("project-repos").textContent).toBe("repos:1");
+    expect(screen.getByTestId("file-uploader")).toBeTruthy();
+    expect(screen.getByTestId("assets-table")).toBeTruthy();
+    cleanup();
+
+    reposRes = serverError;
+    render(await AssetsPane.Content({ project, searchParams: {} }));
+    expect(screen.queryByTestId("project-repos")).toBeNull();
+    expect(screen.getByTestId("file-uploader")).toBeTruthy();
+    expect(screen.getByTestId("assets-table")).toBeTruthy();
   });
 
   it("redirects to /auth/recover on 401 ActionError", async () => {

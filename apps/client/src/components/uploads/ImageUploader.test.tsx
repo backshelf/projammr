@@ -323,4 +323,32 @@ describe("ImageUploader touch cover delete confirmation", () => {
       )
     );
   });
+
+  it("mounts a single file input and one polite status region across fine-pointer sleeve, thumb, and card variants", () => {
+    coarsePointer = false;
+    for (const variant of ["sleeve", "thumb", "card"] as const) {
+      for (const currentImage of [null, "img/cover.png"] as const) {
+        const { container, unmount } = render(
+          <MotionProvider>
+            <ProjectProvider
+              project={{ id: 1, name: "Studio", role: "editor" }}
+            >
+              <ImageUploader
+                kind="track"
+                parentId={9}
+                variant={variant}
+                currentImage={currentImage}
+              />
+            </ProjectProvider>
+          </MotionProvider>
+        );
+
+        expect(container.querySelectorAll("input[type=file]").length).toBe(1);
+        const statuses = screen.getAllByRole("status");
+        expect(statuses.length).toBe(1);
+        expect(statuses[0]?.getAttribute("aria-live")).toBe("polite");
+        unmount();
+      }
+    }
+  });
 });
