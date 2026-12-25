@@ -574,7 +574,11 @@ export async function createTrack(
   const { defaults } = await projectPolicy(track.projectId);
   const statusId =
     track.statusId === undefined
-      ? await defaultStatusId(track.projectId, defaults.trackStatusId)
+      ? await defaultStatusId(
+          track.projectId,
+          defaults.trackStatusId,
+          existingTx
+        )
       : track.statusId;
 
   const run = async (tx: Tx) => {

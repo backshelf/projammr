@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { db } from "../db/index.js";
 import { statuses } from "../db/schema/statuses.js";
+import { createCollection } from "../entities/collection/queries.js";
+import { createTrack } from "../entities/track/queries.js";
 import { setupSuite } from "../test/fixtures.js";
 
 const suite = setupSuite("Statuses");
@@ -286,5 +288,41 @@ describe("statuses", () => {
       viewer: 403,
       editor: 204,
     });
+  });
+
+  it("finds a create's default status on the transaction the create is in", async () => {
+    // Waiting for a second connection while holding one starves the pool when
+    // several creates run at once. A status only this transaction can see
+    // shows which connection was asked.
+    const { projectId } = suite;
+    const rolledBack = new Error("rolled back");
+    let seen: { first?: number; track?: number | null; ep?: number | null } =
+      {};
+    await db
+      .transaction(async (tx) => {
+        const [first] = await tx
+          .insert(statuses)
+          .values({
+            projectId,
+            name: uniqueStatusName("Uncommitted"),
+            percentage: 0,
+            rank: -1,
+          })
+          .returning();
+        const track = await createTrack({ projectId, title: "In tx" }, tx);
+        const ep = await createCollection({ projectId, title: "In tx" }, tx);
+        seen = {
+          first: first?.id,
+          track: track.statusId,
+          ep: ep.statusId,
+        };
+        throw rolledBack;
+      })
+      .catch((error: unknown) => {
+        if (error !== rolledBack) throw error;
+      });
+    expect(seen.first).toBeNumber();
+    expect(seen.track).toBe(seen.first!);
+    expect(seen.ep).toBe(seen.first!);
   });
 });

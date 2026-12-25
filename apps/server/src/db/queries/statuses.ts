@@ -127,13 +127,16 @@ export async function getStatusesInProject(
  * The status a new track or collection takes when its write names none: the
  * one the project's settings choose if it still has it, else the first in its
  * list. Undefined, for the column default, when the project has none at all.
+ * Read on the caller's transaction when it holds one, as
+ * {@link isStatusUsable} is.
  */
 export async function defaultStatusId(
   projectId: number,
-  chosenId: number
+  chosenId: number,
+  exec: Executor = db
 ): Promise<number | undefined> {
-  if (await isStatusUsable(chosenId, projectId)) return chosenId;
-  const [first] = await db
+  if (await isStatusUsable(chosenId, projectId, exec)) return chosenId;
+  const [first] = await exec
     .select({ id: statuses.id })
     .from(statuses)
     .where(eq(statuses.projectId, projectId))

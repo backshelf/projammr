@@ -679,7 +679,11 @@ export async function createCollection(
   const { defaults } = await projectPolicy(collection.projectId);
   const statusId =
     collection.statusId === undefined
-      ? await defaultStatusId(collection.projectId, defaults.collectionStatusId)
+      ? await defaultStatusId(
+          collection.projectId,
+          defaults.collectionStatusId,
+          existingTx
+        )
       : collection.statusId;
 
   const run = async (tx: Tx) => {
