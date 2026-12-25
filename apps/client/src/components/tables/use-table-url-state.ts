@@ -147,20 +147,14 @@ export function locationViewParams(): TableSearchParams {
  * the setters a table wires to it and the query-string form a saved view
  * stores. It never reads or writes the URL. Each setter records how its change
  * would reach the URL, for `useTableUrlState` to read when it mirrors the state
- * there.
+ * there. `initialQuery` is the view a table with no URL of its own mounts with.
  */
-export function useTableViewState() {
+export function useTableViewState(initialQuery?: string) {
   // Start from feature defaults so server and first client render match; a
   // URL-backed table adopts the URL's state after hydration.
-  const [state, setState] = useState<State>(() => ({
-    globalFilter: "",
-    sorting: [],
-    columnVisibility: {},
-    columnOrder: [],
-    columnSizing: {},
-    columnFilters: {},
-    grouping: [],
-  }));
+  const [state, setState] = useState<State>(() =>
+    stateFromParams(new URLSearchParams(initialQuery))
+  );
 
   // Whether the next URL write should replace rather than push. The search box
   // sets this so debounced typing doesn't spam history; every other change
@@ -170,6 +164,11 @@ export function useTableViewState() {
   // Whether the next write is a column-layout-only change: the server does not
   // read those params, so a full navigation (RSC refetch) would be wasted work.
   const layoutOnlyRef = useRef(false);
+
+  // Whether the viewer has rearranged the table (sort, grouping, columns)
+  // since `useRememberedLayout` last looked, as opposed to a layout arriving
+  // with the URL.
+  const layoutTouchedRef = useRef(false);
 
   const setGlobalFilter = useCallback((next: unknown) => {
     replaceNextRef.current = true;
@@ -189,6 +188,7 @@ export function useTableViewState() {
   const setSorting = useCallback((next: unknown) => {
     replaceNextRef.current = false;
     layoutOnlyRef.current = false;
+    layoutTouchedRef.current = true;
     setState((prev) => ({
       ...prev,
       sorting:
@@ -253,6 +253,7 @@ export function useTableViewState() {
   const setColumnVisibility = useCallback((next: unknown) => {
     replaceNextRef.current = false;
     layoutOnlyRef.current = true;
+    layoutTouchedRef.current = true;
     setState((prev) => ({
       ...prev,
       columnVisibility:
@@ -267,6 +268,7 @@ export function useTableViewState() {
   const setColumnOrder = useCallback((next: unknown) => {
     replaceNextRef.current = false;
     layoutOnlyRef.current = true;
+    layoutTouchedRef.current = true;
     setState((prev) => ({
       ...prev,
       columnOrder:
@@ -283,6 +285,7 @@ export function useTableViewState() {
   const setGrouping = useCallback((next: unknown) => {
     replaceNextRef.current = false;
     layoutOnlyRef.current = false;
+    layoutTouchedRef.current = true;
     setState((prev) => ({
       ...prev,
       grouping:
@@ -297,6 +300,7 @@ export function useTableViewState() {
     // history entry, not hundreds.
     replaceNextRef.current = true;
     layoutOnlyRef.current = true;
+    layoutTouchedRef.current = true;
     setState((prev) => ({
       ...prev,
       columnSizing:
@@ -318,9 +322,13 @@ export function useTableViewState() {
   const applyViewQuery = useCallback((query: string) => {
     replaceNextRef.current = false;
     layoutOnlyRef.current = false;
+    layoutTouchedRef.current = true;
     const params = new URLSearchParams(filterViewQuery(query));
     setState(stateFromParams(params));
   }, []);
+
+  /** Back to the table's own layout, with nothing filtered. */
+  const resetView = useCallback(() => applyViewQuery(""), [applyViewQuery]);
 
   // The current view as a query string — filter/sort/layout/grouping only,
   // transient state excluded. This is what "save view" persists.
@@ -366,6 +374,10 @@ export function useTableViewState() {
       setColumnSizing,
       setGrouping,
       applyViewQuery,
+      resetView,
+      /** Makes the layout the viewer's default, where the table has one. */
+      saveAsDefault: undefined as (() => Promise<void>) | undefined,
+      layoutTouchedRef,
       viewQuery,
       viewParams,
     }),
@@ -382,6 +394,7 @@ export function useTableViewState() {
       setColumnSizing,
       setGrouping,
       applyViewQuery,
+      resetView,
       viewQuery,
       viewParams,
     ]

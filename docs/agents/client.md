@@ -1600,6 +1600,15 @@ user-scoped since a per-project default at project scope would shadow every proj
 row's own share/delete gate, and marks the current default with a filled `IconStarFilled` (`--art` ink). The
 same map, read only, drives the settings hub's `table-default-views` control (below): per kind, the current
 project's default by name with a Clear, since a default is set from the picker, not there.
+**Remembered layouts.** `use-remembered-layout.ts` wraps an entity table's state source and stores each sort,
+grouping, column, order and width change the viewer makes (`layoutTouchedRef`, never a layout that arrived with a
+URL) in the user-scoped `tables.lastLayouts`: `projectId` → place → URL query, a place being a kind's own list,
+`collectionTracks` or `projectCollections` (`lib/table-layout.ts`). `ViewSwitcher` stores list or board there too.
+A bare list URL redirects to the default saved view, else the remembered layout, else the `tables.<kind>*` settings;
+a link with only filters gets the layout added (`linkedLayoutQuery`). An embedded table's page loads its rows for the
+remembered sort and passes the same `layout`. `resetView` forgets the layout and returns to the settings';
+`saveAsDefault` ("Make this my default" in the Columns menu) writes those settings; changing one of them in the hub
+drops the layouts it overrules (`dropOverruledLayouts`).
 Other files: `generic-table-types.ts` (`DataTableProps` and the config types its props are built from),
 `leading-columns.tsx`, `toolbar-menus.tsx`.
 URL state: `use-table-url-state.ts` over `lib/table-params.ts`

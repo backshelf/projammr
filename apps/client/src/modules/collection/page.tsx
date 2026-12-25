@@ -55,6 +55,7 @@ import { StatusDropdown } from "@/components/status/StatusDropdown";
 import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import { ViewSwitcher } from "@/components/tables/ViewSwitcher";
+import { lastLayoutOf } from "@/lib/table-layout";
 import type { TableSearchParams } from "@/lib/table-params";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
@@ -130,7 +131,12 @@ export default async function CollectionPage({
   const project = loaded(projectResult);
   const collection = loadedInProject(collectionResult, projectId);
 
-  const view = query.view === "board" ? "board" : "list";
+  const last = lastLayoutOf(
+    settings.values["tables.lastLayouts"],
+    projectId,
+    "collectionTracks"
+  );
+  const view = query.view ?? last?.view ?? "list";
 
   // The table and its filter menus fetch behind their own boundary, so the
   // masthead and rail paint without waiting on them. Guard against rejected
@@ -144,6 +150,7 @@ export default async function CollectionPage({
       : getTracksPageForProject(projectId, {
           collection: collectionId,
           archived: "include",
+          sort: last?.sort,
           pageSize: settings.values["tables.rowsPerLoad"],
         }).catch(() => actionFallback("Failed to fetch tracks"));
 
@@ -316,7 +323,11 @@ export default async function CollectionPage({
                     <SectionHead
                       action={
                         <div className={"flex items-center gap-2"}>
-                          <ViewSwitcher current={view} />
+                          <ViewSwitcher
+                            current={view}
+                            projectId={projectId}
+                            place="collectionTracks"
+                          />
                           <AddTrackMenu
                             projectId={projectId}
                             collectionId={collectionId}
@@ -582,6 +593,7 @@ async function CollectionTracksTable({
     levelsResult,
     relationTypesResult,
     customFields,
+    settings,
   ] = await Promise.all([
     pagePromise.catch(() => actionFallback("Failed to fetch tracks")),
     statusesPromise.catch(() => actionFallback("Failed to fetch statuses")),
@@ -595,6 +607,7 @@ async function CollectionTracksTable({
       actionFallback("Failed to fetch relation types")
     ),
     cachedCustomFields(projectId, "track").catch(() => []),
+    cachedEffectiveSettings(projectId),
   ]);
 
   const tracksPage = isActionError(tracksPageResult) ? null : tracksPageResult;
@@ -616,6 +629,13 @@ async function CollectionTracksTable({
       }
       customFields={customFields}
       embedded
+      layout={
+        lastLayoutOf(
+          settings.values["tables.lastLayouts"],
+          projectId,
+          "collectionTracks"
+        )?.layout
+      }
       scope={{ collectionId, collections: [] }}
     />
   );

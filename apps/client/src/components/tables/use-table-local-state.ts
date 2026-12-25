@@ -16,10 +16,11 @@ import { SEARCH_DEBOUNCE_MS, useTableViewState } from "./use-table-url-state";
  * URL to debounce, so a keystroke would otherwise reach `serverPage.load`
  * (and the window's view key) immediately. `viewParams` debounces the search
  * term it reports on the same delay instead — the input itself still reads
- * the live value, so typing stays responsive.
+ * the live value, so typing stays responsive. `initialQuery` is the layout the
+ * table mounts with, which its rows have to have been loaded for.
  */
-export function useTableLocalState() {
-  const { view } = useTableViewState();
+export function useTableLocalState(initialQuery?: string) {
+  const { view } = useTableViewState(initialQuery);
   const { globalFilter } = view.state;
   const [debouncedFilter, setDebouncedFilter] = useState(globalFilter);
 

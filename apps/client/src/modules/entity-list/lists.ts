@@ -12,11 +12,8 @@ import { pageQueryOf as sessionPageQueryOf } from "@/entities/session/api";
 import type { EntityTableScope } from "@/entities/table-types";
 import { pageQueryOf as trackPageQueryOf } from "@/entities/track/api";
 import type { ParsedRoute } from "@/lib/route-parser";
-import {
-  serializeVisibility,
-  TABLE_PARAM,
-  type TableSearchParams,
-} from "@/lib/table-params";
+import { defaultLayoutQuery } from "@/lib/table-layout";
+import type { TableSearchParams } from "@/lib/table-params";
 import type { TableEntityKind, TracksPageQuery } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { SettingsValues } from "@workspace/settings";
@@ -30,19 +27,6 @@ export type PageLoader = {
   session: typeof getSessionsPageForProject;
   collection: typeof getCollectionsPageForProject;
 };
-
-function buildDefaultQuery(
-  columns: Record<string, boolean>,
-  sort: string,
-  grouping: string
-): string {
-  const params = new URLSearchParams();
-  const visibility = serializeVisibility(columns);
-  if (visibility) params.set(TABLE_PARAM.visibility, visibility);
-  if (sort) params.set(TABLE_PARAM.sort, sort);
-  if (grouping) params.set(TABLE_PARAM.grouping, grouping);
-  return params.toString();
-}
 
 /** What a kind's list page needs beyond what its entity module already says. */
 export type EntityListConfig<K extends TableEntityKind> = {
@@ -107,11 +91,7 @@ const collectionList: EntityListConfig<"collection"> = {
   },
   loadScope: async () => ({}),
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.collectionColumns"],
-      values["tables.collectionSort"],
-      values["tables.collectionGrouping"]
-    ),
+    query: defaultLayoutQuery("collection", values),
     view: values["tables.collectionView"],
   }),
 };
@@ -146,11 +126,7 @@ const sessionList: EntityListConfig<"session"> = {
     };
   },
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.sessionColumns"],
-      values["tables.sessionSort"],
-      values["tables.sessionGrouping"]
-    ),
+    query: defaultLayoutQuery("session", values),
     view: "list",
   }),
 };
@@ -181,11 +157,7 @@ const trackList: EntityListConfig<"track"> = {
     return { collections: isActionError(collections) ? [] : collections };
   },
   defaultQuery: (values) => ({
-    query: buildDefaultQuery(
-      values["tables.trackColumns"],
-      values["tables.trackSort"],
-      values["tables.trackGrouping"]
-    ),
+    query: defaultLayoutQuery("track", values),
     view: values["tables.trackView"],
   }),
   archived: {

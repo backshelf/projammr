@@ -15,6 +15,7 @@ import { entityModule } from "@/entities";
 import type { EntityModule } from "@/entities/types";
 import { loaded } from "@/lib/loaded";
 import { PEEK_PARAM } from "@/lib/peek-param";
+import { lastLayoutOf, layoutQueryOf } from "@/lib/table-layout";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import {
   cachedCustomFields,
@@ -106,6 +107,14 @@ export default async function EntityList<K extends TableEntityKind>({
       ? `${path}?${plainListParams.toString()}`
       : undefined;
     if (target && target !== plainListTarget) redirect(target);
+  } else if (path) {
+    const layoutQuery = await linkedLayoutQuery(
+      kind,
+      config,
+      projectId,
+      searchParams
+    );
+    if (layoutQuery !== undefined) redirect(`${path}?${layoutQuery}`);
   }
 
   const [projectResult, settings] = await Promise.all([
@@ -188,7 +197,13 @@ export default async function EntityList<K extends TableEntityKind>({
           archived ? undefined : entity.hasStatus || archivedLink ? (
             <div className="flex flex-wrap items-center gap-2">
               {archivedLink}
-              {entity.hasStatus && <ViewSwitcher current={view} />}
+              {entity.hasStatus && (
+                <ViewSwitcher
+                  current={view}
+                  projectId={projectId}
+                  place={kind}
+                />
+              )}
               {newButton}
             </div>
           ) : (
@@ -214,9 +229,42 @@ export default async function EntityList<K extends TableEntityKind>({
 }
 
 /**
+ * The query to redirect a link that only narrows the list to ("tracks with
+ * this label"), carrying the viewer's own layout along with its filters;
+ * `undefined` when they have none, or the link brings its own. A URL that
+ * names a `view` has been through the table, whose layout it already is.
+ */
+export async function linkedLayoutQuery<K extends TableEntityKind>(
+  kind: K,
+  config: EntityListConfig<K>,
+  projectId: number,
+  searchParams: RouteSearchParams
+): Promise<string | undefined> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(searchParams)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined) params.append(key, item);
+    }
+  }
+  if (params.get(TABLE_PARAM.view) || layoutQueryOf(params.toString())) {
+    return undefined;
+  }
+  const { values } = await cachedEffectiveSettings(projectId);
+  const layout =
+    lastLayoutOf(values["tables.lastLayouts"], projectId, kind)?.layout ??
+    config.defaultQuery(values).query;
+  if (!layout) return undefined;
+  for (const [key, value] of new URLSearchParams(layout)) {
+    params.set(key, value);
+  }
+  return params.toString();
+}
+
+/**
  * The redirect target for a bare list URL: a default saved view's query when
  * one is set for `(projectId, kind)` and the view still exists, else the
- * kind's own columns/sort/grouping settings; `view=` is always added.
+ * layout the viewer left the list in, else the kind's own
+ * columns/sort/grouping settings; `view=` is always added.
  * `undefined` when the kind has no route to redirect to for this scope
  * (never true for the live scope; the archived scope only ever reaches this
  * for track, the only archivable kind). On the live scope, the tracks
@@ -255,9 +303,13 @@ export async function defaultViewTarget<K extends TableEntityKind>(
       ? await defaultSavedViewOf(projectId, kind, defaultViewId)
       : undefined;
 
+  const defaults = config.defaultQuery(values);
+  const last = lastLayoutOf(values["tables.lastLayouts"], projectId, kind);
   const { query, view } = savedView
     ? { query: savedView.config.query, view: "list" as const }
-    : config.defaultQuery(values);
+    : last
+      ? { query: last.layout, view: last.view ?? defaults.view }
+      : defaults;
   // The archived scope only ever renders a table (`body.ts`'s `listBody`
   // ignores `view` there), so a board default must never reach its URL —
   // that view mode would be permanently unreachable and unfixable by any

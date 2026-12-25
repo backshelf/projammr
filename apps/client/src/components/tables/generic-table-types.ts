@@ -446,6 +446,12 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    */
   urlState?: TableStateSource;
   /**
+   * The same state for a table that leaves the URL alone, built with
+   * `useTableLocalState`, when the caller has something to add to it. A table
+   * given neither makes its own.
+   */
+  localState?: TableStateSource;
+  /**
    * `"page"` claims the table's hotkey scope from mount, for the one table
    * that is the page; `"focus"` claims it only while the pointer or focus is
    * in the grid.

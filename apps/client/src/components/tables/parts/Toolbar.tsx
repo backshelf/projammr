@@ -19,6 +19,7 @@ import {
 } from "@workspace/ui/components/dropdown-menu";
 import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { layoutQueryOf } from "@/lib/table-layout";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
@@ -367,12 +368,8 @@ export function Toolbar<TData extends RowData, TChild = never>({
 
         {children}
 
-        {ownsUrl && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => urlState.applyViewQuery("")}
-          >
+        {(ownsUrl || layoutQueryOf(urlState.viewQuery()) !== "") && (
+          <Button variant="ghost" size="sm" onClick={urlState.resetView}>
             <Restore className="h-4 w-4" />
             Reset view
           </Button>
@@ -383,6 +380,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             columns={orderedColumnControls}
             onMove={moveColumn}
             onResetWidths={() => table.resetColumnSizing()}
+            onSaveAsDefault={urlState.saveAsDefault}
           />
         </div>
       </div>

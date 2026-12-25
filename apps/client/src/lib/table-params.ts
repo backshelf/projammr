@@ -261,11 +261,12 @@ export function parseTableQuery(sp: RawSearchParams): TableSearchParams {
     })
   );
   const archived = one(sp[TABLE_PARAM.archived]);
+  const view = one(sp[TABLE_PARAM.view]);
   return {
     q: one(sp[TABLE_PARAM.search]),
     sort: one(sp[TABLE_PARAM.sort]),
     group: one(sp[TABLE_PARAM.grouping]),
-    view: one(sp[TABLE_PARAM.view]) === "board" ? "board" : undefined,
+    view: view === "board" || view === "list" ? view : undefined,
     archived:
       archived === "include" || archived === "only" ? archived : undefined,
     ...filters,

@@ -70,6 +70,7 @@ import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { WorkHeatmap } from "@/components/work-heatmap/WorkHeatmap";
 import { hasSaves, yearHeatmapQuery } from "@/lib/heatmap-range";
+import { lastLayoutOf } from "@/lib/table-layout";
 import type { TableSearchParams } from "@/lib/table-params";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
@@ -114,7 +115,12 @@ export default async function ProjectPage({
 
   const project = loaded(projectResult);
 
-  const view = query.view === "board" ? "board" : "list";
+  const last = lastLayoutOf(
+    settings.values["tables.lastLayouts"],
+    projectId,
+    "projectCollections"
+  );
+  const view = query.view ?? last?.view ?? "list";
 
   // The byline, the collections table and the members rail all fetch behind
   // their own boundaries, so the masthead paints without waiting on them.
@@ -127,6 +133,7 @@ export default async function ProjectPage({
     view === "board"
       ? undefined
       : getCollectionsPageForProject(projectId, {
+          sort: last?.sort,
           pageSize: settings.values["tables.rowsPerLoad"],
         });
   const countsPromise = getProjectCounts(projectId);
@@ -150,7 +157,11 @@ export default async function ProjectPage({
 
   const collectionsAction = (
     <div className={"flex items-center gap-2"}>
-      <ViewSwitcher current={view} />
+      <ViewSwitcher
+        current={view}
+        projectId={projectId}
+        place="projectCollections"
+      />
       {canEdit && (
         <Button
           variant="ghost"
@@ -674,14 +685,21 @@ async function ProjectCollectionsTable({
   statusesPromise: ReturnType<typeof getStatuses>;
   labelsPromise: ReturnType<typeof getLabels>;
 }) {
-  const [pageResult, statusesResult, labelsResult, levelsResult, customFields] =
-    await Promise.all([
-      pagePromise,
-      statusesPromise,
-      labelsPromise,
-      cachedPriorityLevels(projectId),
-      cachedCustomFields(projectId, "collection"),
-    ]);
+  const [
+    pageResult,
+    statusesResult,
+    labelsResult,
+    levelsResult,
+    customFields,
+    settings,
+  ] = await Promise.all([
+    pagePromise,
+    statusesPromise,
+    labelsPromise,
+    cachedPriorityLevels(projectId),
+    cachedCustomFields(projectId, "collection"),
+    cachedEffectiveSettings(projectId),
+  ]);
 
   const collectionsPage = isActionError(pageResult) ? null : pageResult;
 
@@ -699,6 +717,13 @@ async function ProjectCollectionsTable({
       priorityLevels={isActionError(levelsResult) ? [] : levelsResult}
       customFields={customFields}
       embedded
+      layout={
+        lastLayoutOf(
+          settings.values["tables.lastLayouts"],
+          projectId,
+          "projectCollections"
+        )?.layout
+      }
       scope={{}}
     />
   );

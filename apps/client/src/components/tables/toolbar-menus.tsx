@@ -63,10 +63,13 @@ export function ColumnSettingsMenu({
   columns,
   onMove,
   onResetWidths,
+  onSaveAsDefault,
 }: {
   columns: ColumnControl[];
   onMove: (id: string, delta: number) => void;
   onResetWidths: () => void;
+  /** Makes the columns, sort and grouping the viewer's own default. */
+  onSaveAsDefault?: () => void;
 }) {
   return (
     <Popover>
@@ -132,6 +135,17 @@ export function ColumnSettingsMenu({
             </div>
           ))}
         </div>
+        {onSaveAsDefault && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-1 w-full justify-start"
+            title="Use these columns, this sort and this grouping in every project, and for Reset view"
+            onClick={onSaveAsDefault}
+          >
+            Make this my default
+          </Button>
+        )}
       </PopoverContent>
     </Popover>
   );

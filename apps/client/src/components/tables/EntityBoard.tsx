@@ -223,7 +223,7 @@ export function EntityBoard<K extends TableEntityKind>({
           variant="ghost"
           size="sm"
           className="text-ink-soft hover:text-ink coarse:min-h-11"
-          onClick={() => urlState.applyViewQuery("")}
+          onClick={() => urlState.resetView()}
         >
           <Restore className="h-3.5 w-3.5" aria-hidden />
           Reset

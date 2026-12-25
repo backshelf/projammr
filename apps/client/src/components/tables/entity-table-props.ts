@@ -81,6 +81,11 @@ export type EntityTableProps<K extends TableEntityKind> = {
    * which the page owns.
    */
   embedded?: boolean;
+  /**
+   * The layout an embedded table opens with, as a URL query: what the viewer
+   * left it in, which `rows` have been loaded for.
+   */
+  layout?: string;
   scope: EntityTableScope[K];
 };
 

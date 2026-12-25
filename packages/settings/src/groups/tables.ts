@@ -21,7 +21,17 @@ const BOARD_KINDS = [
   "collection",
 ] as const satisfies readonly TableKind[];
 
-/** Every scope but `tables.defaultSavedView`, which is user-only (see below). */
+/**
+ * The tables that remember how they were left: each kind's own list, a
+ * collection page's track list and the project home's collections.
+ */
+const TABLE_PLACES = [
+  ...TABLE_KINDS,
+  "collectionTracks",
+  "projectCollections",
+] as const;
+
+/** Every scope but the user-only keys below. */
 const CASCADE_SCOPES = ["user", "project", "instance"] as const;
 
 export const group = defineGroup({
@@ -146,6 +156,25 @@ export const settings = [
     ),
     default: {},
     control: { kind: "custom", component: "table-default-views" },
+    audience: "all",
+  }),
+  defineSetting({
+    key: "tables.lastLayouts",
+    group: "tables",
+    label: "Remembered layouts",
+    description:
+      "Each table opens with the columns, sort and grouping you last gave it, per project. Changing a default above, or Reset view on the table, starts that table afresh.",
+    keywords: ["remember", "last used", "layout", "columns", "sort"],
+    // Written by the tables themselves; user-only for the reason
+    // `tables.defaultSavedView` is. A value is the table's URL query.
+    scopes: ["user"],
+    lockable: false,
+    schema: z.record(
+      z.string(),
+      z.partialRecord(z.enum(TABLE_PLACES), z.string().max(4000))
+    ),
+    default: {},
+    control: { kind: "custom", component: "table-layouts" },
     audience: "all",
   }),
   defineSetting({

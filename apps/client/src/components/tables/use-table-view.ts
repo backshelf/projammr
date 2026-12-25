@@ -41,6 +41,7 @@ type TableViewInput<TData extends RowData, TChild = never> = Pick<
   | "cards"
   | "emptyText"
   | "noMatchText"
+  | "localState"
   | "filterColumns"
   | "filterPresets"
   | "facets"
@@ -68,6 +69,7 @@ export function useTableView<TData extends RowData, TChild = never>(
     defaultSort,
     subRows,
     urlState: urlSource,
+    localState: localSource,
     serverPage,
     groupByOptions,
     peek: peekProp,
@@ -133,9 +135,9 @@ export function useTableView<TData extends RowData, TChild = never>(
 
   // A table given a URL source owns the page URL; every other table keeps the
   // same view state in React so parts read one shape either way.
-  const localState = useTableLocalState();
+  const ownState = useTableLocalState();
   const ownsUrl = urlSource != null;
-  const urlState = urlSource ?? localState;
+  const urlState = urlSource ?? localSource ?? ownState;
 
   // Only a table whose state travels in the URL can hand the server sorts and
   // filters on every change; an embedded table processes loaded rows locally.

@@ -18,7 +18,7 @@ mock.module("@/lib/settings/server", () => ({
   cachedEffectiveSettings: async () => settings,
 }));
 
-const { defaultViewTarget } = await import("./index");
+const { defaultViewTarget, linkedLayoutQuery } = await import("./index");
 const { entityModule } = await import("@/entities");
 const { ENTITY_LISTS } = await import("./lists");
 
@@ -89,6 +89,56 @@ describe("defaultViewTarget", () => {
         "archived"
       )
     ).toBe(`/project/${PROJECT_ID}/track/archived?view=list`);
+  });
+
+  it("returns to the layout the list was left in, ahead of the settings", async () => {
+    settings = effectiveSettings(
+      {
+        "tables.trackSort": "title.asc",
+        "tables.lastLayouts": {
+          [String(PROJECT_ID)]: {
+            track: "sort=bpm.desc&cols=-isrc&view=board",
+          },
+        },
+      },
+      "v1"
+    );
+    const target = (projectId: number, scope: "live" | "archived" = "live") =>
+      defaultViewTarget(
+        "track",
+        entityModule("track"),
+        ENTITY_LISTS.track,
+        projectId,
+        scope
+      );
+
+    expect(await target(PROJECT_ID)).toBe(
+      `/project/${PROJECT_ID}/track/all?sort=bpm.desc&cols=-isrc&view=board`
+    );
+    expect(await target(PROJECT_ID, "archived")).toBe(
+      `/project/${PROJECT_ID}/track/archived?sort=bpm.desc&cols=-isrc&view=list`
+    );
+    // Another project's list was never touched.
+    expect(await target(8)).toBe(
+      "/project/8/track/all?sort=title.asc&view=list"
+    );
+  });
+
+  it("carries the layout along with a link that only filters", async () => {
+    settings = effectiveSettings(
+      {
+        "tables.lastLayouts": {
+          [String(PROJECT_ID)]: { track: "sort=bpm.desc&view=board" },
+        },
+      },
+      "v1"
+    );
+    const linked = (searchParams: Record<string, string>) =>
+      linkedLayoutQuery("track", ENTITY_LISTS.track, PROJECT_ID, searchParams);
+
+    expect(await linked({ label: "3" })).toBe("label=3&sort=bpm.desc");
+    expect(await linked({ label: "3", sort: "title.asc" })).toBeUndefined();
+    expect(await linked({ label: "3", view: "list" })).toBeUndefined();
   });
 
   it("prefers the default saved view (forcing list view) and falls back to per-kind settings if deleted", async () => {
