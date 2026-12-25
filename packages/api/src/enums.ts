@@ -141,6 +141,7 @@ export const TRACK_FILTER_PARAMS = [
   "lufs",
   "releaseDate",
   "hasAudio",
+  "openComments",
 ] as const;
 
 export type TrackFilterParam = (typeof TRACK_FILTER_PARAMS)[number];

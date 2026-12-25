@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm";
+import { getColumns, isNull } from "drizzle-orm";
 import {
   index,
   integer,
@@ -95,6 +95,11 @@ export const members = pgTable(
       })
       .notNull(),
     role: memberRoleEnum("role").notNull().default("viewer"),
+    /**
+     * Comments older than this are never unread to the member: when they
+     * joined, so nobody starts on a backlog that was there before them.
+     */
+    feedbackSince: timestamp("feedback_since").notNull().defaultNow(),
   },
   (t) => [
     unique("member_user_project").on(t.userId, t.projectId),
@@ -104,7 +109,13 @@ export const members = pgTable(
   ]
 );
 
-export const memberSchema = createSelectSchema(members);
+export const memberSchema = createSelectSchema(members).omit({
+  feedbackSince: true,
+});
+
+/** The `members` columns `memberSchema` describes, for a `select`. */
+export const { feedbackSince: _feedbackSince, ...memberColumns } =
+  getColumns(members);
 
 export const invites = pgTable(
   "invites",

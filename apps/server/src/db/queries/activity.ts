@@ -25,7 +25,14 @@ export const activityWithUserSchema = activitySchema.extend({
   entityName: z.string().nullable(),
   /** The quoted comment on a `commented` row, read at query time. */
   comment: z
-    .object({ excerpt: z.string(), positionMs: z.number().nullable() })
+    .object({
+      excerpt: z.string(),
+      positionMs: z.number().nullable(),
+      /** The version it is on; null for one on the entity itself. */
+      version: z.number().nullable(),
+      /** Whether it came through a share link, from outside the project. */
+      fromGuest: z.boolean(),
+    })
     .nullable(),
 });
 

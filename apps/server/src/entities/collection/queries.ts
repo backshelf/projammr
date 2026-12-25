@@ -188,7 +188,7 @@ export async function getCollection(
           notesText: false,
         },
       },
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
   });
 

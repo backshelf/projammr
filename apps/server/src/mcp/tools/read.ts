@@ -320,7 +320,7 @@ function listTool(module: EntityModule & { list: EntityList }) {
     : "";
   const trackExtras = isTrack
     ? " Audit boolean filters: unlabeled, uncollected, hasNotes, hasLyrics, " +
-      "hasImage, hasAudio, hasSessions. Pass compact: true for slim rows."
+      "hasImage, hasAudio, hasSessions, openComments. Pass compact: true for slim rows."
     : "";
 
   return defineTool({

@@ -3259,6 +3259,9 @@
                               }
                             ]
                           },
+                          "openComments": {
+                            "type": "number"
+                          },
                           "owner": {
                             "anyOf": [
                               {
@@ -5076,11 +5079,22 @@
                                   "number",
                                   "null"
                                 ]
+                              },
+                              "version": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "fromGuest": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "excerpt",
-                              "positionMs"
+                              "positionMs",
+                              "version",
+                              "fromGuest"
                             ],
                             "additionalProperties": false
                           },
@@ -5978,6 +5992,9 @@
                                 "null"
                               ]
                             },
+                            "fromGuest": {
+                              "type": "boolean"
+                            },
                             "content": {
                               "type": "string"
                             },
@@ -6031,6 +6048,7 @@
                             "targetId",
                             "projectId",
                             "userId",
+                            "fromGuest",
                             "content",
                             "parentId",
                             "positionMs",
@@ -9141,6 +9159,506 @@
             "required": true
           }
         ]
+      }
+    },
+    "/api/projects/{id}/feedback": {
+      "get": {
+        "operationId": "getApiProjectsByIdFeedback",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "The project's comment threads that are waiting on someone, those about the same thing together",
+        "description": "The project's comment threads that are waiting on someone, those about the same thing together. Leaves out anything archived.",
+        "responses": {
+          "200": {
+            "description": "Feedback fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "threads": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "positionMs": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "resolvedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fromGuest": {
+                            "type": "boolean"
+                          },
+                          "user": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "emailVerified": {
+                                    "type": "boolean"
+                                  },
+                                  "image": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "isAnonymous": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "updatedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "emailVerified",
+                                  "image",
+                                  "isAnonymous",
+                                  "createdAt",
+                                  "updatedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "via": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "about": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "project",
+                                  "collection",
+                                  "track",
+                                  "session"
+                                ]
+                              },
+                              "id": {
+                                "type": "number"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "version": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "replyCount": {
+                            "type": "number"
+                          },
+                          "lastCommentAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "unreadCount": {
+                            "type": "number"
+                          },
+                          "firstUnreadId": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "mentionsViewer": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "content",
+                          "createdAt",
+                          "positionMs",
+                          "resolvedAt",
+                          "fromGuest",
+                          "user",
+                          "via",
+                          "about",
+                          "version",
+                          "replyCount",
+                          "lastCommentAt",
+                          "unreadCount",
+                          "firstUnreadId",
+                          "mentionsViewer"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "threads",
+                    "total"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "show",
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": [
+                "open",
+                "unread"
+              ]
+            },
+            "description": "`open`: threads nobody has resolved. `unread`: threads with a comment the caller has not read, resolved or not."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/feedback/summary": {
+      "get": {
+        "operationId": "getApiProjectsByIdFeedbackSummary",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "How many comment threads are open in the project, and how many comments the caller has not read, and where",
+        "description": "How many comment threads are open in the project, and how many comments the caller has not read, and where. Leaves out anything archived.",
+        "responses": {
+          "200": {
+            "description": "Summary fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "number"
+                    },
+                    "unread": {
+                      "type": "number"
+                    },
+                    "mentions": {
+                      "type": "number"
+                    },
+                    "newestUnreadId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "unreadOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "project",
+                              "collection",
+                              "track",
+                              "session"
+                            ]
+                          },
+                          "id": {
+                            "type": "number"
+                          },
+                          "unread": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "id",
+                          "unread"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "open",
+                    "unread",
+                    "mentions",
+                    "newestUnreadId",
+                    "unreadOn"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/projects/{id}/feedback/read": {
+      "post": {
+        "operationId": "postApiProjectsByIdFeedbackRead",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Mark comments as read by the caller",
+        "description": "Mark comments as read by the caller: the ones named, or every one up to a comment. Ids outside the project are passed over.",
+        "responses": {
+          "204": {
+            "description": "Marked as read"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      }
+                    },
+                    "required": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "through": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Every comment in the project up to and including this one."
+                      }
+                    },
+                    "required": [
+                      "through"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/projects/{id}/fields": {
@@ -18145,6 +18663,9 @@
                               "null"
                             ]
                           },
+                          "fromGuest": {
+                            "type": "boolean"
+                          },
                           "content": {
                             "type": "string"
                           },
@@ -18198,6 +18719,7 @@
                           "targetId",
                           "projectId",
                           "userId",
+                          "fromGuest",
                           "content",
                           "parentId",
                           "positionMs",
@@ -22584,6 +23106,9 @@
                           }
                         ]
                       },
+                      "openComments": {
+                        "type": "number"
+                      },
                       "owner": {
                         "anyOf": [
                           {
@@ -23221,6 +23746,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "openComments": {
+                            "type": "number"
                           },
                           "owner": {
                             "anyOf": [
@@ -26342,6 +26870,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "openComments": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -26799,6 +27330,9 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "openComments": {
+                              "type": "number"
                             }
                           },
                           "required": [
@@ -34013,6 +34547,9 @@
                               "null"
                             ]
                           },
+                          "fromGuest": {
+                            "type": "boolean"
+                          },
                           "content": {
                             "type": "string"
                           },
@@ -34066,6 +34603,7 @@
                           "targetId",
                           "projectId",
                           "userId",
+                          "fromGuest",
                           "content",
                           "parentId",
                           "positionMs",
@@ -37178,7 +37716,7 @@
           "Tracks"
         ],
         "summary": "Get a page of a project's tracks",
-        "description": "Get a page of a project's tracks. Filtered, sorted and paginated. Sort keys: id, title, artists, priority, bpm, key, isrc, iswc, releaseDate, explicit, tracks, status, lufs, lastSaveAt, saveCount, lastActivityAt, createdAt, updatedAt, trackNumber.",
+        "description": "Get a page of a project's tracks. Filtered, sorted and paginated. Sort keys: id, title, artists, priority, bpm, key, isrc, iswc, releaseDate, explicit, tracks, status, lufs, lastSaveAt, saveCount, openComments, lastActivityAt, createdAt, updatedAt, trackNumber.",
         "responses": {
           "200": {
             "description": "Track page fetched",
@@ -37662,6 +38200,9 @@
                           "audioCount": {
                             "type": "number"
                           },
+                          "openComments": {
+                            "type": "number"
+                          },
                           "fields": {
                             "type": "object",
                             "propertyNames": {
@@ -37716,6 +38257,7 @@
                           "hasNotes",
                           "hasLyrics",
                           "audioCount",
+                          "openComments",
                           "fields"
                         ],
                         "additionalProperties": false
@@ -37963,6 +38505,17 @@
               ]
             },
             "description": "When true, tracks with at least one audio version; when false, tracks with none."
+          },
+          {
+            "in": "query",
+            "name": "openComments",
+            "schema": {
+              "type": [
+                "boolean",
+                "string"
+              ]
+            },
+            "description": "When true, tracks with a comment nobody has resolved, on the song or any version; when false, tracks with none."
           },
           {
             "in": "query",
@@ -44209,6 +44762,9 @@
                               }
                             ]
                           },
+                          "openComments": {
+                            "type": "number"
+                          },
                           "owner": {
                             "anyOf": [
                               {
@@ -46847,6 +47403,11 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "unreadComments": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -46861,7 +47422,8 @@
                       "role",
                       "trackCount",
                       "archivedTrackCount",
-                      "lastActivityAt"
+                      "lastActivityAt",
+                      "unreadComments"
                     ],
                     "additionalProperties": false
                   }
@@ -140321,6 +140883,9 @@
                         "null"
                       ]
                     },
+                    "fromGuest": {
+                      "type": "boolean"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -140467,6 +141032,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -140492,6 +141085,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -140499,6 +141093,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false
@@ -140689,6 +141286,9 @@
                           "null"
                         ]
                       },
+                      "fromGuest": {
+                        "type": "boolean"
+                      },
                       "content": {
                         "type": "string"
                       },
@@ -140835,6 +141435,34 @@
                           }
                         ]
                       },
+                      "via": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "mentions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean"
+                      },
                       "viewerCan": {
                         "type": "object",
                         "properties": {
@@ -140894,6 +141522,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "fromGuest": {
+                              "type": "boolean"
                             },
                             "content": {
                               "type": "string"
@@ -141041,6 +141672,34 @@
                                 }
                               ]
                             },
+                            "via": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "mentions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "unread": {
+                              "type": "boolean"
+                            },
                             "viewerCan": {
                               "type": "object",
                               "properties": {
@@ -141066,6 +141725,7 @@
                             "targetId",
                             "projectId",
                             "userId",
+                            "fromGuest",
                             "content",
                             "parentId",
                             "positionMs",
@@ -141073,6 +141733,9 @@
                             "resolvedBy",
                             "user",
                             "resolver",
+                            "via",
+                            "mentions",
+                            "unread",
                             "viewerCan"
                           ],
                           "additionalProperties": false
@@ -141087,6 +141750,7 @@
                       "targetId",
                       "projectId",
                       "userId",
+                      "fromGuest",
                       "content",
                       "parentId",
                       "positionMs",
@@ -141094,6 +141758,9 @@
                       "resolvedBy",
                       "user",
                       "resolver",
+                      "via",
+                      "mentions",
+                      "unread",
                       "viewerCan",
                       "replies"
                     ],
@@ -141160,6 +141827,14 @@
               "pattern": "^\\d+$"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "versions",
+            "schema": {
+              "type": "string"
+            },
+            "description": "On a track: the threads on every version of it too."
           }
         ]
       }
@@ -141217,6 +141892,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "fromGuest": {
+                      "type": "boolean"
                     },
                     "content": {
                       "type": "string"
@@ -141364,6 +142042,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -141389,6 +142095,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -141396,6 +142103,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false
@@ -141705,6 +142415,9 @@
                         "null"
                       ]
                     },
+                    "fromGuest": {
+                      "type": "boolean"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -141851,6 +142564,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -141876,6 +142617,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -141883,6 +142625,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false
@@ -142052,6 +142797,9 @@
                         "null"
                       ]
                     },
+                    "fromGuest": {
+                      "type": "boolean"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -142198,6 +142946,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -142223,6 +142999,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -142230,6 +143007,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false
@@ -158515,6 +159295,9 @@
                           "null"
                         ]
                       },
+                      "fromGuest": {
+                        "type": "boolean"
+                      },
                       "content": {
                         "type": "string"
                       },
@@ -158661,6 +159444,34 @@
                           }
                         ]
                       },
+                      "via": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "mentions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean"
+                      },
                       "viewerCan": {
                         "type": "object",
                         "properties": {
@@ -158720,6 +159531,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "fromGuest": {
+                              "type": "boolean"
                             },
                             "content": {
                               "type": "string"
@@ -158867,6 +159681,34 @@
                                 }
                               ]
                             },
+                            "via": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "mentions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "unread": {
+                              "type": "boolean"
+                            },
                             "viewerCan": {
                               "type": "object",
                               "properties": {
@@ -158892,6 +159734,7 @@
                             "targetId",
                             "projectId",
                             "userId",
+                            "fromGuest",
                             "content",
                             "parentId",
                             "positionMs",
@@ -158899,6 +159742,9 @@
                             "resolvedBy",
                             "user",
                             "resolver",
+                            "via",
+                            "mentions",
+                            "unread",
                             "viewerCan"
                           ],
                           "additionalProperties": false
@@ -158913,6 +159759,7 @@
                       "targetId",
                       "projectId",
                       "userId",
+                      "fromGuest",
                       "content",
                       "parentId",
                       "positionMs",
@@ -158920,6 +159767,9 @@
                       "resolvedBy",
                       "user",
                       "resolver",
+                      "via",
+                      "mentions",
+                      "unread",
                       "viewerCan",
                       "replies"
                     ],
@@ -159100,6 +159950,9 @@
                         "null"
                       ]
                     },
+                    "fromGuest": {
+                      "type": "boolean"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -159246,6 +160099,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -159271,6 +160152,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -159278,6 +160160,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false
@@ -159515,6 +160400,9 @@
                         "null"
                       ]
                     },
+                    "fromGuest": {
+                      "type": "boolean"
+                    },
                     "content": {
                       "type": "string"
                     },
@@ -159661,6 +160549,34 @@
                         }
                       ]
                     },
+                    "via": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    },
                     "viewerCan": {
                       "type": "object",
                       "properties": {
@@ -159686,6 +160602,7 @@
                     "targetId",
                     "projectId",
                     "userId",
+                    "fromGuest",
                     "content",
                     "parentId",
                     "positionMs",
@@ -159693,6 +160610,9 @@
                     "resolvedBy",
                     "user",
                     "resolver",
+                    "via",
+                    "mentions",
+                    "unread",
                     "viewerCan"
                   ],
                   "additionalProperties": false

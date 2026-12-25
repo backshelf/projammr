@@ -72,7 +72,7 @@ const CUSTOM_FIELD_KEY = /^cf_\d+$/;
 const MCP_INSTRUCTIONS = [
   "Projammr manages music projects (tracks, collections, DAW sessions, notes, lyrics, artwork, audio versions).",
   "- Call `get_project` first to read the project's statuses, priority scale, relation types, labels, and custom fields (`cf_<id>`).",
-  "- `list_tracks` filter names are `status`, `priority`, `collection`, `relation`, `label`, `artist`, `explicit`, plus audit booleans `unlabeled`, `uncollected`, `hasNotes`, `hasLyrics`, `hasImage`, `hasAudio`, `hasSessions`, and custom fields `cf_<id>`.",
+  "- `list_tracks` filter names are `status`, `priority`, `collection`, `relation`, `label`, `artist`, `explicit`, plus audit booleans `unlabeled`, `uncollected`, `hasNotes`, `hasLyrics`, `hasImage`, `hasAudio`, `hasSessions`, `openComments`, and custom fields `cf_<id>`.",
   "- Pass `compact: true` on `list_tracks` for slim pages (ids, names, flags, counts) when scanning a catalogue.",
   "- `list_sessions` and `list_track_sessions` omit DAW `structure` by default; pass `includeStructure: true` on `list_track_sessions` or call `get_session` when you need device/track trees.",
   "- `list_repos` returns `setCount` by default and omits `sets`; pass `includeSets: true` to include adopted sets and branch tips.",

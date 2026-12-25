@@ -36,6 +36,7 @@ import {
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
 import { copyLabelsAndFields, copyTitle } from "../../db/queries/duplicate.js";
+import { openCommentsOnTrack } from "../../db/queries/feedback.js";
 import {
   getEntityLabels,
   getEntityLabelsBatch,
@@ -284,6 +285,8 @@ export const listTrackSchema = withFieldValues(
     hasLyrics: z.boolean(),
     /** How many audio versions are linked to the track. */
     audioCount: z.number(),
+    /** Comment threads nobody has resolved, on the song and on every version. */
+    openComments: z.number(),
   })
 );
 
@@ -714,6 +717,7 @@ const trackSortColumns = {
   lufs: primaryAudioLufs,
   lastSaveAt: trackLastSaveAt,
   saveCount: trackSaveCount,
+  openComments: openCommentsOnTrack,
   lastActivityAt: trackLastActivityAt,
   createdAt: tracks.createdAt,
   updatedAt: tracks.updatedAt,
@@ -839,6 +843,7 @@ type TrackFilters = {
   hasLyrics?: boolean;
   hasImage?: boolean;
   hasAudio?: boolean;
+  openComments?: boolean;
   hasSessions?: boolean;
   archived?: ArchivedScope;
 };
@@ -965,6 +970,7 @@ const trackHasLabelsSql = sql<boolean>`exists (select 1 from ${entityLabels} whe
 const trackHasCollectionSql = sql<boolean>`exists (select 1 from ${collectionTracks} where ${collectionTracks.trackId} = ${tracks.id})`;
 const trackHasLyricsSql = sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${tracks.id})`;
 const trackHasAudioSql = sql<boolean>`exists (select 1 from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id})`;
+const trackHasOpenCommentsSql = sql<boolean>`${openCommentsOnTrack} > 0`;
 const trackHasSessionsSql = sql<boolean>`exists (select 1 from ${sessions} where ${sessions.trackId} = ${tracks.id})`;
 
 function booleanPredicateSql(
@@ -1030,6 +1036,7 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
     booleanPredicateSql(f.hasLyrics, trackHasLyricsSql),
     hasImageFilterSql(f.hasImage),
     booleanPredicateSql(f.hasAudio, trackHasAudioSql),
+    booleanPredicateSql(f.openComments, trackHasOpenCommentsSql),
     booleanPredicateSql(f.hasSessions, trackHasSessionsSql)
   );
 }
@@ -1091,6 +1098,10 @@ export async function getTracksPage(
     {
       dimension: "hasAudio",
       where: booleanPredicateSql(query.hasAudio, trackHasAudioSql),
+    },
+    {
+      dimension: "openComments",
+      where: booleanPredicateSql(query.openComments, trackHasOpenCommentsSql),
     },
     {
       dimension: "hasSessions",
@@ -1234,6 +1245,9 @@ export async function getTracksPage(
         .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
         .where(whereExcept("hasAudio"))
     ),
+    limit(() =>
+      facetCounts(trackHasOpenCommentsSql, tracks, whereExcept("openComments"))
+    ),
     // Each field facet leaves out its own field's filter itself.
     fields.facets(whereExcept("fields"), limit),
     expandedGroup
@@ -1356,6 +1370,17 @@ export async function getTracksPage(
             .groupBy(trackAudios.trackId)
         : Promise.resolve([]);
 
+    const openCommentsQuery =
+      hydratedIds.length > 0
+        ? db
+            .select({
+              id: tracks.id,
+              open: openCommentsOnTrack.mapWith(Number),
+            })
+            .from(tracks)
+            .where(inArray(tracks.id, hydratedIds))
+        : Promise.resolve([]);
+
     const [
       labelsByTrack,
       numberRows,
@@ -1366,6 +1391,7 @@ export async function getTracksPage(
       hasNotesRows,
       lyricsRows,
       audioCountRows,
+      openCommentRows,
     ] = await settleAll([
       getEntityLabelsBatch("track", hydratedIds),
       numberRowsQuery,
@@ -1376,6 +1402,7 @@ export async function getTracksPage(
       hasNotesRowsQuery,
       lyricsRowsQuery,
       audioCountRowsQuery,
+      openCommentsQuery,
     ]);
 
     const trackNumbers = new Map<number, number | null>(
@@ -1389,6 +1416,7 @@ export async function getTracksPage(
       lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
     );
     const audioStats = new Map(audioCountRows.map((r) => [r.trackId, r]));
+    const openComments = new Map(openCommentRows.map((r) => [r.id, r.open]));
     const rows = hydrated.map(({ primaryAudio, ...row }) => ({
       ...row,
       lufs: primaryAudio?.lufs ?? null,
@@ -1406,6 +1434,7 @@ export async function getTracksPage(
       hasNotes: tracksWithNotes.has(row.id),
       hasLyrics: tracksWithLyrics.has(row.id),
       audioCount: audioStats.get(row.id)?.audioCount ?? 0,
+      openComments: openComments.get(row.id) ?? 0,
       ...deriveTrackMusicMeta(row, row.sessions),
       detectedKey: primaryAudio?.musicalKey ?? null,
       detectedBpm: primaryAudio?.bpm ?? null,
@@ -1432,6 +1461,7 @@ export async function getTracksPage(
       explicit,
       key,
       audioRows,
+      openComments,
       fieldFacets,
       groups,
     ],
@@ -1465,6 +1495,7 @@ export async function getTracksPage(
       true: withAudio,
       false: Number(audioRows[0]?.total ?? 0) - withAudio,
     },
+    openComments,
     ...fieldFacets,
   };
 
@@ -1514,6 +1545,7 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
     hasLyrics: booleanFilterValue(f.hasLyrics),
     hasImage: booleanFilterValue(f.hasImage),
     hasAudio: booleanFilterValue(f.hasAudio),
+    openComments: booleanFilterValue(f.openComments),
     hasSessions: booleanFilterValue(f.hasSessions),
   };
 }

@@ -2366,7 +2366,12 @@ describe("activity trail", () => {
       ).json()) as {
         action: string;
         entityName: string | null;
-        comment: { excerpt: string; positionMs: number | null } | null;
+        comment: {
+          excerpt: string;
+          positionMs: number | null;
+          version: number | null;
+          fromGuest: boolean;
+        } | null;
       }[];
 
     const [entry] = await feedFor();
@@ -2375,6 +2380,8 @@ describe("activity trail", () => {
     expect(entry!.comment).toEqual({
       excerpt: "Bridge needs another bar of air before the drop.",
       positionMs: null,
+      version: null,
+      fromGuest: false,
     });
 
     // The excerpt is read at query time, so an edit is reflected.

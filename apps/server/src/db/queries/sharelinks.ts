@@ -1275,12 +1275,12 @@ export async function createShareComment(
     });
   }
 
+  const fromGuest = !(await isMemberAtLeast(userId, projectId, "viewer"));
+
   // On a private-comments share, a guest may only reply to their own root
   // thread; project members may still reply to any guest thread on the share.
   const privateRootUserId =
-    sharelink.isCommentsPrivate &&
-    body.parentId != null &&
-    !(await isMemberAtLeast(userId, projectId, "viewer"))
+    sharelink.isCommentsPrivate && body.parentId != null && fromGuest
       ? userId
       : undefined;
 
@@ -1291,6 +1291,8 @@ export async function createShareComment(
       content: body.content,
       positionMs: body.positionMs ?? null,
       parentId: body.parentId ?? null,
+      fromGuest,
+      sharelinkId: fromGuest ? sharelink.id : null,
     },
     { userId, role: null },
     projectId,

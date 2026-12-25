@@ -30,6 +30,7 @@ import { fileResponse } from "../lib/serve-file.js";
 import { readStoredStream } from "../lib/storage.js";
 import { guestAccess, guestOrMember } from "../middleware/authenticated.js";
 import { rateLimit } from "../middleware/rate-limit.js";
+import { logComment } from "./activity-log.js";
 
 const { describe, describeRaw } = describer("Share page");
 
@@ -230,17 +231,15 @@ app.post(
     410
   ),
   validator("json", newShareCommentSchema),
-  async (c) =>
-    respond(
-      c,
-      commentWithUserSchema,
-      await createShareComment(
-        c.req.param("token"),
-        c.get("user")!.id,
-        c.req.valid("json")
-      ),
-      201
-    )
+  async (c) => {
+    const comment = await createShareComment(
+      c.req.param("token"),
+      c.get("user")!.id,
+      c.req.valid("json")
+    );
+    await logComment(c, comment, comment.projectId);
+    return respond(c, commentWithUserSchema, comment, 201);
+  }
 );
 
 app.patch(

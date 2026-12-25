@@ -67,6 +67,7 @@ import {
   type JobReporter,
 } from "./jobs.js";
 import { projectPolicy } from "./project-policy.js";
+import { openCommentsByVersion } from "./feedback.js";
 import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
 import {
   enqueueAudioAnalysis,
@@ -348,20 +349,25 @@ export async function bouncedFromOf(
 
 /**
  * Attaches each version's derived wire fields: the save/commit it was rendered
- * from (`bouncedFrom`) and whether its analysis is still outstanding under the
- * server's current `ANALYSIS_VERSION` (`analysisOutstanding`).
+ * from (`bouncedFrom`), whether its analysis is still outstanding under the
+ * server's current `ANALYSIS_VERSION` (`analysisOutstanding`) and how many
+ * comment threads on it are open (`openComments`).
  */
 export async function hydrateTrackAudios<
   A extends {
+    id: number;
     bouncedFromSaveId: number | null;
     analysisVersion: number | null;
   },
 >(audios: A[]) {
-  const bounced = await bouncedFromOf(
-    audios.flatMap((a) =>
-      a.bouncedFromSaveId === null ? [] : [a.bouncedFromSaveId]
-    )
-  );
+  const [bounced, openComments] = await Promise.all([
+    bouncedFromOf(
+      audios.flatMap((a) =>
+        a.bouncedFromSaveId === null ? [] : [a.bouncedFromSaveId]
+      )
+    ),
+    openCommentsByVersion(audios.map((a) => a.id)),
+  ]);
   return audios.map((audio) => ({
     ...audio,
     bouncedFrom:
@@ -369,6 +375,7 @@ export async function hydrateTrackAudios<
         ? null
         : (bounced.get(audio.bouncedFromSaveId) ?? null),
     analysisOutstanding: isOutstandingAnalysis(audio.analysisVersion),
+    openComments: openComments.get(audio.id) ?? 0,
   }));
 }
 

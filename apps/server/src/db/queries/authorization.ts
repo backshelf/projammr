@@ -3,14 +3,14 @@ import {
   INVITE_ROLES,
   type InviteRole,
 } from "@workspace/settings/groups/project-sharing";
-import { and, count, eq, getColumns, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
 import { publicUserColumns, publicUserSchema, users } from "../schema/auth.js";
 import { rawMemberRoleEnum } from "../schema/enums.js";
-import { members, memberSchema } from "../schema/projects.js";
+import { memberColumns, members, memberSchema } from "../schema/projects.js";
 import { statuses } from "../schema/statuses.js";
 
 export type MemberRole = (typeof rawMemberRoleEnum)[number];
@@ -304,7 +304,7 @@ export const updateMemberRoleSchema = z.object({
 
 export async function getProjectMembers(projectId: number) {
   return db
-    .select({ ...getColumns(members), user: publicUserColumns })
+    .select({ ...memberColumns, user: publicUserColumns })
     .from(members)
     .leftJoin(users, eq(members.userId, users.id))
     .where(eq(members.projectId, projectId));
