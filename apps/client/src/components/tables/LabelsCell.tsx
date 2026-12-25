@@ -22,6 +22,7 @@ import {
   ResponsivePickerSearch,
   ResponsivePickerTrigger,
 } from "@workspace/ui/components/responsive-picker";
+import { cn } from "@workspace/ui/lib/utils";
 import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -49,12 +50,21 @@ function LabelBadge({
     backgroundColor: label.colourHex,
     color: getContrastColour(label.colourHex),
   };
+  const className = "block max-w-48 min-w-0 shrink truncate";
   return href ? (
-    <Badge asChild style={style} className="motion-ink hover:opacity-80">
-      <AppLink href={href}>{label.name}</AppLink>
+    <Badge
+      asChild
+      style={style}
+      className={cn(className, "motion-ink hover:opacity-80")}
+    >
+      <AppLink href={href} title={label.name}>
+        {label.name}
+      </AppLink>
     </Badge>
   ) : (
-    <Badge style={style}>{label.name}</Badge>
+    <Badge style={style} className={className} title={label.name}>
+      {label.name}
+    </Badge>
   );
 }
 
@@ -215,7 +225,6 @@ export function LabelsCell({
   return (
     <OverflowChipList
       items={optimisticLabels}
-      maxVisible={2}
       getKey={(label) => label.id}
       overflowLabel="labels"
       renderItem={(label) => (

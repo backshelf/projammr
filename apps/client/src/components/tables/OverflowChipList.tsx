@@ -10,12 +10,13 @@ import type { ReactNode } from "react";
 
 /**
  * Renders inline chips or links on a single non-wrapping line so table cells
- * stay within `--table-row-h`. Items beyond `maxVisible` collapse behind a
- * `+N` pill that opens a popover with the full list.
+ * stay within `--table-row-h`. One is drawn, shortened to fit, and a second
+ * where the cell is wide enough for both to be read (16rem); the rest collapse
+ * behind a `+N` pill that opens a popover with the full list. The width is the
+ * cell's own, by container query, so nothing is measured per row.
  */
 export function OverflowChipList<T>({
   items,
-  maxVisible = 2,
   getKey,
   renderItem,
   overflowLabel = "items",
@@ -24,11 +25,9 @@ export function OverflowChipList<T>({
   listClassName,
 }: {
   items: readonly T[];
-  /** Maximum items drawn inline before collapsing the rest behind `+N`. */
-  maxVisible?: number;
   getKey: (item: T, index: number) => string | number;
   renderItem: (item: T, index: number) => ReactNode;
-  /** Plural noun for the `+N` pill's accessible name ("Show 3 more labels"). */
+  /** Plural noun for the `+N` pill's accessible name ("Show all 3 labels"). */
   overflowLabel?: string;
   /** Optional control kept visible after the strip (e.g. a "+" picker trigger). */
   trailing?: ReactNode;
@@ -36,12 +35,14 @@ export function OverflowChipList<T>({
   /** Extra classes for the inline item strip. */
   listClassName?: string;
 }) {
-  const visible = items.slice(0, maxVisible);
-  const hiddenCount = items.length - visible.length;
+  const visible = items.slice(0, 2);
 
   return (
     <div
-      className={cn("flex min-w-0 flex-nowrap items-center gap-1", className)}
+      className={cn(
+        "@container flex w-full min-w-0 flex-nowrap items-center gap-1",
+        className
+      )}
     >
       {visible.length > 0 && (
         <div
@@ -53,23 +54,30 @@ export function OverflowChipList<T>({
           {visible.map((item, index) => (
             <span
               key={getKey(item, index)}
-              className="flex min-w-0 items-center"
+              className={cn(
+                "min-w-0 items-center",
+                index === 0 ? "flex" : "hidden @3xs:flex"
+              )}
             >
               {renderItem(item, index)}
             </span>
           ))}
         </div>
       )}
-      {hiddenCount > 0 && (
+      {items.length > 1 && (
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
-              aria-label={`Show ${hiddenCount} more ${overflowLabel}`}
+              aria-label={`Show all ${items.length} ${overflowLabel}`}
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex h-5 shrink-0 items-center rounded-full border border-rule bg-paper-sunk px-1.5 font-mono text-micro text-ink-soft tabular-nums motion-ink hover:border-rule-strong hover:text-ink"
+              className={cn(
+                "inline-flex h-5 shrink-0 items-center rounded-full border border-rule bg-paper-sunk px-1.5 font-mono text-micro text-ink-soft tabular-nums motion-ink hover:border-rule-strong hover:text-ink",
+                items.length === 2 && "@3xs:hidden"
+              )}
             >
-              +{hiddenCount}
+              <span className="@3xs:hidden">+{items.length - 1}</span>
+              <span className="hidden @3xs:inline">+{items.length - 2}</span>
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-auto max-w-72 p-2">

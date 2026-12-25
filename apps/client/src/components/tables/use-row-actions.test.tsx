@@ -146,7 +146,7 @@ describe("useRowActions targets & single-row actions", () => {
     renderActions({ peek });
 
     await act(async () => {
-      fireEvent.click(barButton("Open row", 1));
+      fireEvent.click(barButton("Open row in side panel", 1));
     });
     expect((await screen.findByTestId("peek-title")).textContent).toBe("Two");
 
@@ -165,7 +165,7 @@ describe("useRowActions targets & single-row actions", () => {
 
   it("withholds action bar when rowActions is absent and gates Set status to editors", async () => {
     const bare = renderActions({ rowActions: undefined, peek });
-    expect(screen.queryByRole("button", { name: "Open row" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open row in side panel" })).toBeNull();
     bare.unmount();
 
     const viewer = renderGrid("viewer", undefined, {

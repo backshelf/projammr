@@ -118,10 +118,12 @@ describe("Cards", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: "Open page" })
+      await screen.findByRole("button", { name: "Open" })
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Rename" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Open in side panel" })
+    ).toBeNull();
   });
 
   it("renames a card inline inside RowActionSheet without opening PeekPanel", async () => {

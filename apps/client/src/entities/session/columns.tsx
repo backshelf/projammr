@@ -159,7 +159,6 @@ export function sessionColumns(
           return (
             <OverflowChipList
               items={collections}
-              maxVisible={2}
               getKey={(c) => c.id}
               overflowLabel="collections"
               renderItem={(c) => (

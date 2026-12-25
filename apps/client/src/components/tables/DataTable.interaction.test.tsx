@@ -645,7 +645,9 @@ describe("DataTable rename action", () => {
     });
     await openMenu(rows()[0]);
     await act(async () => {
-      fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Open in side panel" })
+      );
     });
 
     expect(rows()[0]?.getAttribute("aria-current")).toBe("true");

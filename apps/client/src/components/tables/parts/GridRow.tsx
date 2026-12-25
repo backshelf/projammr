@@ -20,6 +20,8 @@ import {
 import { useRowActions } from "@/components/tables/use-row-actions";
 import { useCellGridConfig } from "./cell-grid-context";
 import type { RowData } from "@tanstack/react-table";
+import { PanelRightOpen } from "@backshelf/icons";
+import { Button } from "@workspace/ui/components/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -305,6 +307,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
               "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
               EDITABLE_CELL,
               isLeadingColumn && "px-0 text-center [&>*]:mx-auto",
+              cell.column.id === peek?.titleField && "relative",
               cell.column.id === pinnedColumnId && PINNED_CELL
             )}
             data-slot={cell.column.id === pinnedColumnId ? "pinned" : undefined}
@@ -314,6 +317,24 @@ function GridRowBody<TData extends RowData, TChild = never>({
                 {(appCell) => renderCellContent(appCell, rowId)}
               </table.AppCell>
             </div>
+            {peekable && cell.column.id === peek?.titleField && (
+              // Most of a row is cells that take the click for editing, so the
+              // panel gets a button where the pointer already is.
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                title="Open in side panel"
+                aria-label={`Open ${entityLabel} in side panel`}
+                className="absolute top-1/2 right-1 hidden -translate-y-1/2 bg-paper fine:inline-flex fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-visible:opacity-100"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setPeekId(rowId ?? null);
+                }}
+              >
+                <PanelRightOpen />
+              </Button>
+            )}
           </TableCell>
         );
       })}

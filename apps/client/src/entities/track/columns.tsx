@@ -129,6 +129,7 @@ export function trackColumns(
     columnHelper.accessor((row) => row.collections?.length ?? 0, {
       id: "collections",
       header: "Collections",
+      size: 200,
       enableSorting: false,
       cell: (info) => (
         <TrackTags

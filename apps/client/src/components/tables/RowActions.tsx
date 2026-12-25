@@ -269,16 +269,16 @@ export function ActionItems({
         <PlaybackMenuItems playback={playback} Item={Item} />
       )}
       {hasPlayback && hasMiddle && <Separator />}
-      {onOpen && single && (
-        <Item onSelect={() => onOpen()}>
-          <PanelRightOpen />
-          Open
-        </Item>
-      )}
       {onOpenPage && single && (
         <Item onSelect={() => onOpenPage()}>
           <ArrowUpRight />
-          Open page
+          Open
+        </Item>
+      )}
+      {onOpen && single && (
+        <Item onSelect={() => onOpen()}>
+          <PanelRightOpen />
+          Open in side panel
         </Item>
       )}
       {hasStatus && onSetStatus && statuses && (
@@ -436,7 +436,8 @@ export function RowActionsBar({
   // Delete is reachable only from the `⋯` menu and the right-click menu: it is
   // the one irreversible action here, and it should not sit under a cursor that
   // is already moving across hover targets.
-  const { statuses, onSetStatus, onCopyLink, onOpen } = config;
+  // The side panel has its own button beside the row's title.
+  const { statuses, onSetStatus, onCopyLink } = config;
 
   // The menu is held here so a request can open it; a click opens and closes
   // it exactly as an uncontrolled menu does.
@@ -480,18 +481,6 @@ export function RowActionsBar({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
-
-        {onOpen && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Open ${entityLabel}`}
-            onClick={onOpen}
-          >
-            <PanelRightOpen />
-          </Button>
         )}
 
         {onCopyLink && (

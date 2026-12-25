@@ -81,7 +81,7 @@ export const TABLE_COMMANDS = defineCommands(TABLE_SCOPE, [
   },
   {
     id: "open-row",
-    label: "Open row",
+    label: "Open row in side panel",
     group: "Table",
     keys: ["Enter"],
     when: (ctx) => ctx.surface.open !== null,
