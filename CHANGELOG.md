@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A file can be removed from one track, collection, set or project and stay on the others, with Undo.
+- An AI assistant can move a version to another track with its comments and analysis, unpin a track's primary version,
+  and take a file off a track.
+
+### Changed
+
+- Deleting a file names everything else it comes off first.
+- A project's activity says which versions were removed from a track, and by whom.
+- An AI assistant reading a project's activity sees the lines of the notes that changed, not both whole documents.
+
+### Fixed
+
+- An audio check no longer suggests linking a version that was just unlinked, and names the other track by its title when
+  two tracks have the same file.
+
 ## [1.0.2] - 2026-12-25
 
 ### Added

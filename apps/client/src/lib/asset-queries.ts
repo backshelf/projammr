@@ -4,6 +4,7 @@ import { browserApi } from "@/lib/browser-api";
 import { toActionResult } from "@workspace/api/lib/action-result";
 import type {
   ActionError,
+  AssetAttachment,
   AssetsPage,
   DuplicateAudio,
 } from "@workspace/api/api";
@@ -27,6 +28,20 @@ export async function getAssetsPage(
   });
 
   return toActionResult<AssetsPage>(res, "Failed to fetch assets");
+}
+
+/** Everything a file is on: what it is attached to, and the tracks it is a version of. */
+export async function getAssetUses(
+  assetId: number
+): Promise<AssetAttachment[] | ActionError> {
+  const res = await browserApi.GET("/api/assets/{id}/attachments", {
+    params: { path: { id: String(assetId) } },
+  });
+
+  return toActionResult<AssetAttachment[]>(
+    res,
+    "Failed to read what the file is on"
+  );
 }
 
 /** The project's duplicate audio: what an audit would keep, remove and skip. */

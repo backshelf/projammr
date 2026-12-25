@@ -1,5 +1,6 @@
 "use client";
 
+import { ATTACHED_KIND, nameUses } from "@/components/attachments/asset-uses";
 import { AppLink } from "@/components/navigation/AppLink";
 import { type BulkSelection, selectedIdsOf } from "@/entities/api";
 import { useMutate } from "@/hooks/use-mutate";
@@ -61,12 +62,34 @@ function attachmentHref(attachment: AssetAttachment, projectId: number) {
   }
 }
 
-const ATTACHED_KIND: Record<AssetAttachment["kind"], string> = {
-  project: "project",
-  collection: "collection",
-  track: "track",
-  session: "set",
-};
+/** Names past this many are counted, since a selection can be on a great many things. */
+const NAMED_USES = 10;
+
+/** What the confirm says the files come off, by name. */
+function deleteCopy(count: number, assets: readonly AssetWithContext[]) {
+  const [file, comes, any] =
+    count === 1
+      ? ["The file", "comes", "it is a version"]
+      : ["The files", "come", "any is a version"];
+  const uses = [
+    ...new Map(
+      assets
+        .flatMap((asset) => asset.attachments)
+        .map((use) => [`${use.kind}-${use.id}`, use])
+    ).values(),
+  ];
+  const more = uses.length - NAMED_USES;
+  const from =
+    uses.length === 0
+      ? ""
+      : more > 0 && count > 1
+        ? `${file} ${comes} off ${nameUses(uses.slice(0, NAMED_USES))}, and ${more} more. `
+        : `${file} ${comes} off ${nameUses(uses)}. `;
+  const versions = uses.some((use) => use.kind === "track")
+    ? `If ${any} of a track, the version goes too, with its comments. `
+    : "";
+  return { description: `${from}${versions}This cannot be undone.` };
+}
 
 /** What a file hangs off, by name and kind: a track and its set often share a name. */
 function AttachedTo({
@@ -422,6 +445,7 @@ export function AssetsTable({
       enableSelection
       entityLabel="file"
       deleteKind="file"
+      deleteCopy={deleteCopy}
       onBulkDelete={onBulkDelete}
       rowActions={rowActions}
       urlState={urlState}

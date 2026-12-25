@@ -2203,9 +2203,10 @@ can repeat it (downloads are fetch → blob, never `<a href>`). `AttachmentList`
 tile's bottom hairline. The tile is a kind slot (image thumbnail, music or file glyph), the wrapped name,
 `ProvenanceGlyph` beside `provenanceLine` in `LABEL` caps, the `FingerprintMark` in faint ink when the file has
 one, and the size; play and the menu are `IconButton`s behind `rowPlay`. The menu is download, Details, play/queue and "Add as version" via `linkTrackAudios` (the only toast left here,
-since the result lands in the masthead, not the attachments list; a file that is already one, `version`, wears its `VersionBadge` instead, from the session read's `trackVersions`, and the track page leaves its versions out of the list), then delete, through the `attachment` delete
-gate's `ConfirmDeleteDialog` ("Delete {name}?", the file coming off everything it is attached to and any track
-version made from it going too), silent once confirmed, which disables the menu while it runs. Details opens a controlled `AssetProvenancePopover` anchored around the menu button through
+since the result lands in the masthead, not the attachments list; a file that is already one, `version`, wears its `VersionBadge` instead, from the session read's `trackVersions`, and the track page leaves its versions out of the list), then "Remove from track" (or collection, set, project: `detachAssetFrom`, with an Undo that attaches it again), then delete, through the `attachment` delete
+gate's `ConfirmDeleteDialog` ("Delete {name}?", naming what else the file comes off, and any track
+version made from it going too; `attachments/asset-uses.ts` `useOtherUses` reads `GET /assets/:id/attachments` when the
+confirm opens, for `TrackAudioDialog`'s too, and the files table names its rows' `attachments` through `deleteCopy`), silent once confirmed, which disables the menu while it runs. Details opens a controlled `AssetProvenancePopover` anchored around the menu button through
 `useMenuDetails` (`AssetProvenance.tsx`), which opens it from the menu's `onOpenChangeComplete(false)`, once the
 menu has closed and returned focus to its trigger, so the popover takes focus last. The tile owns the glance note: pointer enter or focus within anchors `AssetProvenanceNote` to the
 tile, pointer leave or focus leaving clears it, and it stays closed while the menu, the popover or a dialog is

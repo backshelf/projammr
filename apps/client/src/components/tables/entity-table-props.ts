@@ -215,9 +215,9 @@ export function assembleEntityTableProps<K extends TableEntityKind>({
     onBulkPatch: mutations.onBulkPatch,
     onBulkDelete: mutations.onBulkDelete,
     deleteKind: definition.kind,
-    deleteCopy: (count: number) => ({
+    deleteCopy: (count: number, rows: readonly EntityTableRow[K][]) => ({
       ...DELETE_CONFIRM[definition.kind](count),
-      ...parts.deleteCopy?.(count),
+      ...parts.deleteCopy?.(count, rows),
     }),
     onBulkSetLabels: mutations.onBulkSetLabels,
     onBulkMove: mutations.onBulkMove,

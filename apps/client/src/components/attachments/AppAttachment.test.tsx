@@ -10,7 +10,7 @@ import {
 import { ProjectProvider } from "@/hooks/use-project-role";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import type { AttachedAsset } from "@workspace/api/api";
+import type { AssetAttachment, AttachedAsset } from "@workspace/api/api";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
@@ -42,7 +42,20 @@ mock.module("@/components/music-player/player-hooks", () => ({
 
 // Never settles, so a test can look at the tile mid-delete.
 const deleteAsset = mock(() => new Promise(() => {}));
-mock.module("@/actions/assets", () => ({ deleteAsset }));
+const detachAssetFrom = mock<
+  () => Promise<{ ok: true } | { error: string; status: number }>
+>(async () => ({ ok: true }));
+const attachAssetTo = mock(async () => ({ id: 42 }));
+mock.module("@/actions/assets", () => ({
+  attachAssetTo,
+  deleteAsset,
+  detachAssetFrom,
+}));
+
+const getAssetUses = mock<
+  () => Promise<AssetAttachment[] | { error: string; status: number }>
+>(async () => []);
+mock.module("@/lib/asset-queries", () => ({ getAssetUses }));
 
 let resolveLink: (value: unknown) => void = () => {};
 const linkTrackAudios = mock(
@@ -85,7 +98,15 @@ const localFile: AttachedAsset = {
 
 afterEach(() => {
   cleanup();
-  for (const fn of [toastSuccess, toastError, deleteAsset, linkTrackAudios])
+  for (const fn of [
+    toastSuccess,
+    toastError,
+    deleteAsset,
+    detachAssetFrom,
+    attachAssetTo,
+    getAssetUses,
+    linkTrackAudios,
+  ])
     fn.mockClear();
 });
 
@@ -152,6 +173,52 @@ describe("AppAttachment", () => {
         .getByRole("button", { name: "Options for take.wav", hidden: true })
         .hasAttribute("disabled")
     ).toBe(true);
+  });
+
+  it("names what else the file is on before deleting it, leaving out where it is", async () => {
+    getAssetUses.mockResolvedValueOnce([
+      { kind: "track", id: 7, title: "Here" },
+      { kind: "track", id: 8, title: "Verse" },
+      { kind: "session", id: 7, title: "Demo" },
+    ]);
+    renderTile(webUpload);
+    await chooseMenuItem("Delete");
+    const confirm = await screen.findByRole("alertdialog");
+    expect(getAssetUses).toHaveBeenCalledWith(42);
+    expect(confirm.textContent).toContain(
+      "The file also comes off “Verse” (track) and “Demo” (set)."
+    );
+    expect(confirm.textContent).not.toContain("Here");
+  });
+
+  it("still warns when what else the file is on cannot be read", async () => {
+    getAssetUses.mockResolvedValueOnce({ error: "Offline", status: 500 });
+    renderTile(webUpload);
+    await chooseMenuItem("Delete");
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm.textContent).toContain(
+      "The file comes off everything it is attached to."
+    );
+  });
+
+  it("removes the file from this track only, and puts it back with Undo", async () => {
+    renderTile(webUpload);
+    await chooseMenuItem("Remove from track");
+    expect(detachAssetFrom).toHaveBeenCalledWith(42, "track", 7);
+    expect(deleteAsset).not.toHaveBeenCalled();
+
+    const [message, options] = toastSuccess.mock.lastCall!;
+    expect(message).toBe("Removed take.wav from the track");
+    await act(async () => options.action.onClick());
+    expect(attachAssetTo).toHaveBeenCalledWith(42, "track", 7);
+  });
+
+  it("says why a removal failed and leaves the tile usable", async () => {
+    detachAssetFrom.mockResolvedValueOnce({ error: "Nope", status: 403 });
+    const { container } = renderTile(webUpload);
+    await chooseMenuItem("Remove from track");
+    expect(toastError).toHaveBeenCalledWith("Nope");
+    expect(container.querySelector('[data-state="processing"]')).toBeNull();
   });
 
   it("deletes at once, unasked, when attachment confirms are off", async () => {
@@ -226,7 +293,7 @@ describe("AppAttachment", () => {
     expect(within(confirm).getByText(/This is v4 of the track/)).toBeDefined();
   });
 
-  it("hides Delete and Add as version for read-only viewers while keeping read/play actions", async () => {
+  it("hides Delete, Remove and Add as version for read-only viewers while keeping read/play actions", async () => {
     renderTile(webUpload, "viewer");
 
     await openMenu();
@@ -234,6 +301,7 @@ describe("AppAttachment", () => {
     expect(screen.getByRole("menuitem", { name: "Details" })).toBeDefined();
     expect(screen.getByRole("menuitem", { name: "Play" })).toBeDefined();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Remove/ })).toBeNull();
     expect(
       screen.queryByRole("menuitem", { name: "Add as version" })
     ).toBeNull();

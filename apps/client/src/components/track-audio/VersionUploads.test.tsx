@@ -31,6 +31,7 @@ const attachAssetTo = mock<() => Promise<object>>(async () => ({}));
 mock.module("@/actions/assets", () => ({
   attachAssetTo,
   deleteAsset: mock(),
+  detachAssetFrom: mock(),
 }));
 
 let nextVersion = 3;

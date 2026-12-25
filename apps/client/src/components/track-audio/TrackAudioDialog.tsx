@@ -6,6 +6,7 @@ import {
   linkTrackAudios,
   unlinkTrackAudio,
 } from "@/actions/track-audios";
+import { useOtherUses } from "@/components/attachments/asset-uses";
 import {
   useVersionUploads,
   type WordedVersion,
@@ -156,6 +157,12 @@ export function TrackAudioDialog({
     write(candidate, `Couldn't delete ${candidate.name}`, () =>
       deleteAsset(candidate.id)
     )
+  );
+
+  const otherUses = useOtherUses(
+    deletion.pending?.id ?? null,
+    deletion.dialog.open,
+    [{ kind: "track", id: trackId }]
   );
 
   if (!canEdit) return null;
@@ -343,8 +350,8 @@ export function TrackAudioDialog({
           title={`Delete ${deletion.pending?.name ?? "this file"}?`}
           description={
             doomedVersion
-              ? `This is v${doomedVersion.version}. ${commentsLost(doomedVersion)}The file comes off everything it is attached to.`
-              : "The file comes off everything it is attached to."
+              ? `This is v${doomedVersion.version}. ${commentsLost(doomedVersion)}${otherUses}`
+              : otherUses
           }
           confirmLabel="Delete file"
         />

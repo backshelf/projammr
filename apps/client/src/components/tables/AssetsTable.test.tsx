@@ -5,12 +5,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AssetWithContext } from "@workspace/api/api";
 
 import "./test-support";
+import { useRequestRowDelete } from "./row-delete";
 
 // `test-support` stubs the router, the copy dialog and the hotkey registry
 // before the table is imported, so the table loads after it. The row actions
 // need the music player and a download dialog, which are not what this suite
 // is about.
-mock.module("./AssetRowActions", () => ({ AssetRowActions: () => null }));
+mock.module("./AssetRowActions", () => ({
+  AssetRowActions: ({ asset }: { asset: AssetWithContext }) => {
+    const requestDelete = useRequestRowDelete();
+    return requestDelete ? (
+      <button onClick={() => requestDelete([asset.id], asset.name)}>
+        Delete {asset.name}
+      </button>
+    ) : null;
+  },
+}));
 
 const { AssetsTable } = await import("./AssetsTable");
 
@@ -82,6 +92,27 @@ describe("AssetsTable", () => {
     });
 
     expect(screen.getByRole("link", { name: "LP One" })).toBeTruthy();
+  });
+
+  it("names what a file is on before deleting it", async () => {
+    locate("");
+    const asset = {
+      ...assetsOf(1)[0]!,
+      attachments: [
+        { kind: "track", id: 1, title: "Intro" },
+        { kind: "session", id: 3, title: "Demo" },
+      ],
+    } as unknown as AssetWithContext;
+    await renderAssets([asset], 1);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete take-1.wav" })
+      );
+    });
+    expect((await screen.findByRole("alertdialog")).textContent).toContain(
+      "The file comes off “Intro” (track) and “Demo” (set). If it is a version of a track, the version goes too, with its comments. This cannot be undone."
+    );
   });
 
   it("renders a responsive mobile card list below md without a horizontal grid", async () => {

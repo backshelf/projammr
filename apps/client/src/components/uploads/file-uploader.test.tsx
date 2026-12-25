@@ -17,7 +17,11 @@ mock.module("sonner", () => ({
 
 const attachAssetTo = mock();
 const deleteAsset = mock();
-mock.module("@/actions/assets", () => ({ attachAssetTo, deleteAsset }));
+mock.module("@/actions/assets", () => ({
+  attachAssetTo,
+  deleteAsset,
+  detachAssetFrom: mock(),
+}));
 mock.module("@/actions/track-audios", () => ({ linkTrackAudios: mock() }));
 mock.module("@/components/music-player/player-hooks", () => ({
   usePlayerActions: () => ({

@@ -28,6 +28,7 @@ import type { ReactNode } from "react";
 mock.module("@/actions/assets", () => ({
   attachAssetTo: mock(),
   deleteAsset: mock(async () => ({ ok: true })),
+  detachAssetFrom: mock(async () => ({ ok: true })),
 }));
 mock.module("@/actions/track-audios", () => ({
   getCandidateAudios: mock(async () => []),

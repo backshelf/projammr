@@ -15,6 +15,13 @@ const ATTACH_ROUTES = {
   session: "/api/sessions/{id}/attachments",
 } as const;
 
+const DETACH_ROUTES = {
+  project: "/api/projects/{id}/attachments/{assetId}",
+  collection: "/api/collections/{id}/attachments/{assetId}",
+  track: "/api/tracks/{id}/attachments/{assetId}",
+  session: "/api/sessions/{id}/attachments/{assetId}",
+} as const;
+
 const isPositiveSafeInt = (value: number): boolean =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
@@ -37,6 +44,29 @@ export const attachAssetTo = async (
   });
 
   return written(toActionResult(res, "Failed to attach asset"));
+};
+
+/** Takes a file off one thing, leaving it on everything else it is on. */
+export const detachAssetFrom = async (
+  assetId: number,
+  parentKind: "project" | "collection" | "track" | "session",
+  parentId: number
+): Promise<{ ok: true } | ActionError> => {
+  if (
+    !Object.hasOwn(DETACH_ROUTES, parentKind) ||
+    !isPositiveSafeInt(parentId) ||
+    !isPositiveSafeInt(assetId)
+  ) {
+    return { error: "Invalid attachment target", status: 400 };
+  }
+
+  const res = await serverApi.DELETE(DETACH_ROUTES[parentKind], {
+    params: { path: { id: String(parentId), assetId: String(assetId) } },
+  });
+
+  return written(
+    toActionOutcome(res, "Failed to remove the file", { ok: true } as const)
+  );
 };
 
 /** One page of a project's files, `page` 1-based; `q` filters by name, `sort`

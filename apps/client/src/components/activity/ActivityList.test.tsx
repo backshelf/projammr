@@ -168,6 +168,18 @@ describe("what an edit is called", () => {
       "Ellis added the label “live” to the track Intro",
     ],
     [
+      edited({ versions: [["v2 mix.wav"], null] }),
+      "Ellis removed the version “v2 mix.wav” from the track Intro",
+    ],
+    [
+      edited({ versionMovedTo: ["v2 mix.wav", "Outro"] }),
+      "Ellis moved the version “v2 mix.wav” from the track Intro to “Outro”",
+    ],
+    [
+      edited({ versionMovedFrom: ["Outro", "v1 mix.wav"] }),
+      "Ellis moved the version “v1 mix.wav” to the track Intro from “Outro”",
+    ],
+    [
       edited({ projectId: [9, 5] }),
       "Ellis moved the track Intro from Sketchbook to Low Tide",
     ],

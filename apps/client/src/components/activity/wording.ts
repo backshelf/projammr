@@ -274,6 +274,20 @@ const WORDING: Record<string, Wording> = {
     const owner = names[`user:${String(to)}`] ?? "someone else";
     return clause("handed", `over to ${owner}`, `Handed over to ${owner}`);
   },
+  versions: (change) => listClauses(change, "version"),
+  // A move is recorded on both tracks, each naming the other.
+  versionMovedTo: ({ from, to }) =>
+    clause(
+      `moved the version ${quoted(from)} from`,
+      `to ${quoted(to)}`,
+      `Moved the version ${quoted(from)} to ${quoted(to)}`
+    ),
+  versionMovedFrom: ({ from, to }) =>
+    clause(
+      `moved the version ${quoted(to)} to`,
+      `from ${quoted(from)}`,
+      `Moved the version ${quoted(to)} here from ${quoted(from)}`
+    ),
   labels: (change) => listClauses(change, "label"),
   relations: (change) => listClauses(change, "relation"),
   tracks: tracklist,

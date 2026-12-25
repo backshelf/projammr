@@ -20,6 +20,12 @@ mock.module("sonner", () => ({
 
 const deleteAsset = mock(async () => ({ ok: true }));
 mock.module("@/actions/assets", () => ({ deleteAsset, attachAssetTo: mock() }));
+mock.module("@/lib/asset-queries", () => ({
+  getAssetUses: async () => [
+    { kind: "track", id: 9, title: "Other Song" },
+    { kind: "collection", id: 2, title: "EP" },
+  ],
+}));
 
 const version = (
   id: number,
@@ -214,6 +220,9 @@ describe("TrackAudioDialog", () => {
     expect(
       within(confirm).getByText(/This is v4\. Its 6 comments will be deleted/)
     ).toBeTruthy();
+    expect(confirm.textContent).toContain(
+      "The file also comes off “Other Song” (track) and “EP” (collection)."
+    );
     await act(async () => {
       fireEvent.click(
         within(confirm).getByRole("button", { name: "Delete file" })

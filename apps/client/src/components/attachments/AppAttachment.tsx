@@ -1,6 +1,10 @@
 "use client";
-import { deleteAsset } from "@/actions/assets";
+import { attachAssetTo, deleteAsset, detachAssetFrom } from "@/actions/assets";
 import { linkTrackAudios } from "@/actions/track-audios";
+import {
+  ATTACHED_KIND,
+  useOtherUses,
+} from "@/components/attachments/asset-uses";
 import { AssetActionsMenu } from "@/components/attachments/AssetActionsMenu";
 import {
   AssetProvenanceNote,
@@ -10,9 +14,11 @@ import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
+import { toastActionResult } from "@/lib/action-toast";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { File, Music, MusicPlus, Trash } from "@backshelf/icons";
+import { File, Music, MusicPlus, Trash, X } from "@backshelf/icons";
 import type { AttachedAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isAudioFileName } from "@workspace/api/lib/upload";
@@ -49,7 +55,7 @@ export const AppAttachment = ({
   parentId,
   trackId,
   version,
-  onDeleted,
+  onChange,
 }: {
   asset: AttachedAsset;
   attachTo: "project" | "collection" | "track" | "session";
@@ -57,11 +63,14 @@ export const AppAttachment = ({
   trackId?: number | null;
   /** The version of the track this file is, when it is one. */
   version?: number;
-  onDeleted?: () => void;
+  /** Told once the file is removed or deleted, or a removal is undone. */
+  onChange?: () => void;
 }) => {
   const canEdit = useProjectRole()?.can("editor") ?? false;
+  const { undoWindowMs } = useFeedbackPolicy();
   const format = useFormat();
   const [deleting, setDeleting] = useState(false);
+  const [detaching, setDetaching] = useState(false);
   const [addingAudio, setAddingAudio] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [noteAnchor, setNoteAnchor] = useState<HTMLElement | null>(null);
@@ -70,10 +79,11 @@ export const AppAttachment = ({
   // when the pointer or focus leaves the tile.
   const [noteQuiet, setNoteQuiet] = useState(false);
 
+  const place = ATTACHED_KIND[attachTo];
   const isAudio = isAudioFileName(asset.name);
   const isImage = IMAGE_EXTENSION.test(asset.name);
   const playable = [{ asset, ownerType: attachTo, ownerId: parentId }];
-  const busy = deleting || addingAudio;
+  const busy = deleting || detaching || addingAudio;
   const note = noteQuiet || overlayOpen || deleting ? null : noteAnchor;
 
   const audioTrackId =
@@ -97,6 +107,32 @@ export const AppAttachment = ({
     }
   };
 
+  const handleDetach = async () => {
+    setDetaching(true);
+    const result = await detachAssetFrom(asset.id, attachTo, parentId);
+    if (isActionError(result)) {
+      toast.error(result.error);
+      setDetaching(false);
+      return;
+    }
+    toastActionResult(
+      {
+        ok: true,
+        message: `Removed ${asset.name} from the ${place}`,
+        undo: async () => {
+          const restored = await attachAssetTo(asset.id, attachTo, parentId);
+          if (isActionError(restored)) {
+            return { ok: false, message: restored.error };
+          }
+          onChange?.();
+          return { ok: true, message: `Put ${asset.name} back` };
+        },
+      },
+      undoWindowMs
+    );
+    onChange?.();
+  };
+
   const handleDelete = async () => {
     setDeleting(true);
     const result = await deleteAsset(asset.id);
@@ -105,9 +141,16 @@ export const AppAttachment = ({
       setDeleting(false);
       return;
     }
-    onDeleted?.();
+    onChange?.();
   };
   const deletion = useDeleteGate("attachment", handleDelete);
+  const otherUses = useOtherUses(asset.id, deletion.dialog.open, [
+    { kind: attachTo, id: parentId },
+    // The confirm says which version of this track the file is.
+    ...(version !== undefined && trackId != null
+      ? [{ kind: "track" as const, id: trackId }]
+      : []),
+  ]);
 
   const handleMenuOpenChange = (open: boolean) => {
     if (open) setNoteQuiet(true);
@@ -192,7 +235,7 @@ export const AppAttachment = ({
       <AssetActionsMenu
         asset={asset}
         playable={playable}
-        triggerDisabled={deleting}
+        triggerDisabled={deleting || detaching}
         onMenuOpenChange={handleMenuOpenChange}
         onOverlayOpenChange={setOverlayOpen}
         audioExtraItems={
@@ -203,6 +246,14 @@ export const AppAttachment = ({
             >
               <MusicPlus />
               Add as version
+            </DropdownMenuItem>
+          ) : null
+        }
+        detachItem={
+          canEdit ? (
+            <DropdownMenuItem disabled={busy} onSelect={handleDetach}>
+              <X />
+              Remove from {place}
             </DropdownMenuItem>
           ) : null
         }
@@ -226,8 +277,8 @@ export const AppAttachment = ({
           title={`Delete ${asset.name}?`}
           description={
             version === undefined
-              ? "The file comes off everything it is attached to. If it is a version of a track, the version goes too, with its comments."
-              : `This is v${version} of the track. The version goes too, with its comments, and the file comes off everything it is attached to.`
+              ? `${otherUses} If it is a version of a track, the version goes too, with its comments.`
+              : `This is v${version} of the track. The version goes too, with its comments. ${otherUses}`
           }
           confirmLabel="Delete file"
         />

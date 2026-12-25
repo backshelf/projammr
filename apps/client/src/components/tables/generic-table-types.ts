@@ -353,8 +353,11 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * for a table whose rows are never deleted from it (the repositories table).
    */
   deleteKind?: DeleteKind;
-  /** What the confirm says is lost with `count` rows, and its button's label. */
-  deleteCopy?: (count: number) => DeleteConfirmCopy;
+  /**
+   * What the confirm says is lost with `count` rows, and its button's label.
+   * `rows` holds those of them the table has loaded.
+   */
+  deleteCopy?: (count: number, rows: readonly TData[]) => DeleteConfirmCopy;
   /** The actions the table's kind declares; a viewer gets none. */
   actions?: TableAction<TData>[];
   /**

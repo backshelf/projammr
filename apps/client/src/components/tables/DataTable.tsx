@@ -169,8 +169,9 @@ export function DataTable<TData extends RowData, TChild = never>(
   });
 
   const pendingSelection = deletion.pendingDelete?.selection;
+  const pendingIds = pendingSelection && selectedIdsOf(pendingSelection);
   const pendingDeleteCount = pendingSelection
-    ? (selectedIdsOf(pendingSelection)?.length ?? rowCount)
+    ? (pendingIds?.length ?? rowCount)
     : 1;
 
   useExpandedAnnounce(inputData, data, view.expanded, subRows?.onExpand);
@@ -430,7 +431,14 @@ export function DataTable<TData extends RowData, TChild = never>(
             <ConfirmDeleteDialog
               {...deletion.dialog}
               title={`Delete ${deletion.pendingDelete?.label ?? entityLabel}?`}
-              {...props.deleteCopy?.(pendingDeleteCount)}
+              {...props.deleteCopy?.(
+                pendingDeleteCount,
+                pendingIds
+                  ? data.filter((row) =>
+                      pendingIds.some((id) => id === rowIdOf(row))
+                    )
+                  : []
+              )}
             />
           </div>
         </RowDeleteContext>

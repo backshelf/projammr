@@ -171,7 +171,7 @@ export function useBoardCards<K extends TableEntityKind>({
         <ConfirmDeleteDialog
           {...deletion.dialog}
           title={`Delete ${deletion.pendingDelete?.label ?? entityLabel}?`}
-          {...table.deleteCopy?.(1)}
+          {...table.deleteCopy?.(1, [])}
         />
         {moveToProject && moveTarget && "row" in moveTarget && (
           <MoveToProjectDialog

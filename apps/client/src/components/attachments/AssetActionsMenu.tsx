@@ -44,6 +44,7 @@ export function AssetActionsMenu({
   onMenuOpenChange,
   onOverlayOpenChange,
   audioExtraItems,
+  detachItem,
   destructiveItem,
 }: {
   asset: ProvenanceAsset & PlayableAsset;
@@ -53,6 +54,8 @@ export function AssetActionsMenu({
   onMenuOpenChange?: (open: boolean) => void;
   onOverlayOpenChange?: (open: boolean) => void;
   audioExtraItems?: ReactNode;
+  /** Takes the file off where it is shown; sits above the delete. */
+  detachItem?: ReactNode;
   destructiveItem?: ReactNode;
 }) {
   const { playNow, playNext, enqueue } = usePlayerActions();
@@ -140,9 +143,10 @@ export function AssetActionsMenu({
               {audioExtraItems}
             </>
           )}
-          {destructiveItem && (
+          {(detachItem || destructiveItem) && (
             <>
               <DropdownMenuSeparator />
+              {detachItem}
               {destructiveItem}
             </>
           )}

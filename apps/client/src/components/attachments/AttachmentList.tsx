@@ -20,7 +20,7 @@ export const AttachmentList = ({
   trackId?: number | null;
   /** The files that are versions of `trackId`, so each can say which it is. */
   trackVersions?: GetSession["trackVersions"];
-  /** Told once a file is attached or deleted, for a caller that holds the list itself. */
+  /** Told once a file is attached, removed or deleted, for a caller that holds the list itself. */
   onChange?: () => void;
 }) => (
   <div className={"@container"}>
@@ -47,7 +47,7 @@ export const AttachmentList = ({
                 attachTo={attachTo}
                 parentId={parentId}
                 trackId={trackId}
-                onDeleted={onChange}
+                onChange={onChange}
                 version={
                   trackVersions.find((v) => v.assetId === asset.id)?.version
                 }
