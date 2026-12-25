@@ -1,12 +1,9 @@
-@reference "tailwindcss/theme.css";
-@reference "./foundation.css";
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../node_modules/@blocknote/shadcn";
-
 /* --- BlockNote editor overrides & checklist controls ---------------------
-   Co-located with `EditorFrame` so BlockNote's own selectors and
-   `@blocknote/shadcn`'s Tailwind utilities load only inside the dynamic editor
-   chunk, after `@blocknote/react/style.css` and `@blocknote/shadcn/style.css`.
+   Co-located with `EditorFrame` so BlockNote's own selectors load only inside
+   the dynamic editor chunk, after `@blocknote/react/style.css` and
+   `@blocknote/shadcn/style.css`. The utilities `@blocknote/shadcn` uses are
+   compiled by `globals.css`: a second utilities layer here would load after
+   the root sheet's and beat its responsive variants (`hidden md:block`).
 
    BlockNote ships a stylesheet that hard-codes the face, size, leading and
    colour on `.bn-default-styles` and `.bn-editor`, and sizes the checklist

@@ -706,14 +706,12 @@ Full reference in `DESIGN.md`; this is only what a package consumer needs to kno
 `@workspace/ui/styles/*`): `foundation.css` (variants, the token spine, the art accent, the theme mapping,
 motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` and the masthead frame,
 `.masthead__art`/`.masthead__scrim`, sized by `--masthead-h`), and `motion.css`. Document prose
-(`doc-prose.css`), BlockNote editor overrides and `@blocknote/shadcn` utility compilation
-(`block-editor.css`), and lyrics gutter rules (`block-editor-lyrics.css`) are split out and imported by the
-components that mount them. The static site (`apps/web`) imports foundation, atmosphere and motion only.
-`globals.css`: `@import "tailwindcss"; @import "shadcn/tailwind.css";`, and a
-`@source` into `../**/*.{ts,tsx}` (no
-tailwind.config; PostCSS via `@tailwindcss/postcss`). `@source "../../node_modules/@blocknote/shadcn"` lives
-in `block-editor.css` with Tailwind v4 utility-only compilation (`@reference` + `tailwindcss/utilities.css`
-`source(none)`). Custom variants: `dark` (`.dark *`), `stack`
+(`doc-prose.css`), BlockNote editor overrides (`block-editor.css`), and lyrics gutter rules
+(`block-editor-lyrics.css`) are split out and imported by the components that mount them. The static site (`apps/web`) imports foundation, atmosphere and motion only.
+`globals.css`: `@import "tailwindcss"; @import "shadcn/tailwind.css";`, a
+`@source` into `../../node_modules/@blocknote/shadcn` and into `../**/*.{ts,tsx}` (no
+tailwind.config; PostCSS via `@tailwindcss/postcss`). It is the only sheet that emits utilities: a lazily loaded
+sheet that did would land after it in the same layer and beat its responsive variants. Custom variants: `dark` (`.dark *`), `stack`
 (`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
 and JS tiers can't drift), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and

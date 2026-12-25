@@ -18,4 +18,7 @@
 @import "./atmosphere.css";
 @import "./motion.css";
 
+/* Scanned here rather than beside the editor so every utility is emitted once,
+   in one layer, with its variants in order. */
+@source "../../node_modules/@blocknote/shadcn";
 @source "../**/*.{ts,tsx}";

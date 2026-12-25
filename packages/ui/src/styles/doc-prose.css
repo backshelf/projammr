@@ -23,6 +23,13 @@
   transition: background 0.12s ease;
 }
 
+/* The lyrics gutter is chrome rather than prose, so the reading measure belongs
+   to the lyric text inside it and the surface fills its panel, at rest and
+   while editing. */
+.doc-surface[data-variant="lyrics"] {
+  max-width: none;
+}
+
 .doc-surface:hover {
   background: color-mix(in oklab, var(--ink) 3%, transparent);
 }

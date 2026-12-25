@@ -659,22 +659,41 @@ describe("appearance stylesheet invariants", () => {
     expect(editorMobileFloorIndex).toBeGreaterThan(editorBaseIndex);
   });
 
-  it("resolves every non-glob @source directive in globals.css and block-editor.css to an existing path", () => {
+  it("resolves every non-glob @source directive in globals.css to an existing path", () => {
     const globals = readFileSync(join(import.meta.dir, "globals.css"), "utf8");
-    expect(globals).not.toContain("./doc.css");
-    expect(globals).not.toContain("@blocknote/shadcn");
-
-    for (const file of ["globals.css", "block-editor.css"]) {
-      const content = readFileSync(join(import.meta.dir, file), "utf8");
-      const sources = [...content.matchAll(/@source\s+"([^"]+)";/g)].map(
-        (m) => m[1]!
-      );
-      expect(sources.length, file).toBeGreaterThan(0);
-      for (const target of sources) {
-        if (target.includes("*")) continue;
-        expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
-      }
+    const sources = [...globals.matchAll(/@source\s+"([^"]+)";/g)].map(
+      (m) => m[1]!
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const target of sources) {
+      if (target.includes("*")) continue;
+      expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
     }
+  });
+
+  it("emits Tailwind utilities only from globals.css, never from the lazily loaded sheets", () => {
+    const globals = readFileSync(join(import.meta.dir, "globals.css"), "utf8");
+    expect(globals).toContain('@source "../../node_modules/@blocknote/shadcn"');
+
+    // A lazy sheet's utilities would load after the root sheet's and beat its
+    // responsive variants at equal specificity.
+    for (const file of [
+      "doc-prose.css",
+      "block-editor.css",
+      "block-editor-lyrics.css",
+    ]) {
+      const css = readFileSync(join(import.meta.dir, file), "utf8");
+      expect(css, file).not.toMatch(/@(import|source|tailwind)\b/);
+    }
+  });
+
+  it("keeps resting lyrics styles out of the editor-only sheets", () => {
+    const find = (file: string) =>
+      files[file]!.find(
+        (b) => b.prelude === '.doc-surface[data-variant="lyrics"]'
+      );
+    expect(find("doc-prose.css")?.declarations["max-width"]).toBe("none");
+    expect(find("block-editor-lyrics.css")).toBeUndefined();
   });
 
   it("gates grain-shift activation to desktop viewports and covers removed toasts under reduced motion", () => {

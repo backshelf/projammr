@@ -93,14 +93,7 @@ html[data-lyrics-rhymes="off"]
 /* Rhyme groups rotate the artwork hue; the chroma floor keeps groups
    distinguishable on a page with no artwork, where --art is grey. The step is
    small enough that the first few groups stay analogous to the artwork
-   instead of jumping across the wheel.
-
-   The gutter is chrome rather than prose, so the reading measure belongs to
-   the lyric text inside it and the editor itself fills its panel. */
-.doc-surface[data-variant="lyrics"] {
-  max-width: none;
-}
-
+   instead of jumping across the wheel. */
 .doc[data-variant="lyrics"] {
   --rhyme-l: 0.55;
   --rhyme-step: 40;
