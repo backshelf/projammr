@@ -332,6 +332,8 @@ export const trackTable = {
       [statuses, priorityLevels, collectionId, customFields]
     );
 
+    const format = useFormat();
+
     const filterColumns: FilterColumnConfig[] = useMemo(
       () => [
         {
@@ -391,6 +393,52 @@ export const trackTable = {
             { value: "false", label: "Not explicit" },
           ],
         },
+        {
+          id: "key",
+          label: "Key",
+          param: "key",
+          // A key is filtered by its stored spelling, "<root note> <scale>",
+          // and read in the viewer's own notation.
+          options: Object.keys(facets?.key ?? {})
+            .sort((a, b) => a.localeCompare(b))
+            .map((key) => {
+              const [tonic, ...scale] = key.split(" ");
+              return {
+                value: key,
+                label: format.key(tonic, scale.join(" ")) ?? key,
+              };
+            }),
+        },
+        {
+          id: "bpm",
+          label: "BPM",
+          param: "bpm",
+          control: "range",
+          input: "number",
+        },
+        {
+          id: "lufs",
+          label: "LUFS",
+          param: "lufs",
+          control: "range",
+          input: "number",
+        },
+        {
+          id: "releaseDate",
+          label: "Release date",
+          param: "releaseDate",
+          control: "range",
+          input: "date",
+        },
+        {
+          id: "hasAudio",
+          label: "Audio",
+          param: "hasAudio",
+          options: [
+            { value: "true", label: "Has audio" },
+            { value: "false", label: "No audio" },
+          ],
+        },
         ...customFieldFilterColumns(customFields),
       ],
       [
@@ -401,6 +449,7 @@ export const trackTable = {
         projectLabels,
         facets,
         customFields,
+        format,
       ]
     );
 
@@ -515,11 +564,21 @@ export const trackTable = {
       () => [
         { id: "status", label: "Status", filterParam: "status" },
         { id: "priority", label: "Priority", filterParam: "priority" },
+        // One collection's own list is all in that group.
+        ...(collectionId == null
+          ? [
+              {
+                id: "collection",
+                label: "Collection",
+                filterParam: "collection",
+              },
+            ]
+          : []),
         { id: "label", label: "Label", filterParam: "label" },
         { id: "artist", label: "Artist", filterParam: "artist" },
         ...customFieldGroupings(customFields),
       ],
-      [customFields]
+      [customFields, collectionId]
     );
 
     const getRowGroupKey = useCallback(
@@ -527,6 +586,8 @@ export const trackTable = {
         if (isCustomFieldKey(groupKey))
           return customFieldGroupKey(row, groupKey);
         if (groupKey === "priority") return String(row.priority.id);
+        if (groupKey === "collection")
+          return row.collections.map((c) => String(c.id));
         if (groupKey === "label")
           return (row.labels ?? []).map((l) => String(l.id));
         if (groupKey === "artist")
@@ -650,7 +711,6 @@ export const trackTable = {
         ]
       );
 
-    const format = useFormat();
     const cards = useMemo(
       () => ({
         keyFields: TRACK_CARD_FIELDS,

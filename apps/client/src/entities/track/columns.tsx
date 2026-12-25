@@ -113,7 +113,6 @@ export function trackColumns(
       {
         id: "artists",
         header: "Artists",
-        enableSorting: false,
         cell: (info) => info.getValue().join(", "),
       }
     ),

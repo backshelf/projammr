@@ -114,6 +114,7 @@ const FILTER_VALUE_PARSERS: {
       : undefined,
   priority: (raw) => (ID_LIST.test(raw) ? raw : undefined),
   explicit: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
+  hasAudio: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
   inDit: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
   unassigned: (raw) => (raw === "true" || raw === "false" ? raw : undefined),
 };
@@ -124,7 +125,7 @@ const FILTER_VALUE_PARSERS: {
  * through as it is, the server being the judge of its encoding.
  */
 function readFilters(entries: Iterable<[string, string]>): TableFilters {
-  const out: Record<string, string | number> = {};
+  const out: Record<string, FilterValues[FilterParam]> = {};
   for (const [key, raw] of entries) {
     if (raw === "" || !isFilterParam(key)) continue;
     const parse = isCustomFieldKey(key)

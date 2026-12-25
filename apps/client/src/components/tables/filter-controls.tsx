@@ -86,7 +86,8 @@ export function toggleMember(
 /** A range as it reads: both ends, or the one that bounds it. */
 function rangeSummary(_config: RangeFilterConfig, value: string) {
   const { from, to } = rangeEnds(value);
-  if (from && to) return `${from}–${to}`;
+  // Loudness is negative, where a dash between the ends reads as another minus.
+  if (from && to) return `${from}${to.startsWith("-") ? " to " : "–"}${to}`;
   if (from) return `≥ ${from}`;
   return to ? `≤ ${to}` : null;
 }

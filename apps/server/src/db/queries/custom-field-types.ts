@@ -10,6 +10,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { parseDate, parseNumber, parseRange } from "../../lib/ranges.js";
 import {
   type CustomField,
   type CustomFieldType,
@@ -100,35 +101,6 @@ export interface FieldTypeUnit {
  */
 const MAX_TEXT_BYTES = 2000;
 
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-
-/** A number written as a JSON number or as its decimal text. */
-function parseNumber(raw: FieldValue): number | undefined {
-  if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
-  if (typeof raw !== "string" || !NUMBER.test(raw.trim())) return undefined;
-  const n = Number(raw.trim());
-  return Number.isFinite(n) ? n : undefined;
-}
-
-/** A calendar day written `YYYY-MM-DD` that exists. */
-function parseDate(raw: FieldValue): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const day = raw.trim();
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (!match) return undefined;
-  const [year, month, date] = match.slice(1).map(Number) as [
-    number,
-    number,
-    number,
-  ];
-  const parsed = new Date(Date.UTC(year, month - 1, date));
-  return parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === date
-    ? day
-    : undefined;
-}
-
 /** Trimmed text within the byte cap; an empty string clears the field. */
 function parseBoundedText(raw: FieldValue): ParsedValue {
   if (typeof raw !== "string") return { error: "expects text" };
@@ -140,23 +112,16 @@ function parseBoundedText(raw: FieldValue): ParsedValue {
   return { value: text };
 }
 
-/**
- * `<from>..<to>` with either end left empty for an open range. Both ends empty,
- * no `..`, or an end that does not parse is no filter at all. `from` above
- * `to` is a real, empty range.
- */
+/** A value within the range `raw` spells; no filter for one that does not read. */
 function rangeFilter<T extends number | string>(
   raw: string,
   parse: (end: string) => T | undefined,
   column: PgColumn,
   rows: ValueRows
 ): SQL | undefined {
-  const split = raw.indexOf("..");
-  if (split < 0) return undefined;
-  const ends = [raw.slice(0, split).trim(), raw.slice(split + 2).trim()];
-  if (ends.every((end) => end === "")) return undefined;
-  const [from, to] = ends.map((end) => (end === "" ? null : parse(end)));
-  if (from === undefined || to === undefined) return undefined;
+  const range = parseRange(raw, parse);
+  if (!range) return undefined;
+  const { from, to } = range;
   return rows.having(
     and(
       from === null ? undefined : gte(column, from),

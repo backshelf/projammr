@@ -13,6 +13,7 @@ import {
   max,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
@@ -112,6 +113,7 @@ import {
 } from "../../db/schema/assets.js";
 import { trackAttachments } from "../../db/schema/attachments.js";
 import {
+  collections,
   collectionSchema,
   collectionTracks,
 } from "../../db/schema/collections.js";
@@ -146,8 +148,11 @@ import {
   tracks,
   trackSchema,
 } from "../../db/schema/tracks.js";
+import type { Range } from "../../lib/ranges.js";
 import { removeStoredFiles } from "../../lib/storage.js";
 import {
+  dateRangeSchema,
+  numberRangeSchema,
   type RelationFilter,
   relationFilterSchema,
   trackAuditFilterSchema,
@@ -627,6 +632,10 @@ export async function createTrack(
  */
 const mainSessionKey = sql`nullif(trim(concat_ws(' ', ${sessions.rootNote}, ${sessions.scale})), '')`;
 
+/** The columns a track's sessions give it, read from its main session. */
+const mainSessionExists = (having: SQL) =>
+  sql`exists (select 1 from ${sessions} where ${sessions.trackId} = ${tracks.id} and ${sessions.main} = true and ${having})`;
+
 const primaryAudioLufs = sql`(select ${trackAudios.lufs} from ${trackAudios} where ${trackAudios.trackId} = ${tracks.id} and ${trackAudios.isPrimary} = true)`;
 
 /**
@@ -639,6 +648,7 @@ const trackSaveCount = sql`(select count(*) from ${saves} join ${sessions} on ${
 const trackSortColumns = {
   id: tracks.id,
   title: tracks.title,
+  artists: sql`nullif(lower(${tracksArtistsTextSql}), '')`,
   priority: priorityLevels.rank,
   bpm: sessions.tempo,
   key: mainSessionKey,
@@ -704,8 +714,8 @@ const trackGroupKeys: Record<string, GroupKey> = {
 
 /**
  * Many-to-many groupings for tracks. `label` expands through `entity_labels`;
- * `artist` unnests the `artists` jsonb array, keying and labelling by the
- * artist name itself.
+ * `collection` through `collection_tracks`; `artist` unnests the `artists`
+ * jsonb array, keying and labelling by the artist name itself.
  */
 const trackExpandedGroupKeys: Record<string, ExpandedGroupKey> = {
   label: {
@@ -718,6 +728,16 @@ const trackExpandedGroupKeys: Record<string, ExpandedGroupKey> = {
       where ${entityLabels.entityType} = 'track'
     `,
     noneLabel: "No labels",
+  },
+  collection: {
+    pairs: sql`
+      select ${collectionTracks.trackId} as entity_id,
+             ${collectionTracks.collectionId} as key,
+             ${collections.title} as label
+      from ${collectionTracks}
+      join ${collections} on ${collections.id} = ${collectionTracks.collectionId}
+    `,
+    noneLabel: "No collection",
   },
   artist: {
     pairs: sql`
@@ -758,6 +778,10 @@ type TrackFilters = {
   label?: number;
   artist?: string;
   explicit?: boolean;
+  key?: string;
+  bpm?: Range<number>;
+  lufs?: Range<number>;
+  releaseDate?: Range<string>;
   unlabeled?: boolean;
   uncollected?: boolean;
   hasNotes?: boolean;
@@ -839,6 +863,27 @@ export async function getProjectArtists(projectId: number): Promise<string[]> {
 
 function explicitFilterSql(explicit: boolean | undefined): SQL | undefined {
   return explicit == null ? undefined : eq(tracks.explicit, explicit);
+}
+
+/** Rows whose `value` is within `range`, either end of which may be open. */
+function rangeFilterSql(
+  value: SQLWrapper,
+  range: Range<number | string> | undefined
+): SQL | undefined {
+  if (!range) return undefined;
+  return and(
+    range.from === null ? undefined : sql`${value} >= ${range.from}`,
+    range.to === null ? undefined : sql`${value} <= ${range.to}`
+  );
+}
+
+function keyFilterSql(key: string | undefined): SQL | undefined {
+  return key ? mainSessionExists(sql`${mainSessionKey} = ${key}`) : undefined;
+}
+
+function bpmFilterSql(bpm: Range<number> | undefined): SQL | undefined {
+  const having = rangeFilterSql(sessions.tempo, bpm);
+  return having && mainSessionExists(having);
 }
 
 function collectionFilterSql(
@@ -925,6 +970,10 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
     labelFilterSql(f.label),
     artistFilterSql(f.artist),
     explicitFilterSql(f.explicit),
+    keyFilterSql(f.key),
+    bpmFilterSql(f.bpm),
+    rangeFilterSql(primaryAudioLufs, f.lufs),
+    rangeFilterSql(tracks.releaseDate, f.releaseDate),
     unlabeledFilterSql(f.unlabeled),
     uncollectedFilterSql(f.uncollected),
     booleanPredicateSql(f.hasNotes, trackHasNotesSql),
@@ -968,6 +1017,13 @@ export async function getTracksPage(
     { dimension: "label", where: labelFilterSql(query.label) },
     { dimension: "artist", where: artistFilterSql(query.artist) },
     { dimension: "explicit", where: explicitFilterSql(query.explicit) },
+    { dimension: "key", where: keyFilterSql(query.key) },
+    { dimension: "bpm", where: bpmFilterSql(query.bpm) },
+    { dimension: "lufs", where: rangeFilterSql(primaryAudioLufs, query.lufs) },
+    {
+      dimension: "releaseDate",
+      where: rangeFilterSql(tracks.releaseDate, query.releaseDate),
+    },
     { dimension: "unlabeled", where: unlabeledFilterSql(query.unlabeled) },
     {
       dimension: "uncollected",
@@ -1117,6 +1173,24 @@ export async function getTracksPage(
     ),
     limit(() => artistCounts(whereExcept("artist"))),
     limit(() => facetCounts(tracks.explicit, tracks, whereExcept("explicit"))),
+    limit(() =>
+      db
+        .select({ key: sql<string>`${mainSessionKey}`, value: count() })
+        .from(tracks)
+        .innerJoin(sessions, mainSessionJoin.on)
+        .where(and(whereExcept("key"), isNotNull(mainSessionKey)))
+        .groupBy(mainSessionKey)
+    ),
+    limit(() =>
+      db
+        .select({
+          total: sql<number>`count(distinct ${tracks.id})`,
+          withAudio: sql<number>`count(distinct ${trackAudios.trackId})`,
+        })
+        .from(tracks)
+        .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
+        .where(whereExcept("hasAudio"))
+    ),
     // Each field facet leaves out its own field's filter itself.
     fields.facets(whereExcept("fields"), limit),
     expandedGroup
@@ -1304,6 +1378,8 @@ export async function getTracksPage(
       labelRows,
       artistRows,
       explicit,
+      keyRows,
+      audioRows,
       fieldFacets,
       groups,
     ],
@@ -1322,6 +1398,10 @@ export async function getTracksPage(
   const artist: Record<string, number> = {};
   for (const r of artistRows) artist[String(r.key)] = Number(r.value);
 
+  const key: Record<string, number> = {};
+  for (const r of keyRows) key[r.key] = Number(r.value);
+  const withAudio = Number(audioRows[0]?.withAudio ?? 0);
+
   const facets: Facets = {
     status,
     priority,
@@ -1330,6 +1410,11 @@ export async function getTracksPage(
     label,
     artist,
     explicit,
+    key,
+    hasAudio: {
+      true: withAudio,
+      false: Number(audioRows[0]?.total ?? 0) - withAudio,
+    },
     ...fieldFacets,
   };
 
@@ -1369,6 +1454,10 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
     label: selectionNumber(f.label),
     artist: selectionString(f.artist),
     explicit: booleanFilterValue(f.explicit),
+    key: selectionString(f.key),
+    bpm: numberRangeSchema.safeParse(selectionString(f.bpm)).data,
+    lufs: numberRangeSchema.safeParse(selectionString(f.lufs)).data,
+    releaseDate: dateRangeSchema.safeParse(selectionString(f.releaseDate)).data,
     unlabeled: booleanFilterValue(f.unlabeled),
     uncollected: booleanFilterValue(f.uncollected),
     hasNotes: booleanFilterValue(f.hasNotes),

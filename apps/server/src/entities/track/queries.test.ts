@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
+import { collections, collectionTracks } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
-import type { Session } from "../../db/schema/sessions.js";
+import { sessions, type Session } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
 import {
@@ -193,5 +194,65 @@ describe("getTracksPage audit filters and flags", () => {
         empty,
       ]);
     }
+  });
+
+  it("filters by key, BPM, loudness and release date, open-ended or not, and counts the keys", async () => {
+    const slow = await suite.mkTrack("Slow");
+    const fast = await suite.mkTrack("Fast");
+    const bare = await suite.mkTrack("Bare");
+    for (const [trackId, tempo, rootNote, lufs, releaseDate] of [
+      [slow, "92.5", "C", -14, "2026-03-01"],
+      [fast, "174", "F#", -7, "2026-09-10"],
+    ] as const) {
+      await suite.mkPrimaryAudioWithLoudness(trackId, lufs);
+      const session = await suite.mkSession({ trackId, main: true });
+      await db
+        .update(sessions)
+        .set({ tempo, rootNote, scale: "Minor" })
+        .where(eq(sessions.id, session.id));
+      await db
+        .update(tracks)
+        .set({ releaseDate })
+        .where(eq(tracks.id, trackId));
+    }
+    const idsFor = async (params: Record<string, unknown>) =>
+      (await pageWith(params)).rows.map((r) => r.id).sort((a, b) => a - b);
+
+    expect(await idsFor({ key: "F# Minor" })).toEqual([fast]);
+    expect(await idsFor({ bpm: "90..100" })).toEqual([slow]);
+    expect(await idsFor({ bpm: "100.." })).toEqual([fast]);
+    expect(await idsFor({ lufs: "..-8" })).toEqual([slow]);
+    expect(await idsFor({ releaseDate: "2026-09-01.." })).toEqual([fast]);
+    // A range that does not read narrows nothing.
+    expect(await idsFor({ bpm: "fast" })).toEqual([slow, fast, bare]);
+
+    const { facets } = await pageWith({ key: "F# Minor" });
+    expect(facets.key).toEqual({ "C Minor": 1, "F# Minor": 1 });
+    expect((await pageWith({})).facets.hasAudio).toEqual({ true: 2, false: 1 });
+  });
+
+  it("sorts by artist and groups by collection", async () => {
+    const zed = await suite.mkTrack("Zed's");
+    const amy = await suite.mkTrack("Amy's");
+    const nobody = await suite.mkTrack("Nobody's");
+    for (const [id, artists] of [
+      [zed, ["Zed"]],
+      [amy, ["amy", "Zed"]],
+      [nobody, []],
+    ] as [number, string[]][]) {
+      await db.update(tracks).set({ artists }).where(eq(tracks.id, id));
+    }
+    const byArtist = await pageWith({ sort: "artists" });
+    expect(byArtist.rows.map((r) => r.id)).toEqual([amy, zed, nobody]);
+
+    const ep = await suite.mkCollection("EP");
+    await db
+      .insert(collectionTracks)
+      .values({ collectionId: ep, trackId: amy });
+    const grouped = await pageWith({ groupBy: "collection" });
+    expect(grouped.groups).toEqual([
+      { key: String(ep), label: "EP", count: 1 },
+      { key: "__none__", label: "No collection", count: 2 },
+    ]);
   });
 });

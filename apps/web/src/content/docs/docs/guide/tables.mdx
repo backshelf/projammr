@@ -32,15 +32,18 @@ A row with more under it has an arrow to open it: a collection opens to show its
 ### The columns
 
 Every row starts with a button (play on tracks and collections, [Open in DAW](/docs/guide/sessions/#open-in-daw)
-on sessions) and the row's ID. After those, each table shows some columns to begin with and keeps the rest hidden
-until you ask for them.
+on sessions). After it, each table shows some columns to begin with and keeps the rest hidden until you ask for them.
 
-- **Tracks:** #, Title, Artists, Priority, Status, Collections, Relations, Labels and Last Updated. You can also
-  show ISRC, ISWC, Explicit and Created At. The # column, the running-order number, only appears on a
-  collection's page.
-- **Collections:** Title, Priority, Status, Labels, Release, UPC and Last Updated, with Created At to show.
-- **Sessions:** Name, DAW, In dit, Priority, Track, Collection, Labels, Key, BPM, Tracks, Scenes, Machine, Local File Last
-  Updated and Local File Created At, with Local Filepath and Created At to show.
+- **Tracks:** Title, Artists, Status, Priority, Collections, Key, BPM, LUFS, Labels and Last activity. You can also
+  show the release date, ISRC, ISWC, Explicit, Relations, Last save, Saves, the ID and the dates its details were
+  edited and it was added. The # column, the running-order number, only appears on the page of a collection that
+  numbers its tracks.
+- **Collections:** Title, Status, Tracks, Finished, Last activity, Last save, the release date and Labels, with Priority,
+  UPC, the ID and more dates to show.
+- **Sessions:** Name, Last activity, Track, Collection, DAW (when the project has more than one), Labels, Key, BPM,
+  Priority, DAW tracks and Saves, with Scenes, In dit, Last save, the ID and more dates to show.
+
+A table starts with the most recently worked on at the top; a collection's tracks start in running order.
 
 An explicit track wears a small "E" beside its title.
 
@@ -60,17 +63,20 @@ The **Search...** box in the toolbar narrows the table to rows that match what y
 
 The filter menus narrow it to rows with one value, each showing how many rows have it. Pick **All** to clear one.
 
-| Table       | Filter by                                                       |
-| ----------- | --------------------------------------------------------------- |
-| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit |
-| Collections | Status, Priority                                                |
-| Sessions    | DAW, In dit, Track, Priority                                    |
+| Table       | Filter by                                                                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit, Key, BPM, LUFS, Release date, Audio |
+| Collections | Status, Priority                                                                                     |
+| Sessions    | DAW, In dit, Track, Priority                                                                         |
+
+BPM, LUFS and Release date take a **From** and a **To**; leave either empty for no limit that way. **Audio** finds the
+tracks with no audio yet.
 
 ## Grouping
 
 **Group by** splits the table into sections, one per value:
 
-- **Tracks:** Status, Priority, Label or Artist.
+- **Tracks:** Status, Priority, Collection, Label or Artist. A track in two collections is under both.
 - **Collections:** Status or Priority.
 - **Sessions:** DAW, Priority or Track.
 
