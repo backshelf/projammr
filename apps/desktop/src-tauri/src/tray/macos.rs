@@ -63,8 +63,7 @@ impl Shown {
                 Face::Arc(step) => self.arcs.get(step - 1).cloned(),
             };
             if let Some(image) = image {
-                let _ = tray.set_icon(Some(image));
-                let _ = tray.set_icon_as_template(true);
+                let _ = tray.set_icon_templated(Some(image));
                 self.face = face;
             }
         }
@@ -86,8 +85,7 @@ fn label_item(tray: &TrayIcon, label: &str) {
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(base_icon()?)
-        .icon_as_template(true)
+        .icon_templated(base_icon()?)
         .tooltip("dit")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
