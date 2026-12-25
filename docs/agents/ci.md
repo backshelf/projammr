@@ -53,7 +53,7 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
 - `server`: a `postgres:17` service container, `ffmpeg` installed directly (no PPA), `pkg/dsp.wasm` (the suite loads it
   and runs outside turbo, so nothing else builds it), then the server's `bun run test`, which migrates databases of its
   own (`testing.md`, **Server suite**).
-- `dit`: the same service, `ffmpeg` and wasm, the `static/{assets,images,analysis}` skeleton (`storeUpload` writes with
+- `dit`: the same service, `ffmpeg` and wasm, the server built (`dist/server.js` is what the scripts start), the `static/{assets,images,analysis}` skeleton (`storeUpload` writes with
   flag `wx` and never creates the directory), `dit` (`dit-cli`) and `dit-conformance` from `backshelf/dit` at `DIT_TAG`
   cached in `target/dit-bins/$DIT_TAG`, then the integration check against a fresh `projammr_dit_e2e` database and the
   conformance suite against a fresh `projammr_dit_conformance` one.

@@ -126,7 +126,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: bun run --filter @workspace/dsp build
+      # The server under test is the built one, and it loads pkg/dsp.wasm.
+      - run: |
+          bun run --filter @workspace/dsp build
+          bun run --filter server build
       # storeUpload writes with flag "wx" and never creates the directory.
       - run: mkdir -p static/assets static/images static/analysis
         working-directory: apps/server
