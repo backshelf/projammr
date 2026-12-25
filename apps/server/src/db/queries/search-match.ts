@@ -170,7 +170,7 @@ export function textMatchBoost(value: string, q: string): number {
 }
 
 /** In-memory equivalent of multi-token matching for decrypted note summaries. */
-export function textMatchesQuery(text: string, q: string): boolean {
+function textMatchesQuery(text: string, q: string): boolean {
   const lowerText = text.toLowerCase();
   const tokens = tokenizeQuery(q.toLowerCase());
   if (tokens.length === 0) return false;
