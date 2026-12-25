@@ -29,8 +29,8 @@ export type RouteTrack = {
 export type ActionContext = {
   router: ReturnType<typeof useRouter>;
   pathname: string;
-  /** `null` outside a project — the note actions and prefix command work
-   *  from anywhere, but everything project-scoped gates on this. */
+  /** The project the page is in, else the one the shell shows; `null` when
+   *  none has been opened. Everything project-scoped gates on this. */
   projectId: number | null;
   route: ParsedRoute;
   resolvedTheme: ThemeState["resolvedTheme"];
@@ -52,8 +52,8 @@ export type ActionContext = {
   nowPlaying: ReturnType<typeof useNowPlaying>;
   /** Opens the now-playing sheet on the Lab view. */
   openLab: () => void;
-  /** Whether the viewer is an editor or above in the route's project;
-   *  `false` outside a project or until the project layout publishes it. */
+  /** Whether the viewer is an editor or above in `projectId`; `false` until
+   *  that project's layout has published the role. */
   canEdit: boolean;
   /** The track the route names, `null` off a track page or until the active
    *  track route publishes it. */

@@ -2189,8 +2189,10 @@ closes the overlay rather than reaching whatever opened under it. `useModalScope
 route, player, theme, policies, the shortcuts overlay's own open state (`useShortcutsOverlay()` → `{ open, setOpen }`,
 so `ShortcutsOverlay`'s `?` and the palette's `keyboard-shortcuts` command share one piece of state instead of a
 second key listener) — and what the pages publish: `CommandProjectRole` (the project layout and the hub's Project
-pages) gives `canEdit` and `CommandRouteTrack` (the track page) gives `routeTrack`, each `false`/`null` until
-published for the project or track on the route. It passes the effective `keybindings.client` setting through
+pages) gives `canEdit`, kept after those pages unmount, and `CommandRouteTrack` (the track page) gives `routeTrack`,
+each `false`/`null` until published for the project or track in hand. `ctx.projectId` is the URL's project, else the
+shell's (`useCurrentProjectId()`), so search and the project commands work from the Notebook and Settings; `route` is
+`not-found` there, which is what a command that needs a project's page checks. It passes the effective `keybindings.client` setting through
 `clientKeyOverrides` (`key-overrides.ts`) as the registry's `overrides`: an empty override for a reserved command
 (`?`, `mod+k`) is dropped, and `close-keyboard-shortcuts` takes the keys of `keyboard-shortcuts` whatever is stored
 for it. Hooks: `useCommand(id)`/`useCommands()` (every command, live keys and

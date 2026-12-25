@@ -190,8 +190,8 @@ export const WORKSPACE_PREFIX_COMMANDS: PrefixCommand[] = [
     hint: () => "Filter the current list…",
     description: "Filter the table on this page by a search term",
     emptyLabel: () => "Type a search term",
-    // Every table a query filters is a project's list.
-    isAvailable: isInProject,
+    // Every table a query filters is a project's list, on a project's page.
+    isAvailable: (ctx) => isInProject(ctx) && ctx.route.kind !== "not-found",
     resolve: (remainder) => resolveFilter(remainder),
     run: (row, ctx) => {
       if (row.kind === "local") pushWithParam(ctx, "q", row.id);

@@ -46,6 +46,10 @@ import {
 const current = {
   value: null as { projectId: number; route: ParsedRoute } | null,
 };
+const shellProject = { id: null as number | null };
+mock.module("@/components/layout/CurrentProjectProvider", () => ({
+  useCurrentProjectId: () => shellProject.id,
+}));
 mock.module("@/hooks/use-current-route", () => ({
   useCurrentRoute: () => current.value,
 }));
@@ -451,6 +455,7 @@ describe("useCommandScope", () => {
 describe("CommandProvider", () => {
   afterEach(() => {
     current.value = null;
+    shellProject.id = null;
   });
 
   /** Reads the live `ActionContext` so tests can assert what the provider resolved. */
@@ -463,6 +468,7 @@ describe("CommandProvider", () => {
       commands.find((c) => c.id === "unarchive-track")?.available ?? false;
     return (
       <div>
+        <span data-testid="project">{String(ctx.projectId)}</span>
         <span data-testid="can-edit">{ctx.canEdit ? "true" : "false"}</span>
         <span data-testid="route-track">
           {ctx.routeTrack
@@ -498,6 +504,36 @@ describe("CommandProvider", () => {
       </CommandProvider>
     );
     expect(getByTestId("can-edit").textContent).toBe("true");
+  });
+
+  it("stays in the shell's project, with its role, on a page outside every project", () => {
+    current.value = { projectId: 7, route: { kind: "project" } };
+    shellProject.id = 7;
+    const { getByTestId, rerender } = render(
+      <CommandProvider>
+        <CommandProjectRole projectId={7} role="editor" />
+        <Probe />
+      </CommandProvider>
+    );
+
+    // The Notebook: no project in the URL, and the project's layout is gone.
+    current.value = null;
+    rerender(
+      <CommandProvider>
+        <Probe />
+      </CommandProvider>
+    );
+    expect(getByTestId("project").textContent).toBe("7");
+    expect(getByTestId("can-edit").textContent).toBe("true");
+
+    shellProject.id = 9;
+    rerender(
+      <CommandProvider>
+        <Probe />
+      </CommandProvider>
+    );
+    expect(getByTestId("project").textContent).toBe("9");
+    expect(getByTestId("can-edit").textContent).toBe("false");
   });
 
   it("publishes routeTrack from the active track route so archive and unarchive commands work without palette preloading", () => {
