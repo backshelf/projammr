@@ -113,7 +113,6 @@ not-found.tsx                     An address no route matches, outside the shell
 (app)/error.tsx                   Client component (error boundaries must be); CenteredPageShell + "Try again"
                                   (calls the `retry` prop — the Next 16.3 replacement for `reset` that re-fetches
                                   the segment) and a link back to "/".
-(app)/profile/page.tsx            getCachedSession + cachedMe → ProfilePage; TopStrip back.
 (app)/settings/page.tsx           The settings hub (see Settings → The hub): redirects to `/settings/personal`.
 (app)/settings/personal/[[...group]]/page.tsx, instance/[[...group]]/page.tsx, project/[[...rest]]/page.tsx,
 devices/page.tsx                  One `HubPage` each; Instance is `notFound()` for anyone `cachedIsInstanceAdmin()`
@@ -229,9 +228,9 @@ The root view-transition is opted out
 (`packages/ui/src/styles/globals.css`), so the only navigation morph is the running-order step between adjacent
 tracks (`ArtMorph`, `name="masthead-art"`); a `loading.tsx` on the catch-all would break it.
 `src/proxy.ts` (Next 16's middleware file)
-exports `proxy`, matcher `["/project/:path*", "/projects", "/notes/:path*", "/profile/:path*", "/admin/:path*",
+exports `proxy`, matcher `["/project/:path*", "/projects", "/notes/:path*", "/admin/:path*",
 "/settings/:path*", "/api/:path*", "/.well-known/:path*"]`. Two unrelated jobs share the file because both need
-to run this early: on `/project`, `/projects`, `/notes`, `/profile`, `/admin` and `/settings` it is the session gate — `isSignedOut(session)`
+to run this early: on `/project`, `/projects`, `/notes`, `/admin` and `/settings` it is the session gate — `isSignedOut(session)`
 (true for `signed-out` and `guest`) → redirect "/"; an `unavailable` session is let through for the route
 to reject. The Instance section's admin-or-404 check lives in its own page (`/admin` only redirects there), not
 here — this gate only rules out a caller who is not signed in at all. `/forgot-password` and `/reset-password` are
@@ -685,11 +684,10 @@ factories, which render `config.suggestions` as a `<datalist>` wired to the inpu
   (`getAssetsForProject(projectId, { page: 1, q, sort })`, one page of `{rows,rowCount,page,pageSize}`) and its
   storage counter together (`Promise.all`) and heads the pane with `SettingsStorage` (`components/settings/`), a
   `SectionHead` reading used bytes — and, only where the instance caps a project, used of cap over a `Meter`. A
-  failed storage read simply omits the readout rather than failing the pane. `SettingsStorage` also reads the part of
-  the used bytes the project's repositories take (`repositoryBytes`) under it as "Repositories 1.4 GB", left out at
-  zero. Above the uploader `ProjectRepos` (`components/settings/`, in a `Suspense` with no fallback) lists the
-  project's dit repos (`getProjectRepos`) as `Rows`, each a `Row as={AppLink}` to its repo page with the `lastPushLine`
-  and the repo's `storageLine` under its name, and renders nothing while the project has none. Under the uploader, editors and above
+  failed storage read says so and leaves the rest of the pane. Under the figure, `StoragePartsLine` says what it is
+  made of, biggest first ("Audio 1.2 GB · 3 repositories 640 MB · Images 4 MB", from the report's `parts`; a part that
+  takes nothing is left out), its repositories part counting them and leading to the Repositories page, which is where
+  they are listed. `AdminStorageSection` puts the same line under each project. Under the uploader, editors and above
   get `DuplicateAudioAudit` (`components/settings/`): a "Find duplicates" button that reads
   `getDuplicateAudio` (`lib/asset-queries.ts`) into an `AlertDialog` listing each bounce's kept, removable and
   skipped files (with the skip reason) and sizes. Its "Remove N files" sends exactly the listed `remove` ids
@@ -814,7 +812,7 @@ kind, parentId)` PUTs `/images/parent/{kind}/{parentId}` — no `projectId` argu
   `authServerClient` forwards only
   `better-auth.*`/`__Secure-better-auth.*` cookies and carries the `anonymousClient` plugin (guest sessions for
   share/invite). No client session hook: session data is read server-side and passed as props; the only per-user
-  surface is `/profile` (`authClient.updateUser` etc.). `lib/sign-out.ts` `signOut()` = `authClient.signOut()` +
+  surface is the hub's Account page (`authClient.updateUser` etc.). `lib/sign-out.ts` `signOut()` = `authClient.signOut()` +
   full reload. The `currentProject` cookie is a hint for the server's next render, never the shell's own state: `proxy.ts`
   sets it on a page load of `/project/:id` (not on the router's fetches, which include hover prefetches), and
   `CurrentProjectProvider` writes it when a client navigation lands on another project.
@@ -1029,38 +1027,38 @@ the same public, signed-out-safe read `cachedInstance` already makes — there i
   404); `devices/page.tsx` takes none. `loading.tsx` is the skeleton (nav and rows) while a section loads. URLs come
   from `lib/settings/href.ts`'s `settingsHref({ section, projectId?, group?, key? })`; a row anchors as `#<key>`, and a machine's row on the Devices page as `#machine-<id>` (`machineHref(id)` builds it).
   Every entry point opens `SETTINGS_HREF` (`/settings/personal`) from any signed-in page: the sidebar's Settings
-  item, the account menu and the phone account sheet (Profile · Settings), `g ,` and the palette's "Go to
-  settings"; the palette also offers every setting as a result (Components → Command palette). The old URLs
+  item, the account menu and the phone account sheet (Account → `ACCOUNT_HREF` · Settings), `g ,` and the palette's "Go to
+  settings"; the palette also offers every setting and every page as a result (Components → Command palette). The old URLs
   redirect: `/project/:id/settings[/<pane>]` (the `[...route]` page) to the Project section, `/admin[/<tab>]`
   (`app/(app)/admin/[[...tab]]`) to the Instance section, `registration` to its `instance-access` group.
 - **The page** — `HubPage` (server) reads the session, `cachedShellData()` and `cachedIsInstanceAdmin()`, then the
   page's project (the URL's in the Project section, through `loaded()`, so a non-member 404s; the current project
   elsewhere, dropped if it cannot be read), then one `cachedSettingsHub(project)`. Every row on the page, and the
   search, render from that one read, so the Personal rows show what applies inside the current project (its
-  member defaults and its locks), and a personal Reset there falls back to the project's value. A group or pane the
-  section does not have for this caller is a 404; a section with no groups opens on its first pane. The Project
-  section mounts `ProjectProvider` and a nested `SettingsProvider` for its own id, as the project layout does. The
-  frame is `TopStrip back` over a `ScrollRoot` `PAGE`. Under a section's head, `RestartNotice` (client) takes the
-  section's restart-required keys and, while any row's `running` differs from its `effective`
-  (`row-view.ts`'s `waitsOnRestart`, compared as JSON), shows one quiet `role="status"` notice naming them; it
-  renders nothing otherwise, so it takes no gap in the page's rhythm, and it goes when every value matches again.
+  member defaults and its locks), and a personal Reset there falls back to the project's value. Every group and every
+  pane is a page of its own at `/settings/<section>[/<projectId>]/<id>`; a section's own URL opens its first entry, and
+  an entry the section does not have for this caller is a 404. The Project section mounts `ProjectProvider` and a nested
+  `SettingsProvider` for its own id, as the project layout does. The frame is `TopStrip back` over a `ScrollRoot`
+  `PAGE`; the page's `PageHead` is the section (or the project's name) as the crumb, the entry's label as the title and
+  its description as the lede. Under it `RestartNotice` (client) takes the section's restart-required keys and, while
+  any row's `running` differs from its `effective` (`row-view.ts`'s `waitsOnRestart`, compared as JSON), shows one
+  quiet `role="status"` notice naming them; it renders nothing otherwise, and it goes when every value matches again.
 - **The shape** — `layout.ts`'s `hubLayout({ visible, isAdmin, project, panes })` (pure; the server calls it) turns
-  the registry into sections, each a spec with its label, heading, the scope its rows write (`personal` → `user`,
-  `project` → `project`, `instance` → `instance`; Devices writes none yet) and whether it is shown: Personal and
-  Devices always, Project with a project, Instance for admins. A section's entries are its declared groups
-  (`GROUPS` of that section; a key is a row there when the caller receives it and it takes a value at the section's
-  scope), the generated **Member defaults** group (`member-defaults.ts`'s `memberDefaultsGroup`, Project and
-  Instance only: every Personal setting that takes a value at that scope, order 1000) and its panes, sorted by
-  `order`, ids unique per section. Instance also lists the four Project groups (`project-defaults`, `-sharing`,
-  `-conventions`, `-audio`) as its own groups at `instance` scope, ordered after Member defaults (`1000 + order`),
-  without the per-project `trackStatusId`, `collectionStatusId` and `labelIds` keys (`PER_PROJECT_KEYS`; their
-  controls read a project the Instance section has none of). A group with no rows is left out; a section with nothing shows "Nothing to set
-  here yet". It also returns the search index: every row of every section the caller can open. A declared group's
-  `advanced` flag carries through: `SettingGroupView` folds such a group under a `CollapsibleSection` head with its
-  row count, open from the start only when the URL names the group (`opened`, from `HubPage`'s named entry, so a
-  search result's group link lands on its rows), with the section's group action (below) in the head, so it shows
-  while the group is folded. `GroupHead` and `GroupDescription` (`GroupHead.tsx`) are the head and the "what it is
-  for" line every group and hub block uses.
+  the registry into sections, each a spec with its label, the scope its rows write (`personal` → `user`,
+  `project` → `project`, `instance` → `instance`; Machines writes none) and whether it is shown: Personal and
+  Machines always, Project with a project (named under the section's label), Instance for admins. A section's entries
+  are its declared groups (`GROUPS` of that section; a key is a row there when the caller receives it and it takes a
+  value at the section's scope), the groups `generated-groups.ts` makes and its panes, sorted by `order`, ids unique
+  per section. Personal's generated group is **Common** (`commonGroup`, order 0, so `/settings/personal` opens on it):
+  the settings the registry marks `common`, `gathered`, which keeps them out of the search index here because they are
+  found in the group they belong to. Project and Instance have **Member defaults** (`memberDefaultsGroup`, order 1000:
+  every Personal setting that takes a value at that scope, in `parts`, one per Personal group). Instance also lists the
+  four Project groups (`project-defaults`, `-sharing`, `-conventions`, `-audio`) as its own at `instance` scope,
+  ordered after Member defaults (`1000 + order`), without the per-project `trackStatusId`, `collectionStatusId` and
+  `labelIds` keys (`PER_PROJECT_KEYS`; their controls read a project the Instance section has none of). A group with no
+  rows is left out. A group's `advanced` flag puts it last, folded under **Advanced** in the nav and ranked last by the
+  search. `hubLayout` also returns what a search can find: `index`, every row of every section the caller can open, and
+  `pages`, every pane they can open with its `topics` (the parts of Account).
 - **Rows** — `HubRowsProvider` (`hub-rows.tsx`) holds the page's hub rows in a `HubRowsStore`, subscribed per key
   (`useHubRow`), and takes `write` and `refresh` once for every row. The rows change only by the server's own
   answers, and not only to the hub's own writes: `HubRowsStore.attach` observes the shared `SettingsWriteQueue`
@@ -1151,7 +1149,9 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   each derive `kind` from `definition.key` (`table-kind.ts`'s `tableKindOf`) and call
   `entityTable(kind).useParts(emptyTableCtx(kind, useHub().projectId))` — an empty context (no rows, no custom
   fields even inside a project, so the pickers offer built-in columns only) — for `parts.columns` and
-  `parts.groupByOptions`. `table-columns` is one switch per hideable column (`enableHiding !== false`),
+  `parts.groupByOptions`. `locale` and `time-zone` are one `SearchPickerControl` (a searchable `ResponsivePicker` in a
+  select's clothes) over `lib/locales.ts`'s languages, each shown with today's date and a number written its way, and the
+  runtime's time zones with their present offset; both offer "Match the browser" first. `table-columns` is one switch per hideable column (`enableHiding !== false`),
   ungrouped first then each `meta.group`'s, writing the full `Record<id, boolean>` (a missing id is visible, as
   `DataTable`'s own `initiallyHiddenColumns` reads it); `table-sort` and `table-grouping` are a "pick one column
   or None" menu mirroring the toolbar's own (`GroupByMenu`), `table-sort` writing a single `` `${id}.${asc|desc}` ``
@@ -1164,67 +1164,83 @@ value, onChange, disabled, id }`; the row labels the control by `id`, `labelIdOf
   labels, fetched once with `actions/labels.ts`'s `getLabels(projectId)`; an id the project no longer has is
   listed on its own with a way to remove it, rather than dropped from the value. Both read the project id off
   `useProject()`.
-- **Panes** — `panes/index.ts`'s `HUB_PANES`, one line per pane, alphabetical, nothing else in the file; a pane is
-  `{ id, section, label, order, minRole?, Content }` (`panes/types.ts`; `minRole` counts in the Project section).
-  A pane is a page of its own in its section (`/settings/<section>/<id>`, the id after the project's), listed in the
-  nav with the groups; Devices, whose URL has no segment, stacks its panes on its one page. `Content` is a server
-  component taking `{ project, searchParams }`. The Project section's panes are Statuses, Labels, Priorities (25),
-  Fields (27), Images, Assets, Members (orders 10 to 50, any member), Export (55, any member: `ApiDownloadLink` to
-  `GET /api/projects/:id/export`, the catalogue as a zip) and Danger
-  zone (60, the owner); the Project section's groups (`packages.md`, Groups, Project groups) order from 70, after
-  every pane, so the section still opens on Statuses. Fields is two `ColourList`s, Tracks and
+- **Panes** — `panes/catalogue.ts`'s `PANE_CATALOGUE`, keyed `<section>/<id>`, says what each pane is called, what it
+  is for, its `order`, `minRole` (counts in the Project section), search `keywords`, `topics` and the palette `command`
+  that already opens it. It holds no component, so the palette can read it in the browser; `panes/index.ts`'s
+  `PANE_CONTENT` maps the same keys to what each shows, a server component taking `{ project, searchParams }`.
+  Personal has Account (5) and Export and import (100). The Project section's panes are Statuses, Labels, Relation
+  types, Priorities, Fields, Images, Assets, Members (orders 10 to 50, any member), Export (55, any member:
+  `ApiDownloadLink` to
+  `GET /api/projects/:id/export`, the catalogue as a zip), Share links (85, editors), Recent changes (1100, admins) and
+  Danger zone (2000, the owner), so the section opens on Statuses and ends on Danger zone; the Project section's groups
+  (`packages.md`, Groups, Project groups) order from 70. Fields is two `ColourList`s, Tracks and
   Collections, of `CustomFieldItem` rows (`components/settings/SettingsFields.tsx`): up/down buttons and a
   `@dnd-kit/sortable` drag handle reorder a kind's fields, each move sending every id of that kind once through
   `PUT .../fields/order`; `CustomFieldForm` adds or renames a field and, for `select`, opens `FieldOptionsEditor`
   (a select's options, up/down only, no drag); a field's type is fixed after creation, so an edit shows it as text
   with why. `DeleteFieldDialog` names how many values a field's delete would lose, or asks plainly at zero.
-  The Instance section's are Users, Machines and Storage and About (20, 25, 30 and 40, after its Access group); the
-  Devices section's one pane is Machines (100). Orders leave gaps so a pane slots in between two without
-  renumbering; `panes/index.test.ts` checks the order each role sees. What each loads is Data loading pattern →
+  The Instance section's are Users, Everyone's machines, Storage and About (20, 25, 30 and 40, after its Access group)
+  and Recent changes (2100); the Machines section's one pane is Machines. Orders leave gaps so a pane slots in between
+  two without renumbering; `panes/index.test.ts` checks the order each role sees. What each loads is Data loading
+  pattern →
   Settings panes.
+- **Personal → Account** (`panes/AccountPane.tsx` → `account/AccountSections`) — name and photo (`ProfileSection`,
+  `AvatarUploader` over `useFileDrop` + `uploadImage`), email (`ChangeEmailSection`: Better Auth's own `changeEmail`
+  with mail, `PATCH /me/email` behind a current-password field without), password (`ChangePasswordSection`, held to the
+  instance's rule), signed-in devices (`SignedInDevicesSection`: `authClient.listSessions()` with a per-row
+  `revokeSession`; `account/devices.ts`'s `describeDevice`/`sortByLastActive`/`revokeDeviceSession` are testable
+  without a DOM), connected apps (`ConnectedAppsSection`: `GET /me/apps`, a Disconnect per app through `DELETE
+/me/apps/:clientId`, absent with none) and deletion (`DeleteAccountSection`: `GET /me/deletion-plan`, behind
+  `ConfirmDeleteDialog`, left out while the instance's `selfDeletion` is off). An unreadable instance is assumed to have
+  mail, the widest password rule and deletion on; the server refuses what its own policy does not allow either way.
+  Each section carries `data-setting-row` and its topic's anchor (`#account-password`), so a search lands on it.
 - **Devices → Machines** (`panes/DevicesPane.tsx`, pane `devices`, URL `/settings/devices`) — the caller's machines.
   The pane reads `getMyMachines()` (`GET /api/machines`, via `lib/shared-reads.ts`'s `myMachines`) for the first
   render and hands it to `devices/MachinesSection`, which keeps it current with `devices/machine-poll.ts`'s
   `createMachinePoll` (a generic list poll: every 30 s while the page is visible, at once on show, and on
   `onInvalidated("machines")`, never two reads at a time; `useMachinePoll` in the section wires it to
   `clientGetMyMachines`). A list that could not be read says so and reads again at the next poll. Under a
-  `Machines` head with the count: the user's "Not a bounce" files, once and first, as a `RejectionList` (the files
-  are the user's and shared by every machine; each entry is the file name, else its fingerprint, with a Remove named
-  "Remove <file> from Not a bounce"), then one `MachineRow` per machine as a hairline `Row` (`<li
+  `Machines` head with the count: one `MachineRow` per machine as a hairline `Row` (`<li
 id="machine-<id>">`, `lib/settings/href.ts`'s `machineAnchor`): the name, a facts line in `LABEL` caps (platform,
   `dit <version>`, `online` in full ink, else "Last seen <relative>"), "Open: <set>" when a set is open on it, its
-  "Never here" folders as a `RejectionList`, and the repos it has pushed ("Pushed") as links to their pages
-  (`hrefFromParsedRoute` with the repo's own project). Remove is a ghost button named "Remove <machine>" behind a
+  "Never here" folders as a `RejectionList` ("Folders you told dit to ignore"), and the repos it has pushed ("Pushed")
+  as links to their pages (`hrefFromParsedRoute` with the repo's own project). Remove machine is a ghost button behind a
   `useDeleteGate("machine", …)` confirm ("Remove Studio Mac?" / "It's signed out of dit; its saves and commits
-  stay."); removing a rejection asks nothing. Both go through `lib/machine-mutations.ts`
-  (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and `/api/machines/rejections/:id`, each
-  invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the outcome. A user with no
-  machine sees "No machines yet.", what dit is and a Connect dit button; a list of machines ends in "Connect another
-  computer". Both go to the setup page (`DIT_SETUP_HREF`).
+  stay."). Under the rows, "Connect another machine" leads to the setup page (`DIT_SETUP_HREF`), and last come the
+  user's "Not a bounce" files as a `RejectionList` ("Files you told dit to ignore"; they are shared by every machine,
+  so listed once; each entry is the file name, else its fingerprint). A `RejectionList` is a `Collapsible`, folded, with
+  its count, a line saying what ignoring does and a "Stop ignoring" per entry, which asks nothing. Both go through
+  `lib/machine-mutations.ts` (`removeMachine`, `forgetRejection`: `DELETE /api/machines/:id` and
+  `/api/machines/rejections/:id`, each invalidating `"machines"`) and `devices/use-machine-mutation.ts`, which toasts the
+  outcome. A user with no machine sees "No machines yet.", what dit is and a Connect dit button to the same page.
 - **Instance → Machines** (`panes/MachinesPane.tsx`, order 25, `/settings/instance/machines`) — every account's
   machines for the instance admin, read-only: `getAdminMachines(page, 20)` (`GET /api/admin/machines`) into
   `components/admin/AdminMachinesTable` (Owner, Machine, Platform, Version, Last seen; `PageLinks` over `total`).
-- **Search and nav** — `HubShell` (`max-w-[68rem]`) puts `HubSearchField` and `HubNav` in a sticky column beside the page (desktop `HubNav` expands/collapses group lists; phones show `SettingsTabNav` plus a `"Jump to section"` `ResponsivePicker` whenever the active scope has entries). While the box holds a query, `HubSearchResults` stands in for the page (kept alive under
-  `<Activity>`): `search.ts`'s `searchSettings` matches every word against a setting's label, description and
-  keywords, and the matches render as live rows under their group and section, or "No settings match" with a
+- **Search and nav** — `HubShell` (`max-w-[68rem]`) puts `HubSearchField` and `HubNav` in a sticky column beside the
+  page (desktop `HubNav` opens the current section's list and folds the others, with the advanced groups under
+  Advanced; phones show `SettingsTabNav` for the sections and a `ResponsivePicker` for the section's pages). While the
+  box holds a query, `HubSearchResults` stands in for the page (kept alive under `<Activity>`): `search.ts`'s
+  `searchPages` lists the panes and topics whose label or keywords match, and `searchSettings` matches every word
+  against a setting's label, description and keywords, advanced ones last; the matches render as live rows under their
+  group and section, a setting that also shows as a member default folded behind its reader's own row, or "No settings
+  match" with a
   way to clear it. On arrival the shell scrolls to the `#<key>` row (marking it for a moment) or the group the URL
   names; a `#machine-<id>` hash names a machine's row on the Devices page (`data-machine-row`), which it also
   focuses (the row is `tabIndex={-1}`), so a keyboard or screen reader user lands on the machine.
-- **Settings file, group reset and recent changes** — `SectionPage` takes what a section adds to its registry
-  groups from `SECTION_EXTRAS` (`HubPage.tsx`): an action beside each group's label and what ends the page. Personal
-  ends with `export/PersonalFooter`: `ExportButton` downloads `GET /api/settings/user/:id/export` (the user's own
+- **Settings file, group reset and recent changes** — Personal → Export and import (`panes/SettingsFilePane`):
+  `ExportButton` downloads `GET /api/settings/user/:id/export` (the user's own
   rows, not effective values) as `projammr-settings-<YYYY-MM-DD>.json` through `lib/download.ts`; `ImportFlow` reads
   the chosen file, asks `POST …/import?dryRun=true`, and `ImportPreview` shows the answer against the page's rows
   (changes as `from → to`, keys already the same, skipped keys with their reason), then Import posts the real import
   and awaits `store.reread()` and `refresh()` before the toast. Every failure stays in the dialog: not JSON, a 400
   (not an export, or a `version` it does not read), a dry run or an import that failed (a server refusal changed
   nothing; no answer at all may have landed, so the rows are read again), and an import that applied a different set
-  than the preview (a lock between the two) lists the difference. `ResetGroupButton` sits on each Personal group's
-  head, and on each advanced Instance group's (`HubPage`'s `SECTION_EXTRAS[…].groupAction`), while the group holds
+  than the preview (a lock between the two) lists the difference. `ResetGroupButton` sits in the page head of
+  each Personal group but Common, and of each advanced Instance group (`HubPage`'s `resetsWhole`), while the group holds
   a value at the scope its rows write: after a confirm that says what each value goes back to at that scope, one
   write of `null` for every key in the group (a locked key's inert row goes too; the server lets a clearing write
-  through any lock), then `store.landed`. Instance, and Project for its owner and admins, end with `audit/RecentChanges`: folded until opened,
-  then `GET /api/settings/audit` a page of 20 at a time (`before` the last id shown), each change as actor · setting ·
+  through any lock), then `store.landed`. Recent changes (`panes/ChangesPanes`, a page of the Instance section and, for its admins, of the
+  Project section) is `audit/RecentChanges`: `GET /api/settings/audit` a page of 20 at a time (`before` the last id shown), each change as actor · setting ·
   `from → to` or "locked"/"unlocked" · relative time in the `Chronology` rows `ActivityList` also uses. Values read
   through `format.ts`'s `formatSettingValue` (by control kind; a key the registry no longer knows prints raw) and
   `ValueChange`, cut to 40 characters or "<n> items" with the whole in the title.
@@ -2485,7 +2501,7 @@ neither row has anything to show. `tabs.ts`: `TabContext = { projectId: number
 however few. A link tab whose `href` is null is skipped; no tab lights in the settings hub.
 `hooks/use-tab-context.ts` widens `hooks/use-current-route.ts` (`{ projectId, route } | null`, `/project/:id` only) to
 `/notes`, `/projects` and `/settings` using the shell's project (`useCurrentProjectId()`). `TopStrip` (async RSC, `min-h-11` + top safe area, mounted by the project layout, notes layout, `/`, and
-with `back` on `/profile` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Profile, Settings → `SETTINGS_HREF`, Help and docs, "Install on this device" (the `install-app` command, while it is available), theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
+with `back` on `/settings` and `/project/new`; always inside `Suspense`): `ProjectSwitcherSheet` or a back link on the left, `+` `QuickCreateSheet` trigger (Upload Audio / New Track / New Collection / New Session / New Note, gated by role/project), `JobsTraySheet`, and `AccountSheet` (Account → `ACCOUNT_HREF`, Settings → `SETTINGS_HREF`, Help and docs, "Install on this device" (the `install-app` command, while it is available), theme, Sign out) on the right. `BottomSheet({ title, trigger, open?,
 onOpenChange? })` + `SHEET_ROW` (48 px
 rows) back both sheets and `RowActionSheet`.
 
@@ -3441,17 +3457,7 @@ type still in use shows its count, tied to its disabled delete button by `aria-d
 `deleteRelationType`), `SettingsImageGrid`. `auth/` `AuthWrapper`, `CenteredPageShell` (`wide`), `InviteFlow` (signed out: an `AuthCard`
 with the register child then the sign-in child, both `defaultEmail` = the preview's `email` and `lockEmail`, no guest
 tab; signed in: Accept → `acceptInvite`; the invite page's shell carries the "Join {project}"
-heading and `generateMetadata` titles the tab from the same `cache()`d `getInvitePreview`), `ProfilePage` (avatar via `useFileDrop` + `uploadImage`, name/email/
-password via `authClient`, `ProfileHeatmap`; identity only, every preference being the settings hub's; `emailEnabled`,
-`passwordRule` and `selfDeletion` are read once in `(app)/profile/page.tsx` through `actions/instance.ts`'s
-`getInstance()` and passed down (an unreadable instance is assumed to have mail, the widest password rule and
-deletion on; the server refuses what its own policy does not allow either way) — the new password is held to the
-rule, `DeleteAccountSection` is left out while `selfDeletion` is off, and `emailEnabled` decides both the change-email path
-(Better Auth's own `changeEmail` with mail, `PATCH /me/email` behind a current-password field without) and
-whether account deletion needs a password or only a mailed confirmation; `DevicesSection` lists
-`authClient.listSessions()` with a per-row `revokeSession`, `describeDevice`/`sortByLastActive`/
-`revokeDeviceSession` factored into `auth/devices.ts` so they are unit-testable without a DOM; `DeleteAccountSection`
-reads `GET /me/deletion-plan` and gates the destructive call behind the shared `ConfirmDeleteDialog`).
+heading and `generateMetadata` titles the tab from the same `cache()`d `getInvitePreview`), with `next` carried through sign-in, register and recovery).
 `AuthWrapper` reads the three sign-in states off `lib/sign-in-copy.ts`'s `signInCopy({hasUsers, registration})`
 (the wording over `@workspace/ui/lib/sign-in-state`'s `signInState`, no accounts yet → bootstrap copy, win over registration since bootstrap defaults it "open"; closed → hides
 Register; open → plain) and feeds `@workspace/ui`'s `AuthCard`/`LoginForm` a `recovery: {kind:"link",href} |
@@ -3460,12 +3466,15 @@ when the instance has mail, otherwise a line saying to ask the instance admin. I
 `AuthCard`'s tab children (`AuthCardSignIn`, `AuthCardRegister`, `AuthCardGuest`) from `auth-card-tabs`, since the
 card itself is loaded through `next/dynamic`, which drops `AuthCard.SignIn` and the rest. `ForgotPasswordForm`/
 `ResetPasswordForm` back those two pages (`authClient.requestPasswordReset`/`resetPassword`, the Better Auth
-core client methods, not a plugin); the reset page reads `getInstance()` for the password rule the form holds a
-new password to, and `AuthWrapper` passes the instance's rule to `AuthCardRegister` the same way.
+core client methods, not a plugin); the reset page checks its token as it loads (`lib/reset-token.ts`'s
+`resetTokenStands`) and shows `AskForResetLink` in place of a form that could only fail, and reads `getInstance()` for
+the password rule the form holds a new password to; `AuthWrapper` passes the instance's rule to `AuthCardRegister` the
+same way. `password-recovery.tsx`'s `passwordRecovery(instance, next)` is the one way every sign-in form (the page, an
+invite, a share link) says what to do about a forgotten password: the link when the instance has mail, else who to ask.
 
 **Admin** (`components/admin/`, instance-wide, not project-scoped; the settings hub's Users, Storage and About panes
-render them): `AdminUsersTable` (`Table variant="entity"`, row actions, the reset-link `Dialog`),
-`AdminStorageSection` (`Rows`/`Row` + `Meter`, mirrors `SettingsStorage`), `AdminAboutSection`
+render them): `AdminUsersTable` (`Table variant="entity"`; one `actionsFor` list per row, drawn as a menu, or a sheet on a phone; making an admin asks first, and a change that can be undone offers it; the reset-link `Dialog`),
+`AdminStorageSection` (`Rows`/`Row` + `Meter` + `StoragePartsLine`; a project's row leads to its Assets, biggest file first), `AdminAboutSection`
 (version + update line). Registration is the Instance section's Access group row, not a component here. Pure logic lives beside them, tested without a DOM: `admin-users-logic.ts`
 (`isOnlyEnabledAdmin`, `resetLinkDialogReducer`), `update-availability.ts`.
 
@@ -3477,7 +3486,11 @@ whichever of collection/track/session it was reached through, each linking to th
 alongside a collection keeps the collection in its href), `mediaProxyUrl`/`assetUrl`/`imageUrl`
 (`IMAGE_WIDTHS`)/`mediaDownloadUrl`, `collectionSorter`); `formatters.ts` (`server-only`: `viewerFormat(projectId?)` →
 `{ prefs, zone }`, the viewer's `FormatPrefs` from their effective settings (with the project's layer when
-given) and the zone `"auto"` reads as for this request — the zone cookie, else the server's own zone;
+given), the zone `"auto"` reads as for this request — the zone cookie, else the server's own zone — and
+`browserLocale`, the locale an `"auto"` language reads as, from `Accept-Language` (`accept-language.ts`'s
+`preferredLocale`, `en-GB` with none it knows); `policies/from-settings.ts`'s `formatPrefsFrom(values, browserLocale)`
+settles an `"auto"` clock and first day of the week by that locale (`regionDefaults` in `@workspace/ui/lib/region`), and
+both layouts hand it to `SettingsFormatProvider` so the browser derives the same;
 `cachedFormatters(projectId?)` → the `formattersFor(prefs, zone)` set every server component and share metadata
 formats with; both React `cache`d per request and project, keyed on `projectId ?? null` so a call with no
 argument and one with `undefined` share an entry) and `zone-cookie.ts` (`ZONE_COOKIE` `viewer_zone`, `zoneFromCookie`
@@ -3573,7 +3586,7 @@ inventing a second shape.
 
 ## Gotchas
 
-1. `proxy.ts` not `middleware.ts`; export `proxy`. `/notes` and `/profile` are gated like `/project`. It also
+1. `proxy.ts` not `middleware.ts`; export `proxy`. `/notes` and `/settings` are gated like `/project`. It also
    forwards `X-Forwarded-For` unchanged on `/api/*` and `/.well-known/*` — adding no hop, so both routes to the
    API agree with the server's `TRUSTED_PROXY_HOPS = 1` (`server-api.md`).
 2. All `/project/[projectId]/*` URLs are parsed by hand — extend `route-parser.ts` + `modules/` (and
