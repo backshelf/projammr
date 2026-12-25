@@ -485,7 +485,7 @@ export default async function TrackPage({
                     <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
                   </div>
                   <div>
-                    <RailLabel>UPDATED</RailLabel>
+                    <RailLabel>DETAILS EDITED</RailLabel>
                     <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
                   </div>
                 </RailBlock>

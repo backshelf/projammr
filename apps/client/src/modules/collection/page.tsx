@@ -473,7 +473,7 @@ export default async function CollectionPage({
                 <MetadataItem>{format.dateTime(createdAtDate)}</MetadataItem>
               </div>
               <div>
-                <RailLabel>UPDATED</RailLabel>
+                <RailLabel>DETAILS EDITED</RailLabel>
                 <MetadataItem>{format.dateTime(updatedAtDate)}</MetadataItem>
               </div>
             </RailBlock>

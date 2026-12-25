@@ -50,6 +50,7 @@ import {
 } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
+import { useCloseStudio } from "@/components/track/use-close-studio";
 import { onInvalidated } from "@/lib/mutation";
 import {
   clientGetSession,
@@ -310,16 +311,7 @@ export function TrackStudioDrawer({
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
   const [, startTransition] = useTransition();
 
-  const closeDrawer = useCallback(() => {
-    write({
-      studio: null,
-      session: null,
-      branch: null,
-      from: null,
-      to: null,
-      checkpoints: null,
-    });
-  }, [write]);
+  const { close: closeDrawer, dismiss: dismissDrawer } = useCloseStudio(open);
 
   const openStudio = useCallback(
     (tab: StudioTab = "overview") => {
@@ -1091,7 +1083,7 @@ export function TrackStudioDrawer({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={(next) => !next && closeDrawer()}>
+      <Sheet open={open} onOpenChange={(next) => !next && dismissDrawer()}>
         <SheetContent
           side={isMobile ? "bottom" : "right"}
           className={cn(
@@ -1113,12 +1105,17 @@ export function TrackStudioDrawer({
               <span className={cn(LABEL, "shrink-0 text-ink-soft")}>
                 STUDIO / DAW
               </span>
-              <span
-                className="min-w-0 truncate text-micro text-ink-faint"
-                title={trackTitle}
-              >
-                · {trackTitle}
+              <span aria-hidden className="text-micro text-ink-faint">
+                ·
               </span>
+              <button
+                type="button"
+                title={`Go to ${trackTitle}`}
+                onClick={closeDrawer}
+                className="min-w-0 truncate rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:focus-ring coarse:min-h-11"
+              >
+                {trackTitle}
+              </button>
             </div>
 
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">

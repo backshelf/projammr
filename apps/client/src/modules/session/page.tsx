@@ -1,4 +1,5 @@
 import { cn } from "@workspace/ui/lib/utils";
+import { STUDIO_RETURN_PARAM } from "@/lib/studio-return";
 import { roleSatisfies } from "@/lib/roles";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
@@ -154,6 +155,7 @@ export default async function SessionPage({
     const qs = new URLSearchParams({
       studio: "overview",
       session: String(sessionId),
+      [STUDIO_RETURN_PARAM]: "1",
     });
     if (requestedBranch) qs.set("branch", requestedBranch);
     redirect(`${targetTrackHref}?${qs.toString()}`);
@@ -584,7 +586,7 @@ export default async function SessionPage({
                 <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
               </div>
               <div>
-                <RailLabel>UPDATED</RailLabel>
+                <RailLabel>DETAILS EDITED</RailLabel>
                 <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
               </div>
             </RailBlock>

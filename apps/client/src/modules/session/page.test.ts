@@ -266,7 +266,7 @@ describe("SessionPage", () => {
       );
 
       await expect(pagePromise).rejects.toMatchObject({
-        url: "/project/7/collection/3/track/99?studio=overview&session=10&branch=chorus",
+        url: "/project/7/collection/3/track/99?studio=overview&session=10&return=1&branch=chorus",
       });
       expect(getProjectSamples).not.toHaveBeenCalled();
 

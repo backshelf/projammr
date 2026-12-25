@@ -54,6 +54,7 @@ mock.module("next/navigation", () => ({
     },
     push: routerPush,
     refresh: routerRefresh,
+    back: () => window.history.back(),
   }),
   usePathname: () => "/project/5/track/10",
   useSearchParams: () => createSearchParams(),
@@ -2200,6 +2201,12 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
+  it("counts the rail's saves as the lists do, leaving commits to the history tab", () => {
+    render(<TrackStudioRailBlock studio={STUDIO_PROP} />, { wrapper: Wrapper });
+    expect(screen.getByText(/^1 set · 3 saves · saved /)).toBeTruthy();
+    expect(screen.queryByText(/commit/)).toBeNull();
+  });
+
   it("truncates eyebrow trackTitle, bounds session SelectTrigger, and enables horizontal scroll on the tab bar", async () => {
     const secondSession: Session = {
       ...BASE_SESSION_ROW,
@@ -2217,7 +2224,9 @@ describe("TrackStudioDrawer", () => {
     const eyebrowLabel = await screen.findByText("STUDIO / DAW");
     expect(eyebrowLabel.className).toContain("shrink-0");
 
-    const eyebrowTrackTitle = screen.getByText("· Nightfall");
+    const eyebrowTrackTitle = screen.getByRole("button", {
+      name: "Nightfall",
+    });
     expect(eyebrowTrackTitle.className).toContain("min-w-0");
     expect(eyebrowTrackTitle.className).toContain("truncate");
 
