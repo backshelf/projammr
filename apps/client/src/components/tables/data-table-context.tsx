@@ -98,6 +98,7 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   onBulkPatch: DataTableProps<TData, TChild>["onBulkPatch"];
   /** Undefined unless the table can edit. */
   onBulkAddToCollection: DataTableProps<TData, TChild>["onBulkAddToCollection"];
+  wholeList: DataTableProps<TData, TChild>["wholeList"];
   onBulkNewCollection: DataTableProps<TData, TChild>["onBulkNewCollection"];
   /** Undefined unless the table can edit. */
   onBulkSetLabels: DataTableProps<TData, TChild>["onBulkSetLabels"];

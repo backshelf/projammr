@@ -22,6 +22,7 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { layoutQueryOf } from "@/lib/table-layout";
 import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
+import { AppLink } from "@/components/navigation/AppLink";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { activeFilterCount } from "../cards/filter-sheet";
@@ -85,6 +86,9 @@ function TableSearch({
   );
 }
 
+/** Rows an embedded table holds before it points to the list that can filter them. */
+const WHOLE_LIST_MIN_ROWS = 20;
+
 /**
  * The table's two toolbars: a desktop row of search, filter, group, saved-view
  * and column menus, and a phone row of search and a "Filter" button that opens
@@ -113,7 +117,21 @@ export function Toolbar<TData extends RowData, TChild = never>({
     registerSearch,
     defaultSort,
     rowsStale,
+    totalRows,
+    wholeList,
   } = useDataTable<TData, TChild>();
+
+  // Kept through a search, which can leave only a few rows.
+  const wholeListLink = !ownsUrl &&
+    wholeList &&
+    (totalRows > WHOLE_LIST_MIN_ROWS || urlState.state.globalFilter !== "") && (
+      <AppLink
+        href={wholeList.href}
+        className="text-small text-ink-soft underline-offset-4 hover:text-ink hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+      >
+        {wholeList.label}
+      </AppLink>
+    );
 
   const columnVisibility = table.state.columnVisibility;
   const groupingEnabled = (groupByOptions?.length ?? 0) > 0;
@@ -368,6 +386,8 @@ export function Toolbar<TData extends RowData, TChild = never>({
 
         {children}
 
+        {wholeListLink}
+
         {(ownsUrl || layoutQueryOf(urlState.viewQuery()) !== "") && (
           <Button variant="ghost" size="sm" onClick={urlState.resetView}>
             <Restore className="h-4 w-4" />
@@ -440,6 +460,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           />
         )}
       </div>
+      {wholeListLink && <div className="pb-1 md:hidden">{wholeListLink}</div>}
     </>
   );
 }

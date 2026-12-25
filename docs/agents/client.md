@@ -1373,7 +1373,8 @@ the innermost push (the one pointed at or focused last) is the one its commands 
 `peek` query param (`use-peek-row.ts` `usePeekRow`). A page's own table passes all three (`EntityTable`'s
 `PageEntityTable`, `AssetsTable`); a table sharing the page with another (`EmbeddedEntityTable`) passes none. The
 toolbar offers filter menus, grouping and saved views only under `ownsUrl`, and `SavedViews` renders nothing
-without it, a view being a URL query.
+without it, a view being a URL query. An embedded table of more than 20 rows whose kind names a `wholeList` (a
+collection's tracks: All tracks filtered to the collection) links to it from the toolbar instead.
 
 **The loaded window.** `use-loaded-window.ts` `useLoadedWindow`, called once by the root, holds the rows the
 table has loaded; they are `data` to every part. The `data` prop seeds page 1. With no `serverPage` the window

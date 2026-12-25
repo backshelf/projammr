@@ -47,6 +47,8 @@ import { useSetting } from "@/lib/settings/provider";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
+import { withFilters } from "@/lib/table-params";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -798,6 +800,20 @@ export const trackTable = {
       [collectionId]
     );
 
+    const wholeList = useMemo(
+      () =>
+        collectionId == null
+          ? undefined
+          : {
+              label: "Filter or group in All tracks",
+              href: withFilters(
+                hrefFromParsedRoute({ kind: "track-all" }, projectId),
+                { collection: collectionId }
+              ),
+            },
+      [collectionId, projectId]
+    );
+
     const reorder = useMemo(
       () =>
         collectionId == null
@@ -830,6 +846,7 @@ export const trackTable = {
       cards,
       rowAccent,
       reorder,
+      wholeList,
       initiallyHiddenColumns,
       defaultSort,
       bulkCollections: collections,

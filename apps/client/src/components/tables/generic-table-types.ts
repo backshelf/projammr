@@ -302,6 +302,12 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * Makes a collection of the selected rows (tracks). `open` goes to it; a
    * failure says why itself.
    */
+  /**
+   * The page listing these rows with everything a table owning its URL has
+   * (filters, grouping, saved views, the board), for a table inside another
+   * page. Offered once there are enough rows to want them.
+   */
+  wholeList?: { label: string; href: string };
   onBulkNewCollection?: (
     title: string,
     trackIds: number[]

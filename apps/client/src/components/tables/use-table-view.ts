@@ -44,6 +44,7 @@ type TableViewInput<TData extends RowData, TChild = never> = Pick<
   | "localState"
   | "filterColumns"
   | "filterPresets"
+  | "wholeList"
   | "facets"
   | "savedViews"
   | "serverGroups"
@@ -78,6 +79,7 @@ export function useTableView<TData extends RowData, TChild = never>(
     noMatchText = "Nothing matches",
     filterColumns,
     filterPresets,
+    wholeList,
     facets,
     savedViews,
     serverGroups,
@@ -238,6 +240,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       noMatchText,
       filterColumns,
       filterPresets,
+      wholeList,
       facets,
       savedViews,
       serverGroups,
@@ -264,6 +267,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       noMatchText,
       filterColumns,
       filterPresets,
+      wholeList,
       facets,
       savedViews,
       serverGroups,
