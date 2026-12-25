@@ -1,6 +1,7 @@
 "use client";
 
 import { CustomFieldChange } from "@/components/activity/CustomFieldChange";
+import { commentHref } from "@/lib/comment-href";
 import { AppLink } from "@/components/navigation/AppLink";
 import { entityModule } from "@/entities";
 import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
@@ -97,12 +98,20 @@ function FieldRow({
 
 function detail(
   entry: Activity,
-  vocabularies: ActivityVocabularies
+  vocabularies: ActivityVocabularies,
+  projectId?: number
 ): ReactNode {
   if (entry.comment) {
+    const href = commentHrefFor(entry, projectId);
     return (
       <span className="mt-[0.1875rem] block border-l border-rule-strong pl-2.5 text-ink-soft">
-        {entry.comment.excerpt}
+        {href ? (
+          <AppLink href={href} className="motion-ink hover:text-ink">
+            {entry.comment.excerpt}
+          </AppLink>
+        ) : (
+          entry.comment.excerpt
+        )}
       </span>
     );
   }
@@ -172,8 +181,31 @@ function entityHrefFor(
   );
 }
 
+/** Where the entry's comment is read, while it and what it is about still exist. */
+function commentHrefFor(
+  entry: Activity,
+  projectId?: number
+): string | undefined {
+  const inProject = projectId ?? entry.projectId;
+  if (!inProject || entry.commentId == null || !entry.entityName) {
+    return undefined;
+  }
+  return commentHref(
+    inProject,
+    {
+      type: entry.entityType,
+      id: entry.entityId,
+      version: entry.comment?.version,
+      positionMs: entry.comment?.positionMs,
+    },
+    entry.commentId
+  );
+}
+
 function headline(entry: Activity, projectId?: number): ReactNode {
-  const who = entry.user?.name ?? "Someone";
+  const name = <bdi>{entry.user?.name ?? "Someone"}</bdi>;
+  // Guests name themselves, so the word that marks one leads the line.
+  const who = entry.comment?.fromGuest ? <>Guest {name}</> : name;
   const href = entityHrefFor(entry, projectId);
   // A deleted entity has no row left to name, so it stays plain text.
   const what: ReactNode = entry.entityName ? (
@@ -191,22 +223,17 @@ function headline(entry: Activity, projectId?: number): ReactNode {
     `${entry.entityType} #${entry.entityId}`
   );
 
-  // A comment pinned to a point in an audio says where: "at 1:52", linking to
-  // the comment when the target entity still exists.
+  // A comment on a version says which and where: "v3 at 1:52", linking to the
+  // comment when the target entity still exists.
+  const version = entry.comment?.version;
+  const commentAt = commentHrefFor(entry, projectId) ?? href;
   const at: ReactNode =
     entry.comment?.positionMs != null ? (
       <>
         {" "}
         at{" "}
-        {href ? (
-          <AppLink
-            href={
-              entry.commentId != null
-                ? `${href}?comment=${entry.commentId}`
-                : href
-            }
-            className={ACTIVITY_LINK_CLASS}
-          >
+        {commentAt ? (
+          <AppLink href={commentAt} className={ACTIVITY_LINK_CLASS}>
             {formatTimecode(entry.comment.positionMs)}
           </AppLink>
         ) : (
@@ -218,6 +245,7 @@ function headline(entry: Activity, projectId?: number): ReactNode {
   return (
     <>
       {who} {ACTION_VERB[entry.action]} {what}
+      {version != null && ` v${version}`}
       {at}
     </>
   );
@@ -335,7 +363,7 @@ export function ActivityList({
         {visible.map((entry) => (
           <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
             {headline(entry, projectId)}
-            {detail(entry, vocabularies)}
+            {detail(entry, vocabularies, projectId)}
           </ChronologyEntry>
         ))}
       </Chronology>

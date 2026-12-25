@@ -106,7 +106,12 @@ describe("ActivityList", () => {
         row({
           action: "commented",
           commentId: 42,
-          comment: { excerpt: "Too quiet here", positionMs: 112_000 },
+          comment: {
+            excerpt: "Too quiet here",
+            positionMs: 112_000,
+            version: 3,
+            fromGuest: false,
+          },
         }),
         row({
           id: 2,
@@ -136,12 +141,31 @@ describe("ActivityList", () => {
     expect(html).toContain("Too quiet here");
     expect(html).toContain('href="/project/5/track/7"');
     expect(html).toContain(">Intro<");
-    expect(html).toContain('href="/project/5/track/7?comment=42"');
+    expect(html).toContain(
+      'href="/project/5/track/7?version=3&amp;t=112&amp;comment=42"'
+    );
     expect(html).toContain(">1:52<");
     expect(html).toContain('href="/project/5/collection/9"');
     expect(html).toContain('href="/project/5/session/12"');
     expect(html).not.toContain("/project/5/track/99");
     expect(html).toContain("deleted track Gone Track");
+  });
+
+  it("says a comment came from a guest, ahead of the name they chose", () => {
+    const html = render([
+      row({
+        action: "commented",
+        commentId: 43,
+        user: { id: "g1", name: "Dana", image: null },
+        comment: {
+          excerpt: "Love it",
+          positionMs: null,
+          version: null,
+          fromGuest: true,
+        },
+      } as Partial<Activity>),
+    ]);
+    expect(html).toContain("Guest <bdi>Dana</bdi> commented on");
   });
 
   describe("a custom field's change", () => {
