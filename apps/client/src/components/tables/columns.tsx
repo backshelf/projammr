@@ -394,7 +394,7 @@ export function lastActivityColumn<T extends { lastActivityAt: string }>(
   return relativeDateColumn(helper, {
     id: "lastActivityAt",
     header: "Last activity",
-    size: 140,
+    size: 168,
     value: (row) => row.lastActivityAt,
   });
 }
