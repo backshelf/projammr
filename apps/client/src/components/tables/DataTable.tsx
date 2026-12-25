@@ -1,6 +1,7 @@
 "use client";
 
 import { useTableUrlState } from "@/components/tables/use-table-url-state";
+import { selectedIdsOf } from "@/entities/api";
 import { useProjectRole } from "@/hooks/use-project-role";
 import type { RowData } from "@tanstack/react-table";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
@@ -31,6 +32,7 @@ import { Selection } from "./parts/Selection";
 import { Toolbar } from "./parts/Toolbar";
 import { RowDeleteContext } from "./row-delete";
 import { rowIdOf } from "./row-id";
+import { useRowOrder } from "./row-order";
 import type { RowMenuRequest } from "./RowActions";
 import { useLoadedWindow } from "./use-loaded-window";
 import { useRowActions } from "./use-row-actions";
@@ -92,7 +94,6 @@ export function DataTable<TData extends RowData, TChild = never>(
 
   const enableSelection = canEdit && (props.enableSelection ?? false);
   const moveToProject = canEdit ? props.moveToProject : undefined;
-  const reorder = canEdit ? props.reorder : undefined;
   const rowActions = useMemo(
     () =>
       rowActionsProp && !canEdit
@@ -120,6 +121,14 @@ export function DataTable<TData extends RowData, TChild = never>(
     serverPage,
     viewParams: view.urlState.viewParams,
     serverDriven: view.serverDriven,
+    grouped: view.grouped,
+  });
+
+  const reorder = useRowOrder<TData>({
+    reorder: canEdit ? props.reorder : undefined,
+    data,
+    setData,
+    sorting: view.urlState.state.sorting,
     grouped: view.grouped,
   });
 
@@ -155,6 +164,11 @@ export function DataTable<TData extends RowData, TChild = never>(
     onBulkDelete: selection.onBulkDelete,
     clearSelection: selection.clearSelection,
   });
+
+  const pendingSelection = deletion.pendingDelete?.selection;
+  const pendingDeleteCount = pendingSelection
+    ? (selectedIdsOf(pendingSelection)?.length ?? rowCount)
+    : 1;
 
   useExpandedAnnounce(inputData, data, view.expanded, subRows?.onExpand);
 
@@ -256,6 +270,7 @@ export function DataTable<TData extends RowData, TChild = never>(
     rowActions,
     actions: selection.actions,
     data,
+    topLevelRows,
   });
   const cursorRowActions = useCallback(
     (row: TData, rowId: number) =>
@@ -395,6 +410,7 @@ export function DataTable<TData extends RowData, TChild = never>(
             <ConfirmDeleteDialog
               {...deletion.dialog}
               title={`Delete ${deletion.pendingDelete?.label ?? entityLabel}?`}
+              {...props.deleteCopy?.(pendingDeleteCount)}
             />
           </div>
         </RowDeleteContext>

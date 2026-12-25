@@ -303,6 +303,11 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
    * for a table whose rows are never deleted from it (the repositories table).
    */
   deleteKind?: DeleteKind;
+  /** What the confirm says is lost with `count` rows, and its button's label. */
+  deleteCopy?: (count: number) => {
+    description: string;
+    confirmLabel?: string;
+  };
   /** The actions the table's kind declares; a viewer gets none. */
   actions?: TableAction<TData>[];
   /**
@@ -419,9 +424,18 @@ export interface DataTableProps<TData extends RowData, TChild = never> {
   /**
    * Track reordering within a scoped collection. Provided for editors on
    * collection-scoped track tables; gated by `canEdit` inside `DataTable`.
+   * Both calls resolve whether the save succeeded.
    */
   reorder?: {
-    onMove: (rowId: number, trackNumber: number) => Promise<boolean>;
+    /** The column, and row field, holding a row's place. */
+    columnId: string;
+    /**
+     * Moves a row to where the row `overId` stands, shifting the rows between
+     * them. The table withholds it while its rows are listed in another order.
+     */
+    onMove?: (rowId: number, overId: number) => Promise<boolean>;
+    /** Gives a row a number, whatever order the table is in. */
+    onSetPlace: (rowId: number, place: number) => Promise<boolean>;
   };
   /**
    * Identity column to pin while the grid scrolls sideways. The table keeps

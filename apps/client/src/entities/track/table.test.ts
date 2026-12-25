@@ -71,6 +71,15 @@ describe("track table scopes", () => {
 });
 
 describe("trackTableActions", () => {
+  it("offers a way out of the collection only in a collection's own table", () => {
+    const ids = (collectionId?: number) =>
+      trackTableActions(7, [live], router as never, collectionId).map(
+        (a) => a.id
+      );
+    expect(ids()).not.toContain("remove-from-collection");
+    expect(ids(3)).toContain("remove-from-collection");
+  });
+
   it("gates Archive to live rows and Unarchive to archived rows", () => {
     expect(action("archive").offered(live)).toBe(true);
     expect(action("archive").offered(archived)).toBe(false);

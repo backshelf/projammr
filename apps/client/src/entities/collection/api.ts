@@ -45,3 +45,33 @@ export async function linkTracks(
 
   return toActionResult(res, "Failed to add tracks to collection");
 }
+
+/** Takes tracks out of a collection; answers its running order from before. */
+export async function unlinkTracks(
+  api: ApiClient,
+  collectionId: number,
+  trackIds: number[]
+): Promise<
+  { removed: { trackId: number }[]; previousOrder: number[] } | ActionError
+> {
+  const res = await api.DELETE("/api/collections/{id}/tracks/bulk", {
+    params: { path: { id: String(collectionId) } },
+    body: { trackIds },
+  });
+
+  return toActionResult(res, "Failed to remove tracks from the collection");
+}
+
+/** Numbers a collection's tracks 1 to N in the order `trackIds` gives. */
+export async function setTrackOrder(
+  api: ApiClient,
+  collectionId: number,
+  trackIds: number[]
+): Promise<{ count: number } | ActionError> {
+  const res = await api.PUT("/api/collections/{id}/tracks/order", {
+    params: { path: { id: String(collectionId) } },
+    body: { trackIds },
+  });
+
+  return toActionResult(res, "Failed to save the running order");
+}

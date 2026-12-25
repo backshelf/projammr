@@ -38,7 +38,6 @@ import { StatusChip } from "@workspace/ui/components/status-chip";
 import RightSideBlur, {
   RailCollapseButton,
 } from "@/components/layout/RightSideBlur";
-import { AppLink } from "@/components/navigation/AppLink";
 import {
   RailBlock,
   RailIdentity,
@@ -58,6 +57,7 @@ import { TrackAudioProvider } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioSection } from "@/components/track-audio/TrackAudioSection";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { TrackArtists } from "@/components/track/TrackArtists";
+import { TrackCollections } from "@/components/track/TrackCollections";
 import { TrackExplicitToggle } from "@/components/track/TrackExplicitToggle";
 import { TrackLabelsSection } from "@/components/track/TrackLabelsSection";
 import {
@@ -76,6 +76,7 @@ import {
 } from "@/components/track/TrackStudioRailBlock";
 import { runningOrder } from "@/components/track/running-order";
 import { TrackWorkHeatmap } from "@/components/work-heatmap/TrackWorkHeatmap";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
@@ -491,7 +492,14 @@ export default async function TrackPage({
                 </RailBlock>
                 {canEdit && (
                   <RailBlock>
-                    <TrackRailActions {...trackRef} archived={archived} />
+                    <TrackRailActions
+                      {...trackRef}
+                      archived={archived}
+                      loss={DELETION_LOSS.track(1, {
+                        versions: track.audios.length,
+                        attachments: track.attachments.length,
+                      })}
+                    />
                   </RailBlock>
                 )}
               </>
@@ -529,21 +537,14 @@ export default async function TrackPage({
               >
                 COLLECTIONS
               </RailLabel>
-              {track.collections?.map((col) => (
-                <MetadataItem key={col.id}>
-                  <AppLink
-                    href={hrefFromParsedRoute(
-                      {
-                        kind: "collection",
-                        collectionId: col.id,
-                      },
-                      projectId
-                    )}
-                  >
-                    {col.title}
-                  </AppLink>
-                </MetadataItem>
-              ))}
+              <TrackCollections
+                {...trackRef}
+                collections={(track.collections ?? []).map(({ id, title }) => ({
+                  id,
+                  title,
+                }))}
+                viaCollectionId={collectionId}
+              />
             </RailBlock>
             {canEdit && (
               <RailBlock>

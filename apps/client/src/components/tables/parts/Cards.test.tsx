@@ -766,8 +766,13 @@ describe("Cards virtualised", () => {
 
   it("offers collection track Reorder mode for editors and withholds it from viewers", async () => {
     const onMove = mock(async () => true);
+    const reorder = {
+      columnId: "trackNumber",
+      onMove,
+      onSetPlace: mock(async () => true),
+    };
     await renderCards({
-      reorder: { onMove },
+      reorder,
       rowActions: { label: (row) => row.title },
     });
 
@@ -790,7 +795,7 @@ describe("Cards virtualised", () => {
     renderGrid("viewer", undefined, {
       peek,
       cards: {},
-      reorder: { onMove },
+      reorder,
     });
     await screen.findAllByRole("list");
     expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
@@ -805,7 +810,18 @@ describe("Cards virtualised", () => {
         })
     );
     await renderCards({
-      reorder: { onMove },
+      reorder: {
+        columnId: "trackNumber",
+        onMove,
+        onSetPlace: mock(async () => true),
+      },
+      peek: {
+        ...peek,
+        toPeekRow: (row) => ({
+          ...peek.toPeekRow(row),
+          trackNumber: (row as { trackNumber?: number }).trackNumber,
+        }),
+      },
       rowActions: { label: (row) => row.title },
     });
 
@@ -827,7 +843,7 @@ describe("Cards virtualised", () => {
     moveOneDown.focus();
     fireEvent.click(moveOneDown);
 
-    expect(onMove).toHaveBeenCalledWith(10, 2);
+    expect(onMove).toHaveBeenCalledWith(10, 11);
     expect(rowItems().map((item) => item.textContent)).toEqual([
       "#1Two",
       "#2One",
@@ -850,10 +866,14 @@ describe("Cards virtualised", () => {
   });
 
   it("offers Move down, Set track #, Priority, Labels, and Artists in RowActionSheet", async () => {
-    const onMove = mock(async () => true);
+    const onSetPlace = mock(async () => true);
     const onBulkSetLabels = mock(async () => ({ ok: true as const }));
     await renderCards({
-      reorder: { onMove },
+      reorder: {
+        columnId: "trackNumber",
+        onMove: mock(async () => true),
+        onSetPlace,
+      },
       rowActions: { label: (row) => row.title },
       bulkPriorityLevels: [
         {
@@ -901,6 +921,6 @@ describe("Cards virtualised", () => {
       fireEvent.submit(numInput.closest("form")!);
     });
 
-    expect(onMove).toHaveBeenCalledWith(10, 2);
+    expect(onSetPlace).toHaveBeenCalledWith(10, 2);
   });
 });

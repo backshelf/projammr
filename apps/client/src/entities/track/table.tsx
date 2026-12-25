@@ -1,6 +1,5 @@
 "use client";
 
-import { removeTrackFromCollection } from "@/actions/collections";
 import { updateTrackNumber } from "@/actions/tracks";
 import type { BulkSelection } from "@/entities/api";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
@@ -28,7 +27,11 @@ import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
 import { pageQueryOf, trackApi } from "@/entities/track/api";
 import { sessionHref } from "@/entities/session/columns";
 import {
-  collectionTracksChanged,
+  moveTrackInCollection,
+  removeTracksFromCollection,
+} from "@/entities/collection/membership";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
+import {
   createEntity,
   linkTracksToCollection,
   removeTrackRelation,
@@ -39,11 +42,13 @@ import type {
 } from "@/entities/table-types";
 import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
+import { toastActionResult } from "@/lib/action-toast";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { useSetting } from "@/lib/settings/provider";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
-import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
+import { Archive as ArchiveIcon, ArchiveOff, LinkOff } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
@@ -141,20 +146,44 @@ function trackToPeekRow(row: ListTrack): PeekRow {
 const TRACK_CARD_FIELDS: TrackPeekFieldId[] = ["collections", "bpm"];
 
 /**
- * Archive on a live track, Unarchive on an archived one. A run of exactly one
- * id names that track (from `rows`) in its toast.
+ * Archive on a live track, Unarchive on an archived one, and in a collection's
+ * own table a way out of the collection that keeps the track. A run of exactly
+ * one id names that track (from `rows`) in its toast.
  */
 export function trackTableActions(
   projectId: number,
   rows: ListTrack[],
-  router: MutationRouter
+  router: MutationRouter,
+  collectionId?: number
 ): TableAction<ListTrack>[] {
   const titleOf = (selection: BulkSelection) =>
     selection.all || selection.ids.length !== 1
       ? undefined
       : rows.find((row) => row.id === selection.ids[0])?.title;
 
+  const inCollection: TableAction<ListTrack>[] =
+    collectionId === undefined
+      ? []
+      : [
+          {
+            id: "remove-from-collection",
+            label: "Remove from collection",
+            icon: LinkOff,
+            offered: () => true,
+            run: async (selection) =>
+              selection.all
+                ? { ok: false, message: "Pick the tracks to remove" }
+                : removeTracksFromCollection({
+                    collectionId,
+                    trackIds: selection.ids,
+                    title: titleOf(selection),
+                    router,
+                  }),
+          },
+        ];
+
   return [
+    ...inCollection,
     {
       id: "archive",
       label: "Archive",
@@ -183,6 +212,15 @@ export function trackTableActions(
     },
   ];
 }
+
+/**
+ * The confirm in a collection's own table, where Delete sits a row below
+ * "Remove from collection" and does far more.
+ */
+const deleteCopyInCollection = (count: number) => ({
+  description: `This deletes ${count === 1 ? "the track" : "the tracks"} from the whole project, not just this collection. ${DELETION_LOSS.track(count)}`,
+  confirmLabel: "Delete from the project",
+});
 
 export const trackTable = {
   kind: "track",
@@ -229,26 +267,25 @@ export const trackTable = {
   }) => {
     const mutate = useMutate();
     const router = useRouter();
+    const { undoWindowMs } = useFeedbackPolicy();
 
     const actions = useMemo(
-      () => trackTableActions(projectId, tracks, router),
-      [projectId, tracks, router]
+      () => trackTableActions(projectId, tracks, router, collectionId),
+      [projectId, tracks, router, collectionId]
     );
 
     const removeFromCollection = useCallback(
-      async (targetCollectionId: number, trackId: number) => {
-        const result = await removeTrackFromCollection(
-          targetCollectionId,
-          trackId
-        );
-        if (isActionError(result)) {
-          toast.error(`Failed to unlink: ${result.error}`);
-          return;
-        }
-        toast.success("Unlinked from collection");
-        await mutate(collectionTracksChanged());
-      },
-      [mutate]
+      async (targetCollectionId: number, trackId: number) =>
+        toastActionResult(
+          await removeTracksFromCollection({
+            collectionId: targetCollectionId,
+            trackIds: [trackId],
+            title: tracks.find((track) => track.id === trackId)?.title,
+            router,
+          }),
+          undoWindowMs
+        ),
+      [tracks, router, undoWindowMs]
     );
 
     const removeRelation = useCallback(
@@ -668,7 +705,18 @@ export const trackTable = {
         collectionId == null
           ? undefined
           : {
-              onMove: async (trackId: number, trackNumber: number) => {
+              columnId: "trackNumber",
+              onMove: async (trackId: number, overTrackId: number) => {
+                const result = await mutate(
+                  moveTrackInCollection(collectionId, trackId, overTrackId)
+                );
+                if (isActionError(result)) {
+                  toast.error(`Reorder failed: ${result.error}`);
+                  return false;
+                }
+                return true;
+              },
+              onSetPlace: async (trackId: number, trackNumber: number) => {
                 const result = await updateTrackNumber(
                   collectionId,
                   trackId,
@@ -681,7 +729,7 @@ export const trackTable = {
                 return true;
               },
             },
-      [collectionId]
+      [collectionId, mutate]
     );
 
     return {
@@ -695,6 +743,7 @@ export const trackTable = {
       cards,
       rowAccent,
       reorder,
+      deleteCopy: collectionId == null ? undefined : deleteCopyInCollection,
       initiallyHiddenColumns,
       bulkCollections: collections,
       onBulkAddToCollection,

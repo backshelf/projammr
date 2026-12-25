@@ -49,6 +49,9 @@ On a collection's page, the **+** in the **Tracks** section offers:
 From the track's side, the **Collections** block in its rail adds it to more collections and takes it out of
 them. In a table, **Add to collection** in the row's actions or the bulk bar does the same for many tracks.
 
+To take tracks out of a collection, use **Remove from collection** in the row's actions or the bulk bar on that
+collection's page. The tracks stay in the project, and **Undo** puts them back where they were.
+
 ## Editing
 
 There is no separate edit screen: change things where you see them.
@@ -62,8 +65,12 @@ Changes save as you make them.
 
 ### Setting the running order
 
-A collection's page lists its tracks with a **#** column: their places in the running order. To move a track,
-change its number. If another track already holds that number, the two swap places.
+A collection's page lists its tracks with a **#** column: their places in the running order. A track takes the next
+place when you add it. To move one, drag it by the handle beside its number, or choose **Move up** or **Move down**
+in its row's actions. You can also change its number: if another track already holds that number, the two swap
+places.
+
+Dragging and moving are there while the table shows the running order, so not while it is sorted by another column.
 
 You can also give a track its place as you create it, with **Track position**.
 
@@ -83,9 +90,11 @@ Tracks, collections and sessions can move to another project, from **Move to pro
 ## Deleting
 
 Delete collections, tracks and sessions from a table: **Delete** in the row's **⋯** menu, in its right-click menu,
-or in the bulk bar for a selection. Projammr asks first.
+or in the bulk bar for a selection. A track's and a collection's own page has it too, at the foot of the rail.
+Projammr asks first, and says what goes with it.
 
-- **Deleting a track** takes it out of every collection it was on. Its sessions stay, with no track.
+- **Deleting a track** takes it out of every collection it was on, along with its audio versions, comments and share
+  links. Its sessions stay, with no track. To put a track away without losing it, archive it instead.
 - **Deleting a collection** leaves its tracks in the project; they just leave the collection.
 
 <Aside type="danger">Deleting is permanent. There is no bin and no undo.</Aside>

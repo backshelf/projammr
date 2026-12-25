@@ -248,15 +248,6 @@ export const updateSavedView = (
     ["route"]
   );
 
-/**
- * Notifies the collection's client-held track list without calling the API,
- * for a caller whose write was a server action: that already refreshed the
- * route through `written()`, but a server action can't reach a client-held
- * list, so this is the only way left to tell it.
- */
-export const collectionTracksChanged = () =>
-  defineMutation(async () => ({ ok: true }) as const, ["collection-tracks"]);
-
 /** Atomically assigns a session to an existing track or a newly created one. */
 export const assignSession = (sessionId: number, body: AssignSessionBody) =>
   defineMutation(

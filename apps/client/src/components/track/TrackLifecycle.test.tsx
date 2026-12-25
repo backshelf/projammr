@@ -67,7 +67,8 @@ mock.module("sonner", () => ({
 
 const { TrackRailActions, UnarchiveAction } = await import("./TrackLifecycle");
 
-const track = { projectId: 7, trackId: 42, title: "Demo" };
+const trackRef = { projectId: 7, trackId: 42, title: "Demo" };
+const track = { ...trackRef, loss: "Goes with its 3 audio versions." };
 
 afterEach(() => {
   cleanup();
@@ -118,7 +119,7 @@ describe("TrackRailActions", () => {
     rerender(<TrackRailActions {...track} archived />);
     expect(screen.queryByRole("button", { name: "Archive track" })).toBeNull();
 
-    rerender(<UnarchiveAction {...track} />);
+    rerender(<UnarchiveAction {...trackRef} />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
     });
@@ -133,6 +134,7 @@ describe("TrackRailActions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
     expect(await screen.findByText("Delete Demo?")).toBeTruthy();
+    expect(screen.getByText(track.loss)).toBeTruthy();
     expect(deletePaths).toHaveLength(0);
 
     const confirm = screen.getByRole("button", { name: "Delete" });

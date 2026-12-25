@@ -41,8 +41,9 @@ const clientGetCollectionTrackSummaries = mock();
 mock.module("@/lib/client-api", () => ({ clientGetCollectionTrackSummaries }));
 
 const { SidebarCollectionItem } = await import("./SidebarCollectionItem");
-const { applyMutation } = await import("@/lib/mutation");
-const { collectionTracksChanged } = await import("@/entities/mutations");
+const { applyMutation, defineMutation } = await import("@/lib/mutation");
+const collectionTracksChanged = () =>
+  defineMutation(async () => ({ ok: true }) as const, ["collection-tracks"]);
 
 afterEach(cleanup);
 

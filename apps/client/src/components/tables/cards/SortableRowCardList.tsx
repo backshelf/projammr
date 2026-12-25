@@ -11,7 +11,6 @@ import {
   useSensor,
 } from "@dnd-kit/core";
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -67,7 +66,8 @@ function SortableRowCard({
 
 /**
  * Drag-and-drop reorder surface for `RowCardList`, split behind `next/dynamic`
- * so read-only card lists do not bundle `@dnd-kit/*`.
+ * so read-only card lists do not bundle `@dnd-kit/*`. The table shows a move
+ * in `rows` at once; this only locks the rows until it is saved.
  */
 export function SortableRowCardList({
   rows,
@@ -76,21 +76,15 @@ export function SortableRowCardList({
 }: {
   rows: RowCardModel[];
   entityLabel: string;
-  onMove: (rowId: number, trackNumber: number) => Promise<boolean>;
+  /** Moves a row to where the row `overId` stands. */
+  onMove: (rowId: number, overId: number) => Promise<boolean>;
 }) {
   const [reorderPending, setReorderPending] = useState(false);
   const [activeDragId, setActiveDragId] = useState<number | null>(null);
-  const [optimisticRows, setOptimisticRows] = useState<{
-    base: RowCardModel[];
-    rows: RowCardModel[];
-  } | null>(null);
-
-  const reorderRows =
-    optimisticRows?.base === rows ? optimisticRows.rows : rows;
   const activeDragRow =
     activeDragId == null
       ? null
-      : (reorderRows.find((r) => r.id === activeDragId) ?? null);
+      : (rows.find((r) => r.id === activeDragId) ?? null);
 
   const keyboardSensor = useSensor(KeyboardSensor, {
     coordinateGetter: sortableKeyboardCoordinates,
@@ -104,38 +98,18 @@ export function SortableRowCardList({
   const moveRow = useCallback(
     async (oldIndex: number, newIndex: number) => {
       if (reorderPending) return;
-      if (
-        oldIndex < 0 ||
-        newIndex < 0 ||
-        oldIndex >= reorderRows.length ||
-        newIndex >= reorderRows.length ||
-        oldIndex === newIndex
-      ) {
-        return;
-      }
-      const movedRow = reorderRows[oldIndex];
-      if (!movedRow) return;
+      const movedRow = rows[oldIndex];
+      const overRow = rows[newIndex];
+      if (!movedRow || !overRow || movedRow === overRow) return;
 
-      const targetTrackNumber =
-        reorderRows[newIndex]?.trackNumber ?? newIndex + 1;
-      const nextRows = arrayMove(reorderRows, oldIndex, newIndex).map(
-        (r, i) => ({
-          ...r,
-          trackNumber: i + 1,
-        })
-      );
-      setOptimisticRows({ base: rows, rows: nextRows });
       setReorderPending(true);
       try {
-        const ok = await onMove(movedRow.id, targetTrackNumber);
-        if (!ok) setOptimisticRows(null);
-      } catch {
-        setOptimisticRows(null);
+        await onMove(movedRow.id, overRow.id);
       } finally {
         setReorderPending(false);
       }
     },
-    [onMove, reorderPending, reorderRows, rows]
+    [onMove, reorderPending, rows]
   );
 
   const handleDragEnd = useCallback(
@@ -143,11 +117,11 @@ export function SortableRowCardList({
       setActiveDragId(null);
       const { active, over } = event;
       if (!over || active.id === over.id) return;
-      const oldIndex = reorderRows.findIndex((r) => r.id === Number(active.id));
-      const newIndex = reorderRows.findIndex((r) => r.id === Number(over.id));
+      const oldIndex = rows.findIndex((r) => r.id === Number(active.id));
+      const newIndex = rows.findIndex((r) => r.id === Number(over.id));
       await moveRow(oldIndex, newIndex);
     },
-    [moveRow, reorderRows]
+    [moveRow, rows]
   );
 
   return (
@@ -159,17 +133,17 @@ export function SortableRowCardList({
       onDragCancel={() => setActiveDragId(null)}
     >
       <SortableContext
-        items={reorderRows.map((r) => r.id)}
+        items={rows.map((r) => r.id)}
         strategy={verticalListSortingStrategy}
       >
         <div role="list">
-          {reorderRows.map((row, index) => (
+          {rows.map((row, index) => (
             <SortableRowCard
               key={row.id}
               row={row}
               entityLabel={entityLabel}
               index={index}
-              count={reorderRows.length}
+              count={rows.length}
               pending={reorderPending}
               onMoveUp={() => void moveRow(index, index - 1)}
               onMoveDown={() => void moveRow(index, index + 1)}

@@ -21,6 +21,7 @@ import {
 } from "@/components/tables/columns";
 import { customFieldColumns } from "@/components/tables/custom-field-columns";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { useRowDragHandle } from "@/components/tables/row-reorder-context";
 import { TableRowPlay } from "@/components/tables/TableRowPlay";
 import { Tag, TrackTags } from "@/components/tables/TrackTags";
 import { duplicateFlagLabel } from "@/components/track-audio/version-rows";
@@ -86,7 +87,7 @@ export function trackColumns(
       size: 64,
       minSize: 56,
       cell: (info) => (
-        <span className="block text-right tabular-nums">{info.getValue()}</span>
+        <TrackNumber trackId={info.row.original.id} value={info.getValue()} />
       ),
     }),
     titleColumn(columnHelper, {
@@ -238,6 +239,17 @@ export function trackColumns(
     ...customFieldColumns(columnHelper, customFields),
     ...timestampColumns(columnHelper),
   ]);
+}
+
+/** A track's place in the collection, led by its drag handle where it has one. */
+function TrackNumber({ trackId, value }: { trackId: number; value?: number }) {
+  const dragHandle = useRowDragHandle(trackId);
+  return (
+    <span className="flex items-center justify-between gap-1 tabular-nums">
+      {dragHandle}
+      <span className="ml-auto">{value}</span>
+    </span>
+  );
 }
 
 /** The advisory mark beside an explicit track's title. */

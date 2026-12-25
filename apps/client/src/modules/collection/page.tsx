@@ -27,6 +27,8 @@ import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
+import { DeleteEntityAction } from "@/components/editing/DeleteEntityAction";
+import { DELETION_LOSS } from "@/entities/deletion-copy";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
@@ -466,6 +468,17 @@ export default async function CollectionPage({
                 <MetadataItem>{format.dateTime(updatedAtDate)}</MetadataItem>
               </div>
             </RailBlock>
+            {canEdit && (
+              <RailBlock>
+                <DeleteEntityAction
+                  kind="collection"
+                  projectId={projectId}
+                  id={collectionId}
+                  title={collection.title}
+                  loss={DELETION_LOSS.collection(1)}
+                />
+              </RailBlock>
+            )}
           </>
         }
       >

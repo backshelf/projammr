@@ -30,13 +30,13 @@ address includes the peeked row, so you can send someone a link that opens strai
 
 When a table has your attention (you have clicked in it, or it is the only thing on the page), these keys work:
 
-| Key              | Does                                   |
-| ---------------- | -------------------------------------- |
-| <kbd>J</kbd>     | Move to the next row                   |
-| <kbd>K</kbd>     | Move to the previous row               |
-| <kbd>Enter</kbd> | Open the row's page                    |
-| <kbd>O</kbd>     | Peek the row                           |
-| <kbd>X</kbd>     | Select or deselect the row             |
+| Key              | Does                                      |
+| ---------------- | ----------------------------------------- |
+| <kbd>J</kbd>     | Move to the next row                      |
+| <kbd>K</kbd>     | Move to the previous row                  |
+| <kbd>Enter</kbd> | Open the row's page                       |
+| <kbd>O</kbd>     | Peek the row                              |
+| <kbd>X</kbd>     | Select or deselect the row                |
 | <kbd>Esc</kbd>   | Let go of the row and clear the selection |
 
 ## Row actions
@@ -85,7 +85,8 @@ The cells of a table work much like a spreadsheet.
   it.
 
 <Aside type="caution">
-  Unlike most spreadsheets, clicking away from a cell you are typing in does not save it. Press
+  Unlike most spreadsheets, clicking away from a cell you are typing in does not
+  save it. Press
   <kbd>Enter</kbd> to keep what you typed.
 </Aside>
 
@@ -95,10 +96,11 @@ so they are not typed in.
 
 ### Copy and paste
 
-- <kbd>Ctrl</kbd> <kbd>C</kbd> (<kbd>⌘</kbd> <kbd>C</kbd> on a Mac) copies the selected cells, ready to paste into
-  a spreadsheet such as Excel, Numbers or Google Sheets.
-- <kbd>Ctrl</kbd> <kbd>V</kbd> pastes a block copied from a spreadsheet, starting at the selected cell and filling
-  across and down.
+- <kbd>Ctrl</kbd> <kbd>C</kbd> (<kbd>⌘</kbd> <kbd>C</kbd> on a Mac) copies the
+  selected cells, ready to paste into a spreadsheet such as Excel, Numbers or
+  Google Sheets.
+- <kbd>Ctrl</kbd> <kbd>V</kbd> pastes a block copied from a spreadsheet,
+  starting at the selected cell and filling across and down.
 - <kbd>Ctrl</kbd> <kbd>A</kbd> selects every loaded cell.
 
 Each pasted value has to suit its column: a priority column takes a priority, a date column a date. Values that do
@@ -120,6 +122,7 @@ The bulk bar appears, saying how many are selected, with:
 
 - **Set status** (tracks and collections)
 - **Add to collection** (tracks)
+- **Remove from collection** (tracks, on a collection's page)
 - **Labels**, to **Add label…** or **Remove label…**
 - **Priority**
 - **Move to project…**
@@ -146,5 +149,6 @@ of both projects. What travels with them depends on what you move:
 
 ## Deleting rows
 
-**Delete** asks first, naming the row ("Delete "Kindling"?") or counting the selection ("Delete 3 tracks?"). A
-deleted row is gone for good; there is no bin to restore it from.
+**Delete** asks first, naming the row ("Delete "Kindling"?") or counting the selection ("Delete 3 tracks?"), and
+says what goes with it. A deleted row is gone for good; there is no bin to restore it from. On a collection's page it
+deletes the track from the whole project, so use **Remove from collection** to take it off that collection only.
