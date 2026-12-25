@@ -20,7 +20,13 @@ mock.module("sonner", () => ({
   toast: { success: mock(), error: toastError },
 }));
 
-const attachAssetTo = mock(async () => ({ ok: true }));
+const attachAssetTo = mock<
+  (
+    assetId: number,
+    parentKind: string,
+    parentId: number
+  ) => Promise<{ ok: boolean } | { error: string; status?: number }>
+>(async () => ({ ok: true }));
 const deleteAsset = mock(async () => ({ ok: true }));
 mock.module("@/actions/assets", () => ({
   attachAssetTo,
@@ -36,8 +42,15 @@ const candidate = {
   trackAudio: { id: 5, version: 2 },
 } as unknown as CandidateAudio;
 
-const getCandidateAudios = mock(async () => [candidate]);
-const linkTrackAudios = mock(async () => ({ analysisJobIds: [] as number[] }));
+const getCandidateAudios = mock<
+  (trackId: number) => Promise<CandidateAudio[] | { error: string }>
+>(async () => [candidate]);
+const linkTrackAudios = mock<
+  (
+    trackId: number,
+    assetIds: number[]
+  ) => Promise<{ analysisJobIds: number[] } | { error: string }>
+>(async () => ({ analysisJobIds: [] as number[] }));
 const unlinkTrackAudio = mock<
   (id: number) => Promise<{ ok: boolean } | { error: string }>
 >(async () => ({ ok: true }));
@@ -50,7 +63,10 @@ mock.module("@/actions/track-audios", () => ({
 }));
 
 let triggerUpload:
-  | ((asset: { id: number; name: string }) => Promise<number | undefined>)
+  | ((asset: {
+      id: number;
+      name: string;
+    }) => Promise<number | { error: string } | undefined>)
   | null = null;
 mock.module("@/components/uploads/FileUploader", () => ({
   FileUploader: ({
@@ -59,7 +75,7 @@ mock.module("@/components/uploads/FileUploader", () => ({
     onUploaded?: (asset: {
       id: number;
       name: string;
-    }) => Promise<number | undefined>;
+    }) => Promise<number | { error: string } | undefined>;
   }) => {
     triggerUpload = onUploaded ?? null;
     return null;
@@ -72,7 +88,8 @@ afterEach(() => {
   cleanup();
   unstubAllGlobals();
   toastError.mockClear();
-  attachAssetTo.mockClear();
+  attachAssetTo.mockReset();
+  attachAssetTo.mockImplementation(async () => ({ ok: true }));
   deleteAsset.mockClear();
   getCandidateAudios.mockReset();
   getCandidateAudios.mockImplementation(async () => [candidate]);
@@ -341,6 +358,81 @@ describe("TrackAudioDialog pending selections and partial unlink sync", () => {
 
     const desktopFilter = screen.getByPlaceholderText("Filter by filename");
     expect(document.activeElement).toBe(desktopFilter);
+  });
+
+  it("shows an inline error with Retry and disables filter and Save when candidate load fails", async () => {
+    getCandidateAudios
+      .mockResolvedValueOnce({ error: "Database unavailable" })
+      .mockResolvedValueOnce([candidate]);
+
+    await renderDialog();
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Database unavailable")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "No audio files on this track or its sessions yet. Upload one below."
+      )
+    ).toBeNull();
+
+    const filterInput = screen.getByPlaceholderText(
+      "Filter by filename"
+    ) as HTMLInputElement;
+    expect(filterInput.disabled).toBe(true);
+
+    const saveBtn = screen.getByRole("button", {
+      name: /Save 0 versions/,
+    }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("bounce.wav")).toBeTruthy();
+    expect(filterInput.disabled).toBe(false);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: /Save 1 version/,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false);
+  });
+
+  it("returns explicit error reasons from onUploaded and skips redundant attach on link retry", async () => {
+    attachAssetTo
+      .mockResolvedValueOnce({ error: "Storage busy" })
+      .mockResolvedValueOnce({ ok: true });
+    linkTrackAudios
+      .mockResolvedValueOnce({ error: "Track locked" })
+      .mockResolvedValueOnce({ analysisJobIds: [99] });
+
+    await renderDialog();
+
+    let firstOutcome: number | { error: string } | undefined;
+    await act(async () => {
+      firstOutcome = await triggerUpload?.({ id: 44, name: "new-mix.wav" });
+    });
+    expect(firstOutcome).toEqual({ error: "Storage busy" });
+    expect(linkTrackAudios).not.toHaveBeenCalled();
+
+    let secondOutcome: number | { error: string } | undefined;
+    await act(async () => {
+      secondOutcome = await triggerUpload?.({ id: 44, name: "new-mix.wav" });
+    });
+    expect(secondOutcome).toEqual({ error: "Track locked" });
+    expect(attachAssetTo).toHaveBeenCalledTimes(2);
+    expect(linkTrackAudios).toHaveBeenCalledTimes(1);
+
+    let thirdOutcome: number | { error: string } | undefined;
+    await act(async () => {
+      thirdOutcome = await triggerUpload?.({ id: 44, name: "new-mix.wav" });
+    });
+    expect(thirdOutcome).toBe(99);
+    expect(attachAssetTo).toHaveBeenCalledTimes(2);
+    expect(linkTrackAudios).toHaveBeenCalledTimes(2);
   });
 
   it("stacks metadata below the filename below sm while preserving sm+ row layout and delete touch halo", async () => {
