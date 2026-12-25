@@ -2,9 +2,15 @@
 
 import type { TableSearchParams } from "@/lib/table-params";
 import type { RowData } from "@tanstack/react-table";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import {
+  recallForEntry,
+  rememberForEntry,
+} from "@workspace/ui/hooks/use-scroll-restoration";
 import {
   type SetStateAction,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -94,6 +100,9 @@ function mergeById<TData>(rows: TData[], incoming: TData[]): TData[] {
   }
   return next;
 }
+
+/** What the count of loaded pages is kept with the history entry under. */
+const PAGES_KEPT = "pages";
 
 /**
  * A window holding just the `rows` prop, as page 1. The server does not send
@@ -391,6 +400,36 @@ export function useLoadedWindow<TData extends RowData>({
       if (refetchRef.current === settled) refetchRef.current = null;
     });
   }, [job, commit]);
+
+  // How far down the list had been loaded is kept with the history entry, so
+  // coming back to it finds a page as long as it was and the scroll offset can
+  // be put back. It waits for the rows to be this view's: until then the pages
+  // in hand are another's.
+  const hydrated = useHydrated();
+  const restoredRef = useRef(false);
+  const { pages, pending } = held;
+  const refetching = job !== null;
+  useEffect(() => {
+    if (!hydrated || !paged || pending) return;
+    if (restoredRef.current) {
+      if (!refetching) rememberForEntry(PAGES_KEPT, pages);
+      return;
+    }
+    restoredRef.current = true;
+    const kept = recallForEntry(PAGES_KEPT);
+    if (kept <= 1 || latestRef.current.grouped) return;
+    setHeld((current) => {
+      if (current.refetch || current.pages > 1 || !hasMore(current)) {
+        return current;
+      }
+      const generation = current.generation + 1;
+      return {
+        ...current,
+        generation,
+        refetch: { generation, pages: kept },
+      };
+    });
+  }, [hydrated, paged, pending, pages, refetching]);
 
   const setData = useCallback((update: SetStateAction<TData[]>) => {
     setHeld((current) => {

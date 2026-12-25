@@ -684,7 +684,7 @@ inputProps}`; drives `DropZone`.
   state-preserving `history.pushState`/`popstate` fallback and link-click race guard. Wired into
   `SheetContent` (`dismissOnBack = modalScope`, so URL-driven `PeekPanel` opts out), `DialogContent`,
   and `CommandDialog`.
-- `hooks/use-scroll-restoration.ts` — `useScrollRestoration(ref, pane?, routeKey?)`: marks the container
+- `hooks/use-scroll-restoration.ts` — `rememberForEntry` / `recallForEntry` keep a number with the history entry beside the offsets (a list's loaded pages); an entry added on the same pathname starts from the one before. `useScrollRestoration(ref, pane?, routeKey?)`: marks the container
   `data-scroll-root`, saves its offset under the history entry it belongs to (`sessionStorage`, `pj:scroll`;
   the Navigation API's entry key, or a `__pjEntry` stamp in `history.state` re-applied with the same value
   whenever Next's history writes drop it), and puts it back in a layout effect on a traverse, reload, or

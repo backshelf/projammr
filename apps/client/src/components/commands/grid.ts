@@ -12,7 +12,7 @@ type Direction = "up" | "down" | "left" | "right";
  * moves, distinct from the row cursor the `table` scope drives beneath it.
  * Pushed while DOM focus is inside the grid and no cell editor is open, after
  * the table's own push (`use-cell-grid.tsx` says why the order holds), so as
- * the innermost scope its keys outrank both the table's `Enter` ("Open row in side panel")
+ * the innermost scope its keys outrank both the table's `Enter` ("Open row")
  * and the global player's arrow seek for as long as a cell holds focus.
  */
 export type GridSurface = {

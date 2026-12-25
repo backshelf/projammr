@@ -165,7 +165,9 @@ describe("useRowActions targets & single-row actions", () => {
 
   it("withholds action bar when rowActions is absent and gates Set status to editors", async () => {
     const bare = renderActions({ rowActions: undefined, peek });
-    expect(screen.queryByRole("button", { name: "Open row in side panel" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More actions for row" })
+    ).toBeNull();
     bare.unmount();
 
     const viewer = renderGrid("viewer", undefined, {
