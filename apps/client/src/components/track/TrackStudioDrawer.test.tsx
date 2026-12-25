@@ -1508,7 +1508,7 @@ describe("TrackStudioDrawer", () => {
     }
   });
 
-  it("renders error UI with Retry when loading a session fails and recovers on Retry", async () => {
+  it("renders ReadErrorState when loading a session fails and recovers on Try again", async () => {
     getSessionMock
       .mockImplementationOnce(async () => ({
         error: "Session not found",
@@ -1520,12 +1520,11 @@ describe("TrackStudioDrawer", () => {
       renderDrawer({ search: "studio=overview&session=812" });
 
       await waitFor(() => {
-        expect(
-          screen.getByText("Could not load session details.")
-        ).toBeTruthy();
+        expect(screen.getByText("Couldn't load session details.")).toBeTruthy();
       });
+      expect(screen.getByRole("alert")).toBeTruthy();
 
-      const retryButton = screen.getByRole("button", { name: "Retry" });
+      const retryButton = screen.getByRole("button", { name: "Try again" });
       fireEvent.click(retryButton);
 
       await waitFor(() => {
@@ -1801,6 +1800,404 @@ describe("TrackStudioDrawer", () => {
     });
     expect(buildCommitsSpy).not.toHaveBeenCalled();
     expect(diffSavesSpy).not.toHaveBeenCalled();
+  });
+
+  it("renders ReadErrorState instead of empty copy in History on ActionError or network rejection and retries only History", async () => {
+    getSessionSavesMock
+      .mockImplementationOnce(
+        async () =>
+          ({
+            error: "Database unavailable",
+            status: 503,
+          }) as unknown as SessionSave[]
+      )
+      .mockImplementationOnce(async () => mockSaves);
+    getSessionCommitsMock
+      .mockImplementationOnce(async () => MOCK_COMMITS)
+      .mockImplementationOnce(async () => {
+        throw new Error("Network offline");
+      })
+      .mockImplementationOnce(async () => MOCK_COMMITS);
+
+    try {
+      renderDrawer({ search: "studio=history&session=812" });
+
+      await waitFor(() => {
+        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+      });
+      expect(
+        screen.getByText(
+          "Your saves and commits are safe. Retry when your connection stabilizes."
+        )
+      ).toBeTruthy();
+      expect(screen.queryByText("No saves recorded yet.")).toBeNull();
+
+      // First retry hits a network rejection on commits -> stays in ReadErrorState.
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => {
+        expect(getSessionCommitsMock).toHaveBeenCalledTimes(2);
+      });
+      expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+      expect(screen.queryByText("No saves recorded yet.")).toBeNull();
+
+      // Second retry succeeds and renders the real commit log without re-fetching session/branches/repos/sessions.
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => {
+        expect(screen.getByText("added strings")).toBeTruthy();
+      });
+      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+      expect(getSessionBranchesMock).toHaveBeenCalledTimes(1);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
+      expect(getTrackReposMock).toHaveBeenCalledTimes(1);
+    } finally {
+      getSessionSavesMock.mockImplementation(async () => mockSaves);
+      getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
+    }
+  });
+
+  it("renders ReadErrorState in Overview on saves/commits failure while keeping loaded metadata visible and retries only Overview", async () => {
+    getSessionSavesMock
+      .mockImplementationOnce(async () => {
+        throw new Error("Connection reset");
+      })
+      .mockImplementationOnce(async () => mockSaves);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText("Couldn't load recent saves and commits.")
+        ).toBeTruthy();
+      });
+      // Session metadata and repository section remain visible.
+      expect(screen.getByText("128 BPM")).toBeTruthy();
+      expect(screen.getByText("REPOSITORY")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Couldn't load recent saves and commits.")
+        ).toBeNull();
+      });
+      expect(getSessionSavesMock).toHaveBeenCalledTimes(2);
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+      expect(getTrackReposMock).toHaveBeenCalledTimes(1);
+    } finally {
+      getSessionSavesMock.mockImplementation(async () => mockSaves);
+    }
+  });
+
+  it("renders inline ReadErrorState for Branches, Sessions, and Repos failures with independent per-section retry", async () => {
+    const recoveredBranches: SessionBranch[] = [
+      {
+        id: 1,
+        name: "main",
+        headCommitHash: "deadbeef1234",
+        isCurrent: true,
+        lastCommitAt: "2026-09-14T10:05:00.000Z",
+        lastSaveAt: "2026-09-14T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 3,
+      },
+    ];
+
+    getTrackSessionsMock
+      .mockImplementationOnce(
+        async () =>
+          ({ error: "Sessions failed", status: 500 }) as unknown as Session[]
+      )
+      .mockImplementationOnce(async () => [BASE_SESSION_ROW]);
+    getTrackReposMock
+      .mockImplementationOnce(async () => {
+        throw new Error("Repos network error");
+      })
+      .mockImplementationOnce(async () => MOCK_REPOS);
+    getSessionBranchesMock
+      .mockImplementationOnce(
+        async () =>
+          ({
+            error: "Branches failed",
+            status: 500,
+          }) as unknown as SessionBranch[]
+      )
+      .mockImplementationOnce(async () => recoveredBranches);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(screen.getByText("Couldn't load linked DAW sets.")).toBeTruthy();
+        expect(screen.getByText("Couldn't load branches.")).toBeTruthy();
+        expect(
+          screen.getByText("Couldn't load repository details.")
+        ).toBeTruthy();
+      });
+      // Session detail and overview metadata remain interactive.
+      expect(screen.getByText("128 BPM")).toBeTruthy();
+
+      // Retry only Branches first.
+      const branchesAlert = screen
+        .getByText("Couldn't load branches.")
+        .closest('[role="alert"]')!;
+      fireEvent.click(
+        branchesAlert.querySelector("button") as HTMLButtonElement
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByText("Couldn't load branches.")).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "Branch: main" })
+        ).toBeTruthy();
+      });
+      expect(getSessionBranchesMock).toHaveBeenCalledTimes(2);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
+      expect(getTrackReposMock).toHaveBeenCalledTimes(1);
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+
+      // Retry Repos.
+      const reposAlert = screen
+        .getByText("Couldn't load repository details.")
+        .closest('[role="alert"]')!;
+      fireEvent.click(reposAlert.querySelector("button") as HTMLButtonElement);
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Couldn't load repository details.")
+        ).toBeNull();
+        expect(screen.getByText("midnight-repo · main")).toBeTruthy();
+      });
+      expect(getTrackReposMock).toHaveBeenCalledTimes(2);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
+
+      // Retry Sessions.
+      const sessionsAlert = screen
+        .getByText("Couldn't load linked DAW sets.")
+        .closest('[role="alert"]')!;
+      fireEvent.click(
+        sessionsAlert.querySelector("button") as HTMLButtonElement
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByText("Couldn't load linked DAW sets.")).toBeNull();
+      });
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
+    } finally {
+      getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+      getTrackReposMock.mockImplementation(async () => MOCK_REPOS);
+      getSessionBranchesMock.mockImplementation(async () => []);
+    }
+  });
+
+  it("renders inline ReadErrorState for all-branch commits failure on multi-branch History while keeping commit log visible", async () => {
+    const multiBranches: SessionBranch[] = [
+      {
+        id: 1,
+        name: "main",
+        headCommitHash: "deadbeef1234",
+        isCurrent: true,
+        lastCommitAt: "2026-09-14T10:05:00.000Z",
+        lastSaveAt: "2026-09-14T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 3,
+      },
+      {
+        id: 2,
+        name: "alt",
+        headCommitHash: "cafebabe5678",
+        isCurrent: false,
+        lastCommitAt: "2026-09-15T10:05:00.000Z",
+        lastSaveAt: "2026-09-15T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 1,
+      },
+    ];
+
+    let allBranchAttempts = 0;
+    getSessionBranchesMock.mockImplementation(async () => multiBranches);
+    getSessionCommitsMock.mockImplementation(
+      async (_id?: number, opts?: { branch?: string }) => {
+        if (!opts?.branch) {
+          allBranchAttempts += 1;
+          if (allBranchAttempts === 1) {
+            return {
+              error: "Branch graph failed",
+              status: 500,
+            } as unknown as SessionCommit[];
+          }
+          return MOCK_COMMITS;
+        }
+        return MOCK_COMMITS;
+      }
+    );
+
+    try {
+      renderDrawer({ search: "studio=history&session=812" });
+
+      await waitFor(() => {
+        expect(screen.getByText("Couldn't load branch graph.")).toBeTruthy();
+      });
+      // Branch-scoped commit log stays visible and interactive.
+      expect(screen.getByText("added strings")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => {
+        expect(screen.queryByText("Couldn't load branch graph.")).toBeNull();
+        expect(
+          screen.getByRole("group", { name: "Branch commit graph" })
+        ).toBeTruthy();
+      });
+      expect(allBranchAttempts).toBe(2);
+    } finally {
+      getSessionBranchesMock.mockImplementation(async () => []);
+      getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
+    }
+  });
+
+  for (const { tab, errorText, loaded } of [
+    {
+      tab: "history",
+      errorText: "Couldn't load session history.",
+      loaded: "added strings",
+    },
+    {
+      tab: "overview",
+      errorText: "Couldn't load recent saves and commits.",
+      loaded: /2 Strings/,
+    },
+  ]) {
+    it(`reloads ${tab} for a branch that loaded before another branch's read failed`, async () => {
+      const branches = ["main", "alt"].map((name, index) => ({
+        id: index + 1,
+        name,
+        headCommitHash: "deadbeef1234",
+        isCurrent: index === 0,
+        lastCommitAt: "2026-09-14T10:05:00.000Z",
+        lastSaveAt: "2026-09-14T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 3,
+      })) satisfies SessionBranch[];
+      const branchReads: string[] = [];
+      getSessionBranchesMock.mockImplementation(async () => branches);
+      getSessionSavesMock.mockImplementation(async () =>
+        mockSaves.map((save) => ({ ...save, branch: "alt" }))
+      );
+      getSessionCommitsMock.mockImplementation(
+        async (_id?: number, opts?: { branch?: string }) => {
+          if (opts?.branch) branchReads.push(opts.branch);
+          if (opts?.branch === "main") {
+            return {
+              error: "Database unavailable",
+              status: 503,
+            } as unknown as SessionCommit[];
+          }
+          return MOCK_COMMITS;
+        }
+      );
+
+      try {
+        const { rerender } = renderDrawer({
+          search: `studio=${tab}&session=812&branch=alt`,
+        });
+        const showBranch = async (branch: string) => {
+          currentSearch = `studio=${tab}&session=812&branch=${branch}`;
+          await act(async () => {
+            rerender(
+              <TrackStudioDrawer
+                projectId={5}
+                trackId={10}
+                trackTitle="Nightfall"
+                studio={STUDIO_PROP}
+                canEdit={true}
+                viewerId="u1"
+              />
+            );
+          });
+        };
+        await waitFor(() => {
+          expect(screen.getAllByText(loaded).length).toBeGreaterThan(0);
+        });
+
+        await showBranch("main");
+        await waitFor(() => {
+          expect(screen.getByText(errorText)).toBeTruthy();
+        });
+
+        await showBranch("alt");
+        await waitFor(() => {
+          expect(screen.getAllByText(loaded).length).toBeGreaterThan(0);
+        });
+        expect(screen.queryByText(errorText)).toBeNull();
+        expect(branchReads.at(-1)).toBe("alt");
+      } finally {
+        getSessionBranchesMock.mockImplementation(async () => []);
+        getSessionSavesMock.mockImplementation(async () => mockSaves);
+        getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
+      }
+    });
+  }
+
+  it("does not cache failed History reads so switching away and returning automatically retries", async () => {
+    getSessionSavesMock
+      .mockImplementationOnce(
+        async () =>
+          ({
+            error: "Transient error",
+            status: 503,
+          }) as unknown as SessionSave[]
+      )
+      .mockImplementation(async () => mockSaves);
+
+    try {
+      const { rerender } = renderDrawer({
+        search: "studio=history&session=812",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("Couldn't load session history.")).toBeTruthy();
+      });
+
+      // Switch to Overview, then back to History -> automatically retries History!
+      currentSearch = "studio=overview&session=812";
+      await act(async () => {
+        rerender(
+          <TrackStudioDrawer
+            projectId={5}
+            trackId={10}
+            trackTitle="Nightfall"
+            studio={STUDIO_PROP}
+            canEdit={true}
+            viewerId="u1"
+          />
+        );
+      });
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+
+      currentSearch = "studio=history&session=812";
+      await act(async () => {
+        rerender(
+          <TrackStudioDrawer
+            projectId={5}
+            trackId={10}
+            trackTitle="Nightfall"
+            studio={STUDIO_PROP}
+            canEdit={true}
+            viewerId="u1"
+          />
+        );
+      });
+      await waitFor(() => {
+        expect(screen.getByText("added strings")).toBeTruthy();
+      });
+      expect(screen.queryByText("Couldn't load session history.")).toBeNull();
+    } finally {
+      getSessionSavesMock.mockImplementation(async () => mockSaves);
+    }
   });
 
   it("truncates eyebrow trackTitle, bounds session SelectTrigger, and enables horizontal scroll on the tab bar", async () => {
