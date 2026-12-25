@@ -170,11 +170,21 @@ export function Find({
                   {allShownTicked ? "Untick all" : "Tick all"}
                 </Button>
               </div>
-              {shownRows.length === 0 ? (
-                <p className="p-3 text-small text-ink-soft">
-                  No folder matches “{filter.trim()}”.
-                </p>
-              ) : (
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className={
+                  shownRows.length === 0
+                    ? "p-3 text-small text-ink-soft"
+                    : "sr-only"
+                }
+              >
+                {shownRows.length === 0
+                  ? `No folder matches “${filter.trim()}”.`
+                  : ""}
+              </p>
+              {shownRows.length > 0 && (
                 <FolderList
                   label="Folders found"
                   rows={shownRows}

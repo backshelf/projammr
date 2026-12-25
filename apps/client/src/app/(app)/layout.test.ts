@@ -21,12 +21,14 @@ let sessionDeferred = deferred<
 let cookiesDeferred = deferred<{
   get: (name: string) => { value: string } | undefined;
 }>();
+let headersDeferred = deferred<Headers>();
 
 import { DEFAULT_LAB_POLICY } from "@/lib/policies/lab";
 import { DEFAULT_PLAYBACK } from "@/lib/policies/playback";
 
 const getCachedSession = mock(() => sessionDeferred.promise);
 const cookies = mock(() => cookiesDeferred.promise);
+const headers = mock(() => headersDeferred.promise);
 const cachedPolicies = mock(async () => ({
   playback: DEFAULT_PLAYBACK,
   lab: DEFAULT_LAB_POLICY,
@@ -43,6 +45,7 @@ const headersMod = await import("next/headers");
 mock.module("next/headers", () => ({
   ...headersMod,
   cookies,
+  headers,
 }));
 
 const policiesMod = await import("@/lib/policies/server");
@@ -56,27 +59,34 @@ const { default: AppLayout } = await import("./layout");
 beforeEach(() => {
   sessionDeferred = deferred();
   cookiesDeferred = deferred();
+  headersDeferred = deferred();
   getCachedSession.mockClear();
   cookies.mockClear();
+  headers.mockClear();
   cachedPolicies.mockClear();
 });
 
 describe("AppLayout", () => {
-  it("starts getCachedSession and cookies concurrently before either resolves", async () => {
+  it("starts getCachedSession, cookies, and headers concurrently before any resolves", async () => {
     const renderPromise = AppLayout({ children: "child" });
 
     expect(getCachedSession).toHaveBeenCalledTimes(1);
     expect(cookies).toHaveBeenCalledTimes(1);
+    expect(headers).toHaveBeenCalledTimes(1);
     expect(cachedPolicies).not.toHaveBeenCalled();
 
     sessionDeferred.resolve({ kind: "signed-out" });
     cookiesDeferred.resolve({ get: () => undefined });
+    headersDeferred.resolve(new Headers({ "sec-ch-ua-mobile": "?1" }));
 
-    await renderPromise;
+    const tree = await renderPromise;
     expect(cachedPolicies).not.toHaveBeenCalled();
+    expect(
+      (tree as { props?: { initialTier?: string } }).props?.initialTier
+    ).toBe("mobile");
   });
 
-  it("loads policies and reads sidebar/project cookies when signed in", async () => {
+  it("loads policies, reads sidebar/project cookies, and seeds ViewportProvider when signed in", async () => {
     const getCookie = mock((name: string) => {
       if (name === "sidebar_state") return { value: "false" };
       if (name === "currentProject") return { value: "42" };
@@ -86,10 +96,14 @@ describe("AppLayout", () => {
     const renderPromise = AppLayout({ children: "child" });
     sessionDeferred.resolve({ kind: "signed-in" });
     cookiesDeferred.resolve({ get: getCookie });
+    headersDeferred.resolve(new Headers({ "sec-ch-ua-mobile": "?0" }));
 
-    await renderPromise;
+    const tree = await renderPromise;
     expect(cachedPolicies).toHaveBeenCalledTimes(1);
     expect(getCookie).toHaveBeenCalledWith("sidebar_state");
     expect(getCookie).toHaveBeenCalledWith("currentProject");
+    expect(
+      (tree as { props?: { initialTier?: string } }).props?.initialTier
+    ).toBe("desktop");
   });
 });

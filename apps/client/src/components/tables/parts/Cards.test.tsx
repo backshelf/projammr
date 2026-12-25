@@ -8,6 +8,7 @@ import {
   type Row,
 } from "@/components/tables/test-support";
 import { CanvasRootProvider } from "@workspace/ui/components/layout/scroll-root";
+import { ViewportProvider } from "@workspace/ui/hooks/use-mobile";
 import {
   act,
   cleanup,
@@ -24,9 +25,11 @@ import {
   expect,
   it,
   mock,
+  spyOn,
 } from "bun:test";
 import { useRef, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 
 // The card list is the phone's presentation of the same rows: the root picks
 // it over the grid, and the `Cards` part builds the cards, sections, selection
@@ -280,32 +283,161 @@ describe("Cards", () => {
     expect(screen.getByRole("grid")).toBeTruthy();
   });
 
-  it("renders both desktop grid (hidden md:block) and mobile cards (md:hidden) in SSR HTML without phone:invisible or duplicate ids", () => {
-    const html = renderToStaticMarkup(
-      <TestDataTable
-        data={rowsOf(2)}
-        columns={columns}
-        persistStateInUrl={false}
-        peek={peek}
-        cards={{}}
-      />
+  it("renders only CardList for mobile SSR hints and only GridTable for desktop SSR hints", () => {
+    const mobileHtml = renderToStaticMarkup(
+      <ViewportProvider initialTier="mobile">
+        <TestDataTable
+          data={rowsOf(2)}
+          columns={columns}
+          persistStateInUrl={false}
+          peek={peek}
+          cards={{}}
+        />
+      </ViewportProvider>
     );
-    const doc = new DOMParser().parseFromString(html, "text/html");
+    const mobileDoc = new DOMParser().parseFromString(mobileHtml, "text/html");
+    expect(mobileDoc.querySelector('[role="grid"]')).toBeNull();
+    expect(mobileDoc.querySelector('[role="list"]')).not.toBeNull();
+    expect(mobileDoc.body.textContent).toContain("Track 1");
+    expect(mobileHtml).not.toContain("phone:invisible");
 
-    const desktopSlot = doc
-      .querySelector('[role="grid"]')
-      ?.closest(".hidden.md\\:block");
-    expect(desktopSlot).not.toBeNull();
-    expect(html).not.toContain("phone:invisible");
+    const desktopHtml = renderToStaticMarkup(
+      <ViewportProvider initialTier="desktop">
+        <TestDataTable
+          data={rowsOf(2)}
+          columns={columns}
+          persistStateInUrl={false}
+          peek={peek}
+          cards={{}}
+        />
+      </ViewportProvider>
+    );
+    const desktopDoc = new DOMParser().parseFromString(
+      desktopHtml,
+      "text/html"
+    );
+    expect(desktopDoc.querySelector('[role="grid"]')).not.toBeNull();
+    expect(desktopDoc.querySelector('[role="list"]')).toBeNull();
+    expect(desktopDoc.body.textContent).toContain("Track 1");
 
-    const mobileSlot = doc
-      .querySelector('[role="list"]')
-      ?.closest(".md\\:hidden");
-    expect(mobileSlot).not.toBeNull();
-    expect(mobileSlot?.textContent).toContain("Track 1");
-
-    const ids = Array.from(doc.querySelectorAll("[id]")).map((el) => el.id);
+    const ids = Array.from(desktopDoc.querySelectorAll("[id]")).map(
+      (el) => el.id
+    );
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("hydrates mobile hint with zero GridTable ResizeObservers and zero hydration errors, and reconciles mismatched hints cleanly", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const observe = mock(() => {});
+    const disconnect = mock(() => {});
+    let mobile = true;
+    const listeners = new Set<() => void>();
+
+    stubGlobal("innerWidth", 390);
+    stubGlobal("matchMedia", () => ({
+      get matches() {
+        return mobile;
+      },
+      addEventListener: (_event: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_event: string, fn: () => void) =>
+        listeners.delete(fn),
+    }));
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = observe;
+        disconnect = disconnect;
+        unobserve() {}
+      }
+    );
+
+    const mobileTree = (
+      <ViewportProvider initialTier="mobile">
+        <TestDataTable
+          data={rowsOf(2)}
+          columns={columns}
+          persistStateInUrl={false}
+          peek={peek}
+          cards={{}}
+        />
+      </ViewportProvider>
+    );
+    const mobileHtml = renderToString(mobileTree);
+    expect(mobileHtml).not.toContain('role="grid"');
+    expect(mobileHtml).toContain('role="list"');
+
+    const container = document.createElement("div");
+    container.innerHTML = mobileHtml;
+    document.body.appendChild(container);
+
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, mobileTree);
+      });
+
+      expect(container.querySelector('[role="list"]')).not.toBeNull();
+      expect(container.querySelector('[role="grid"]')).toBeNull();
+      expect(observe).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+
+      // Resizing across 768px mounts GridTable cleanly on demand.
+      await act(async () => {
+        mobile = false;
+        stubGlobal("innerWidth", 1024);
+        for (const fn of listeners) fn();
+      });
+
+      expect(container.querySelector('[role="grid"]')).not.toBeNull();
+      expect(container.querySelector('[role="list"]')).toBeNull();
+      expect(observe).toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+    }
+
+    // Mismatched hint: desktop SSR on a narrow phone viewport hydrates cleanly
+    // and reconciles to CardList after commit without hydration mismatch errors.
+    mobile = true;
+    stubGlobal("innerWidth", 390);
+    const desktopHintTree = (
+      <ViewportProvider initialTier="desktop">
+        <TestDataTable
+          data={rowsOf(2)}
+          columns={columns}
+          persistStateInUrl={false}
+          peek={peek}
+          cards={{}}
+        />
+      </ViewportProvider>
+    );
+    const desktopHtml = renderToString(desktopHintTree);
+    expect(desktopHtml).toContain('role="grid"');
+    expect(desktopHtml).not.toContain('role="list"');
+
+    const mismatchContainer = document.createElement("div");
+    mismatchContainer.innerHTML = desktopHtml;
+    document.body.appendChild(mismatchContainer);
+
+    let mismatchRoot: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        mismatchRoot = hydrateRoot(mismatchContainer, desktopHintTree);
+      });
+
+      expect(mismatchContainer.querySelector('[role="list"]')).not.toBeNull();
+      expect(mismatchContainer.querySelector('[role="grid"]')).toBeNull();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        mismatchRoot?.unmount();
+      });
+      mismatchContainer.remove();
+      consoleError.mockRestore();
+    }
   });
 
   it("disconnects GridTable ResizeObserver when resizing from desktop to mobile and preserves selection across 768px", async () => {

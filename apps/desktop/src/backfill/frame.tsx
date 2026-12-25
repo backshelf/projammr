@@ -65,22 +65,22 @@ export function Frame({
         <h1 className="sr-only">Bring in projects</h1>
         <Steps current={step} />
       </header>
-      <main className="grid min-h-0 grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)]">
+      <main className="grid min-h-0 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)] sm:overflow-y-hidden">
         <section
           aria-label="Folders"
-          className="flex min-h-0 flex-col overflow-y-auto border-r border-rule"
+          className="flex min-h-0 flex-col border-b border-rule sm:overflow-y-auto sm:border-r sm:border-b-0"
         >
           {list}
         </section>
         <section
           aria-label="Chosen folder"
-          className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4"
+          className="flex min-h-0 flex-col gap-4 p-4 sm:overflow-y-auto"
         >
           <ErrorLine error={reported} />
           {detail}
         </section>
       </main>
-      <footer className="flex items-center gap-3 border-t border-rule px-4 py-2.5">
+      <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-2.5">
         <div className="min-w-0 flex-1 text-small text-pretty text-ink-soft">
           {line}
         </div>

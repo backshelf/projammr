@@ -1,5 +1,6 @@
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { ConsentForm } from "@/components/auth/ConsentForm";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import {
   paramString,
   searchParamsToQueryString,
@@ -8,6 +9,7 @@ import {
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 export const metadata: Metadata = { title: "Allow access" };
 
@@ -34,6 +36,11 @@ export default async function ConsentPage({
     <CenteredPageShell
       title="Allow access"
       body="Choose what this application can do with your projects."
+      topStrip={
+        <Suspense fallback={<TopStripFallback />}>
+          <TopStrip back />
+        </Suspense>
+      }
     >
       <ConsentForm
         clientId={paramString(sp.client_id) ?? ""}

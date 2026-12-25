@@ -14,7 +14,8 @@ import {
   getShareComments,
   getSharelink,
   newShareCommentSchema,
-  resolveSharelinkTrackAudio,
+  resolveSharelinkCoverTrack,
+  resolveSharelinkStreamTrack,
   sharelinkWithTracksSchema,
   updateShareComment,
 } from "../db/queries/sharelinks.js";
@@ -110,7 +111,7 @@ app.get(
   ),
   async (c) => {
     const { id, download } = c.req.valid("query");
-    const { sharelink, track } = await resolveSharelinkTrackAudio(
+    const { sharelink, track } = await resolveSharelinkStreamTrack(
       c.req.param("token"),
       id
     );
@@ -122,7 +123,7 @@ app.get(
       });
     }
 
-    const { assetPath, type, name } = track.trackAudio;
+    const { assetPath, type, name } = track;
     if (!assetPath || !type) throw new HTTPException(404);
 
     return fileResponse(c, assetPath, {
@@ -162,11 +163,11 @@ app.get(
   ),
   async (c) => {
     const { id } = c.req.valid("param");
-    const { track } = await resolveSharelinkTrackAudio(
+    const { artwork } = await resolveSharelinkCoverTrack(
       c.req.param("token"),
       id
     );
-    if (!track.artwork) throw new HTTPException(404);
+    if (!artwork) throw new HTTPException(404);
 
     // Only the resizes are served, never the original: a variant has a
     // content type this route knows without sniffing a UUID-named file, and
@@ -179,7 +180,7 @@ app.get(
       });
     }
 
-    const key = await ensureVariantKey(track.artwork.assetPath, width, format);
+    const key = await ensureVariantKey(artwork.assetPath, width, format);
 
     return c.body(readStoredStream(key), {
       headers: {

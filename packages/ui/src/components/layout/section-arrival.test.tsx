@@ -104,16 +104,17 @@ describe("SectionArrival", () => {
 
     await reachTheSection();
     expect(section.hasAttribute("data-arrival")).toBe(false);
+    expect(section.style.opacity).toBe("1");
+    expect(section.style.transform).toBe("none");
   });
 
-  it("keeps waiting styles after LazyMotion finishes loading features asynchronously", async () => {
+  it("keeps waiting styles intact after LazyMotion finishes loading features", async () => {
+    // Preload motion-features so LazyMotion resolves immediately after mount.
+    await import("@workspace/ui/components/motion-features");
     const section = renderSection(CANVAS_BOTTOM + 400);
 
     await act(async () => {
-      await import("@workspace/ui/components/motion-features");
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      );
+      await new Promise((resolve) => setTimeout(resolve, 25));
     });
 
     expect(section.getAttribute("data-arrival")).toBe("waiting");
@@ -122,5 +123,7 @@ describe("SectionArrival", () => {
 
     await reachTheSection();
     expect(section.hasAttribute("data-arrival")).toBe(false);
+    expect(section.style.opacity).toBe("1");
+    expect(section.style.transform).toBe("none");
   });
 });

@@ -12,6 +12,7 @@ import {
   use,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -161,6 +162,16 @@ export function SaveDiffControls({
 
   const onPointerLeave = () => light(steppedRef.current);
 
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const index = diffIndexOf(event.target);
+    if (index !== null) light(index);
+  };
+
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (diffIndexOf(event.target) === null) return;
+    light(diffIndexOf(event.relatedTarget) ?? steppedRef.current);
+  };
+
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const bar = (event.target as Element).closest?.("[data-diff-bar]");
     if (bar) reveal(Number(bar.getAttribute("data-diff-bar")), "smooth");
@@ -190,6 +201,8 @@ export function SaveDiffControls({
         className={cn("group/save-diff outline-none", className)}
         onPointerOver={onPointerOver}
         onPointerLeave={onPointerLeave}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onClick={onClick}
         onKeyDown={onKeyDown}
       >

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { OBJECT_READ_CONCURRENCY, prefetchStream } from "./concurrency.js";
+import {
+  forEachPrefetched,
+  OBJECT_READ_CONCURRENCY,
+  prefetchStream,
+} from "./concurrency.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -159,5 +163,160 @@ describe("prefetchStream", () => {
 
   it("exports OBJECT_READ_CONCURRENCY as 16", () => {
     expect(OBJECT_READ_CONCURRENCY).toBe(16);
+  });
+});
+
+describe("forEachPrefetched", () => {
+  it("prefetches the next group while the current group is being processed", async () => {
+    const commitStarted = deferred<void>();
+    const commitRelease = deferred<void>();
+    const events: string[] = [];
+
+    async function* groups() {
+      events.push("produce:0");
+      yield 0;
+      events.push("produce:1");
+      yield 1;
+      events.push("produce:done");
+    }
+
+    const run = forEachPrefetched(
+      groups(),
+      () => true,
+      async (group) => {
+        events.push(`commit-start:${group}`);
+        if (group === 0) {
+          commitStarted.resolve();
+          await commitRelease.promise;
+        }
+        events.push(`commit-end:${group}`);
+      }
+    );
+
+    await commitStarted.promise;
+    // Prefetch for group 1 was dispatched before group 0 finished committing.
+    expect(events).toEqual(["produce:0", "produce:1", "commit-start:0"]);
+
+    commitRelease.resolve();
+    await run;
+
+    expect(events).toEqual([
+      "produce:0",
+      "produce:1",
+      "commit-start:0",
+      "commit-end:0",
+      "produce:done",
+      "commit-start:1",
+      "commit-end:1",
+    ]);
+  });
+
+  it("pauses prefetching when shouldPrefetch returns false", async () => {
+    const commitStarted = deferred<void>();
+    const commitRelease = deferred<void>();
+    const events: string[] = [];
+
+    async function* groups() {
+      events.push("produce:0");
+      yield { id: 0, oversized: true };
+      events.push("produce:1");
+      yield { id: 1, oversized: false };
+    }
+
+    const run = forEachPrefetched(
+      groups(),
+      (group) => !group.oversized,
+      async (group) => {
+        events.push(`commit-start:${group.id}`);
+        if (group.id === 0) {
+          commitStarted.resolve();
+          await commitRelease.promise;
+        }
+        events.push(`commit-end:${group.id}`);
+      }
+    );
+
+    await commitStarted.promise;
+    await Promise.resolve();
+    // Group 1 must NOT be produced while oversized group 0 is still committing.
+    expect(events).toEqual(["produce:0", "commit-start:0"]);
+
+    commitRelease.resolve();
+    await run;
+
+    expect(events).toEqual([
+      "produce:0",
+      "commit-start:0",
+      "commit-end:0",
+      "produce:1",
+      "commit-start:1",
+      "commit-end:1",
+    ]);
+  });
+
+  it("commits the current group before throwing a prefetched source error without unhandled rejections", async () => {
+    const boom = new Error("bad record in next group");
+    const committed: number[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    async function* failingGroups() {
+      yield 0;
+      throw boom;
+    }
+
+    try {
+      await expect(
+        forEachPrefetched(
+          failingGroups(),
+          () => true,
+          async (group) => {
+            await new Promise((r) => setTimeout(r, 10));
+            committed.push(group);
+          }
+        )
+      ).rejects.toBe(boom);
+
+      expect(committed).toEqual([0]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("closes the source iterator and suppresses unhandled rejections when onItem throws early", async () => {
+    let closed = false;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    async function* groups() {
+      try {
+        yield 0;
+        yield 1;
+        yield 2;
+      } finally {
+        closed = true;
+      }
+    }
+
+    try {
+      await expect(
+        forEachPrefetched(
+          groups(),
+          () => true,
+          async (group) => {
+            if (group === 0) throw new Error("storage_limit");
+          }
+        )
+      ).rejects.toThrow("storage_limit");
+
+      await new Promise((r) => setTimeout(r, 10));
+      expect(closed).toBe(true);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

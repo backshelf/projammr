@@ -1,6 +1,12 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { useSyncExternalStore } from "react";
+import {
+  createElement,
+  lazy,
+  Suspense,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import { DEFAULT_LAB, type LabSettings } from "@/lib/dsp/lab-settings";
 import { DEFAULT_PLAYER_INITIAL } from "@/components/music-player/player-initial";
 import type {
@@ -143,11 +149,37 @@ mock.module("@/lib/policies/provider", () => ({
   }),
 }));
 
+const dynamicLoadSpy = mock();
+
+mock.module("next/dynamic", () => ({
+  __esModule: true,
+  default: (
+    loader: () => Promise<
+      | { default: ComponentType<Record<string, unknown>> }
+      | ComponentType<Record<string, unknown>>
+    >
+  ) => {
+    const Lazy = lazy(async () => {
+      dynamicLoadSpy();
+      const mod = await loader();
+      return typeof mod === "function" ? { default: mod } : mod;
+    });
+    return function DynamicTestWrapper(props: Record<string, unknown>) {
+      return createElement(
+        Suspense,
+        { fallback: null },
+        createElement(Lazy, props)
+      );
+    };
+  },
+}));
+
 const { MusicPlayerProvider } =
   await import("@/components/music-player/MusicPlayerProvider");
 
 describe("MatchEqSync via MusicPlayerProvider", () => {
   beforeEach(() => {
+    dynamicLoadSpy.mockClear();
     setEqCurve.mockClear();
     spectraByAudioId.clear();
     spectraByAudioId.set(1, REF_SPECTRUM);
@@ -169,27 +201,51 @@ describe("MatchEqSync via MusicPlayerProvider", () => {
     measureListeners.clear();
   });
 
-  it("computes and applies a remembered match-EQ curve on reload without mounting the MatchEq UI", () => {
+  it("does not load MatchEqSync while auditions.matchEq is null", () => {
+    labSettings = {
+      ...DEFAULT_LAB,
+      auditions: {
+        ...DEFAULT_LAB.auditions,
+        matchEq: null,
+      },
+    };
+    snapshot = buildSnapshot();
+
     render(
       <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL}>
         <div>app</div>
       </MusicPlayerProvider>
     );
 
-    expect(setEqCurve).toHaveBeenLastCalledWith(
-      matchEqGains(REF_SPECTRUM, V2_SPECTRUM)
-    );
+    expect(dynamicLoadSpy).not.toHaveBeenCalled();
+    expect(setEqCurve).not.toHaveBeenCalled();
   });
 
-  it("clears the stale curve while the new version's spectrum is missing and recomputes once it lands", () => {
+  it("computes and applies a remembered match-EQ curve on reload without mounting the MatchEq UI", async () => {
     render(
       <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL}>
         <div>app</div>
       </MusicPlayerProvider>
     );
-    expect(setEqCurve).toHaveBeenLastCalledWith(
-      matchEqGains(REF_SPECTRUM, V2_SPECTRUM)
+
+    await waitFor(() => {
+      expect(setEqCurve).toHaveBeenLastCalledWith(
+        matchEqGains(REF_SPECTRUM, V2_SPECTRUM)
+      );
+    });
+  });
+
+  it("clears the stale curve while the new version's spectrum is missing and recomputes once it lands", async () => {
+    render(
+      <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL}>
+        <div>app</div>
+      </MusicPlayerProvider>
     );
+    await waitFor(() => {
+      expect(setEqCurve).toHaveBeenLastCalledWith(
+        matchEqGains(REF_SPECTRUM, V2_SPECTRUM)
+      );
+    });
     setEqCurve.mockClear();
 
     // Switch from v2 to v3 before v3's spectrum has arrived.
@@ -207,5 +263,33 @@ describe("MatchEqSync via MusicPlayerProvider", () => {
     expect(setEqCurve).toHaveBeenLastCalledWith(
       matchEqGains(REF_SPECTRUM, V3_SPECTRUM)
     );
+  });
+
+  it("clears the active curve when auditions.matchEq returns to null", async () => {
+    render(
+      <MusicPlayerProvider initial={DEFAULT_PLAYER_INITIAL}>
+        <div>app</div>
+      </MusicPlayerProvider>
+    );
+
+    await waitFor(() => {
+      expect(setEqCurve).toHaveBeenLastCalledWith(
+        matchEqGains(REF_SPECTRUM, V2_SPECTRUM)
+      );
+    });
+    setEqCurve.mockClear();
+
+    act(() => {
+      labSettings = {
+        ...DEFAULT_LAB,
+        auditions: {
+          ...DEFAULT_LAB.auditions,
+          matchEq: null,
+        },
+      };
+      notify();
+    });
+
+    expect(setEqCurve).toHaveBeenLastCalledWith(null);
   });
 });
