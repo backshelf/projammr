@@ -466,9 +466,18 @@ export type ProjectSave =
 export type ProjectCounts =
   operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
 
+/** What happened in a project, a page at a time, as the activity lists print it. */
+export type ProjectFeed =
+  operations["getApiProjectsByIdFeed"]["responses"][200]["content"]["application/json"];
+
+export type FeedEntry = ProjectFeed["entries"][number];
+
+/** An entry of the feed that says what somebody changed, rather than what was saved. */
+export type FeedChange = Extract<FeedEntry, { kind: "change" }>;
+
 /**
- * What a project's home page reads: the renders linked and saves made in the
- * last day, and the tracks gone quiet with their total.
+ * What a project's home page reads: what landed since the caller was last
+ * there, what was worked on last, and the tracks gone quiet with their total.
  */
 export type ProjectToday =
   operations["getApiProjectsByIdToday"]["responses"][200]["content"]["application/json"];

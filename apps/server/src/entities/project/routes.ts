@@ -7,6 +7,16 @@ import {
   activityQuerySchema,
   getProjectActivity,
 } from "../../db/queries/activity-feed.js";
+import {
+  feedQuerySchema,
+  getProjectFeed,
+  projectFeedSchema,
+} from "../../db/queries/project-feed.js";
+import {
+  getNewVersions,
+  newVersionsSchema,
+} from "../../db/queries/track-audios.js";
+import { epochDate } from "../../db/schema/sessions.js";
 import { paginationQuerySchema } from "../../db/queries/pagination.js";
 import {
   getProjectSaves,
@@ -349,10 +359,11 @@ app.get(
 app.get(
   "/:id/today",
   describe(
-    "What landed in the last day and what has gone quiet. Renders " +
-      "linked and saves made in the last 24 hours, newest first, and the " +
-      "live tracks untouched for 30 days with their total. Feeds the " +
-      "project home page.",
+    "What the project home page shows the caller. New audio versions (a " +
+      "row a track), saves and other people's comments since their last " +
+      "visit, or within the project's window on a first one; what was " +
+      "worked on last; and the live tracks gone quiet. Reading it is not a " +
+      "visit: `PUT /me/visits/{projectId}` is.",
     { schema: projectTodaySchema, description: "Today fetched successfully" },
     400
   ),
@@ -361,8 +372,35 @@ app.get(
     respond(
       c,
       projectTodaySchema,
-      await getProjectToday(c.req.valid("param").id)
+      await getProjectToday(c.req.valid("param").id, c.get("user").id)
     )
+);
+
+const MAX_NEW_VERSIONS = 200;
+const newVersionsListSchema = z.array(newVersionsSchema);
+
+app.get(
+  "/:id/new-versions",
+  describe(
+    "The live tracks given an audio version at or after `since` (epoch " +
+      "milliseconds), a row each with the newest of them, latest first. The " +
+      `whole of what \`/today\` lists the start of, up to ${MAX_NEW_VERSIONS}.`,
+    {
+      schema: newVersionsListSchema,
+      description: "New versions fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  validator("query", z.object({ since: epochDate })),
+  async (c) => {
+    const { rows } = await getNewVersions(
+      c.req.valid("param").id,
+      c.req.valid("query").since,
+      MAX_NEW_VERSIONS
+    );
+    return respond(c, newVersionsListSchema, rows);
+  }
 );
 
 const pluginsSchema = z.array(pluginUsageSchema);
@@ -476,6 +514,34 @@ app.get(
       activitySchema,
       await getProjectActivity(c.req.valid("param").id, c.req.valid("query"))
     )
+);
+
+app.get(
+  "/:id/feed",
+  describe(
+    "What happened in a project, newest first, as a person reads it: the " +
+      "activity with each day's saves and new audio versions on a track as " +
+      "one entry. `names` says what the ids in `changes` are called. Pass " +
+      "`entityType` + `entityId` for one entity, `kind` for one kind of " +
+      "entry, and `next` back as `before` for the page before.",
+    { schema: projectFeedSchema, description: "Feed fetched successfully" },
+    400
+  ),
+  idParam(),
+  validator("query", feedQuerySchema),
+  async (c) => {
+    const query = c.req.valid("query");
+    if (!isSupportedTimeZone(query.tz)) {
+      throw new HTTPException(400, {
+        message: `Unknown time zone: ${query.tz}`,
+      });
+    }
+    return respond(
+      c,
+      projectFeedSchema,
+      await getProjectFeed(c.req.valid("param").id, c.get("user").id, query)
+    );
+  }
 );
 
 app.get(

@@ -86,7 +86,7 @@ const {
 const {
   enqueueAudioAnalysis,
   enqueueAudioBackfill,
-  getRecentTrackAudios,
+  getNewVersions,
   getTrackAudioDiff,
   getTrackAudioMeasure,
   linkTrackAudios,
@@ -1174,11 +1174,7 @@ describe("getRecentTrackAudios", () => {
     );
     const atId = await insertLinked(scopeProjectId, sinceTrack, SINCE, 2);
 
-    const { audios: rows } = await getRecentTrackAudios(
-      scopeProjectId,
-      SINCE,
-      50
-    );
+    const { rows } = await getNewVersions(scopeProjectId, SINCE, 50);
     const ids = rows.map((row) => row.id);
     expect(ids).toContain(mineId);
     expect(ids).toContain(atId);
@@ -1189,44 +1185,45 @@ describe("getRecentTrackAudios", () => {
     );
 
     expect(
-      await getRecentTrackAudios(scopeProjectId, new Date("2999-01-01"), 50)
-    ).toEqual({ audios: [], total: 0 });
+      await getNewVersions(scopeProjectId, new Date("2999-01-01"), 50)
+    ).toEqual({ rows: [], tracks: 0, versions: 0 });
   });
 
-  it("orders newest first with id tie-breaker, caps at limit with true total, and omits lazy columns", async () => {
+  it("gives a track one row, limits by track rather than by version, and omits lazy columns", async () => {
     const project = await insertProject("Recent Audios Order Cap Shape");
     try {
       const trackId = await insertTrack(project, "Order");
-      const older = await insertLinked(
-        project,
-        trackId,
-        new Date("2026-03-06T00:00:00Z"),
-        1
-      );
-      const tieFirst = await insertLinked(
-        project,
-        trackId,
-        new Date("2026-03-07T00:00:00Z"),
-        2
-      );
-      const tieSecond = await insertLinked(
+      await insertLinked(project, trackId, new Date("2026-03-06T00:00:00Z"), 1);
+      await insertLinked(project, trackId, new Date("2026-03-07T00:00:00Z"), 2);
+      const newest = await insertLinked(
         project,
         trackId,
         new Date("2026-03-07T00:00:00Z"),
         3
       );
 
-      const { audios: all } = await getRecentTrackAudios(project, SINCE, 50);
-      expect(all.map((row) => row.id)).toEqual([tieSecond, tieFirst, older]);
-
-      const { audios: capped, total } = await getRecentTrackAudios(
+      const quietId = await insertTrack(project, "One version");
+      const single = await insertLinked(
         project,
-        SINCE,
+        quietId,
+        new Date("2026-03-05T00:00:00Z"),
         1
       );
-      expect(capped.map((row) => row.id)).toEqual([tieSecond]);
-      expect(total).toBe(3);
-      expect(capped[0]).not.toHaveProperty("total");
+
+      const all = await getNewVersions(project, SINCE, 50);
+      expect(all.rows.map((row) => [row.id, row.versions])).toEqual([
+        [newest, [1, 2, 3]],
+        [single, [1]],
+      ]);
+
+      const {
+        rows: capped,
+        tracks: trackCount,
+        versions,
+      } = await getNewVersions(project, SINCE, 1);
+      expect(capped.map((row) => row.id)).toEqual([newest]);
+      expect(trackCount).toBe(2);
+      expect(versions).toBe(4);
       expect(capped[0]!.asset.projectId).toBe(project);
       expect(capped[0]!.owner?.trackId).toBe(trackId);
       expect(capped[0]!.owner?.title).toBe("Order");

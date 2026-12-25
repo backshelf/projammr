@@ -12,6 +12,7 @@ import {
   deletionPlanSchema,
 } from "../db/queries/account-deletion.js";
 import { addPin, removePin } from "../db/queries/pins.js";
+import { recordVisit } from "../db/queries/project-visits.js";
 import { getSaveHeatmap, userHeatmapDaySchema } from "../db/queries/saves.js";
 import {
   getProjectsForUser,
@@ -24,6 +25,7 @@ import {
 } from "../db/queries/search.js";
 import { users, userSchema, type InstanceRole } from "../db/schema/auth.js";
 import { pinKindSchema } from "../db/schema/pins.js";
+import { epochDate } from "../db/schema/sessions.js";
 import { emailEnabled } from "../lib/env.js";
 import { describer, respond, validator } from "../lib/http.js";
 import { isSupportedTimeZone } from "../lib/timezone.js";
@@ -179,6 +181,32 @@ app.put(
   async (c) => {
     const { kind, id } = c.req.valid("param");
     await addPin(c.get("user").id, kind, id);
+    return c.body(null, 204);
+  }
+);
+
+app.put(
+  "/visits/:projectId",
+  describeRaw(
+    "Note that the signed-in user has read a project's home, as `GET " +
+      "/projects/{id}/today` answered it at `readAt` (epoch milliseconds). " +
+      "What that read counts as new is counted from the end of their " +
+      "previous visit. Any member may.",
+    { status: 204, description: "Noted" },
+    400,
+    404
+  ),
+  validator(
+    "param",
+    z.object({ projectId: z.coerce.number().int().positive() })
+  ),
+  validator("json", z.object({ readAt: epochDate })),
+  async (c) => {
+    await recordVisit(
+      c.get("user").id,
+      c.req.valid("param").projectId,
+      c.req.valid("json").readAt
+    );
     return c.body(null, 204);
   }
 );
