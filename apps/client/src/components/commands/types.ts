@@ -33,6 +33,9 @@ export type ActionContext = {
    *  none has been opened. Everything project-scoped gates on this. */
   projectId: number | null;
   route: ParsedRoute;
+  /** The viewer's choice, `system` included. */
+  theme: ThemeState["theme"];
+  /** The scheme on screen now. */
   resolvedTheme: ThemeState["resolvedTheme"];
   setTheme: ThemeState["setTheme"];
   /** The player store, for what a command reads at the moment it runs (the

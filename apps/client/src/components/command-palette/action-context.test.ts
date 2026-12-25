@@ -53,6 +53,7 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     pathname: "/project/1",
     projectId: null,
     route: { kind: "not-found" },
+    theme: "light",
     resolvedTheme: "light",
     setTheme: () => {},
     player: {

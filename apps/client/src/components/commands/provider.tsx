@@ -362,7 +362,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   const projectId =
     current?.projectId ?? settingsProjectId(pathname) ?? shellProjectId;
   const route = current?.route ?? OUTSIDE_A_PROJECT;
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const player = useMusicPlayerStore();
   const currentTrack = useCurrentTrack();
   const duration = useDuration();
@@ -395,6 +395,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       pathname,
       projectId,
       route,
+      theme,
       resolvedTheme,
       setTheme,
       player,
@@ -422,6 +423,7 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       pathname,
       projectId,
       route,
+      theme,
       resolvedTheme,
       setTheme,
       player,

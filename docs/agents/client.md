@@ -12,8 +12,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   theme's class and the accent fallback on `<html>` and `THEME_SCRIPT` in `<head>`
                                   (Settings → The theme). SettingsProvider (`cachedEffectiveSettings()`, `userId` for
                                   a member, for every page) > BrandProvider (`cachedBrand()`) > AppThemeProvider
-                                  (binds the `d` hotkey itself only for signed-out visitors — signed-in users get it
-                                  from `commands/settings.ts`'s `toggle-theme`) > MotionProvider (`@workspace/ui/components/motion-provider`) > TooltipProvider >
+                                  (its own `d` listener, `bindThemeHotkey`, is off: signed-in users have
+                                  `commands/settings.ts`'s `toggle-theme`) > MotionProvider (`@workspace/ui/components/motion-provider`) > TooltipProvider >
                                   SettingsHapticsProvider > SettingsFormatProvider (`viewerFormat()`'s prefs and
                                   zone) + SettingsToaster + KeyboardInsetSync (mirrors `--keyboard` / `body[data-keyboard]`
                                   and tracks in-app navigation) + ServiceWorkerRegistration (throttled visibility updates +
@@ -924,7 +924,7 @@ projects })`, read by `(app)/page.tsx` from the `navigation.landing`/`navigation
   before its layout effects); a switch it makes holds transitions off while it lands. `useTheme()` →
   `{ theme, resolvedTheme, setTheme }`; signed in `setTheme` writes `appearance.theme` through
   `useUserSettingsWrite()` and toasts a refusal with `toastRefusedWrite`, the store's rollback flowing back through
-  the effect. `bindThemeHotkey` (signed out) binds `d` with ui's `useThemeHotkey`. `SettingsToaster` passes
+  the effect. `bindThemeHotkey` (off in the root layout) binds `d` with ui's `useThemeHotkey`. `SettingsToaster` passes
   `resolvedTheme` to the `Toaster`. `useSettingsUserId()` (`provider.tsx`) is the member's id or `null`.
 
 ### Brand (`src/lib/brand.ts`, `src/lib/brand-context.tsx`, `src/lib/brand-defaults.ts`)
@@ -2107,7 +2107,7 @@ overlay and the web guide's keyboard shortcuts. One file per area declares its c
   `seek-to-0`…`seek-to-9` on `0`-`9`, generated from a table, each `yieldsToCount` so a digit builds a count
   instead of seeking where a countable command answers, and `palette.hidden`. Volume, speed, `p` and the seek ten
   are `when` a track is loaded.
-- `settings.ts` (`SETTINGS_COMMANDS`) — `toggle-theme`, `d`; `sign-out`, keyless.
+- `settings.ts` (`SETTINGS_COMMANDS`) — `toggle-theme` (its toast has an Undo) and `sign-out`, both keyless.
 - `tables.ts` (`TABLE_COMMANDS`, `TABLE_SCOPE`) — the row cursor's keys; see the row cursor, above. `archive-row`
   (`e`) is the one `repeatable` command.
 - `views.ts` (`VIEW_COMMANDS`, `VIEW_SCOPE`) — `toggle-board-view` on `b`, "Board or list", in group "Table".

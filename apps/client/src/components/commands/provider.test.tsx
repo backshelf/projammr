@@ -148,6 +148,13 @@ function press(key: string) {
   window.dispatchEvent(new KeyboardEvent("keydown", { key }));
 }
 
+/** Runs `toggle-sidebar`, standing in for any global command a surface may silence. */
+function pressGlobal() {
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "b", ctrlKey: true })
+  );
+}
+
 function Registry({ children }: { children: ReactNode }) {
   return (
     <CommandRegistry commands={COMMANDS} context={STUB_CONTEXT}>
@@ -613,7 +620,7 @@ describe("keybindings.client under CommandProvider", () => {
 });
 
 describe("a ui dialog under CommandProvider", () => {
-  afterEach(() => setTheme.mockClear());
+  afterEach(() => toggleSidebar.mockClear());
 
   function pressMod(key: string) {
     window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
@@ -641,9 +648,9 @@ describe("a ui dialog under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(
       <CommandProvider>
@@ -651,8 +658,8 @@ describe("a ui dialog under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     pressMod("Enter");
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -660,7 +667,7 @@ describe("a ui dialog under CommandProvider", () => {
 });
 
 describe("a ui sheet under CommandProvider", () => {
-  afterEach(() => setTheme.mockClear());
+  afterEach(() => toggleSidebar.mockClear());
 
   function TestSheet({
     open,
@@ -688,24 +695,24 @@ describe("a ui sheet under CommandProvider", () => {
   it("silences a global command while open and restores it on close", () => {
     const { rerender } = render(inProvider(<TestSheet open={false} />));
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(inProvider(<TestSheet open />));
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     rerender(inProvider(<TestSheet open={false} />));
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a global command live when it opts out of the modal scope", () => {
     render(inProvider(<TestSheet open modalScope={false} />));
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 
   it("answers a scope its own content pushes, above the sheet's modal push", () => {
@@ -784,7 +791,7 @@ describe("a ui sheet under CommandProvider", () => {
 
 describe("popup primitives under CommandProvider", () => {
   afterEach(() => {
-    setTheme.mockClear();
+    toggleSidebar.mockClear();
     globalRun.mockClear();
     scopedRun.mockClear();
   });
@@ -854,32 +861,32 @@ describe("popup primitives under CommandProvider", () => {
           <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
         );
 
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
-        setTheme.mockClear();
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
+        toggleSidebar.mockClear();
 
         rerender(
           <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).not.toHaveBeenCalled();
+        pressGlobal();
+        expect(toggleSidebar).not.toHaveBeenCalled();
 
         rerender(
           <CommandProvider>{renderPopup({ open: false })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
-        setTheme.mockClear();
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
+        toggleSidebar.mockClear();
 
         rerender(
           <CommandProvider>{renderPopup({ open: true })}</CommandProvider>
         );
-        press("d");
-        expect(setTheme).not.toHaveBeenCalled();
+        pressGlobal();
+        expect(toggleSidebar).not.toHaveBeenCalled();
 
         rerender(<CommandProvider>{null}</CommandProvider>);
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
       });
 
       it("silences background scoped commands while open and restores them on close", () => {
@@ -915,8 +922,8 @@ describe("popup primitives under CommandProvider", () => {
           </CommandProvider>
         );
 
-        press("d");
-        expect(setTheme).toHaveBeenCalledTimes(1);
+        pressGlobal();
+        expect(toggleSidebar).toHaveBeenCalledTimes(1);
       });
     });
   }
@@ -1071,9 +1078,9 @@ describe("popup primitives under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).toHaveBeenCalledTimes(1);
-    setTheme.mockClear();
+    pressGlobal();
+    expect(toggleSidebar).toHaveBeenCalledTimes(1);
+    toggleSidebar.mockClear();
 
     rerender(
       <CommandProvider>
@@ -1086,8 +1093,8 @@ describe("popup primitives under CommandProvider", () => {
       </CommandProvider>
     );
 
-    press("d");
-    expect(setTheme).not.toHaveBeenCalled();
+    pressGlobal();
+    expect(toggleSidebar).not.toHaveBeenCalled();
 
     press("j");
     expect(next).toHaveBeenCalledTimes(1);
