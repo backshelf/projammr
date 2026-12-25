@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
+import { assets } from "../../db/schema/assets.js";
+import { trackAttachments } from "../../db/schema/attachments.js";
 import { collectionTracks } from "../../db/schema/collections.js";
 import { saves } from "../../db/schema/saves.js";
 import { sessions, type Session } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { setupSuite } from "../../test/fixtures.js";
+import {
+  collectionQuerySchema,
+  getCollection,
+  getCollectionsPage,
+  getCollectionSummaries,
+  getCollectionTrackSummaries,
+} from "../collection/queries.js";
 import {
   deriveTrackMusicMeta,
   getQuietTracks,
@@ -285,8 +294,16 @@ describe("getTracksPage audit filters and flags", () => {
     await suite.mkSession({ trackId: media, main: true });
 
     const byId = new Map((await pageWith({})).rows.map((r) => [r.id, r]));
-    expect(byId.get(empty)).toMatchObject({ hasNotes: false, audioCount: 0 });
-    expect(byId.get(media)).toMatchObject({ hasNotes: true, audioCount: 1 });
+    expect(byId.get(empty)).toMatchObject({
+      hasNotes: false,
+      audioCount: 0,
+      latestVersion: null,
+    });
+    expect(byId.get(media)).toMatchObject({
+      hasNotes: true,
+      audioCount: 1,
+      latestVersion: 1,
+    });
 
     for (const key of ["hasNotes", "hasImage", "hasAudio", "hasSessions"]) {
       expect((await pageWith({ [key]: true })).rows.map((r) => r.id)).toEqual([
@@ -296,6 +313,60 @@ describe("getTracksPage audit filters and flags", () => {
         empty,
       ]);
     }
+  });
+
+  it("says what there is to play: a version or an audio attachment on a track, a version in a collection", async () => {
+    const attach = async (trackId: number, name: string) => {
+      const [asset] = await db
+        .insert(assets)
+        .values({
+          name,
+          type: "application/octet-stream",
+          size: 0,
+          assetPath: `./static/assets/playable-${trackId}`,
+          projectId: suite.projectId,
+        })
+        .returning({ id: assets.id });
+      await db.insert(trackAttachments).values({ trackId, assetId: asset!.id });
+    };
+    const collect = async (title: string, trackIds: number[]) => {
+      const id = await suite.mkCollection(title);
+      await db
+        .insert(collectionTracks)
+        .values(trackIds.map((trackId) => ({ collectionId: id, trackId })));
+      return id;
+    };
+    const versioned = await suite.mkTrack("Versioned");
+    const attached = await suite.mkTrack("Attached");
+    const papers = await suite.mkTrack("Papers");
+    await suite.mkPrimaryAudioWithLoudness(versioned, -12);
+    await attach(attached, "Rough.WAV");
+    await attach(papers, "contract.pdf");
+    const full = await collect("Full", [versioned, papers]);
+    const silent = await collect("Silent", [attached, papers]);
+
+    const playable = (rows: { id: number; hasPlayableAudio: boolean }[]) =>
+      new Set(rows.filter((r) => r.hasPlayableAudio).map((r) => r.id));
+    const ofTracks = new Set([versioned, attached]);
+    expect(playable((await pageWith({})).rows)).toEqual(ofTracks);
+    expect(playable(await getTrackSummaries(suite.projectId))).toEqual(
+      ofTracks
+    );
+    expect(playable(await getCollectionTrackSummaries(full))).toEqual(
+      new Set([versioned])
+    );
+
+    const { rows } = await getCollectionsPage(
+      suite.projectId,
+      collectionQuerySchema.parse({})
+    );
+    expect(playable(rows)).toEqual(new Set([full]));
+    expect(playable(rows.flatMap((row) => row.tracks))).toEqual(ofTracks);
+    expect(playable(await getCollectionSummaries(suite.projectId))).toEqual(
+      new Set([full])
+    );
+    expect((await getCollection(full)).hasPlayableAudio).toBe(true);
+    expect((await getCollection(silent)).hasPlayableAudio).toBe(false);
   });
 
   it("filters by key, BPM, loudness and release date, open-ended or not, and counts the keys", async () => {

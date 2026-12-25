@@ -17,26 +17,53 @@ const { effectiveSettings } = await import("@/lib/settings/effective");
 
 afterEach(() => jest.useRealTimers());
 
-describe("useSelectedStrips", () => {
-  it("shows the setting's known strips and saves a toggle to it", async () => {
-    jest.useFakeTimers();
-    const initial = effectiveSettings(
-      { "visuals.strips": ["loudness", "pitch", "change"] },
-      "v1"
-    );
-    const wrapper = ({ children }: { children: ReactNode }) => (
+function withStrips(strips: string[]) {
+  const initial = effectiveSettings({ "visuals.strips": strips }, "v1");
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return (
       <SettingsProvider initial={initial} userId="u1">
         <PoliciesProvider policies={policiesFrom(initial.values)}>
           {children}
         </PoliciesProvider>
       </SettingsProvider>
     );
-    const { result } = renderHook(useSelectedStrips, { wrapper });
+  };
+}
 
-    act(() => result.current[1]("spectrogram"));
-    act(() => result.current[1]("loudness"));
+describe("useSelectedStrips", () => {
+  it("draws loudness when Analysis opens on nothing, and keeps only what is then chosen", async () => {
+    jest.useFakeTimers();
+    PATCH.mockClear();
+    const { result } = renderHook(useSelectedStrips, {
+      wrapper: withStrips([]),
+    });
+    expect(result.current.strips).toEqual([]);
 
-    expect(result.current[0]).toEqual(["change", "spectrogram"]);
+    act(() => result.current.look());
+    expect(result.current.strips).toEqual(["loudness"]);
+    await act(async () => {
+      await advanceTimersByTimeAsync(300);
+    });
+    expect(PATCH).not.toHaveBeenCalled();
+
+    act(() => result.current.toggle("spectrogram"));
+    expect(result.current.strips).toEqual(["loudness", "spectrogram"]);
+    act(() => result.current.toggle("loudness"));
+    act(() => result.current.toggle("spectrogram"));
+    expect(result.current.strips).toEqual([]);
+  });
+
+  it("shows the setting's known strips and saves a toggle to it", async () => {
+    jest.useFakeTimers();
+    PATCH.mockClear();
+    const { result } = renderHook(useSelectedStrips, {
+      wrapper: withStrips(["loudness", "pitch", "change"]),
+    });
+
+    act(() => result.current.toggle("spectrogram"));
+    act(() => result.current.toggle("loudness"));
+
+    expect(result.current.strips).toEqual(["change", "spectrogram"]);
     await act(async () => {
       await advanceTimersByTimeAsync(300);
     });

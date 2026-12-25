@@ -3,6 +3,7 @@
 import { BottomSheet, SHEET_ROW } from "@/components/dock/BottomSheet";
 import { useFeedback } from "@/components/feedback/FeedbackProvider";
 import { UnreadCount } from "@/components/feedback/UnreadCount";
+import { ReceivedInvites } from "@/components/invites/ReceivedInvites";
 import { AppLink } from "@/components/navigation/AppLink";
 import { settingsHref } from "@/lib/settings/href";
 import {
@@ -21,7 +22,8 @@ import {
   Settings,
   Users,
 } from "@backshelf/icons";
-import type { MyProject } from "@workspace/api/api";
+import type { MyProject, ReceivedInvite } from "@workspace/api/api";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import {
   Avatar,
   AvatarFallback,
@@ -38,9 +40,12 @@ type ProjectSummary = Pick<
 
 export function ProjectSwitcherSheet({
   projects,
+  invites,
   currentProject,
 }: {
   projects: ProjectSummary[];
+  /** The invites waiting for the reader. */
+  invites: ReceivedInvite[];
   currentProject?: Pick<ProjectSummary, "id" | "name">;
 }) {
   const { summary } = useFeedback();
@@ -105,6 +110,13 @@ export function ProjectSwitcherSheet({
             />
           )}
           <ChevronsUpDown className={"size-4 shrink-0 text-ink-faint"} />
+          {invites.length > 0 && (
+            <span
+              role="img"
+              aria-label={pluralizeCount(invites.length, "invite")}
+              className="size-1.5 shrink-0 rounded-full bg-art"
+            />
+          )}
         </button>
       }
     >
@@ -131,6 +143,12 @@ export function ProjectSwitcherSheet({
           </SheetClose>
         );
       })}
+      {invites.length > 0 && (
+        <div className="px-4 pb-2">
+          <p className={cn(LABEL, "py-2 text-ink-soft")}>Invites</p>
+          <ReceivedInvites invites={invites} />
+        </div>
+      )}
       {links.map(({ href, label, icon: Icon }) => (
         <SheetClose asChild nativeButton={false} key={href}>
           <AppLink href={href} className={SHEET_ROW}>

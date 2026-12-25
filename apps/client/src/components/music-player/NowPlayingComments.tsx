@@ -5,6 +5,7 @@ import CommentList from "@/components/comments/CommentList";
 import { useCommentDraft } from "@/components/comments/comment-drafts";
 import { useComposeTime } from "@/components/comments/use-compose-time";
 import {
+  useHeardOffset,
   useDuration,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
@@ -41,6 +42,7 @@ export function NowPlayingComments({
   stampActionRef?: RefObject<(() => void) | null>;
 }) {
   const { seek } = usePlayerActions();
+  const offset = useHeardOffset();
   const { trackAudio } = current;
   const { comments, loading, error, reload, registerScrollTarget } = thread;
   const visibleCount = !loading && !error ? comments.length : 0;
@@ -76,9 +78,9 @@ export function NowPlayingComments({
 
   const handleSeek = useCallback(
     (positionMs: number) => {
-      seek(positionMs / 1000);
+      seek(Math.max(0, positionMs / 1000 - offset));
     },
-    [seek]
+    [seek, offset]
   );
 
   return (

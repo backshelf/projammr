@@ -69,7 +69,7 @@ bun run typecheck  # turbo typegen (offline) + bun check per workspace — the r
 bun run build      # turbo build across apps and packages
 bun run knip       # unused files/exports/deps (run after typecheck writes v1.d.ts; use /** @public */ for tool-read exports)
 bun run test       # every suite except server
-cd apps/server && bun run test   # live Postgres (test:parallel, then test:serial)
+cd apps/server && bun run test   # live Postgres; every file on a database of its own
 bun run format     # Prettier + Tailwind plugin
 ```
 

@@ -15,6 +15,9 @@ mock.module("@/lib/session", () => ({
 mock.module("@/lib/server-data", () => ({
   cachedShellData: () => never(),
 }));
+mock.module("@/lib/received-invites", () => ({
+  cachedReceivedInvites: () => never(),
+}));
 mock.module("@/components/music-player/MusicPlayer", () => ({
   MusicPlayer: () => null,
 }));

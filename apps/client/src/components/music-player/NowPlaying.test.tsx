@@ -55,6 +55,7 @@ mock.module("@/components/navigation/AppLink", () => ({
 mock.module("@/components/commands/provider", () => ({
   useCommandScope: () => {},
   useInCommandRegistry: () => false,
+  useCommandKey: () => undefined,
 }));
 mock.module("@workspace/ui/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
@@ -111,17 +112,19 @@ function makeStore(
     current?: MusicPlayerTrack | null;
     isPlaying?: boolean;
     routed?: boolean;
+    compare?: PlayerSnapshot["compare"];
   } = {}
 ): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: overrides.current ?? null,
     upcoming: [],
+    origin: null,
     isPlaying: overrides.isPlaying ?? true,
     duration,
     loadError: null,
     prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
     volumeControllable: true,
-    compare: null,
+    compare: overrides.compare ?? null,
     analyser: null,
     routed: overrides.routed ?? false,
     lab: {
@@ -147,6 +150,7 @@ function makeStore(
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {
       seek,
       togglePlay,
@@ -164,6 +168,7 @@ function makeStore(
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };
@@ -186,6 +191,7 @@ function Wrapper({
   isPlaying = true,
   routed = false,
   lavaField = true,
+  compare = null,
 }: {
   children: ReactNode;
   duration?: number;
@@ -193,6 +199,7 @@ function Wrapper({
   isPlaying?: boolean;
   routed?: boolean;
   lavaField?: boolean;
+  compare?: PlayerSnapshot["compare"];
 }) {
   return (
     <MotionProvider>
@@ -205,7 +212,12 @@ function Wrapper({
             }}
           >
             <PlayerStoreContext
-              value={makeStore(duration, { current, isPlaying, routed })}
+              value={makeStore(duration, {
+                current,
+                isPlaying,
+                routed,
+                compare,
+              })}
             >
               <CommentBackendProvider backend={backend}>
                 {children}
@@ -263,6 +275,104 @@ afterEach(() => {
   document.body.removeAttribute("data-keyboard");
   cleanup();
   resetDrafts();
+});
+
+describe("NowPlaying during a comparison", () => {
+  it("names both versions, and gives the loudness and the comments of the one that sounds", async () => {
+    mockNowPlayingView = "player";
+    const listed: number[] = [];
+    const compare: NonNullable<PlayerSnapshot["compare"]> = {
+      b: {
+        ...TRACK,
+        asset: { id: 40, name: "midnight-v2.wav", assetPath: "/media/40" },
+        trackAudio: { id: 66, version: 2, isPrimary: false, lufs: -9.5 },
+      },
+      active: "b",
+      matched: true,
+      unmatched: false,
+      phase: "ready",
+      reason: null,
+      retryable: false,
+      diff: null,
+    };
+    render(
+      <Wrapper current={TRACK} compare={compare}>
+        <CommentBackendProvider
+          backend={{
+            ...backend,
+            list: async (_type: string, id: number) => {
+              listed.push(id);
+              return [];
+            },
+          }}
+        >
+          <NowPlaying />
+        </CommentBackendProvider>
+      </Wrapper>
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Hear A, v3" }).textContent
+    ).toContain("A v3");
+    expect(
+      screen
+        .getByRole("button", { name: "Hear B, v2" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(
+      screen.getByLabelText(/Integrated loudness .9\.5 LUFS/)
+    ).toBeTruthy();
+    await waitFor(() => expect(listed).toEqual([66]));
+  });
+});
+
+describe("the player pane on a small screen", () => {
+  it("scrolls on its own, and takes the cover's size from the room it has left", () => {
+    mockNowPlayingView = "player";
+    render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    const slot = (name: string) =>
+      document.querySelector(`[data-slot="${name}"]`)?.classList;
+    expect(slot("now-playing-pane")?.contains("overflow-y-auto")).toBe(true);
+    const cover = slot("now-playing-cover");
+    expect(cover?.contains("@container-size")).toBe(true);
+    // A height of its own is what ran it over the header and the seek bar.
+    expect(cover?.contains("shrink-0")).toBe(false);
+  });
+});
+
+describe("the loudness block on a touchscreen", () => {
+  const matchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = matchMedia;
+  });
+
+  it("gives the measured level instead of live readouts that could never move", () => {
+    mockNowPlayingView = "player";
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+
+    const view = render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.queryByText("Peak")).toBeNull();
+    expect(screen.getByText(/^.14\.0$/)).toBeTruthy();
+
+    view.rerender(
+      <Wrapper current={TRACK} routed>
+        <NowPlaying />
+      </Wrapper>
+    );
+    expect(screen.getByText("Peak")).toBeTruthy();
+  });
 });
 
 describe("showsRoutedNotice", () => {

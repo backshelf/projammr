@@ -61,6 +61,7 @@ function makeStore(current: MusicPlayerTrack | null): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current,
     upcoming: [],
+    origin: null,
     isPlaying: false,
     duration: 180,
     loadError: null,
@@ -92,9 +93,11 @@ function makeStore(current: MusicPlayerTrack | null): PlayerStore {
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
+    subscribeNotices: () => () => {},
     actions: {} as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
+    keepNow: () => {},
     bindMediaSession: () => () => {},
     destroy: () => {},
   };

@@ -36,7 +36,7 @@ export function ProjectProvider({
  */
 export function useProjectRole(): Pick<
   ProjectContextValue,
-  "id" | "role" | "can"
+  "id" | "name" | "role" | "can"
 > | null {
   return use(ProjectContext);
 }

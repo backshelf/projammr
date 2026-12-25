@@ -1,6 +1,12 @@
 import { ProjectProvider } from "@/hooks/use-project-role";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
@@ -14,7 +20,11 @@ mock.module("@/actions/track-audios", () => ({
   setPrimaryTrackAudio,
   unpinPrimaryTrackAudio,
 }));
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+type Shown = { action?: { label: string; onClick: () => void } };
+const success = mock<(message: string, options?: Shown) => void>();
+mock.module("sonner", () => ({
+  toast: { success, error: mock(), dismiss: mock() },
+}));
 mock.module("@workspace/ui/hooks/use-mobile", () => ({
   useIsMobile: () => false,
 }));
@@ -78,6 +88,7 @@ function wrapRole(role: "viewer" | "editor") {
 
 afterEach(() => {
   cleanup();
+  success.mockClear();
   setPrimaryTrackAudio.mockClear();
   unpinPrimaryTrackAudio.mockClear();
 });
@@ -161,6 +172,73 @@ describe("TrackAudioDropdown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose version" }));
     expect((await screen.findByText("3 open")).title).toBe("3 open comments");
     expect(screen.getAllByText(/\d open$/)).toHaveLength(1);
+  });
+
+  it("says when the primary changes, and offers the way back to the one before", async () => {
+    render(
+      <TrackAudioDropdown audios={AUDIOS} selectedAudioId={1} onSelect={mock()}>
+        <button type="button">Pick version</button>
+      </TrackAudioDropdown>,
+      { wrapper: wrapRole("editor") }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pick version" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make v2 the primary version",
+      })
+    );
+
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    expect(success.mock.calls[0]?.[0]).toBe("v2 is now the primary version");
+    success.mock.calls[0]?.[1]?.action?.onClick();
+    await waitFor(() =>
+      expect(setPrimaryTrackAudio.mock.calls).toEqual([[2], [1]] as never)
+    );
+  });
+
+  it("goes back to following the newest version when nobody had pinned one", async () => {
+    const followed = [
+      { ...AUDIOS[0]!, isPrimary: true },
+      { ...AUDIOS[1]!, isPrimary: false, primaryPinned: false },
+    ];
+    render(
+      <TrackAudioDropdown
+        audios={followed}
+        selectedAudioId={2}
+        onSelect={mock()}
+      >
+        <button type="button">Pick version</button>
+      </TrackAudioDropdown>,
+      { wrapper: wrapRole("editor") }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pick version" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make v1 the primary version",
+      })
+    );
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    success.mock.calls[0]?.[1]?.action?.onClick();
+    await waitFor(() =>
+      expect(unpinPrimaryTrackAudio.mock.calls).toEqual([[1]] as never)
+    );
+  });
+
+  it("only picks, for an editor too, where the list is for picking", async () => {
+    render(
+      <TrackAudioDropdown
+        audios={AUDIOS}
+        selectedAudioId={1}
+        onSelect={mock()}
+        pickOnly
+      >
+        <button type="button">Compare</button>
+      </TrackAudioDropdown>,
+      { wrapper: wrapRole("editor") }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(await screen.findAllByRole("menuitem")).toHaveLength(2);
+    expect(screen.queryByRole("menuitem", { name: /primary/ })).toBeNull();
   });
 
   it("offers an upload first, and shows a version's label and note", async () => {

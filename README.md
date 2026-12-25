@@ -232,9 +232,13 @@ docker compose up -d
 `docker compose up -d` pulls the latest release. To run a specific one, set `PROJAMMR_VERSION` (for example
 `PROJAMMR_VERSION=1.2.0`) in `.env`.
 
-dit, which reads your Ableton project folders and pushes them to your instance, is a macOS menu bar app (Apple
-silicon, macOS 14 or later). [Download it](https://github.com/backshelf/projammr/releases/latest/download/dit-macos-arm64.dmg)
-from the latest release.
+dit, which reads your Ableton project folders and pushes them to your instance, is a desktop app that sits in the
+menu bar or system tray. Download it from the latest release for
+[macOS](https://github.com/backshelf/projammr/releases/latest/download/dit-macos-arm64.dmg) (Apple silicon, macOS
+14 or later), [Windows](https://github.com/backshelf/projammr/releases/latest/download/dit-windows-x64-setup.exe)
+(x64) or Linux (x64), as an
+[AppImage](https://github.com/backshelf/projammr/releases/latest/download/dit-linux-x64.AppImage) or a
+[.deb package](https://github.com/backshelf/projammr/releases/latest/download/dit-linux-x64.deb).
 
 To build the images from source instead:
 
@@ -249,7 +253,7 @@ authority once, from `http://<PUBLIC_HOST>/ca.crt`. With a Tailscale account, `d
 serves the stack from a Tailscale node instead, under a certificate every device already trusts, and through
 Funnel on the internet too.
 
-The [self-hosting docs](https://projammr.example/docs/self-hosting/) cover the rest: the full quickstart, trusting
+The [self-hosting docs](https://backshelf.github.io/projammr/docs/self-hosting/) cover the rest: the full quickstart, trusting
 the certificate on each platform, every `.env` variable, backups, upgrades, operations and running without Docker.
 The same pages are in the repository under
 [`apps/web/src/content/docs/docs/self-hosting/`](apps/web/src/content/docs/docs/self-hosting/). To run a
@@ -303,10 +307,10 @@ Every root script is a thin Turborepo wrapper that fans out to the workspaces.
 
 The server suite needs a live database and runs on its own: `cd apps/server && bun run test`.
 
-In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs `test-build` (the full workspace
-build, all workspace test suites and the server suite against a PostgreSQL 17 service). Release tags
-(`.github/workflows/release.yml`) run the remaining static gates (`lint`, `format`, `typecheck`/`knip`, `audit`), the
-multi-arch Docker images and smoke check, and the signed macOS dit package.
+In GitHub Actions (`.github/workflows/ci.yml`), every pull request to `master` runs the build (`build`), every
+workspace's tests (`test`), the server suite against a PostgreSQL 17 service (`server`), the live dit checks (`dit`,
+`desktop-rust`) and the static gates (`lint`, `format`, `typecheck`/`knip`, `audit`). Release tags
+(`.github/workflows/release.yml`) add the multi-arch Docker images and smoke check, and the signed macOS dit package.
 
 ### Regenerating API types
 

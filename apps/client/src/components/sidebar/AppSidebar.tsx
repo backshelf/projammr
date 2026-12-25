@@ -8,6 +8,7 @@ import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
 import { SidebarDataProvider } from "@/components/sidebar/SidebarDataProvider";
 import { HideSidebarButton } from "@/components/sidebar/SidebarReveal";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
+import { cachedReceivedInvites } from "@/lib/received-invites";
 import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
@@ -103,11 +104,14 @@ export const AppSidebar = ({
 };
 
 async function SidebarProjects() {
-  const { user, projects } = await cachedShellData();
+  const [{ user, projects }, invites] = await Promise.all([
+    cachedShellData(),
+    cachedReceivedInvites(),
+  ]);
 
   if (!user) return null;
 
-  return <AppSidebarHeader projects={projects} />;
+  return <AppSidebarHeader projects={projects} invites={invites} />;
 }
 
 function SidebarProjectsFallback({

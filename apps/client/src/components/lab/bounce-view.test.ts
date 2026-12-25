@@ -53,8 +53,25 @@ describe("bounceView", () => {
       canUpload: true,
     });
     expect(
-      bounceView({ phase: "done", assetId: 9, name: "nightdrive lab.flac" })
+      bounceView({
+        phase: "done",
+        assetId: 9,
+        name: "nightdrive lab.flac",
+        version: 5,
+      })
     ).toMatchObject({
+      caption: "Added as a version",
+      uploadedName: "v5 nightdrive lab.flac",
+    });
+    expect(
+      bounceView({
+        phase: "done",
+        assetId: 9,
+        name: "nightdrive lab.flac",
+        version: null,
+      })
+    ).toMatchObject({
+      caption: "Added as an attachment",
       printed: 1,
       running: null,
       downloadedName: null,
@@ -90,11 +107,11 @@ describe("bounceView", () => {
 
   test("warns when idle and bypassed, and keeps active phase captions otherwise", () => {
     expect(bounceView(null, false)).toMatchObject({
-      caption: "Print what you hear",
+      caption: "What you hear now, as a file",
       warning: false,
     });
     expect(bounceView(null, true)).toMatchObject({
-      caption: "Bypass is on. Turn off Bypass to print Lab settings.",
+      caption: "The Lab is off. Turn it on to download with its effects.",
       printed: 0,
       failed: false,
       warning: true,

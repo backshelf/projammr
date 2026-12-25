@@ -15,10 +15,10 @@ import { DEFAULT_PLAYBACK } from "@/lib/policies/playback";
 import { mediaProxyUrl } from "@/lib/utils";
 import { DEFAULT_PLAYER_INITIAL, playerInitial } from "./player-initial";
 import type { StoredQueueEntry } from "./player-storage";
-import type { PlayerStoreOptions } from "./player-store";
+import type { PlayerNotice, PlayerStoreOptions } from "./player-store";
 import type { PlaybackPolicy } from "@/lib/policies/playback";
 import type { AudioEngine, AudioEngineEvents } from "./player-engine";
-import type { BounceDeps } from "@/lib/dsp/bounce";
+import type { AddedBounce, BounceDeps } from "@/lib/dsp/bounce";
 import type { MusicPlayerTrack } from "./types";
 import type { TrackAudioDiff } from "@workspace/api/api";
 
@@ -197,7 +197,7 @@ describe("media session position state", () => {
     });
 
     store.actions.seek(30);
-    store.actions.clear();
+    store.actions.close();
     expect(setPositionState).toHaveBeenLastCalledWith();
   });
 
@@ -614,7 +614,7 @@ describe("match-EQ staleness", () => {
     const c = fakeEngine();
     c.store.actions.playNow([v1]);
     c.store.actions.setAudition({ matchEq: reference(42) });
-    c.store.actions.clear();
+    c.store.actions.close();
     c.lab.setEqCurve.mockClear();
     c.store.actions.playNow([otherTrack]);
     expect(c.store.getSnapshot().lab.settings.auditions.matchEq).toBeNull();
@@ -646,6 +646,40 @@ describe("match-EQ staleness", () => {
 });
 
 describe("stored Lab settings", () => {
+  it("wait to be asked for after a reload, unless they are the defaults the listener set", () => {
+    storedSettings({
+      music_player_lab: {
+        mode: "linked",
+        speed: 1.15,
+        rack: { eq: { on: true } },
+      },
+    });
+    const { store, lab } = fakeEngine();
+    store.actions.playNow([track]);
+    expect(store.getSnapshot().lab.bypass).toBe(true);
+    expect(store.getSnapshot().lab.settings.speed).toBe(1.15);
+    expect(lab.engage).not.toHaveBeenCalled();
+    for (const [settings] of lab.set.mock.calls) {
+      expect(settings).toEqual(DEFAULT_LAB);
+    }
+
+    store.actions.setLabBypass(false);
+    expect(lab.engage).toHaveBeenCalled();
+    expect(lab.set.mock.calls.at(-1)?.[0].speed).toBe(1.15);
+
+    const standing = playerInitial({
+      playback: DEFAULT_PLAYBACK,
+      lab: {
+        ...DEFAULT_LAB_POLICY,
+        compressor: { ...DEFAULT_LAB.rack.comp, on: true },
+      },
+    });
+    storedSettings({});
+    expect(
+      createPlayerStore({ initial: standing }).getSnapshot().lab.bypass
+    ).toBe(false);
+  });
+
   it("drops malformed match-EQ references", () => {
     storedSettings({ music_player_lab: { auditions: { matchEq: 42 } } });
     expect(
@@ -823,6 +857,160 @@ describe("playback policy", () => {
   });
 });
 
+describe("the queue a listener built", () => {
+  const version = (id: number, trackId = id): MusicPlayerTrack => ({
+    ...numbered(id),
+    ownerId: trackId,
+    trackAudio: { id: 200 + id, version: id, isPrimary: false },
+  });
+  const [a, b, c, d] = [version(1), version(2), version(3), version(4)];
+
+  /** A store, the notices it gave, and what it holds by asset id. */
+  function listening(options: Parameters<typeof fakeEngine>[0] = {}) {
+    const fake = fakeEngine(options);
+    const notices: PlayerNotice[] = [];
+    fake.store.subscribeNotices((notice) => notices.push(notice));
+    fake.engine.play.mockImplementation(() => fake.events().play());
+    fake.engine.pause.mockImplementation(() => fake.events().pause());
+    const held = () => {
+      const { current, upcoming } = fake.store.getSnapshot();
+      return [current, ...upcoming.map((entry) => entry.track)].map(
+        (track) => track?.asset.id
+      );
+    };
+    const undo = () => {
+      const last = notices.at(-1);
+      if (!last || !("undo" in last)) throw new Error("nothing to undo");
+      last.undo();
+    };
+    return { ...fake, notices, held, undo };
+  }
+
+  it("clears only what is still to come, keeps the music going, and gives it back", () => {
+    const { store, engine, notices, held, undo } = listening();
+    store.actions.playNow([a, b, c]);
+    engine.load.mockClear();
+
+    store.actions.clearUpcoming();
+    expect(held()).toEqual([1]);
+    expect(store.getSnapshot().isPlaying).toBe(true);
+    expect(engine.load).not.toHaveBeenCalled();
+
+    undo();
+    expect(held()).toEqual([1, 2, 3]);
+
+    // Queued since: what was cleared goes back after it.
+    store.actions.clearUpcoming();
+    const cleared = notices.at(-1);
+    store.actions.enqueue([d]);
+    if (cleared?.kind !== "cleared") throw new Error("not cleared");
+    cleared.undo();
+    expect(held()).toEqual([1, 4, 2, 3]);
+  });
+
+  it("says nothing and changes nothing when there is nothing to clear", () => {
+    const { store, notices, held } = listening();
+    store.actions.playNow([a]);
+    store.actions.clearUpcoming();
+    expect(notices).toEqual([]);
+    expect(held()).toEqual([1]);
+  });
+
+  it("closes the player whole, and undo brings it back where it was", () => {
+    const { store, engine, events, held, undo } = listening();
+    store.actions.playNow([a, b]);
+    events().duration(200);
+    engine.time = 42;
+
+    store.actions.close();
+    expect(store.getSnapshot().current).toBeNull();
+
+    undo();
+    expect(held()).toEqual([1, 2]);
+    events().duration(200);
+    expect(engine.seek).toHaveBeenLastCalledWith(42);
+  });
+
+  it("offers back a hand-built queue that Play replaced, and only one with tracks still to come", () => {
+    const { store, engine, events, notices, held, undo } = listening();
+    store.actions.playNow([a]);
+    store.actions.enqueue([b, c]);
+    store.actions.pause();
+    engine.time = 12;
+
+    store.actions.playNow([d]);
+    expect(held()).toEqual([4]);
+    expect(notices.at(-1)).toMatchObject({ kind: "replaced", count: 2 });
+
+    engine.play.mockClear();
+    undo();
+    expect(held()).toEqual([1, 2, 3]);
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(store.getSnapshot().isPlaying).toBe(false);
+    events().duration(100);
+    expect(engine.seek).toHaveBeenLastCalledWith(12);
+
+    // A queue a list play made is not the listener's work.
+    notices.length = 0;
+    store.actions.close();
+    notices.length = 0;
+    store.actions.playNow([a, b]);
+    store.actions.playNow([c]);
+    expect(notices).toEqual([]);
+
+    // One already played through has nothing left to lose.
+    store.actions.enqueue([d]);
+    store.actions.next();
+    notices.length = 0;
+    store.actions.playNow([a]);
+    expect(notices).toEqual([]);
+  });
+
+  it("keeps the queue when another version of the playing track is played", () => {
+    const { store, notices, held } = listening();
+    const other = version(9, 1);
+    store.actions.playNow([a, b]);
+    store.actions.enqueue([c]);
+    notices.length = 0;
+
+    store.actions.playAt(other, 30);
+    expect(held()).toEqual([9, 2, 3]);
+    store.actions.playNow([a]);
+    expect(held()).toEqual([1, 2, 3]);
+    expect(notices).toEqual([]);
+  });
+
+  it("says what was queued, and where", () => {
+    const { store, notices } = listening();
+    store.actions.enqueue([{ ...a, title: "Nightfall" }]);
+    store.actions.playNext([b, c]);
+    expect(notices).toEqual([
+      { kind: "queued", count: 1, title: "Nightfall", next: false },
+      { kind: "queued", count: 2, title: "take.wav", next: true },
+    ]);
+  });
+
+  it("knows the collection it came from, and queues the rest of one without interrupting the track", () => {
+    const { store, engine, held } = listening();
+    const origin = { collectionId: 5, name: "Longshore" };
+    store.actions.playNow([a, b, c], 1, origin);
+    expect(store.getSnapshot().origin).toEqual(origin);
+
+    store.actions.playNow([b]);
+    expect(store.getSnapshot().origin).toEqual(origin);
+
+    store.actions.playNow([d]);
+    expect(store.getSnapshot().origin).toBeNull();
+
+    store.actions.playNow([version(9, 2)]);
+    engine.load.mockClear();
+    store.actions.playRest([a, b, c], origin);
+    expect(held()).toEqual([9, 3]);
+    expect(store.getSnapshot().origin).toEqual(origin);
+    expect(engine.load).not.toHaveBeenCalled();
+  });
+});
+
 /** A `localStorage` stand-in holding `entries`, read back as JSON. */
 function memoryPersist(entries: Record<string, unknown> = {}) {
   const data = new Map(
@@ -842,7 +1030,7 @@ function memoryPersist(entries: Record<string, unknown> = {}) {
 describe("keeping the queue", () => {
   afterEach(() => jest.useRealTimers());
 
-  const keeping = withPlayback({ persistQueue: true });
+  const keeping = DEFAULT_PLAYER_INITIAL;
   const QUEUE_KEY = "music_player_queue";
 
   /** A version of its own track, which the queue keeps by its ids. */
@@ -875,7 +1063,8 @@ describe("keeping the queue", () => {
   it("persists queue entries/position only when persistQueue is on, forgets when turned off, and never overwrites before restore", () => {
     jest.useFakeTimers();
     const offPersist = memoryPersist();
-    const off = fakeEngine({ persist: offPersist });
+    const notKeeping = withPlayback({ persistQueue: false });
+    const off = fakeEngine({ initial: notKeeping, persist: offPersist });
     off.store.restoreQueue();
     off.store.actions.playNow([a, b]);
     jest.advanceTimersByTime(1000);
@@ -905,7 +1094,7 @@ describe("keeping the queue", () => {
     jest.advanceTimersByTime(1000);
     expect(persist.read(QUEUE_KEY)).toMatchObject({ pos: 2 });
 
-    store.setPolicy({ playback: DEFAULT_PLAYBACK, lab: DEFAULT_LAB_POLICY });
+    store.setPolicy(notKeeping.policy);
     jest.advanceTimersByTime(1000);
     expect(persist.read(QUEUE_KEY)).toBeUndefined();
   });
@@ -950,6 +1139,88 @@ describe("keeping the queue", () => {
         pos: 1,
       })
     );
+  });
+
+  it("comes back paused where the track had got to, never playing by itself", async () => {
+    const persist = memoryPersist();
+    const first = fakeEngine({ initial: keeping, persist });
+    first.store.restoreQueue();
+    first.store.actions.playNow([a, b]);
+    first.engine.time = 73;
+    first.store.keepNow();
+
+    const reload = async () => {
+      const fake = fakeEngine({
+        initial: keeping,
+        persist,
+        resolveQueue: resolveFrom([a, b]),
+      });
+      fake.store.restoreQueue();
+      await waitFor(() => expect(fake.store.getSnapshot().current).toBe(a));
+      return fake;
+    };
+
+    // Reloaded again before the source is in, it still knows the place.
+    (await reload()).store.keepNow();
+
+    const { store, engine, events } = await reload();
+    events().duration(180);
+    expect(engine.seek).toHaveBeenLastCalledWith(73);
+    expect(store.getProgress()).toBe(73);
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(store.getSnapshot().isPlaying).toBe(false);
+  });
+
+  it("starts the next track from its beginning when the one playing is gone", async () => {
+    const persist = memoryPersist({
+      [QUEUE_KEY]: { entries: [kept(a), kept(b)], pos: 0 },
+      music_player_position: { assetId: a.asset.id, seconds: 73 },
+    });
+    const { store, engine, events } = fakeEngine({
+      initial: keeping,
+      persist,
+      resolveQueue: resolveFrom([b]),
+    });
+    store.restoreQueue();
+    await waitFor(() => expect(store.getSnapshot().current).toBe(b));
+    events().duration(180);
+    expect(engine.seek).not.toHaveBeenCalled();
+  });
+
+  it("keeps what it had when the queue could not be read at all", async () => {
+    const stored = { entries: [kept(a)], pos: 0 };
+    const persist = memoryPersist({ [QUEUE_KEY]: stored });
+    const { store } = fakeEngine({
+      initial: keeping,
+      persist,
+      resolveQueue: () => Promise.reject(new Error("offline")),
+    });
+    store.restoreQueue();
+    await Promise.resolve();
+    await Promise.resolve();
+    store.keepNow();
+    expect(persist.read(QUEUE_KEY)).toEqual(stored);
+  });
+
+  it("offers back a kept hand-built queue the listener played over before it was read", async () => {
+    const persist = memoryPersist({
+      [QUEUE_KEY]: { entries: [kept(a), kept(b)], pos: 0, byHand: true },
+    });
+    const { store } = fakeEngine({
+      initial: keeping,
+      persist,
+      resolveQueue: resolveFrom([a, b]),
+    });
+    const notices: PlayerNotice[] = [];
+    store.subscribeNotices((notice) => notices.push(notice));
+    store.restoreQueue();
+    store.actions.playNow([c]);
+
+    await waitFor(() => expect(notices).toHaveLength(1));
+    const [notice] = notices;
+    if (notice?.kind !== "replaced") throw new Error("not offered back");
+    notice.undo();
+    expect(store.getSnapshot().current).toBe(a);
   });
 
   it("leaves alone a queue the listener started while the kept one resolved", async () => {
@@ -1005,6 +1276,29 @@ describe("cue", () => {
     store.actions.cue(a, 12);
     expect(store.getSnapshot().current).toBe(a);
     expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it("moves a paused track to another of its versions in place", () => {
+    const { store, events } = fakeEngine();
+    store.restoreQueue();
+    const latest = {
+      ...a,
+      trackAudio: { id: 903, version: 10, isPrimary: true },
+    };
+    const earlier = {
+      ...a,
+      asset: { ...a.asset, id: 901 },
+      trackAudio: { id: 902, version: 9, isPrimary: false },
+    };
+    store.actions.playNow([latest, b]);
+    events().play();
+    events().pause();
+
+    store.actions.cue(earlier, 12);
+    expect(store.getSnapshot().current).toBe(earlier);
+    expect(store.getSnapshot().upcoming.map(({ track }) => track)).toEqual([b]);
+    store.actions.prev();
+    expect(store.getSnapshot().current).toBe(earlier);
   });
 
   it("moves within the track that is playing, and leaves another one playing alone", () => {
@@ -1944,7 +2238,7 @@ describe("bounce action", () => {
     expect(runUploadBounce).not.toHaveBeenCalled();
 
     let reportUpload!: (fraction: number) => void;
-    let resolveUpload!: (result: { id: number; name: string }) => void;
+    let resolveUpload!: (result: AddedBounce) => void;
     runUploadBounce.mockImplementation(
       (_input, _deps, onProgress) =>
         new Promise((resolve) => {
@@ -1953,11 +2247,12 @@ describe("bounce action", () => {
         })
     );
 
-    store.actions.uploadBounce();
+    store.actions.uploadBounce("version");
     expect(runUploadBounce.mock.calls[0]![0]).toEqual({
       file,
       projectId: 5,
       trackId: trackWithProject.ownerId,
+      as: "version",
     });
     reportUpload(0.5);
     expect(store.getSnapshot().bounce).toEqual({
@@ -1965,7 +2260,7 @@ describe("bounce action", () => {
       fraction: 0.5,
     });
 
-    resolveUpload({ id: 99, name: "attached.flac" });
+    resolveUpload({ id: 99, name: "attached.flac", version: 5 });
     await waitFor(() => {
       if (store.getSnapshot().bounce?.phase !== "done")
         throw new Error("waiting");
@@ -1974,9 +2269,10 @@ describe("bounce action", () => {
       phase: "done",
       assetId: 99,
       name: "attached.flac",
+      version: 5,
     });
 
-    store.actions.uploadBounce();
+    store.actions.uploadBounce("version");
     expect(runUploadBounce).toHaveBeenCalledTimes(1);
   });
 
@@ -1999,7 +2295,7 @@ describe("bounce action", () => {
       if (upload.store.getSnapshot().bounce?.phase !== "downloaded")
         throw new Error("waiting");
     });
-    upload.store.actions.uploadBounce();
+    upload.store.actions.uploadBounce("attachment");
     await waitFor(() => {
       if (upload.store.getSnapshot().bounce?.phase !== "failed")
         throw new Error("waiting");
@@ -2010,7 +2306,7 @@ describe("bounce action", () => {
       canUpload: true,
     });
 
-    upload.store.actions.uploadBounce();
+    upload.store.actions.uploadBounce("attachment");
     await waitFor(() => {
       if (upload.store.getSnapshot().bounce?.phase !== "done")
         throw new Error("waiting");
@@ -2052,7 +2348,7 @@ describe("bounce action", () => {
     expect(noProject.store.getSnapshot().bounce).toMatchObject({
       canUpload: false,
     });
-    noProject.store.actions.uploadBounce();
+    noProject.store.actions.uploadBounce("attachment");
     expect(noProject.runUploadBounce).not.toHaveBeenCalled();
 
     const switched = setup();
@@ -2077,7 +2373,7 @@ describe("bounce action", () => {
     });
     switched.store.actions.next();
     expect(switched.store.getSnapshot().bounce).toBeNull();
-    switched.store.actions.uploadBounce();
+    switched.store.actions.uploadBounce("attachment");
     expect(switched.runUploadBounce).not.toHaveBeenCalled();
   });
 

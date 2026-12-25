@@ -10,6 +10,10 @@
 @custom-variant stack (@media (width <= 1180px));
 @custom-variant phone (@media (width < 768px));
 
+/* A phone on its side, wide enough to miss `phone` but with no height to stack
+   anything in: a full-screen surface sets its halves next to each other. */
+@custom-variant short (@media (orientation: landscape) and (height < 31.25rem));
+
 /* Input capability, which width cannot stand in for: an affordance revealed
    on hover is unreachable on a touchscreen, and a target sized for a cursor
    is not sized for a finger. */

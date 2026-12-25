@@ -29,7 +29,7 @@ import { PageDropGuard } from "@/components/uploads/page-drop";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import { parseId } from "@/lib/route-pattern";
 import { cachedPolicies } from "@/lib/policies/server";
-import { getCachedSession, isSignedOut } from "@/lib/session";
+import { getCachedSession, isSignedOut, sessionUser } from "@/lib/session";
 import { resolveViewportTier } from "@/lib/viewport";
 import { ViewportProvider } from "@workspace/ui/hooks/use-mobile";
 import { cookies, headers } from "next/headers";
@@ -90,6 +90,7 @@ export default async function AppLayout({
                 <FeedbackProvider renderId={randomUUID()}>
                   <MusicPlayerProvider
                     initial={playerInitial(policies)}
+                    listener={sessionUser(session)?.id ?? null}
                     mountNowPlaying={false}
                   >
                     <JobsProvider>

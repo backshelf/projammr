@@ -4,6 +4,7 @@ import {
   BOARD_PAGE_SIZE,
   BoardView,
 } from "@/components/tables/board/BoardView";
+import { TrackPlayList } from "@/components/music-player/PlayList";
 import type { BoardHandle } from "@/components/tables/board/board-types";
 import { BoardSortMenu } from "@/components/tables/board/BoardSortMenu";
 import { useBoardCards } from "@/components/tables/board/use-board-cards";
@@ -25,6 +26,7 @@ import type {
   EntityTableScope,
 } from "@/entities/table-types";
 import { entityTable } from "@/entities/tables";
+import { pageQueryOf } from "@/entities/track/api";
 import { useEntityMutations } from "@/hooks/use-entity-mutations";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useShallowStable } from "@/hooks/use-shallow-stable";
@@ -266,8 +268,17 @@ export function EntityBoard<K extends TableEntityKind>({
   const toPlay = useCallback(
     (row: EntityTableRow[K]) => {
       if (kind !== "track") return null;
-      const track = row as { id: number; title?: string };
-      return { kind: "track" as const, id: track.id, title: track.title };
+      const track = row as {
+        id: number;
+        title?: string;
+        hasPlayableAudio?: boolean;
+      };
+      return {
+        kind: "track" as const,
+        id: track.id,
+        title: track.title,
+        noAudio: track.hasPlayableAudio === false,
+      };
     },
     [kind]
   );
@@ -353,7 +364,7 @@ export function EntityBoard<K extends TableEntityKind>({
     </div>
   );
 
-  return (
+  const boardView = (
     <>
       <BoardView<EntityTableRow[K]>
         handle={boardRef}
@@ -375,5 +386,19 @@ export function EntityBoard<K extends TableEntityKind>({
       />
       {cards.dialogs}
     </>
+  );
+  if (kind !== "track") return boardView;
+
+  // Grouped by status, the listing runs down each column and on to the next.
+  const tracks = scope as EntityTableScope["track"] | undefined;
+  return (
+    <TrackPlayList
+      projectId={projectId}
+      query={() =>
+        pageQueryOf({ ...effectiveFilters, group: "status" }, tracks)
+      }
+    >
+      {boardView}
+    </TrackPlayList>
   );
 }

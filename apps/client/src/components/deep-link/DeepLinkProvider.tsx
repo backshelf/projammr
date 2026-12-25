@@ -2,11 +2,16 @@
 
 import { DeepLinkFallbackDialog } from "@/components/deep-link/DeepLinkFallbackDialog";
 import { useDeepLink } from "@/components/deep-link/use-deep-link";
-import { createContext, type ReactNode, use } from "react";
+import { DIT_SETUP_HREF } from "@/lib/dit";
+import { createContext, type ReactNode, use, useCallback } from "react";
 
 type OpenDeepLinkFn = (href: string) => void;
 
 const DeepLinkContext = createContext<OpenDeepLinkFn | null>(null);
+
+const NeedsDitContext = createContext<(() => void) | null>(null);
+
+const goToDitSetup = () => window.location.assign(DIT_SETUP_HREF);
 
 const fallbackOpenDeepLink: OpenDeepLinkFn = (href) => {
   window.location.href = href;
@@ -19,16 +24,27 @@ const fallbackOpenDeepLink: OpenDeepLinkFn = (href) => {
  */
 export function DeepLinkProvider({ children }: { children: ReactNode }) {
   const { open, fallbackOpen, setFallbackOpen } = useDeepLink();
+  const explain = useCallback(() => setFallbackOpen(true), [setFallbackOpen]);
 
   return (
     <DeepLinkContext value={open}>
-      {children}
-      <DeepLinkFallbackDialog
-        open={fallbackOpen}
-        onOpenChange={setFallbackOpen}
-      />
+      <NeedsDitContext value={explain}>
+        {children}
+        <DeepLinkFallbackDialog
+          open={fallbackOpen}
+          onOpenChange={setFallbackOpen}
+        />
+      </NeedsDitContext>
     </DeepLinkContext>
   );
+}
+
+/**
+ * Says what dit is and where to get it, for a control that needs one none of
+ * the caller's computers is running. The same dialog an unanswered link shows.
+ */
+export function useNeedsDit(): () => void {
+  return use(NeedsDitContext) ?? goToDitSetup;
 }
 
 /**

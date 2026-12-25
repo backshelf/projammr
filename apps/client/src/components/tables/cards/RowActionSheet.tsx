@@ -242,7 +242,7 @@ export function RowActionSheet({
         </SheetHeader>
         <div className="overflow-y-auto overscroll-contain py-1">
           <RunOnCloseContext value={runOnClose}>
-            {playbackSubject ? (
+            {playbackSubject && !playbackSubject.noAudio ? (
               <>
                 <SheetPlayItem playback={playbackSubject} />
                 <SheetSeparator />

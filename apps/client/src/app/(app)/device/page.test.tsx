@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const { isSignedOut } = await import("@/lib/session-state");
 
@@ -16,6 +17,9 @@ mock.module("@/components/auth/DeviceApproval", () => ({
   DeviceApproval: ({ initialCode }: { initialCode?: string }) => (
     <p>approval for {initialCode ?? "no code"}</p>
   ),
+}));
+mock.module("@/components/dit/DitSetup", () => ({
+  DitSetup: () => <p>the setup steps</p>,
 }));
 mock.module("@/components/dock/TopStrip", () => ({
   TopStrip: ({ back }: { back?: boolean }) => (
@@ -61,6 +65,15 @@ describe("/device", () => {
     await expect(visit({})).rejects.toThrow(
       `redirect:/sign-in?next=${encodeURIComponent("/device")}`
     );
+  });
+
+  it("shows a member with no code the setup steps, not a lone code box", async () => {
+    session = { kind: "member" };
+
+    const html = renderToStaticMarkup(await visit({}));
+
+    expect(html).toContain("the setup steps");
+    expect(html).not.toContain("approval for");
   });
 
   it("hands a signed-in member's code to the approval with a back TopStrip", async () => {

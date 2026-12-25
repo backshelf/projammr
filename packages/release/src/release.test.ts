@@ -153,7 +153,7 @@ describe("release", () => {
     ).toContain('"1.0.0"');
   });
 
-  test("refuses a dirty tree, an existing tag, or a missing Unreleased heading", () => {
+  test("refuses a dirty tree, an existing tag, or a missing or empty Unreleased section", () => {
     const dirty = repo();
     writeFileSync(join(dirty, "stray.txt"), "x");
     expect(() => release(dirty, "1.0.0", "2026-10-01")).toThrow("not clean");
@@ -163,6 +163,18 @@ describe("release", () => {
     expect(() => release(tagged, "1.0.0", "2026-10-01")).toThrow(
       "already exists"
     );
+
+    const nothingToSay = repo();
+    writeFileSync(
+      join(nothingToSay, "CHANGELOG.md"),
+      changelog.replace("### Added\n\n- Something.\n\n", "")
+    );
+    git(nothingToSay, "commit", "-q", "-am", "empty unreleased");
+    expect(() => release(nothingToSay, "1.0.0", "2026-10-01")).toThrow(
+      "is empty"
+    );
+    expect(git(nothingToSay, "tag", "--list")).toBe("");
+    expect(git(nothingToSay, "status", "--porcelain")).toBe("");
 
     const noHeading = repo();
     writeFileSync(join(noHeading, "CHANGELOG.md"), "# Changelog\n");

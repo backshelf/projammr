@@ -67,6 +67,7 @@ const collection: CollectionSummary = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   trackCount: 1,
   artwork: null,
+  hasPlayableAudio: true,
 };
 
 const track: CollectionTrackSummary = {
@@ -76,6 +77,7 @@ const track: CollectionTrackSummary = {
   image: null,
   archivedAt: null,
   artwork: null,
+  hasPlayableAudio: true,
 };
 
 function renderItem() {

@@ -1,5 +1,9 @@
-import type { ActionError, ShareOption, Sharelink } from "@workspace/api/api";
-import { formatTimecode } from "@workspace/ui/lib/format";
+import type {
+  ActionError,
+  ManagedSharelink,
+  ShareOption,
+  Sharelink,
+} from "@workspace/api/api";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 
@@ -55,6 +59,12 @@ export function fromDateInputValue(value: string): string {
   return date.toISOString();
 }
 
+/** What each kind of link is called, wherever one is made or listed. */
+export const SHARE_TYPE_LABELS: Record<Sharelink["shareType"], string> = {
+  connected: "Current version",
+  snapshot: "Snapshot",
+};
+
 export const SHARE_TYPE_DESCRIPTIONS: Record<Sharelink["shareType"], string> = {
   connected: "Always plays whatever the current primary version is.",
   snapshot: "Freezes the exact versions chosen now, whatever changes later.",
@@ -69,6 +79,43 @@ export function expiryLabel(
   if (neverExpires(expiresAt)) return "Never expires";
   const when = format.date(expiresAt);
   return hasExpired(expiresAt, now) ? `Expired ${when}` : `Expires ${when}`;
+}
+
+/**
+ * What tells one link from another in a list: the name its team gave it, or
+ * else the title of its own or the note its guests read, or else only what
+ * kind it is.
+ */
+export function shareLinkName(link: ManagedSharelink): string {
+  const ownTitle = link.title === link.entityTitle ? null : link.title;
+  return (
+    link.label ||
+    ownTitle ||
+    link.description?.split("\n")[0]?.trim() ||
+    SHARE_TYPE_LABELS[link.shareType]
+  );
+}
+
+/** Whether anyone has been to a link: "Opened 3 times, last 2 days ago". */
+export function openedLabel(link: ManagedSharelink, format: Formatters) {
+  if (link.openCount === 0 || !link.lastOpenedAt) return "Not opened yet";
+  const last = format.relative(link.lastOpenedAt);
+  return link.openCount === 1
+    ? `Opened once, ${last}`
+    : `Opened ${format.number(link.openCount)} times, last ${last}`;
+}
+
+/** What a guest can see and do through a link, as short facts. */
+export function shareLinkOptions(link: ManagedSharelink): string[] {
+  return [
+    link.showTeamComments ? "Shows team comments" : "Team comments hidden",
+    link.isCommentsPrivate ? "Private guest comments" : null,
+    link.isDownloadsEnabled ? "Downloads on" : null,
+    link.hasPassword ? "Password" : null,
+    link.commentCount > 0
+      ? pluralizeCount(link.commentCount, "guest comment")
+      : null,
+  ].filter((fact) => fact !== null);
 }
 
 /**
@@ -99,6 +146,10 @@ export function shareErrorKind(error: ActionError): ShareErrorKind | null {
   return null;
 }
 
+/** Whether a link answered that its password has not been given yet. */
+export const isPasswordRequired = (error: ActionError): boolean =>
+  error.status === 403 && error.code === "password_required";
+
 export const SHARE_UNAVAILABLE: Record<
   ShareErrorKind,
   { title: string; body: string }
@@ -113,7 +164,7 @@ export const SHARE_UNAVAILABLE: Record<
   },
   revoked: {
     title: "This share link was turned off",
-    body: "Its owner stopped sharing it. Ask them for a new one.",
+    body: "Ask whoever sent it to turn it back on, or to send you a new one.",
   },
 };
 
@@ -123,6 +174,9 @@ export const SHARE_UNAVAILABLE: Record<
  * apart by the envelope's `code`, which a per-status message cannot see.
  */
 export function shareActionError(error: ActionError): ActionError {
+  if (isPasswordRequired(error)) {
+    return { ...error, error: "This share link now asks for a password" };
+  }
   const kind = shareErrorKind(error);
   return kind ? { ...error, error: SHARE_UNAVAILABLE[kind].title } : error;
 }
@@ -144,12 +198,15 @@ function formatMinutes(ms: number): string {
  * The line under a share's title: what was shared and how big it is. A segment
  * the share cannot back with a number is left out rather than guessed.
  */
-export function shareFacts(sharelink: Sharelink): string {
+export function shareFacts(
+  sharelink: Sharelink,
+  format: Pick<Formatters, "duration">
+): string {
   if (sharelink.entityType === "track") {
     const audio = sharelink.tracks[0]?.trackAudio;
     return [
       "Shared track",
-      audio?.durationMs ? formatTimecode(audio.durationMs) : null,
+      audio?.durationMs ? format.duration(audio.durationMs) : null,
       audio?.version !== undefined ? `version ${audio.version}` : null,
     ]
       .filter(Boolean)

@@ -753,8 +753,8 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
               {plan.blocking.length === 1
                 ? "a project someone else is still in"
                 : `${plan.blocking.length} projects someone else is still in`}
-              . Transfer ownership or remove the other members before you can
-              delete your account.
+              . Before you can delete your account, open its members and make
+              someone else the owner, or remove everyone else.
             </p>
             <BlockingProjectsList projects={plan.blocking} />
           </div>

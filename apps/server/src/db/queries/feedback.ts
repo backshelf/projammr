@@ -138,7 +138,7 @@ const feedbackThreadSchema = commentSchema
   })
   .extend({
     user: publicUserSchema.nullable(),
-    /** What the share link a guest came through is called, when it says. */
+    /** What the team calls the share link a guest came through, when it has a name. */
     via: z.string().nullable(),
     about: z.object({
       type: activityTargetSchema,
@@ -210,7 +210,7 @@ export async function getFeedback(
       resolvedAt: comments.resolvedAt,
       fromGuest: comments.fromGuest,
       user: publicUserColumns,
-      via: sharelinks.description,
+      via: sharelinks.label,
       aboutType,
       aboutId: aboutId.mapWith(Number),
       aboutName,
@@ -270,7 +270,7 @@ export async function getFeedback(
         resolvedAt: row.resolvedAt,
         fromGuest: row.fromGuest,
         user: row.user,
-        via: row.via?.trim() || null,
+        via: (row.fromGuest && row.via?.trim()) || null,
         about: { type: row.aboutType, id: row.aboutId, name: row.aboutName },
         version: row.version,
         replyCount: Math.max(0, thread.length - 1),

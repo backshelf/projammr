@@ -18,6 +18,7 @@ import {
 import { entityModule } from "@/entities";
 import type { EntityModule } from "@/entities/types";
 import { loaded } from "@/lib/loaded";
+import { roleSatisfies } from "@/lib/roles";
 import { PEEK_PARAM } from "@/lib/peek-param";
 import { lastLayoutOf, layoutQueryOf } from "@/lib/table-layout";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
@@ -159,7 +160,7 @@ export default async function EntityList<K extends TableEntityKind>({
   const newHref = entity.newRoute
     ? hrefFromParsedRoute(entity.newRoute, projectId)
     : undefined;
-  const newButton = newHref && (
+  const newButton = newHref && roleSatisfies(project.role, "editor") && (
     <Button size="lg" asChild>
       <AppLink href={newHref}>
         <Plus />
@@ -211,7 +212,15 @@ export default async function EntityList<K extends TableEntityKind>({
                   place={kind}
                 />
               )}
-              {takesAudio && <ImportAudioButton size="lg" variant="outline" />}
+              {/* A phone's header has room for one button beside the views;
+                  the top bar's + offers the import there. */}
+              {takesAudio && (
+                <ImportAudioButton
+                  size="lg"
+                  variant="outline"
+                  className="phone:hidden"
+                />
+              )}
               {newButton}
             </div>
           ) : (

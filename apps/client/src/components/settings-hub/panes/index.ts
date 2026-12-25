@@ -10,6 +10,7 @@ import { MachinesPane } from "./MachinesPane";
 import { MembersPane } from "./MembersPane";
 import { PrioritiesPane } from "./PrioritiesPane";
 import { RelationTypesPane } from "./RelationTypesPane";
+import { ShareLinksPane } from "./ShareLinksPane";
 import { StatusesPane } from "./StatusesPane";
 import { StoragePane } from "./StoragePane";
 import { UsersPane } from "./UsersPane";
@@ -29,6 +30,7 @@ export const HUB_PANES: readonly HubPane[] = [
   MembersPane,
   PrioritiesPane,
   RelationTypesPane,
+  ShareLinksPane,
   StatusesPane,
   StoragePane,
   UsersPane,

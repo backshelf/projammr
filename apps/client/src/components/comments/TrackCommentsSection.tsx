@@ -17,7 +17,8 @@ import {
 import { useComposeTime } from "@/components/comments/use-compose-time";
 import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
-  useCurrentAssetId,
+  useHeardOffset,
+  useHeardTrack,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
@@ -87,9 +88,10 @@ export function TrackCommentsSection({
     linkedCommentId,
   } = useTrackAudio();
   const { playAt, seek } = usePlayerActions();
-  const currentAssetId = useCurrentAssetId();
   const backend = useCommentBackend();
   const linkedSongComment = useLinkedComment("track");
+  const heardAssetId = useHeardTrack()?.asset.id;
+  const offset = useHeardOffset();
 
   const [tab, setTab] = useState<CommentTab>("all");
   const [destination, setDestination] = useState<Destination>("version");
@@ -113,7 +115,7 @@ export function TrackCommentsSection({
       if (!audio) return;
       const at = positionMs / 1000;
       if (audio.id !== selectedId) setSelectedAudioId(audio.id);
-      if (audio.assetId === currentAssetId) seek(at);
+      if (audio.assetId === heardAssetId) seek(Math.max(0, at - offset));
       else {
         playAt(
           trackAudioToPlayable({ trackId, title: trackTitle, artists }, audio),
@@ -125,8 +127,9 @@ export function TrackCommentsSection({
       audioOf,
       selectedId,
       setSelectedAudioId,
-      currentAssetId,
+      heardAssetId,
       seek,
+      offset,
       playAt,
       trackId,
       trackTitle,

@@ -21,7 +21,7 @@ import { unreadBy } from "./feedback.js";
 export const commentWithUserSchema = commentSchema.extend({
   user: publicUserSchema.nullable(),
   resolver: publicUserSchema.nullable(),
-  /** What the share link a guest came through is called; members alone read it. */
+  /** What the team calls the share link a guest came through; members alone read it. */
   via: z.string().nullable(),
   /** The members it names with `@`; a share guest is not told. */
   mentions: z.array(z.object({ id: z.string(), name: z.string() })),
@@ -52,7 +52,7 @@ const commentParts = (actor: CommentActor) =>
     with: {
       user: { columns: publicUserMask },
       resolver: { columns: publicUserMask },
-      sharelink: { columns: { description: true } },
+      sharelink: { columns: { label: true } },
       mentions: { columns: { id: true, name: true } },
     },
     extras: {
@@ -76,7 +76,8 @@ function forReader<
   T extends {
     userId: string | null;
     parentId: number | null;
-    sharelink: { description: string | null } | null;
+    fromGuest: boolean;
+    sharelink: { label: string | null } | null;
     mentions: { id: string; name: string }[];
   },
 >({ sharelink, mentions, ...comment }: T, actor: CommentActor) {
@@ -88,7 +89,7 @@ function forReader<
   const member = actor.role != null;
   return {
     ...comment,
-    via: member ? sharelink?.description?.trim() || null : null,
+    via: (member && comment.fromGuest && sharelink?.label?.trim()) || null,
     mentions: member ? mentions : [],
     viewerCan: { amend, resolve },
   };
@@ -157,16 +158,15 @@ export async function projectIdForComment(commentId: number) {
 
 /**
  * A reply hangs under a top-level comment on the same entity. Anything else —
- * a parent on a different target, in a different project, outside the caller's
- * private share thread, or gone — is refused the same way a missing parent is
- * so the error says nothing about inaccessible comments. Replying to a reply
- * is refused with 400 since threads are one level deep.
+ * a parent on a different target, in a different project, or gone — is refused
+ * the same way a missing parent is, so the error says nothing about
+ * inaccessible comments. Replying to a reply is refused with 400 since threads
+ * are one level deep.
  */
 async function assertReplyParent(
   parentId: number,
   targetType: CommentTarget,
-  targetId: number,
-  privateRootUserId?: string
+  targetId: number
 ) {
   const [parent] = await db
     .select({
@@ -188,22 +188,6 @@ async function assertReplyParent(
     });
   }
 
-  if (privateRootUserId !== undefined) {
-    let rootUserId = parent.userId;
-    if (parent.parentId != null) {
-      const [root] = await db
-        .select({ userId: comments.userId })
-        .from(comments)
-        .where(eq(comments.id, parent.parentId));
-      rootUserId = root?.userId ?? null;
-    }
-    if (rootUserId !== privateRootUserId) {
-      throw new HTTPException(404, {
-        message: "Parent comment not found on this target",
-      });
-    }
-  }
-
   if (parent.parentId != null) {
     throw new HTTPException(400, {
       message: "Replies cannot be nested more than one level deep",
@@ -214,15 +198,13 @@ async function assertReplyParent(
 export async function createComment(
   comment: Omit<NewComment, "projectId">,
   actor: CommentWriter,
-  projectId: number,
-  options?: { privateRootUserId?: string }
+  projectId: number
 ) {
   if (comment.parentId != null) {
     await assertReplyParent(
       comment.parentId,
       comment.targetType,
-      comment.targetId,
-      options?.privateRootUserId
+      comment.targetId
     );
   }
 
@@ -321,18 +303,6 @@ async function getComment(commentId: number, actor: CommentActor) {
   if (!result) throw new HTTPException(404);
 
   return forReader(result, actor);
-}
-
-/** Which entity a comment sits on, for a caller that needs no more than that. */
-export async function getCommentTarget(commentId: number) {
-  const [row] = await db
-    .select({ targetType: comments.targetType, targetId: comments.targetId })
-    .from(comments)
-    .where(eq(comments.id, commentId));
-
-  if (!row) throw new HTTPException(404);
-
-  return row;
 }
 
 /**

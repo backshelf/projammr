@@ -5,6 +5,7 @@ import {
   RepeatMode,
   type MusicPlayerOwnerType,
   type MusicPlayerTrack,
+  type QueueOrigin,
 } from "@/components/music-player/types";
 import {
   type EqBand,
@@ -16,6 +17,8 @@ import {
 const PREFS_KEY = "music_player_prefs";
 const LAB_KEY = "music_player_lab";
 const QUEUE_KEY = "music_player_queue";
+const POSITION_KEY = "music_player_position";
+const KEYS = [PREFS_KEY, LAB_KEY, QUEUE_KEY, POSITION_KEY];
 
 export type PlayerPrefs = {
   volume: number;
@@ -32,6 +35,26 @@ type SettingsStorage = Pick<PlayerStorage, "getItem" | "setItem">;
 /** The storage a store keeps its live state in: none during a server render. */
 export const browserStorage = (): PlayerStorage | null =>
   typeof window === "undefined" ? null : localStorage;
+
+/**
+ * `storage` with every key kept apart for `scope`, so the next person to sign
+ * in on this browser never meets the last one's queue or Lab. State kept
+ * before keys had a scope belongs to nobody in particular, so it is dropped
+ * rather than handed to whoever loads the page first.
+ */
+export function scopedStorage(
+  storage: PlayerStorage | null,
+  scope: string
+): PlayerStorage | null {
+  if (!storage) return null;
+  for (const key of KEYS) remove(storage, key);
+  const scoped = (key: string) => `${key}:${scope}`;
+  return {
+    getItem: (key) => storage.getItem(scoped(key)),
+    setItem: (key, value) => storage.setItem(scoped(key), value),
+    removeItem: (key) => storage.removeItem(scoped(key)),
+  };
+}
 
 const readJson = (storage: SettingsStorage, key: string): unknown => {
   try {
@@ -148,10 +171,16 @@ export function readStoredSettings(
 /**
  * A queued entry as a browser keeps it: only what fetches it afresh. A
  * version of a track is read again from the track's versions; any other
- * audio is read again as the file it is.
+ * audio is read again as the file it is. A version's project, where it was
+ * known, is what lets a whole queue be read back in one request a project.
  */
 export type StoredQueueEntry =
-  | { kind: "version"; trackId: number; trackAudioId: number }
+  | {
+      kind: "version";
+      trackId: number;
+      trackAudioId: number;
+      projectId?: number;
+    }
   | {
       kind: "asset";
       ownerType: MusicPlayerOwnerType;
@@ -159,8 +188,20 @@ export type StoredQueueEntry =
       assetId: number;
     };
 
-/** The queue in play order, and the position of the entry that was current. */
-export type StoredQueue = { entries: StoredQueueEntry[]; pos: number };
+/**
+ * The queue in play order, and the position of the entry that was current.
+ * `byHand` marks one the listener built, and `origin` the collection it was
+ * played from; both are left out where they say nothing.
+ */
+export type StoredQueue = {
+  entries: StoredQueueEntry[];
+  pos: number;
+  byHand?: true;
+  origin?: QueueOrigin;
+};
+
+/** How far into which file playback had got. */
+export type StoredPosition = { assetId: number; seconds: number };
 
 /** How `track` is kept, to be fetched afresh on the next load. */
 function storedEntry(track: MusicPlayerTrack): StoredQueueEntry {
@@ -169,6 +210,7 @@ function storedEntry(track: MusicPlayerTrack): StoredQueueEntry {
         kind: "version",
         trackId: track.ownerId,
         trackAudioId: track.trackAudio.id,
+        ...(track.projectId != null && { projectId: track.projectId }),
       }
     : {
         kind: "asset",
@@ -179,11 +221,19 @@ function storedEntry(track: MusicPlayerTrack): StoredQueueEntry {
 }
 
 /** `queue` as it is kept, in play order; null for an empty queue. */
-export function queueToStored(queue: Q.Queue): StoredQueue | null {
+export function queueToStored(
+  queue: Q.Queue,
+  { byHand, origin }: { byHand: boolean; origin: QueueOrigin | null } = {
+    byHand: false,
+    origin: null,
+  }
+): StoredQueue | null {
   if (queue.pos < 0) return null;
   return {
     entries: queue.order.map((index) => storedEntry(queue.tracks[index]!)),
     pos: queue.pos,
+    ...(byHand && { byHand }),
+    ...(origin && { origin }),
   };
 }
 
@@ -195,7 +245,12 @@ function entryFrom(value: unknown): StoredQueueEntry | null {
   if (!isRecord(value)) return null;
   const { kind, trackId, trackAudioId, ownerType, ownerId, assetId } = value;
   if (kind === "version" && isId(trackId) && isId(trackAudioId)) {
-    return { kind, trackId, trackAudioId };
+    return {
+      kind,
+      trackId,
+      trackAudioId,
+      ...(isId(value.projectId) && { projectId: value.projectId }),
+    };
   }
   if (
     kind === "asset" &&
@@ -220,7 +275,34 @@ export function readStoredQueue(storage: SettingsStorage): StoredQueue | null {
   const entries = read.filter((entry) => entry !== null);
   if (entries.length === 0) return null;
   const pos = isId(stored.pos) ? stored.pos : 0;
-  return { entries, pos: keptPosition(read, pos) };
+  const origin = originFrom(stored.origin);
+  return {
+    entries,
+    pos: keptPosition(read, pos),
+    ...(stored.byHand === true && { byHand: true }),
+    ...(origin && { origin }),
+  };
+}
+
+function originFrom(value: unknown): QueueOrigin | null {
+  if (!isRecord(value) || !isId(value.collectionId)) return null;
+  const { collectionId, name } = value;
+  return { collectionId, name: typeof name === "string" ? name : null };
+}
+
+/** The kept position, or null when there is none worth going back to. */
+export function readStoredPosition(
+  storage: SettingsStorage
+): StoredPosition | null {
+  const stored = readJson(storage, POSITION_KEY);
+  if (!isRecord(stored)) return null;
+  const { assetId, seconds } = stored;
+  return isId(assetId) &&
+    typeof seconds === "number" &&
+    Number.isFinite(seconds) &&
+    seconds > 0
+    ? { assetId, seconds }
+    : null;
 }
 
 /**
@@ -298,6 +380,8 @@ export type PlayerWriters = {
   lab: (settings: LabSettings) => void;
   /** Keeps the queue, or with null forgets a kept one. */
   queue: (queue: StoredQueue | null) => void;
+  /** Keeps how far playback has got, or with null forgets it. */
+  position: (position: StoredPosition | null) => void;
   /** Drops any queued debounced writes without running them. */
   cancel: () => void;
   /** Runs any queued debounced writes immediately and clears their timers. */
@@ -311,6 +395,7 @@ export function playerWriters(storage: PlayerStorage | null): PlayerWriters {
       prefs: () => {},
       lab: () => {},
       queue: () => {},
+      position: () => {},
       cancel: () => {},
       flush: () => {},
     };
@@ -324,19 +409,16 @@ export function playerWriters(storage: PlayerStorage | null): PlayerWriters {
   const queue = debounced((next: StoredQueue | null) =>
     next ? write(storage, QUEUE_KEY, next) : remove(storage, QUEUE_KEY)
   );
+  const position = debounced((next: StoredPosition | null) =>
+    next ? write(storage, POSITION_KEY, next) : remove(storage, POSITION_KEY)
+  );
+  const all = [prefs, lab, queue, position];
   return {
     prefs,
     lab,
     queue,
-    cancel: () => {
-      prefs.cancel();
-      lab.cancel();
-      queue.cancel();
-    },
-    flush: () => {
-      prefs.flush();
-      lab.flush();
-      queue.flush();
-    },
+    position,
+    cancel: () => all.forEach((writer) => writer.cancel()),
+    flush: () => all.forEach((writer) => writer.flush()),
   };
 }

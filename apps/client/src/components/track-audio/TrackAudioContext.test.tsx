@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -12,6 +13,13 @@ import type {
   TrackAudioWithAsset,
 } from "@workspace/api/api";
 import { audioCommentStore } from "@/components/comments/comment-store";
+import { PlayerStoreContext } from "@/components/music-player/player-hooks";
+import type {
+  PlayerSnapshot,
+  PlayerStore,
+} from "@/components/music-player/player-store";
+import { partial } from "@workspace/test/fixture";
+import type { ReactElement } from "react";
 
 import * as nextNavigation from "next/navigation";
 
@@ -93,6 +101,9 @@ function Probe() {
       <span data-testid="version">{selected?.version ?? "none"}</span>
       <span data-testid="comments-open">{String(commentsOpen)}</span>
       <span data-testid="comments-count">{comments.length}</span>
+      <span data-testid="comments">
+        {comments.map((comment) => comment.content).join(", ")}
+      </span>
       <span data-testid="marks-count">{commentMarks.length}</span>
       <span data-testid="comments-loading">{String(commentsLoading)}</span>
       <span data-testid="comments-error">{commentsError?.error ?? ""}</span>
@@ -101,7 +112,25 @@ function Probe() {
   );
 }
 
+let snapshot = partial<PlayerSnapshot>({ current: null, compare: null });
+const listeners = new Set<() => void>();
+const player = partial<PlayerStore>({
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  getSnapshot: () => snapshot,
+  getServerSnapshot: () => snapshot,
+});
+const renderWithPlayer = (ui: ReactElement) =>
+  render(ui, {
+    wrapper: ({ children }) => (
+      <PlayerStoreContext value={player}>{children}</PlayerStoreContext>
+    ),
+  });
+
 beforeEach(() => {
+  snapshot = partial<PlayerSnapshot>({ current: null, compare: null });
   currentSearch = "";
   audioCommentStore.reset();
   const byId = new Map<number, CommentWithReplies[]>([
@@ -119,7 +148,7 @@ afterEach(() => {
 describe("TrackAudioProvider URL sync", () => {
   it("updates selected version, opens comments, and names the linked one when ?version= and ?comment= change after mount", async () => {
     currentSearch = "version=1";
-    const view = render(
+    const view = renderWithPlayer(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
         <Probe />
       </TrackAudioProvider>
@@ -145,13 +174,67 @@ describe("TrackAudioProvider URL sync", () => {
 
   it("leaves the panel shut for a comment on the song, which is not in it", () => {
     currentSearch = "songComment=9";
-    render(
+    renderWithPlayer(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
         <Probe />
       </TrackAudioProvider>
     );
     expect(screen.getByTestId("comments-open").textContent).toBe("false");
     expect(screen.getByTestId("linked").textContent).toBe("null");
+  });
+});
+
+describe("a comparison on the page's version", () => {
+  const side = (active: "a" | "b", loadedAsset = V1.assetId) =>
+    partial<PlayerSnapshot>({
+      current: partial<NonNullable<PlayerSnapshot["current"]>>({
+        asset: { ...V1.asset, id: loadedAsset },
+      }),
+      compare: partial<NonNullable<PlayerSnapshot["compare"]>>({
+        active,
+        phase: "ready",
+        b: partial<NonNullable<PlayerSnapshot["current"]>>({
+          asset: V2.asset,
+          trackAudio: { id: V2.id, version: 2, isPrimary: false },
+        }),
+      }),
+    });
+  const setPlayer = (next: PlayerSnapshot) =>
+    act(() => {
+      snapshot = next;
+      for (const listener of listeners) listener();
+    });
+
+  it("shows the version that is heard, with its comments, and goes back with the sound", async () => {
+    renderWithPlayer(
+      <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
+        <Probe />
+      </TrackAudioProvider>
+    );
+    const version = () => screen.getByTestId("version").textContent;
+    expect(version()).toBe("1");
+
+    setPlayer(side("b"));
+    expect(version()).toBe("2");
+    await waitFor(() =>
+      expect(screen.getByTestId("comments").textContent).toBe("comment 22")
+    );
+
+    setPlayer(side("a"));
+    expect(version()).toBe("1");
+    await waitFor(() =>
+      expect(screen.getByTestId("comments").textContent).toBe("comment 11")
+    );
+  });
+
+  it("leaves the page alone when another track's versions are compared", () => {
+    renderWithPlayer(
+      <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
+        <Probe />
+      </TrackAudioProvider>
+    );
+    setPlayer(side("b", 999));
+    expect(screen.getByTestId("version").textContent).toBe("1");
   });
 });
 
@@ -169,7 +252,7 @@ describe("TrackAudioProvider shared store synchronization", () => {
       );
     }
 
-    render(
+    renderWithPlayer(
       <>
         <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
           <Probe />
@@ -195,7 +278,7 @@ describe("TrackAudioProvider shared store synchronization", () => {
   it("propagates commentsError when the fetch fails", async () => {
     listHandler = async () => ({ error: "Fetch failed" });
 
-    render(
+    renderWithPlayer(
       <TrackAudioProvider audios={[V1]} primaryAudio={V1}>
         <Probe />
       </TrackAudioProvider>

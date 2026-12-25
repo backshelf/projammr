@@ -234,6 +234,7 @@ describe("pitch command", () => {
       localRow("-2"),
       makeContext({
         playerActions: partial<ActionContext["playerActions"]>({
+          setLabBypass: () => {},
           setPitch: (v: number) => void set.push(v),
         }),
       })
@@ -287,10 +288,11 @@ describe("lab command and labAuditionOn", () => {
       localRow("mono"),
       makeContext({
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { stereo?: typeof stereo }) => {
             if (patch.stereo) stereo = patch.stereo;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(stereo).toBe("mono");
@@ -310,10 +312,11 @@ describe("lab command and labAuditionOn", () => {
           }),
         } as unknown as ActionContext["player"],
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { device?: string | null }) => {
             if ("device" in patch) device = patch.device ?? null;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(device).toBeNull();

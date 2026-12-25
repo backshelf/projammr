@@ -26,13 +26,19 @@ export function WaveformMenu({
   trackId,
   version,
   durationSeconds,
+  offsetSeconds = 0,
   getSeconds,
   children,
 }: {
   projectId: number;
   trackId: number;
   version: number;
+  /** How long the wave drawn runs. */
   durationSeconds: number;
+  /** Added to a time on the wave for the time in `version`, where a comparison
+   *  plays that version on the other one's clock. */
+  offsetSeconds?: number;
+  /** The playhead, as a time in `version`. */
   getSeconds: () => number;
   children: ReactNode;
 }) {
@@ -48,12 +54,11 @@ export function WaveformMenu({
   const pointAt = () => {
     const surface = triggerRef.current?.querySelector(`[${WAVE_SURFACE}]`);
     if (pressedRef.current === null || !surface) return getSeconds();
-    return (
-      timelineRatioFromClientX(
-        pressedRef.current,
-        surface.getBoundingClientRect()
-      ) * durationSeconds
+    const ratio = timelineRatioFromClientX(
+      pressedRef.current,
+      surface.getBoundingClientRect()
     );
+    return Math.max(0, ratio * durationSeconds + offsetSeconds);
   };
 
   const at = formatTimecode(seconds * 1000);

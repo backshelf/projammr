@@ -78,6 +78,7 @@ import {
   collectionToPlayable,
   trackToPlayable,
 } from "@/components/music-player/play-track";
+import { collectionOrigin } from "@/components/music-player/types";
 import { linkTracksToCollection } from "@/entities/mutations";
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { useDebouncedRead } from "@/hooks/use-debounced-read";
@@ -528,7 +529,13 @@ export function CommandPalette({
               actionContext.playback.versionToPlay
             );
       if (items && items.length > 0) {
-        actionContext.playerActions.playNow(items);
+        actionContext.playerActions.playNow(
+          items,
+          0,
+          target.kind === "collection"
+            ? collectionOrigin(target.id, items, target.title)
+            : null
+        );
       }
     },
     [actionContext.playback, actionContext.playerActions, onOpenChange]

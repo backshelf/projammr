@@ -43,12 +43,15 @@ export const comments = pgTable(
      * register and a guest's name is whatever they typed.
      */
     fromGuest: boolean("from_guest").notNull().default(false),
-    /** The share link a guest's comment came through, while the link exists. */
+    content: text("content").notNull(),
+    parentId: integer("parent_id"),
+    /**
+     * The share link the comment was written through; null for one written in
+     * the app, and for one whose link was deleted. The server fills it.
+     */
     sharelinkId: integer("sharelink_id").references(() => sharelinks.id, {
       onDelete: "set null",
     }),
-    content: text("content").notNull(),
-    parentId: integer("parent_id"),
     positionMs: integer("position_ms"),
     /** When the comment was resolved; null means it is open. */
     resolvedAt: timestamp("resolved_at"),
@@ -133,6 +136,7 @@ export const newCommentSchema = createInsertSchema(comments)
     // is client-settable.
     projectId: true,
     userId: true,
+    sharelinkId: true,
   })
   .extend({
     targetId: positiveInt4,

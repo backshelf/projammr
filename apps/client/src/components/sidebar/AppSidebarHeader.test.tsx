@@ -1,6 +1,13 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReceivedInvite } from "@workspace/api/api";
+import type { ComponentProps } from "react";
 
 let projectId: number | null = 1;
 mock.module("@/components/sidebar/SidebarDataProvider", () => ({
@@ -17,12 +24,16 @@ mock.module("@/components/navigation/AppLink", () => ({
     return <a {...props}>{children}</a>;
   },
 }));
-mock.module("@/components/sidebar/LeaveProjectDropdownMenuItem", () => ({
-  default: () => null,
-  LeaveProjectScope: ({ children }: { children: ReactNode }) => children,
+mock.module("@/actions/members", () => ({ leaveProject: mock() }));
+const acceptReceivedInvite = mock(async () => ({ projectId: 5 }));
+const declineReceivedInvite = mock(async () => ({ declined: true }));
+mock.module("@/actions/received-invites", () => ({
+  acceptReceivedInvite,
+  declineReceivedInvite,
 }));
 const refresh = mock(() => {});
-const router = { refresh };
+const push = mock(() => {});
+const router = { refresh, push };
 const navigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
   ...navigation,
@@ -37,15 +48,29 @@ const { CommandPaletteProvider } =
 const { default: AppSidebarHeader } = await import("./AppSidebarHeader");
 
 const PROJECTS = [
-  { id: 1, name: "Low Tide", image: null, unreadComments: 0 },
-  { id: 2, name: "Sketchbook", image: null, unreadComments: 0 },
+  {
+    id: 1,
+    name: "Low Tide",
+    image: null,
+    role: "editor" as const,
+    unreadComments: 0,
+  },
+  {
+    id: 2,
+    name: "Sketchbook",
+    image: null,
+    role: "owner" as const,
+    unreadComments: 0,
+  },
 ];
+
+let invites: ReceivedInvite[] = [];
 
 const header = (projects = PROJECTS) => (
   <TooltipProvider>
     <CommandPaletteProvider>
       <SidebarProvider>
-        <AppSidebarHeader projects={projects} />
+        <AppSidebarHeader projects={projects} invites={invites} />
       </SidebarProvider>
     </CommandPaletteProvider>
   </TooltipProvider>
@@ -53,6 +78,7 @@ const header = (projects = PROJECTS) => (
 
 beforeEach(() => {
   projectId = 1;
+  invites = [];
   refresh.mockClear();
 });
 afterEach(cleanup);
@@ -85,6 +111,7 @@ describe("AppSidebarHeader", () => {
       ["New project", "/project/new"],
       ["Project settings", "/settings/project/1"],
       ["Members", "/settings/project/1/members"],
+      ["Leave project", null],
     ]);
     expect(
       items
@@ -110,6 +137,52 @@ describe("AppSidebarHeader", () => {
     expect(
       screen.getByRole("link", { name: "Feedback" }).getAttribute("href")
     ).toBe("/project/1/feedback");
+  });
+
+  it("tells the owner why they cannot leave, before they try", async () => {
+    projectId = 2;
+    render(header());
+    fireEvent.click(screen.getByRole("button", { name: /Sketchbook/ }));
+
+    const leave = await screen.findByRole("menuitem", {
+      name: /^Leave project.*Make someone else the owner first/,
+    });
+    fireEvent.click(leave);
+    expect(leave.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("lists the invites waiting for the reader, to answer there", async () => {
+    invites = [
+      {
+        id: 4,
+        projectName: "People Band",
+        role: "viewer",
+        invitedByName: "Olive",
+        expiresAt: "9999-01-01T00:00:00.000Z",
+      },
+    ];
+    render(header());
+    expect(screen.getByRole("img", { name: "1 invite" })).toBeTruthy();
+    const open = () =>
+      fireEvent.click(screen.getByRole("button", { name: /Low Tide/ }));
+
+    open();
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Decline the invite to People Band",
+      })
+    );
+    await waitFor(() => expect(declineReceivedInvite).toHaveBeenCalledWith(4));
+
+    open();
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Accept the invite to People Band",
+      })
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/project/5"));
+    expect(acceptReceivedInvite).toHaveBeenCalledWith(4);
   });
 
   it("refreshes once for a project the list does not have yet", () => {

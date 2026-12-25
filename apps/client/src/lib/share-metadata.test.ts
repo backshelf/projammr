@@ -9,6 +9,7 @@ const track = (
 ): SharelinkTrack => ({
   id,
   title: `Track ${id}`,
+  artists: [],
   trackAudio,
   artwork: withArtwork
     ? { assetPath: "art.jpg", accentHue: null, accentChroma: null }
@@ -23,6 +24,7 @@ const share = (
     token: "tok",
     entityType: "collection",
     title: "Demo EP",
+    by: "Marlo",
     tracks,
     ...overrides,
   }) as Sharelink;
@@ -32,6 +34,8 @@ describe("shareMetadata", () => {
     const sharelink = share([track(1, { id: 5, assetId: 9 }, true)]);
     const metadata = shareMetadata(sharelink, "https://a.test");
 
+    expect(metadata.title).toBe("Demo EP by Marlo");
+    expect(metadata.openGraph?.title).toBe("Demo EP by Marlo");
     expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(String(metadata.metadataBase)).toBe("https://a.test/");
     expect(metadata.openGraph).not.toHaveProperty("images");

@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** A two hundred second wave, two hundred pixels wide, starting at 100. */
-function wave() {
+function wave(offsetSeconds?: number) {
   render(
     <MotionProvider>
       <WaveformMenu
@@ -43,6 +43,7 @@ function wave() {
         trackId={10}
         version={3}
         durationSeconds={200}
+        offsetSeconds={offsetSeconds}
         getSeconds={() => 42.7}
       >
         <button type="button" {...{ [WAVE_SURFACE]: "" }} onClick={seek}>
@@ -69,6 +70,14 @@ describe("WaveformMenu", () => {
       await screen.findByRole("menuitem", { name: "Comment at 2:30" })
     );
     expect(compose).toHaveBeenCalledWith(150_000);
+  });
+
+  it("names the time in the version heard when the wave is on another one's clock", async () => {
+    rightClick(wave(-10), 250);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Comment at 2:20" })
+    );
+    expect(compose).toHaveBeenCalledWith(140_000);
   });
 
   it("copies a link to that point in that version", async () => {

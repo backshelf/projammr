@@ -75,6 +75,7 @@ mock.module("@/components/navigation/AppLink", () => ({
 const openDeepLinkMock = mock();
 mock.module("@/components/deep-link/DeepLinkProvider", () => ({
   useOpenDeepLink: () => openDeepLinkMock,
+  useNeedsDit: () => () => {},
 }));
 
 mock.module("@/components/session/OpenInDawButton", () => ({

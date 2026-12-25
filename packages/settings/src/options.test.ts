@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { PROJECT_HOME_SECTIONS } from "./groups/pages.js";
 import { completeArrangedList } from "./options.js";
 
 const DEFAULTS = [
@@ -39,6 +40,24 @@ describe("completeArrangedList", () => {
     expect(
       completeArrangedList([{ id: "b" }, { id: "pinned" }], defaults)
     ).toEqual([{ id: "b" }, { id: "pinned" }, { id: "a" }]);
+  });
+
+  it("puts open feedback and Continue at the head of a project home arranged before there were any", () => {
+    const stored = [
+      { id: "collections", shown: true },
+      { id: "activity", shown: false },
+    ];
+    const ids = completeArrangedList(
+      stored,
+      PROJECT_HOME_SECTIONS.map((id) => ({ id: id as string, shown: true }))
+    ).map(({ id }) => id);
+    expect(ids.slice(0, 4)).toEqual([
+      "feedback",
+      "continue",
+      "collections",
+      "activity",
+    ]);
+    expect(ids).toContain("tracks");
   });
 
   it("drops unknown and duplicate stored ids, keeping the first occurrence", () => {

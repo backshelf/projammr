@@ -18,6 +18,9 @@ import {
   ProjectMember,
 } from "@workspace/api/api";
 
+/** An invite just sent; `renewed` when the address already had an open one. */
+type SentInvite = ProjectInvite & { renewed: boolean };
+
 const LAST_OWNER = { 409: "A project must keep at least one owner" };
 
 export const getProjectMembers = async (
@@ -124,7 +127,7 @@ export const getProjectInvites = async (
 export const createInvite = async (
   projectId: number,
   invite: NewInvite
-): Promise<ProjectInvite | ActionError> => {
+): Promise<SentInvite | ActionError> => {
   const res = await serverApi.POST("/api/projects/{id}/invites", {
     params: { path: { id: String(projectId) } },
     body: invite,

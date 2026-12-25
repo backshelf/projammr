@@ -7,7 +7,8 @@ import { authorName } from "@/components/comments/CommentAuthor";
 import { useComposeTime } from "@/components/comments/use-compose-time";
 import { commentHref } from "@/lib/comment-href";
 import {
-  useCurrentAssetId,
+  useHeardOffset,
+  useHeardTrack,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import {
@@ -105,18 +106,19 @@ export function AudioCommentSection({
   linkedId?: number | null;
 }) {
   const { seek } = usePlayerActions();
-  const currentAssetId = useCurrentAssetId();
+  const heard = useHeardTrack();
+  const offset = useHeardOffset();
 
-  const isLoaded = currentAssetId === assetId;
+  const isLoaded = heard?.asset.id === assetId;
   const time = useComposeTime(assetId, durationMs);
   const hrefOf = useVersionCommentHref(place);
 
   const handleSeek = useCallback(
     (positionMs: number) => {
       if (!isLoaded) return;
-      seek(positionMs / 1000);
+      seek(Math.max(0, positionMs / 1000 - offset));
     },
-    [isLoaded, seek]
+    [isLoaded, seek, offset]
   );
 
   const composer = (

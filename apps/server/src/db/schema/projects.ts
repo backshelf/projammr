@@ -135,6 +135,8 @@ export const invites = pgTable(
     }),
     expiresAt: timestamp("expires_at").notNull(),
     acceptedAt: timestamp("accepted_at"),
+    /** When the invitee said no in the app; inviting them again clears it. */
+    declinedAt: timestamp("declined_at"),
   },
   (t) => [
     // One pending invite per email per project; a fresh invite may be sent

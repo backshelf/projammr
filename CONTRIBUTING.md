@@ -10,7 +10,7 @@ agreed before you spend time on it.
 
 ## Prerequisites
 
-- **[Bun](https://bun.sh) 1.4.3**, the version the root `package.json` pins in `packageManager`. Bun is the package
+- **[Bun](https://bun.sh) 1.4.5**, the version the root `package.json` pins in `packageManager`. Bun is the package
   manager, the runtime of the API and the test runner.
 - **Docker**, for a PostgreSQL 17 database. Any PostgreSQL 17 server works if you already have one.
 - **ffmpeg** on your `PATH`. The API runs it to decode audio, and some server tests run it on real audio.
@@ -58,9 +58,10 @@ and commit what it changes (`packages/api/src/enums.ts`, `apps/web/openapi/`). T
 
 ### Running the server tests
 
-The server suite talks to a real PostgreSQL database and never opens a port. Some of its tests create and drop
-databases of their own, so the database role needs permission to create databases; the default `postgres`
-superuser of the Docker image has it.
+The server suite talks to a real PostgreSQL server and never opens a port. Each run migrates a database of its own,
+gives every test file a copy, and drops them all when it ends; the database `DATABASE_URL` names is only connected
+to, never changed. The database role needs permission to create databases; the default `postgres` superuser of the
+Docker image has it.
 
 ```bash
 docker run -d --name projammr-test-db \
@@ -77,12 +78,12 @@ BETTER_AUTH_SECRET=$(openssl rand -base64 32)
 NOTES_MASTER_KEY=$(openssl rand -base64 32)
 FFMPEG_PATH=ffmpeg
 EOF
-mkdir -p static/assets static/images static/analysis
-MIGRATE_BACKUP=0 bun run migrate
 bun run test
 ```
 
-`bun test src/routes/notes.test.ts` runs one file and `bun test -t "returns 403"` runs the tests whose name matches.
+`bun run test ./src/routes/notes.test.ts` runs one file and `bun run test -t "returns 403"` runs the tests whose name
+matches. Several runs can share one server; each opens up to 70 or so connections, so start it with
+`postgres:17 -c max_connections=300` if you run more than one at a time.
 If you already created `apps/server/.env` for `bun run dev`, reuse it. Remove the container with
 `docker rm -f projammr-test-db` when you are done.
 

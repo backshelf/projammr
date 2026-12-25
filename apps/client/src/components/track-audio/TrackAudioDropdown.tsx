@@ -17,6 +17,8 @@ import {
 } from "@/components/track-audio/version-rows";
 import { Star, StarFilled, Upload } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
+import { useFeedbackPolicy } from "@/lib/policies/provider";
+import { toastActionResult } from "@/lib/action-toast";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -32,7 +34,7 @@ import { SheetClose } from "@workspace/ui/components/sheet";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import { useState } from "react";
-import { toast } from "sonner";
+import type { TableActionResult } from "@/components/tables/generic-table-types";
 
 const UPLOAD_LABEL = "Upload new version…";
 const MANAGE_LABEL = "Manage versions…";
@@ -91,6 +93,42 @@ function VersionRowBody({
       )}
     </span>
   );
+}
+
+async function makePrimary(
+  audio: TrackAudioWithAsset,
+  undo: () => Promise<TableActionResult>
+): Promise<TableActionResult> {
+  const result = await setPrimaryTrackAudio(audio.id);
+  return isActionError(result)
+    ? {
+        ok: false,
+        message: `Couldn't set primary version: ${result.error}`,
+      }
+    : {
+        ok: true,
+        message: `v${audio.version} is now the primary version`,
+        undo,
+      };
+}
+
+/** The track goes back to playing its newest version as the primary. */
+async function unpinPrimary(
+  audio: TrackAudioWithAsset,
+  newest: TrackAudioWithAsset | undefined,
+  undo: () => Promise<TableActionResult>
+): Promise<TableActionResult> {
+  const result = await unpinPrimaryTrackAudio(audio.id);
+  return isActionError(result)
+    ? {
+        ok: false,
+        message: `Couldn't unpin primary version: ${result.error}`,
+      }
+    : {
+        ok: true,
+        message: `The newest version${newest ? `, v${newest.version},` : ""} is now the primary`,
+        undo,
+      };
 }
 
 /** Everything the star carries in either shell but its size and its mark. */
@@ -358,6 +396,7 @@ export function TrackAudioDropdown({
   onSelect,
   onUpload,
   onManage,
+  pickOnly = false,
   children,
 }: {
   audios: TrackAudioWithAsset[];
@@ -367,36 +406,52 @@ export function TrackAudioDropdown({
   onUpload?: () => void;
   /** Offers "Manage versions…" below the list when given. */
   onManage?: () => void;
+  /** A list to choose from and nothing else: the primary is marked, not set. */
+  pickOnly?: boolean;
   children: React.ReactNode;
 }) {
-  const canEdit = useProjectRole()?.can("editor") ?? false;
+  const isEditor = useProjectRole()?.can("editor") ?? false;
+  const canEdit = isEditor && !pickOnly;
+  const { undoWindowMs } = useFeedbackPolicy();
+  const versions = byNewest(audios);
   const [promoting, setPromoting] = useState<number | null>(null);
   const isPhone = useIsMobile();
 
-  const promote = async (audioId: number) => {
+  const change = async (
+    audioId: number,
+    write: (audio: TrackAudioWithAsset) => Promise<TableActionResult>
+  ) => {
+    const audio = versions.find((version) => version.id === audioId);
+    if (!audio) return;
     setPromoting(audioId);
-    const result = await setPrimaryTrackAudio(audioId);
+    const result = await write(audio);
     setPromoting(null);
-
-    if (isActionError(result)) {
-      toast.error(`Couldn't set primary version: ${result.error}`);
-      return;
-    }
+    toastActionResult(result, undoWindowMs);
   };
 
-  const unpin = async (audioId: number) => {
-    setPromoting(audioId);
-    const result = await unpinPrimaryTrackAudio(audioId);
-    setPromoting(null);
+  const promote = (audioId: number) =>
+    change(audioId, (audio) => {
+      const before = versions.find((version) => version.isPrimary);
+      // A primary nobody pinned is the newest version standing in, which is
+      // what unpinning goes back to; any other has to be named.
+      const stoodIn = !before?.primaryPinned && before === versions[0];
+      const redo = () => makePrimary(audio, undo);
+      const undo = (): Promise<TableActionResult> =>
+        before && !stoodIn
+          ? makePrimary(before, redo)
+          : unpinPrimary(audio, before, redo);
+      return makePrimary(audio, undo);
+    });
 
-    if (isActionError(result)) {
-      toast.error(`Couldn't unpin primary version: ${result.error}`);
-      return;
-    }
-  };
+  const unpin = (audioId: number) =>
+    change(audioId, (audio) => {
+      const redo = () => unpinPrimary(audio, versions[0], undo);
+      const undo = (): Promise<TableActionResult> => makePrimary(audio, redo);
+      return redo();
+    });
 
   const shell = {
-    versions: byNewest(audios),
+    versions,
     selectedAudioId,
     onSelect,
     onUpload,

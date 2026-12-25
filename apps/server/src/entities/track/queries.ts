@@ -84,9 +84,11 @@ import {
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
+import { trackHasPlayableAudio } from "../../db/queries/playable.js";
 import {
   latestDate,
   trackLastActivityAt,
+  trackLastTouchedAt,
   trackLastSaveAt,
   trackSaveStats,
 } from "../../db/queries/saves.js";
@@ -287,6 +289,10 @@ export const listTrackSchema = withFieldValues(
     audioCount: z.number(),
     /** Comment threads nobody has resolved, on the song and on every version. */
     openComments: z.number(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
+    /** The newest version's number, null with no audio. */
+    latestVersion: z.number().nullable(),
   })
 );
 
@@ -1041,11 +1047,12 @@ function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
   );
 }
 
-export async function getTracksPage(
-  projectId: number,
-  query: TrackQuery
-): Promise<Paginated<ListTrack>> {
-  const { page, pageSize } = query;
+/**
+ * What a track listing reads before it reads any row: the filters the query
+ * names, and its rows' ids in the order it lists them. The page and the play
+ * queue made from it share this, so what plays is what is shown.
+ */
+async function trackListing(projectId: number, query: TrackQuery) {
   const fields = await fieldListing("track", projectId, query);
   const sort = parseSort(query.sort, [...trackSortKeys, ...fields.sortKeys]);
 
@@ -1151,7 +1158,11 @@ export async function getTracksPage(
     newestFirst ? desc(tracks.id) : asc(tracks.id),
   ];
 
-  const pageIds = async (): Promise<number[]> => {
+  /** The ids in order, `window` of them; a grouped listing is never paged. */
+  const listIds = async (window?: {
+    limit: number;
+    offset: number;
+  }): Promise<number[]> => {
     if (expandedGroup) {
       const pairs = await expandedGroupedIdRows(
         tracks,
@@ -1166,16 +1177,40 @@ export async function getTracksPage(
     if (group) {
       return groupedIdRows(tracks, tracks.id, group, where, sortSql, sortJoins);
     }
-    const idRows = await withJoins(
+    const ordered = withJoins(
       db.select({ id: tracks.id }).from(tracks).$dynamic(),
       sortJoins
     )
       .where(where)
-      .orderBy(...sortSql)
-      .limit(pageSize)
-      .offset(offsetOf(page, pageSize));
+      .orderBy(...sortSql);
+    const idRows = await (window
+      ? ordered.limit(window.limit).offset(window.offset)
+      : ordered);
     return idRows.map((r) => r.id);
   };
+
+  return { fields, whereExcept, where, group, expandedGroup, listIds };
+}
+
+/**
+ * Every track of a listing by id, in the order the listing shows them, each
+ * once however many groups it is under.
+ */
+export async function getTrackListIds(
+  projectId: number,
+  query: TrackQuery
+): Promise<number[]> {
+  const { listIds } = await trackListing(projectId, query);
+  return listIds();
+}
+
+export async function getTracksPage(
+  projectId: number,
+  query: TrackQuery
+): Promise<Paginated<ListTrack>> {
+  const { page, pageSize } = query;
+  const { fields, whereExcept, where, group, expandedGroup, listIds } =
+    await trackListing(projectId, query);
 
   // Facet counts and group summaries depend only on the filter predicates and
   // group spec, so start them alongside page selection under a bounded
@@ -1263,7 +1298,7 @@ export async function getTracksPage(
     // The total and the id page read the same `where` but neither needs the
     // other's result, so they go out together.
     const [ids, countRows] = await settleAll([
-      pageIds(),
+      listIds({ limit: pageSize, offset: offsetOf(page, pageSize) }),
       db.select({ value: count() }).from(tracks).where(where),
     ]);
     const rowCount = countRows[0]?.value ?? 0;
@@ -1279,6 +1314,7 @@ export async function getTracksPage(
           notes: false,
           notesText: false,
         },
+        extras: { hasPlayableAudio: (t) => trackHasPlayableAudio(t.id) },
         with: {
           status: true,
           priority: { columns: priorityLevelColumns },
@@ -1363,6 +1399,7 @@ export async function getTracksPage(
             .select({
               trackId: trackAudios.trackId,
               audioCount: count(),
+              latestVersion: max(trackAudios.version),
               lastAudioAt: max(trackAudios.createdAt),
             })
             .from(trackAudios)
@@ -1435,6 +1472,7 @@ export async function getTracksPage(
       hasLyrics: tracksWithLyrics.has(row.id),
       audioCount: audioStats.get(row.id)?.audioCount ?? 0,
       openComments: openComments.get(row.id) ?? 0,
+      latestVersion: audioStats.get(row.id)?.latestVersion ?? null,
       ...deriveTrackMusicMeta(row, row.sessions),
       detectedKey: primaryAudio?.musicalKey ?? null,
       detectedBpm: primaryAudio?.bpm ?? null,
@@ -1709,6 +1747,8 @@ export const trackSummarySchema = trackSchema
     lastSaveAt: z.date().nullable(),
     /** Whether a note is linked as its lyrics; a track takes only one. */
     hasLyrics: z.boolean(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type TrackSummary = z.infer<typeof trackSummarySchema>;
@@ -1745,6 +1785,7 @@ export async function getTrackSummaries(
       extras: {
         hasLyrics: (t, { sql }) =>
           sql<boolean>`exists (select 1 from ${notes} where ${notes.trackId} = ${t.id})`,
+        hasPlayableAudio: (t) => trackHasPlayableAudio(t.id),
       },
     }),
     db
@@ -1783,6 +1824,7 @@ export async function getTrackSummaries(
     lastTouchedAt: row.lastTouchedAt,
     lastSaveAt: row.lastSaveAt,
     hasLyrics: row.hasLyrics,
+    hasPlayableAudio: row.hasPlayableAudio,
     ...deriveTrackMusicMeta(row, row.sessions),
     collectionTitle:
       [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
@@ -1799,8 +1841,10 @@ export const quietTrackSchema = trackSchema
     status: statusSchema
       .pick({ name: true, colourHex: true, percentage: true })
       .nullable(),
-    /** See `trackLastActivityAt`. */
+    /** See `trackLastTouchedAt`. */
     lastTouchedAt: z.date(),
+    /** Whether the track has a version or an audio attachment to play. */
+    hasPlayableAudio: z.boolean(),
   });
 
 export type QuietTrack = z.infer<typeof quietTrackSchema>;
@@ -1825,7 +1869,8 @@ export async function getQuietTracks(
       statusName: statuses.name,
       statusColourHex: statuses.colourHex,
       statusPercentage: statuses.percentage,
-      lastTouchedAt: trackLastActivityAt,
+      lastTouchedAt: trackLastTouchedAt,
+      hasPlayableAudio: trackHasPlayableAudio(tracks.id),
       total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(tracks)
@@ -1837,10 +1882,10 @@ export async function getQuietTracks(
         sql`coalesce(${statuses.percentage}, 0) < 100`,
         // A raw expression has no column encoder, so bind `before` through one:
         // a bare Date goes out as local time and moves the cutoff by the zone.
-        lt(trackLastActivityAt, sql.param(opts.before, tracks.updatedAt))
+        lt(trackLastTouchedAt, sql.param(opts.before, tracks.updatedAt))
       )
     )
-    .orderBy(sql`${trackLastActivityAt} asc`, tracks.id)
+    .orderBy(sql`${trackLastTouchedAt} asc`, tracks.id)
     .limit(opts.limit);
 
   const withCollections = await db.query.tracks.findMany({
@@ -1877,6 +1922,7 @@ export async function getQuietTracks(
               percentage: row.statusPercentage,
             },
       lastTouchedAt: row.lastTouchedAt,
+      hasPlayableAudio: row.hasPlayableAudio,
     })),
     total: rows[0]?.total ?? 0,
   };

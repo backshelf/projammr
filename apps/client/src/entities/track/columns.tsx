@@ -99,15 +99,22 @@ export function TrackKey({ row }: { row: MusicRow }) {
   );
 }
 
-/** A listed track's tempo: its own, else the one detected in its audio. */
-export function TrackBpm({ row }: { row: MusicRow }) {
+/** A listed track's tempo: its own, else the one detected in its audio. `unit`
+ *  says "BPM" after it, where no header or label does. */
+export function TrackBpm({
+  row,
+  unit = false,
+}: {
+  row: MusicRow;
+  unit?: boolean;
+}) {
   return (
     <Formatted>
       {(format) =>
         row.bpm ? (
-          format.tempo(row.bpm)
+          format.tempo(row.bpm, { unit })
         ) : row.detectedBpm != null ? (
-          <Detected>{format.tempo(row.detectedBpm)}</Detected>
+          <Detected>{format.tempo(row.detectedBpm, { unit })}</Detected>
         ) : null
       }
     </Formatted>
@@ -132,6 +139,7 @@ export function trackColumns(
           id={info.row.original.id}
           title={info.row.original.title}
           collectionId={collectionId}
+          noAudio={!info.row.original.hasPlayableAudio}
         />
       ),
     }),

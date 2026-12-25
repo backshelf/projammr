@@ -89,10 +89,11 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
 
 ## Where the site's facts live
 
-- `src/site.ts`: `SITE` (`name`, `origin`, `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOADS` (three-platform
+- `src/site.ts` re-exports, from `@workspace/ui/lib/site`, which the client reads too: `SITE` (`name`, `origin`,
+  `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOADS` (three-platform
   release installer entries for macOS `dit-macos-arm64.dmg`, Windows `dit-windows-x64-setup.exe`, and Linux
   `dit-linux-x64.AppImage` + `dit-linux-x64.deb`, behind GitHub's `latest` redirect so the links need no version,
-  held to `.github/workflows/release.yml` by `test/dit-downloads.test.ts`).
+  held to `.github/workflows/release.yml`, and the README's links to both, by `test/dit-downloads.test.ts`).
   `SITE.url` (`https://backshelf.github.io/projammr`) splits into `SITE.origin` (`site`) and `SITE.basePath` (`base`)
   in `astro.config.ts`, so every canonical URL, `og:url`, internal route and the sitemap carry the subpath.
 - `src/nav.ts`: `PRIMARY_NAV` (the header's links, on marketing pages and, through the `SocialIcons` override, in

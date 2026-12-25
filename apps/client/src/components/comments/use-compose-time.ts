@@ -2,15 +2,16 @@
 
 import type { ComposeTime } from "@/components/comments/CommentCompose";
 import {
-  useCurrentAssetId,
+  useHeardOffset,
+  useHeardTrack,
   useMusicPlayerStore,
 } from "@/components/music-player/player-hooks";
 import { useShellPolicy } from "@/lib/policies/provider";
 import { useMemo } from "react";
 
 /**
- * How a composer on one audio version reads the time: off the player while it
- * holds this version, and typed by hand otherwise. The viewer's
+ * How a composer on one audio version reads the time: off the player while this
+ * version is the one heard, and typed by hand otherwise. The viewer's
  * `audioCommentPinned` policy decides whether opening the composer takes the
  * time by itself.
  */
@@ -19,15 +20,19 @@ export function useComposeTime(
   durationMs?: number | null
 ): ComposeTime {
   const store = useMusicPlayerStore();
-  const loaded = useCurrentAssetId() === assetId;
+  const heard = useHeardTrack()?.asset.id === assetId;
+  const offset = useHeardOffset();
   const { audioCommentPinned } = useShellPolicy();
 
   return useMemo(
     () => ({
-      now: () => (loaded ? Math.round(store.getProgress() * 1000) : null),
+      now: () =>
+        heard
+          ? Math.max(0, Math.round((store.getProgress() + offset) * 1000))
+          : null,
       catches: audioCommentPinned,
       durationMs,
     }),
-    [store, loaded, audioCommentPinned, durationMs]
+    [store, heard, offset, audioCommentPinned, durationMs]
   );
 }

@@ -1,5 +1,5 @@
 import type { MemberRole } from "@workspace/api/api";
-import { stubGlobal } from "@workspace/test/globals";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { createDataTableHelper } from "@workspace/ui/lib/table-config";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, mock } from "bun:test";
@@ -62,6 +62,72 @@ describe("DataTable editing outlives its row", () => {
     press(cell("11::title"));
     press(cell("11::title"));
     expect(cell("11::title").querySelector("input")).not.toBeNull();
+  });
+});
+
+describe("the solid ground under what the grid pins", () => {
+  type Watch = {
+    target: Element;
+    report: (top: number, rootTop: number) => void;
+  };
+  const watched: Watch[] = [];
+  class FakeIntersectionObserver {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      watched.push({
+        target,
+        report: (top, rootTop) =>
+          this.callback(
+            [
+              {
+                boundingClientRect: { top },
+                rootBounds: { top: rootTop },
+              } as IntersectionObserverEntry,
+            ],
+            this as unknown as IntersectionObserver
+          ),
+      });
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+
+  it("is taken by the head only while the page scrolls beneath it", () => {
+    watched.length = 0;
+    stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    try {
+      const { container } = renderGrid("editor");
+      const root = container.querySelector("[data-slot=data-table]")!;
+      const toolbar = watched.find(
+        ({ target }) => target.getAttribute("data-slot") === "table-toolbar"
+      )!;
+
+      toolbar.report(300, 1);
+      expect(root.hasAttribute("data-head-pinned")).toBe(false);
+      toolbar.report(0, 1);
+      expect(root.hasAttribute("data-head-pinned")).toBe(true);
+      toolbar.report(40, 1);
+      expect(root.hasAttribute("data-head-pinned")).toBe(false);
+    } finally {
+      unstubAllGlobals();
+    }
+  });
+
+  it("is taken by the title cells only once columns have gone beneath them", () => {
+    const { container } = renderGrid("editor");
+    const grid = container.querySelector('[role="grid"]')!.parentElement!;
+    const body = [
+      ...container.querySelectorAll<HTMLElement>("[data-slot=table-container]"),
+    ].at(-1)!;
+    expect(grid.hasAttribute("data-scrolled-columns")).toBe(false);
+
+    body.scrollLeft = 40;
+    fireEvent.scroll(body);
+    expect(grid.hasAttribute("data-scrolled-columns")).toBe(true);
+
+    body.scrollLeft = 0;
+    fireEvent.scroll(body);
+    expect(grid.hasAttribute("data-scrolled-columns")).toBe(false);
   });
 });
 

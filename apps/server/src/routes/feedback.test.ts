@@ -113,13 +113,14 @@ const unreadOn = async (caller: Caller, trackId: number) =>
     (row) => row.type === "track" && row.id === trackId
   )?.unread ?? 0;
 
-async function mkShare(trackId: number, description?: string) {
+async function mkShare(trackId: number, label?: string) {
   const res = await request("owner", "/share/connected", {
     method: "POST",
     body: JSON.stringify({
       entityType: "track",
       entityId: trackId,
-      description,
+      label,
+      description: "Everyone reads this",
     }),
   });
   expect(res.status).toBe(201);

@@ -655,13 +655,13 @@ describe("projects", () => {
     });
 
     const roster = await (
-      await request("owner", `/projects/${suite.projectId}/members`)
+      await request("viewer", `/projects/${suite.projectId}/members`)
     ).json();
     expect(
       roster.some((m: { userId: string }) => m.userId === owner.userId)
     ).toBe(true);
     // A member's name identifies them; their email address is contact detail
-    // the admin-only invite list carries and this one does not, and their
+    // only an admin's list carries, and their
     // settings are their own — a column added to `users` must be excluded from
     // the public projection rather than ride along here.
     const ownerRow = roster.find(
@@ -1471,9 +1471,10 @@ describe("invites", () => {
     );
     const invite = await created.json();
 
+    // An editor may revoke an invite they sent, so another's is not found.
     await expectAccess("DELETE", `/invites/${invite.id}`, {
       viewer: 403,
-      editor: 403,
+      editor: 404,
     });
 
     const revoked = await request("owner", `/invites/${invite.id}`, {
@@ -1859,7 +1860,7 @@ describe("paginated project lists", () => {
     }
     expect(
       Object.keys((collRow.tracks as Record<string, unknown>[])[0]!).sort()
-    ).toEqual(["id", "image", "priority", "title"]);
+    ).toEqual(["hasPlayableAudio", "id", "image", "priority", "title"]);
 
     const sessRow = (
       await getPage<Record<string, unknown>>("sessions", "q=shape-session")
@@ -3567,7 +3568,7 @@ describe("project today", () => {
   type Today = {
     renders: { trackId: number }[];
     saves: { sessionId: number }[];
-    counts: { renders: number; saves: number };
+    counts: { renders: number; renderedTracks: number; saves: number };
     quiet: { tracks: { id: number }[]; total: number };
     unassignedSets: {
       sessions: { id: number; name: string; saveCount: number }[];
@@ -3623,10 +3624,14 @@ describe("project today", () => {
     await today.expectAccess("GET", `/projects/${today.projectId}/today`, {
       viewer: 200,
     });
-    expect(await readToday("viewer")).toEqual({
+    expect(await readToday("viewer")).toMatchObject({
+      sinceLastVisit: false,
       renders: [],
       saves: [],
-      counts: { renders: 0, saves: 0 },
+      comments: [],
+      counts: { renders: 0, renderedTracks: 0, saves: 0, comments: 0 },
+      recentWork: [],
+      lastSave: null,
       quiet: { tracks: [], total: 0 },
       unassignedSets: { sessions: [], total: 0 },
       missingSamples: 0,
@@ -3666,11 +3671,12 @@ describe("project today", () => {
 
   it("filters renders, saves, and quiet tracks by recency and excludes archived tracks", async () => {
     today.requireProject();
+    const pastWeek = 8 * 24 * HOUR_MS;
     const freshRender = await trackWithRender("Fresh render", 0);
-    await trackWithRender("Stale render", 25 * HOUR_MS);
+    await trackWithRender("Stale render", pastWeek);
     const freshSaveSession = await sessionWithSave(freshRender, 0);
     const staleTrack = await today.mkTrack("Stale save");
-    await sessionWithSave(staleTrack, 25 * HOUR_MS);
+    await sessionWithSave(staleTrack, pastWeek);
 
     const archivedTrack = await trackWithRender("Archived", HOUR_MS);
     await sessionWithSave(archivedTrack, HOUR_MS);
@@ -3686,7 +3692,10 @@ describe("project today", () => {
       .where(eq(tracks.id, old));
 
     const body = await readToday("viewer");
-    expect(body).toEqual(await readToday("owner"));
+    expect(await readToday("owner")).toMatchObject({
+      counts: body.counts,
+      quiet: body.quiet,
+    });
     expect(body.renders.map((r) => r.trackId)).toEqual([freshRender]);
     expect(body.saves.map((s) => s.sessionId)).toEqual([freshSaveSession]);
     expect(body.quiet.tracks.map((t) => t.id)).toEqual([old]);
@@ -3699,14 +3708,14 @@ describe("project today", () => {
     // Policy windows: custom todayNewHours / quietAfterDays, and 0 disables quiet.
     const older = await trackWithRender("Two days ago", 47 * HOUR_MS);
     expect((await readToday()).renders.some((r) => r.trackId === older)).toBe(
-      false
+      true
     );
     const custom = await withProjectPolicyForTest(
       today.projectId,
-      { conventions: { todayNewHours: 48, quietAfterDays: 0 } },
+      { conventions: { todayNewHours: 24, quietAfterDays: 0 } },
       () => readToday()
     );
-    expect(custom.renders.some((r) => r.trackId === older)).toBe(true);
+    expect(custom.renders.some((r) => r.trackId === older)).toBe(false);
     expect(custom.quiet).toEqual({ tracks: [], total: 0 });
 
     const capCount =
@@ -3725,7 +3734,11 @@ describe("project today", () => {
     const capped = await readToday();
     expect(capped.renders).toHaveLength(TODAY_RENDER_LIMIT);
     expect(capped.saves).toHaveLength(TODAY_SAVE_LIMIT);
-    expect(capped.counts).toEqual({ renders: capCount, saves: capCount });
+    expect(capped.counts).toMatchObject({
+      renders: capCount + 1,
+      renderedTracks: capCount + 1,
+      saves: capCount,
+    });
     expect(capped.quiet.tracks).toHaveLength(QUIET_LIMIT);
     expect(capped.quiet.total).toBe(capCount);
   });

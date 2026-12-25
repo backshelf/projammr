@@ -12,12 +12,15 @@ import {
 } from "@/components/loudness/use-loudness-frames";
 import { LabCaption } from "@/components/loudness/LabCaption";
 import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
+import { sideLabel } from "@/components/track-audio/compare-view";
 import {
   useAnalysis,
   useAudibleSide,
   useComparedSide,
   useCurrentTrack,
+  useHeardTrack,
   useIsPlaying,
+  useMetered,
 } from "@/components/music-player/player-hooks";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -88,7 +91,9 @@ const figure = (lufs: number, format: Formatters) =>
  * the Lab's output, and a captioned meter says so.
  *
  * Everything moving is written straight to the DOM from one frame loop; React
- * renders only when the meter comes on or goes off. Under reduced motion the
+ * renders only when the meter comes on or goes off. Where live levels are off
+ * (a touchscreen, unless `analysisOnTouch`), the stored figure stands in the
+ * row in place of readouts that would never move. Under reduced motion the
  * graphics stay still and only the figures update.
  */
 export function LiveLoudnessScale({
@@ -114,6 +119,7 @@ export function LiveLoudnessScale({
   const current = useCurrentTrack();
   const isPlaying = useIsPlaying();
   const audible = useAudibleSide();
+  const heardVersion = useHeardTrack()?.trackAudio?.version;
   const other = useComparedSide();
   const reduced = useReducedMotion();
   const format = useFormat();
@@ -124,6 +130,9 @@ export function LiveLoudnessScale({
   const mine = owner === "any" ? current != null : belongsTo(current, owner);
   const live = mine && isPlaying;
   const comparing = live && other != null;
+  const metered = useMetered();
+  // Without live levels the row has only a caption to give, where it has one.
+  const headed = live && (metered || caption !== undefined || comparing);
   const rootRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
 
@@ -259,7 +268,7 @@ export function LiveLoudnessScale({
           glides down when playback starts instead of jumping. */}
       <div
         aria-hidden
-        data-live={live ? "" : undefined}
+        data-live={headed ? "" : undefined}
         className={cn(
           "grid grid-rows-[0fr] opacity-0 motion-settle",
           // Collapsed, the row is still in the DOM: nothing in it may take a
@@ -284,28 +293,38 @@ export function LiveLoudnessScale({
             )}
             {comparing && (
               <span className={cn(LABEL, "text-ink")}>
-                {audible.toUpperCase()}
+                {sideLabel(audible === "b" ? "b" : "a", heardVersion)}
               </span>
             )}
-            <span>
-              <LoudnessUnit unit="M" compact className={LABEL} />{" "}
-              <span ref={momentaryRef} className="text-ink">
-                —
-              </span>
-            </span>
-            <span>
-              <LoudnessUnit unit="S" compact className={LABEL} />{" "}
-              <span ref={shortTermRef} className="text-ink">
-                —
-              </span>
-            </span>
-            <span className={caption ? undefined : "ml-auto"}>
-              <span className={LABEL}>Peak</span>{" "}
-              <span ref={peakRef} className="text-ink">
-                —
-              </span>{" "}
-              dB
-            </span>
+            {metered ? (
+              <>
+                <span>
+                  <LoudnessUnit unit="M" compact className={LABEL} />{" "}
+                  <span ref={momentaryRef} className="text-ink">
+                    —
+                  </span>
+                </span>
+                <span>
+                  <LoudnessUnit unit="S" compact className={LABEL} />{" "}
+                  <span ref={shortTermRef} className="text-ink">
+                    —
+                  </span>
+                </span>
+                <span className={caption ? undefined : "ml-auto"}>
+                  <span className={LABEL}>Peak</span>{" "}
+                  <span ref={peakRef} className="text-ink">
+                    —
+                  </span>{" "}
+                  dB
+                </span>
+              </>
+            ) : (
+              pointer !== undefined && (
+                <span>
+                  <span className="text-ink">{format.lufs(pointer)}</span> LUFS
+                </span>
+              )
+            )}
           </div>
         </div>
       </div>

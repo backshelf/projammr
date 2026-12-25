@@ -14,9 +14,10 @@ import type {
   CommentWithUser,
   ConvertSharelinkRequest,
   EditSharelink,
+  ManagedSharelink,
   NewShareComment,
   NewShareRequest,
-  ShareOption,
+  ShareOptions,
   Sharelink,
 } from "@workspace/api/api";
 
@@ -40,14 +41,26 @@ export const getSharelink = async (
   return toActionResult(res, "Failed to load this share");
 };
 
-/** Every link on an entity, for the editor managing them. Expired links are
- *  included — extending one is why an editor opens this list. */
+/** Every link on an entity, for the editor managing them. Expired links and
+ *  ones turned off are included: extending or turning one back on is why an
+ *  editor opens this list. A track's has the collection links that play it. */
 export const listSharelinks = async (
   entityType: NewShareRequest["entityType"],
   entityId: number
-): Promise<Sharelink[] | ActionError> => {
+): Promise<ManagedSharelink[] | ActionError> => {
   const res = await serverApi.GET("/api/share", {
     params: { query: { entityType, entityId: String(entityId) } },
+  });
+
+  return toActionResult(res, "Failed to load share links");
+};
+
+/** Every link in a project, whichever track or collection it is on. */
+export const listProjectSharelinks = async (
+  projectId: number
+): Promise<ManagedSharelink[] | ActionError> => {
+  const res = await serverApi.GET("/api/projects/{id}/sharelinks", {
+    params: { path: { id: String(projectId) } },
   });
 
   return toActionResult(res, "Failed to load share links");
@@ -56,7 +69,7 @@ export const listSharelinks = async (
 export const getShareOptions = async (
   entityType: NewShareRequest["entityType"],
   entityId: number
-): Promise<ShareOption[] | ActionError> => {
+): Promise<ShareOptions | ActionError> => {
   const res = await serverApi.GET("/api/share/options", {
     params: { query: { entityType, entityId: String(entityId) } },
   });
@@ -67,7 +80,7 @@ export const getShareOptions = async (
 export const createSharelink = async (
   shareType: Sharelink["shareType"],
   body: NewShareRequest
-): Promise<Sharelink | ActionError> => {
+): Promise<ManagedSharelink | ActionError> => {
   const res = await serverApi.POST(
     shareType === "snapshot" ? "/api/share/snapshot" : "/api/share/connected",
     { body }
@@ -79,7 +92,7 @@ export const createSharelink = async (
 export const updateSharelink = async (
   token: string,
   patch: EditSharelink
-): Promise<Sharelink | ActionError> => {
+): Promise<ManagedSharelink | ActionError> => {
   const res = await serverApi.PATCH("/api/share/{token}", {
     params: { path: { token } },
     body: patch,
@@ -93,7 +106,7 @@ export const updateSharelink = async (
 export const updateSharelinkTracks = async (
   token: string,
   body: NonNullable<NewShareRequest["snapshotOverrides"]>
-): Promise<Sharelink | ActionError> => {
+): Promise<ManagedSharelink | ActionError> => {
   const res = await serverApi.PATCH("/api/share/{token}/tracks", {
     params: { path: { token } },
     body,
@@ -107,7 +120,7 @@ export const updateSharelinkTracks = async (
 export const convertSharelink = async (
   token: string,
   body: ConvertSharelinkRequest
-): Promise<Sharelink | ActionError> => {
+): Promise<ManagedSharelink | ActionError> => {
   const res = await serverApi.POST("/api/share/{token}/convert", {
     params: { path: { token } },
     body,

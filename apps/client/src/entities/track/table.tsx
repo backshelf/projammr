@@ -101,6 +101,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
       id: "bpm",
       label: "BPM",
       value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
+      cardValue: <TrackBpm row={row} unit />,
     },
     {
       id: "key",
@@ -819,6 +820,7 @@ export const trackTable = {
           kind: "track" as const,
           id: row.id,
           title: row.title,
+          noAudio: !row.hasPlayableAudio,
         }),
         childCard: (session: SessionRow) => ({
           id: session.id,
