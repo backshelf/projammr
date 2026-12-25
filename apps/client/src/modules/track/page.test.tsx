@@ -185,7 +185,11 @@ describe("TrackPage sharing rail placement", () => {
     const inMore = findElement(more, (el) => el.type === SharingRail);
 
     expect(inPrimary).toBeTruthy();
-    expect(inPrimary?.props).toEqual({ entityType: "track", entityId: 10 });
+    expect(inPrimary?.props).toEqual({
+      entityType: "track",
+      entityId: 10,
+      projectId: 1,
+    });
     expect(inMore).toBeNull();
   });
 

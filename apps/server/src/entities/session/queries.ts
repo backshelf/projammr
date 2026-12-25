@@ -577,7 +577,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
       track: { with: { collections: true } },
       repo: { columns: { name: true } },
       attachments: attachmentsWithUploadedBy,
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
     where: {
       id: sessionId,
@@ -791,7 +791,7 @@ export async function getSessionsInProject(
     with: {
       track: true,
       attachments: true,
-      comments: true,
+      comments: { columns: { sharelinkId: false } },
     },
     where: {
       projectId,

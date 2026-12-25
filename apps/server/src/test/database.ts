@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
-import type { db } from "../db/index.js";
-import { LIVE_SEARCH_PATH } from "../db/live-views.js";
+import { SESSION_OPTIONS, type db } from "../db/index.js";
 import { applyMigrations, MIGRATIONS_FOLDER } from "../db/migrator.js";
 import { relations } from "../db/relations.js";
 import { users } from "../db/schema/auth.js";
@@ -39,18 +38,22 @@ export async function mkUserRow(
 /**
  * A fresh database on the same server `DATABASE_URL` points at, so a test can
  * lock, dump and migrate without ever touching the database the rest of the
- * suite — and every sibling agent's suite — shares.
+ * suite — and every sibling agent's suite — shares. Its sessions start the way
+ * the app's do.
  */
 export async function withThrowawayDatabase(
   fn: (pool: Pool) => Promise<void>,
-  label = "throwaway"
+  label = "throwaway",
+  template?: string
 ): Promise<void> {
   const base = new URL(process.env.DATABASE_URL!);
   const name = `${label}_${randomUUID().replaceAll("-", "")}`;
 
   const admin = new Pool({ connectionString: base.href });
   try {
-    await admin.query(`CREATE DATABASE ${name}`);
+    await admin.query(
+      `CREATE DATABASE ${name}${template ? ` TEMPLATE ${template}` : ""}`
+    );
   } finally {
     await admin.end();
   }
@@ -59,7 +62,7 @@ export async function withThrowawayDatabase(
   target.pathname = `/${name}`;
   const pool = new Pool({
     connectionString: target.href,
-    options: LIVE_SEARCH_PATH,
+    options: SESSION_OPTIONS,
   });
   try {
     await fn(pool);
@@ -118,23 +121,32 @@ export async function migrationGuard(
  * or an admin set of a known size. The query layer takes such an instance as an
  * argument wherever that is the case.
  *
- * The pre-migrate dump is skipped: there is nothing in a database created one
+ * Under the suite's runner it is a copy of the database the run migrated once
+ * (`TEST_BLANK_DATABASE`); a bare `bun test` migrates it here. The
+ * pre-migrate dump is skipped: there is nothing in a database created one
  * statement ago to back up, and `pg_dump` is not always installed.
  */
 export async function withMigratedDatabase(
   fn: (database: typeof db) => Promise<void>,
   label = "instance"
 ): Promise<void> {
-  await withThrowawayDatabase(async (pool) => {
-    const backup = process.env.MIGRATE_BACKUP;
-    process.env.MIGRATE_BACKUP = "0";
-    try {
-      await applyMigrations(pool);
-    } finally {
-      if (backup === undefined) delete process.env.MIGRATE_BACKUP;
-      else process.env.MIGRATE_BACKUP = backup;
-    }
+  const template = process.env.TEST_BLANK_DATABASE;
+  await withThrowawayDatabase(
+    async (pool) => {
+      if (!template) {
+        const backup = process.env.MIGRATE_BACKUP;
+        process.env.MIGRATE_BACKUP = "0";
+        try {
+          await applyMigrations(pool);
+        } finally {
+          if (backup === undefined) delete process.env.MIGRATE_BACKUP;
+          else process.env.MIGRATE_BACKUP = backup;
+        }
+      }
 
-    await fn(drizzle({ client: pool, relations }));
-  }, label);
+      await fn(drizzle({ client: pool, relations }));
+    },
+    label,
+    template
+  );
 }

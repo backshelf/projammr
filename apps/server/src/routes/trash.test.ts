@@ -106,7 +106,11 @@ const sessionLink = async (id: number) => {
 
 beforeEach(() => {
   stubInstancePolicy({
-    rateLimits: { "guest-signin": { burst: 50, perMinute: 50 } },
+    rateLimits: {
+      "guest-signin": { burst: 50, perMinute: 50 },
+      // Every link is read three times over, a whole collection's files each.
+      "share-stream": { burst: 200, perMinute: 200 },
+    },
   });
 });
 afterEach(() => restoreInstancePolicy());
@@ -192,11 +196,15 @@ describe("what is in the trash is nowhere else", () => {
       });
       expect(comment.status).toBe(201);
     }
-    const onVersion = await post("/comments", {
-      targetType: "track_audio",
-      targetId: second,
-      content: `${MARK} timed`,
-      positionMs: 10,
+    // Somebody else's, so it is unread to the owner, who asks.
+    const onVersion = await request("editor", "/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        targetType: "track_audio",
+        targetId: second,
+        content: `${MARK} timed`,
+        positionMs: 10,
+      }),
     });
     expect(onVersion.status).toBe(201);
 
@@ -263,6 +271,15 @@ describe("what is in the trash is nowhere else", () => {
     const listed: Record<string, string[]> = {
       "/api/projects/{id}/search": [`/projects/${project}/search?${q}`],
       "/api/projects/{id}/heatmap": [`/projects/${project}/heatmap?${span}`],
+      "/api/projects/{id}/audios/playable": [
+        `/projects/${project}/audios/playable?ids=${s.trackId},${s.liveTrack}`,
+      ],
+      "/api/projects/{id}/new-versions": [
+        `/projects/${project}/new-versions?since=0`,
+      ],
+      "/api/projects/{id}/feedback": ["open", "unread"].map(
+        (show) => `/projects/${project}/feedback?show=${show}`
+      ),
       "/api/projects/{id}/plugins/sessions": [
         `/projects/${project}/plugins/sessions?device=x`,
       ],
@@ -300,6 +317,9 @@ describe("what is in the trash is nowhere else", () => {
       ),
       "/api/share/{token}/cover/{id}": s.tokens.map(
         (token) => `/share/${token}/cover/${s.second}`
+      ),
+      "/api/share/{token}/download": s.tokens.map(
+        (token) => `/share/${token}/download`
       ),
       "/api/share/{token}/comments": s.tokens.map(
         (token) => `/share/${token}/comments?id=${s.second}`
@@ -454,6 +474,11 @@ describe("what is in the trash is nowhere else", () => {
       `/me/search?q=${MARK}`,
       `/projects/${suite.projectId}/tracks/summary`,
       `/projects/${suite.projectId}/collections/paginated`,
+      `/projects/${suite.projectId}/feed`,
+      `/projects/${suite.projectId}/feedback?show=open`,
+      `/projects/${suite.projectId}/feedback?show=unread`,
+      `/projects/${suite.projectId}/new-versions?since=0`,
+      `/projects/${suite.projectId}/audios/playable?ids=${s.trackId},${s.liveTrack}`,
       `/tracks/${s.liveTrack}`,
       `/collections/${s.liveCollection}/tracks`,
       `/sessions/${s.set.sessionId}`,
@@ -513,7 +538,7 @@ describe("what is in the trash is nowhere else", () => {
     const after = await readEverything(s);
     // What the feed and the job queue add between two reads aside, every
     // answer is the one it was.
-    const settles = /\/(health|activity|today|heatmap|storage|jobs|audit)/;
+    const settles = /\/(health|activity|feed(?!back)|today|heatmap|storage|jobs|audit)/;
     const steady = (at: string) => !settles.test(at);
     expect(mentions(after).filter(steady)).toEqual(servedBefore.filter(steady));
     for (const [address, { status, body }] of before) {
@@ -709,6 +734,16 @@ describe("a project's trash", () => {
       "restored",
       "deleted",
       "created",
+    ]);
+    const { entries } = await json<{ entries: { action: string }[] }>(
+      request(
+        "owner",
+        `/projects/${suite.projectId}/feed?entityType=track&entityId=${trackId}&kind=deleted`
+      )
+    );
+    expect(entries.map((entry) => entry.action)).toEqual([
+      "restored",
+      "deleted",
     ]);
   });
 });

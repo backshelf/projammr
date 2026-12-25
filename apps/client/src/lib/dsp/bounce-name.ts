@@ -20,6 +20,16 @@ function trimmed(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
+/** What the Lab is doing, in a line: "Lab on: 1.15×, EQ". */
+export function labSummary(
+  { settings, bypass }: { settings: LabSettings; bypass: boolean },
+  policy: BounceNamePolicy
+): string {
+  const labels = settingsLabels(settings, policy);
+  const state = bypass ? "Lab off" : "Lab on";
+  return labels.length > 0 ? `${state}: ${labels.join(", ")}` : state;
+}
+
 /**
  * The non-default settings, in the Lab's own top-to-bottom order (time and
  * pitch, the rack, then how it's heard) — reusing {@link LAB_AUDITIONS} for

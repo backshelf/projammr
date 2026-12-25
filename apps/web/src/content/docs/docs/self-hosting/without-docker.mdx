@@ -22,7 +22,10 @@ API at `http://localhost:8080`.
 ## Prerequisites
 
 - **Bun 1.4**, the version the repository's `package.json` pins.
-- **PostgreSQL.** 17 is the version the Docker stack runs.
+- **PostgreSQL.** 17 is the version the Docker stack runs. Any time zone will do: Projammr keeps every date in UTC,
+  whatever the server is set to ([dates that look hours off](#dates-that-look-hours-off)).
+- **The PostgreSQL client tools**, if the database runs on another machine. They bring `pg_dump`, which takes a copy
+  of the database before each migration. They have to be the same version as the server or newer.
 - **ffmpeg**, on the machine that runs the API, to decode and transcode audio.
 - **Rust 1.97.1** through rustup, with the `wasm32-unknown-unknown` target, for the `@workspace/dsp` audio analysis
   WebAssembly module (`@backshelf/dit-wasm` ships prebuilt in its release tarball). `packages/dsp/rust/rust-toolchain.toml` pins the version, so
@@ -72,7 +75,9 @@ path. Everything else has a default; `apps/server/README.md` and `apps/client/RE
    ```
 
    With `pg_dump` on your `PATH`, this takes the [pre-migrate dump](/docs/self-hosting/backups/#the-pre-migrate-dump)
-   too, into `apps/server/backups/`. Without it, it warns and migrates anyway.
+   too, into `apps/server/backups/`. Without it, the log says "No backup was taken before this migration" and the
+   migration goes ahead. That is harmless on the first run, when the database is empty. Before a later upgrade,
+   install the client tools, or take a copy of the database yourself.
 
 3. Start the API and the web app, each in its own terminal, from the root of the repository.
 
@@ -84,13 +89,28 @@ path. Everything else has a default; `apps/server/README.md` and `apps/client/RE
    cd apps/client && bun run dev
    ```
 
-4. Open `http://localhost:3000` and create the first account. To push sessions and bounces, point [dit](/dit/) at
-   `http://localhost:8080`.
+4. Open `http://localhost:3000` and create the first account. To push sessions and bounces, choose **Connect dit**:
+   the page has the download for your platform and the address to put in [dit](/dit/), which is the same
+   `http://localhost:3000`.
 
 </Steps>
 
 Both run the way they do in development, and reload when their source changes. Neither applies migrations by
 itself, so run `bun run migrate` in `apps/server` again after each `git pull`, before you start the API.
+
+## Dates that look hours off
+
+Projammr stores dates in UTC, and sets its own database connections to UTC. Versions from before it did that used
+the PostgreSQL server's own time zone for some dates. If yours was not set to UTC, things made back then can read as
+"in 8 hours", or as older than they are.
+
+New dates are right as soon as you run the current version, with nothing to change in PostgreSQL. The old ones stay
+as they are: a wrong date looks the same as a right one in the database, so there is no safe way to correct them
+automatically. Only the dates shown and the order of recent things are affected; what you uploaded and wrote is
+unchanged.
+
+If you connect to the database yourself, with `psql` for example, run `SET TIME ZONE 'UTC'` before you write a date
+with `now()`.
 
 ## Admin commands
 

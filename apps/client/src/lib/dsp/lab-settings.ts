@@ -282,6 +282,19 @@ export function settingsNeedLab(settings: LabSettings): boolean {
   );
 }
 
+/** Whether playback under these settings sounds any different from the file. */
+export const labAlters = (settings: LabSettings) =>
+  settingsNeedLab(settings) || elementRate(settings) !== 1;
+
+/** The settings as they are heard: plain ones while the Lab is bypassed. */
+export const heardLab = ({
+  settings,
+  bypass,
+}: {
+  settings: LabSettings;
+  bypass: boolean;
+}): LabSettings => (bypass ? DEFAULT_LAB : settings);
+
 /**
  * The engagement rule: the Lab is wanted while pinned, while any setting
  * needs it, or while an A/B comparison runs, which plays both sources on it.

@@ -5,15 +5,20 @@ import { arrangedList, optionsOf } from "../options.js";
 /**
  * The project home's sections, top to bottom. `overview` is the description
  * beside the artwork, `add` the line gathering every empty section's add
- * action, `activity` the feed at the foot of the page.
+ * action. `new`, `feedback`, `continue` and `activity` lead: what changed, what
+ * waits on someone, and where the viewer was.
  */
 export const PROJECT_HOME_SECTIONS = [
   "new",
+  "feedback",
+  "continue",
+  "activity",
   "unassigned-sets",
   "quiet",
   "jobs",
   "overview",
   "collections",
+  "tracks",
   "plugins",
   "samples",
   "heatmap",
@@ -21,7 +26,6 @@ export const PROJECT_HOME_SECTIONS = [
   "attachments",
   "comments",
   "add",
-  "activity",
 ] as const;
 
 export const PROJECT_HOME_HIDDEN_SECTIONS = [
@@ -65,6 +69,8 @@ export const SESSION_PAGE_SECTIONS = [
 /** Every section's name, across the pages that share some. */
 const SECTION_LABELS = {
   new: "New",
+  feedback: "Open feedback",
+  continue: "Continue",
   "unassigned-sets": "Unassigned DAW sets",
   quiet: "Gone quiet",
   jobs: "Jobs",
@@ -123,6 +129,19 @@ export const settings = [
     keywords: ["project", "home", "sections", "order", "hide"],
     scopes: ["user", "instance"],
     ...sectionList(PROJECT_HOME_SECTIONS, PROJECT_HOME_HIDDEN_SECTIONS),
+    audience: "all",
+  }),
+  defineSetting({
+    key: "pages.getStarted",
+    group: "pages",
+    label: "Get started steps",
+    description:
+      "A project's home keeps its first steps (audio, dit and inviting people) until each is done. An empty project always shows them.",
+    keywords: ["get started", "onboarding", "checklist", "first", "hide"],
+    scopes: ["user", "instance"],
+    schema: z.boolean(),
+    default: true,
+    control: { kind: "toggle" },
     audience: "all",
   }),
   defineSetting({

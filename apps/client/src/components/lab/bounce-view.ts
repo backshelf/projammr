@@ -9,15 +9,15 @@ export type BounceView = {
   printed: number;
   /** A failed bounce or upload's caption reads as the error it is. */
   failed: boolean;
-  /** Bypass is on while idle: caption warns in amber instead of offering a print. */
+  /** The Lab is off while idle: caption warns in amber instead of offering a print. */
   warning: boolean;
   /** Which action is currently running, or null when idle. */
   running: "bounce" | "upload" | null;
   /** The locally downloaded bounce's name before any opt-in upload. */
   downloadedName: string | null;
-  /** The uploaded attachment's name, for the link back to the track. */
+  /** What the track now calls the bounce, for the link back to it. */
   uploadedName: string | null;
-  /** Whether the quick opt-in Upload button is available. */
+  /** Whether adding the bounce to its track is on offer. */
   canUpload: boolean;
 };
 
@@ -25,8 +25,8 @@ export type BounceView = {
  * What the Bounce section shows for each point in a bounce's life. The
  * render prints the version's waveform left to right as it goes; the encode
  * holds the finished print until the file downloads locally; a downloaded
- * bounce names the file and offers an opt-in Upload action; uploading tracks
- * progress and a finished upload links the attachment by name.
+ * bounce names the file and offers to add it to the track; uploading tracks
+ * progress and a finished upload links the version or attachment it became.
  */
 export function bounceView(
   status: BounceState | null,
@@ -45,10 +45,10 @@ export function bounceView(
     return bypass
       ? {
           ...idle,
-          caption: "Bypass is on. Turn off Bypass to print Lab settings.",
+          caption: "The Lab is off. Turn it on to download with its effects.",
           warning: true,
         }
-      : { ...idle, caption: "Print what you hear" };
+      : { ...idle, caption: "What you hear now, as a file" };
   }
   switch (status.phase) {
     case "rendering":
@@ -79,9 +79,15 @@ export function bounceView(
     case "done":
       return {
         ...idle,
-        caption: "Uploaded",
+        caption:
+          status.version === null
+            ? "Added as an attachment"
+            : "Added as a version",
         printed: 1,
-        uploadedName: status.name,
+        uploadedName:
+          status.version === null
+            ? status.name
+            : `v${status.version} ${status.name}`,
       };
     case "failed":
       return {

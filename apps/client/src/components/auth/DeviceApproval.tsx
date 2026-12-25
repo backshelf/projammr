@@ -13,6 +13,7 @@ import {
 } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { cn } from "@workspace/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
 type View =
@@ -53,9 +54,9 @@ const fallbackMessage = (error: DeviceError) =>
 
 const lookupMessage = (error: DeviceError) =>
   error?.error === "expired_token"
-    ? "That code has expired. Run dit login again for a new one."
+    ? "That code has expired. Choose Open again in dit for a new one, or run dit login again in a terminal."
     : error?.error === "invalid_request"
-      ? "That code is not valid. Check it matches the one in your terminal."
+      ? "That code is not valid. Check it matches the one dit shows."
       : error?.error === "access_denied"
         ? "That code was opened by a different account."
         : fallbackMessage(error);
@@ -92,13 +93,20 @@ async function checkCode(raw: string): Promise<View> {
 }
 
 /**
- * The interactive half of `/device`: the code a `dit login` is showing, and
- * the Approve / Deny choice for it. Looking a code up claims it for the
- * signed-in caller on the server, so a second account cannot then approve it.
- * With a code from the URL the lookup runs on arrival; without one the person
- * types it from their terminal.
+ * The interactive half of `/device`: the code dit is showing, and the
+ * Approve / Deny choice for it. Looking a code up claims it for the signed-in
+ * caller on the server, so a second account cannot then approve it. With a
+ * code from the URL the lookup runs on arrival; without one the person types
+ * it. `inline` lines it up with the left-aligned step it sits in, rather than
+ * centring it as the page's own content.
  */
-export function DeviceApproval({ initialCode }: { initialCode?: string }) {
+export function DeviceApproval({
+  initialCode,
+  inline = false,
+}: {
+  initialCode?: string;
+  inline?: boolean;
+}) {
   const [view, setView] = useState<View>(
     initialCode ? { kind: "checking" } : { kind: "enter" }
   );
@@ -164,14 +172,30 @@ export function DeviceApproval({ initialCode }: { initialCode?: string }) {
 
   if (view.kind === "done") {
     return (
-      <div className="flex flex-col items-center gap-4">
-        <p role="status" className="text-body text-ink">
+      <div
+        className={cn(
+          "flex flex-col gap-4",
+          inline ? "items-start" : "items-center"
+        )}
+      >
+        <p role="status" className="text-body text-pretty text-ink">
           {view.outcome === "approved"
-            ? "dit is signed in. You can return to your projects or close this tab."
+            ? "dit is signed in."
             : "Denied. dit was not signed in. You can return to your projects or close this tab."}
         </p>
+        {view.outcome === "approved" && (
+          <p className="text-body text-pretty text-ink-soft">
+            Next: open a set in Ableton Live and dit offers to track its project
+            folder. To add many at once, choose Bring in projects… in dit.
+          </p>
+        )}
         <Button asChild className="phone:min-h-11">
-          <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+          {view.outcome === "approved" ? (
+            // The home address reopens the project they were last in.
+            <AppLink href="/">Back to your project</AppLink>
+          ) : (
+            <AppLink href={PROJECTS_HREF}>Back to projects</AppLink>
+          )}
         </Button>
       </div>
     );
@@ -190,7 +214,7 @@ export function DeviceApproval({ initialCode }: { initialCode?: string }) {
             <span className="sr-only">{code.split("").join(" ")}</span>
           </p>
           <p className="text-small text-pretty text-ink-soft">
-            Check this matches the code in your terminal before you approve.
+            Check this matches the code dit shows before you approve.
           </p>
         </div>
         {view.error && (
@@ -198,7 +222,7 @@ export function DeviceApproval({ initialCode }: { initialCode?: string }) {
             {view.error}
           </p>
         )}
-        <div className="flex justify-center gap-2">
+        <div className={cn("flex gap-2", !inline && "justify-center")}>
           <Button
             type="button"
             variant="ghost"
@@ -245,12 +269,13 @@ export function DeviceApproval({ initialCode }: { initialCode?: string }) {
             className="font-mono uppercase"
           />
           <FieldDescription id="device-code-help">
-            The code dit shows in your terminal.
+            The code dit shows while it waits. In a terminal, dit login prints
+            it.
           </FieldDescription>
           {view.error && <FieldError role="alert">{view.error}</FieldError>}
         </Field>
       </FieldGroup>
-      <div className="flex justify-center">
+      <div className={cn("flex", !inline && "justify-center")}>
         <Button type="submit" disabled={!ready}>
           Continue
         </Button>

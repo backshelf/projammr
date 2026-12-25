@@ -101,6 +101,7 @@ function trackToPeekRow(row: ListTrack): PeekRow {
       id: "bpm",
       label: "BPM",
       value: (row.bpm ?? row.detectedBpm) != null && <TrackBpm row={row} />,
+      cardValue: <TrackBpm row={row} unit />,
     },
     {
       id: "key",
@@ -502,6 +503,15 @@ export const trackTable = {
             { value: "false", label: "No audio" },
           ],
         },
+        {
+          id: "openComments",
+          label: "Open comments",
+          param: "openComments",
+          options: [
+            { value: "true", label: "Has open comments" },
+            { value: "false", label: "No open comments" },
+          ],
+        },
         ...customFieldFilterColumns(customFields),
       ],
       [
@@ -810,6 +820,7 @@ export const trackTable = {
           kind: "track" as const,
           id: row.id,
           title: row.title,
+          noAudio: !row.hasPlayableAudio,
         }),
         childCard: (session: SessionRow) => ({
           id: session.id,
@@ -844,6 +855,7 @@ export const trackTable = {
         "explicit",
         "relations",
         "lastSaveAt",
+        "openComments",
         "saveCount",
         "updatedAt",
         "createdAt",

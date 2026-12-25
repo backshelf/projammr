@@ -15,6 +15,7 @@ import type { getStatuses } from "@/actions/statuses";
 import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { AudioImportProvider } from "@/components/audio-import/AudioImport";
+import { CollectionPlay } from "@/components/collection/CollectionPlay";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PinButton } from "@/components/pins/PinButton";
@@ -41,7 +42,7 @@ import { Masthead } from "@/components/masthead/Masthead";
 import { NowPlayingFlag } from "@/components/masthead/NowPlayingFlag";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { StatusChip } from "@workspace/ui/components/status-chip";
-import { PlayAffordance } from "@/components/music-player/PlayAffordance";
+
 import RightSideBlur, {
   RailCollapseButton,
 } from "@/components/layout/RightSideBlur";
@@ -300,14 +301,12 @@ export default async function CollectionPage({
             </>
           }
         >
-          <div className={"mt-6"}>
-            <PlayAffordance
-              kind={"collection"}
-              id={collectionId}
-              title={collection.title}
-              hero
-            />
-          </div>
+          <CollectionPlay
+            collectionId={collectionId}
+            title={collection.title}
+            hasAudio={collection.hasPlayableAudio}
+            canEdit={canEdit}
+          />
         </Masthead>
         <div className={BODY}>
           <SectionFold>
@@ -580,6 +579,7 @@ export default async function CollectionPage({
                     SharingRail({
                       entityType: "collection",
                       entityId: collectionId,
+                      projectId,
                     })
                   }
                 />

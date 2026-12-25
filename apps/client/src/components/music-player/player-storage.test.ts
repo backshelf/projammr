@@ -8,6 +8,7 @@ import {
   queueToStored,
   readStoredQueue,
   readStoredSettings,
+  scopedStorage,
   type PlayerSettings,
   type StoredQueueEntry,
 } from "./player-storage";
@@ -215,6 +216,32 @@ describe("queue persistence helpers", () => {
     expect(keptPosition(["a", null, "c"], 2)).toBe(1);
     expect(keptPosition(["a", null, "c"], 1)).toBe(1);
     expect(keptPosition(["a", "b", null], 2)).toBe(1);
+  });
+});
+
+describe("scopedStorage", () => {
+  it("keeps each person's state apart, and hands nobody what was kept before", () => {
+    const data = new Map([
+      ["music_player_queue", '{"entries":[],"pos":0}'],
+      ["other", "stays"],
+    ]);
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    };
+
+    const first = scopedStorage(storage, "u1")!;
+    expect(first.getItem("music_player_queue")).toBeNull();
+    first.setItem("music_player_queue", "mine");
+
+    const second = scopedStorage(storage, "u2")!;
+    expect(second.getItem("music_player_queue")).toBeNull();
+    expect(scopedStorage(storage, "u1")!.getItem("music_player_queue")).toBe(
+      "mine"
+    );
+    expect(data.get("other")).toBe("stays");
+    expect(scopedStorage(null, "u1")).toBeNull();
   });
 });
 

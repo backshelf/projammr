@@ -35,6 +35,20 @@ export const getCommentsForTarget = async (
   return toActionResult(res, "Failed to load comments");
 };
 
+/** A track's own threads and those on every version of it. */
+export const getCommentsForTrack = async (
+  trackId: number
+): Promise<CommentWithReplies[] | ActionError> => {
+  const res = await serverApi.GET("/api/comments/{targetType}/{targetId}", {
+    params: {
+      path: { targetType: "track", targetId: String(trackId) },
+      query: { versions: "true" },
+    },
+  });
+
+  return toActionResult(res, "Failed to load comments");
+};
+
 export const updateComment = async (
   commentId: number,
   content: string

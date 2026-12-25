@@ -208,6 +208,7 @@ export const collectionTable = {
     priorityLevels,
     customFields,
     rows,
+    embedded,
   }) => {
     const mutate = useMutate();
     const router = useRouter();
@@ -255,6 +256,7 @@ export const collectionTable = {
           kind: "collection" as const,
           id: row.id,
           title: row.title,
+          noAudio: !row.hasPlayableAudio,
         }),
         childCard: (track: EntityTableChild["collection"]) => ({
           id: track.id,
@@ -273,9 +275,14 @@ export const collectionTable = {
         "upc",
         "updatedAt",
         "createdAt",
+        // Beside a page's other sections there is room for what tells the
+        // collections apart: the cover, title, status, tracks and last save.
+        ...(embedded
+          ? ["finishedTrackCount", "lastActivityAt", "releaseDate", "labels"]
+          : []),
         ...customFieldKeys(customFields),
       ],
-      [customFields]
+      [customFields, embedded]
     );
 
     const defaultStatusId = useSetting("project-defaults.collectionStatusId");
@@ -391,11 +398,13 @@ export const collectionTable = {
       () => ({
         getRows: (row) => row.tracks,
         cells: {
-          play: (track) => (
+          play: (track, collection) => (
             <PlayAffordance
               kind="track"
               id={track.id}
               title={track.title}
+              collectionId={collection.id}
+              noAudio={!track.hasPlayableAudio}
               className={hoverPlay === "always" ? rowPlayAlways : rowPlay}
             />
           ),

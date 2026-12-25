@@ -492,7 +492,7 @@ describe("media spawning", () => {
     // A UUID under /static/assets, never a name derived from the upload.
     const url = job.result!.url!;
     expect(url).toMatch(/^\/static\/assets\/[0-9a-f-]{36}\.mp3$/);
-    expect(existsSync(url.slice(1))).toBe(true);
+    expect(existsSync(onDiskPath(url.slice("/static/".length)))).toBe(true);
 
     // The output is an asset in its own right, so it is listed and named ...
     const list = await request("viewer", `/assets/project/${suite.projectId}`);
@@ -1362,7 +1362,7 @@ describe("duplicate audio", () => {
     ]);
   });
 
-  it("skips copies pinned by an active snapshot share and removes copies whose share was revoked", async () => {
+  it("skips copies pinned by a snapshot share, one that is turned off included", async () => {
     requireProject();
     const f1 = bounceFolder();
     const activeWav = await scanned(f1, "Pinned.wav");
@@ -1415,8 +1415,8 @@ describe("duplicate audio", () => {
     expect(groupWith(groups, activeWav.id)?.skipped).toEqual([
       expect.objectContaining({ id: activeMp3.id, reason: "shared" }),
     ]);
-    expect(groupWith(groups, revWav.id)?.remove).toEqual([
-      expect.objectContaining({ id: revMp3.id }),
+    expect(groupWith(groups, revWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: revMp3.id, reason: "shared" }),
     ]);
   });
 

@@ -26,11 +26,11 @@ const renderOpenCell = (repoId: number | null) => {
 
 describe("session table columns", () => {
   it("enables Open in DAW only for rows whose repo a machine tracks", () => {
-    expect(renderOpenCell(3).getAttribute("aria-disabled")).toBeNull();
+    expect(renderOpenCell(3).getAttribute("aria-haspopup")).toBeNull();
     cleanup();
-    expect(renderOpenCell(4).getAttribute("aria-disabled")).toBe("true");
+    expect(renderOpenCell(4).getAttribute("aria-haspopup")).toBe("dialog");
     cleanup();
-    expect(renderOpenCell(null).getAttribute("aria-disabled")).toBe("true");
+    expect(renderOpenCell(null).getAttribute("aria-haspopup")).toBe("dialog");
   });
 
   it("hides Assign to a track for viewers and shows it for editors", () => {
@@ -63,8 +63,10 @@ describe("session table columns", () => {
   });
 
   it("tells sets apart by the folder they sit in, or by the repo holding them", () => {
-    const row = (localFilepath: string | null, repoName: string | null = null) =>
-      sessionFolder({ localFilepath, repoName });
+    const row = (
+      localFilepath: string | null,
+      repoName: string | null = null
+    ) => sessionFolder({ localFilepath, repoName });
     expect(row("D:\\Music\\Halogen Project\\Halogen 2.als")?.text).toBe(
       "Halogen Project"
     );

@@ -71,6 +71,11 @@ type NotFound = {
   kind: "not-found";
 };
 
+/** Every comment thread in the project still waiting on someone. */
+type Feedback = {
+  kind: "feedback";
+};
+
 /** Every device a project's sessions use, across the whole project. */
 type Plugins = {
   kind: "plugins";
@@ -111,6 +116,7 @@ export type ParsedRoute =
   | SessionNew
   | SessionAll
   | SessionHistory
+  | Feedback
   | Plugins
   | Samples
   | Repos

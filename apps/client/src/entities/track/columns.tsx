@@ -5,6 +5,7 @@ import {
   inverseRelationLabel,
   relationLabel,
 } from "@/components/product-linking/RelationSelector";
+import { UnreadMark } from "@/components/feedback/UnreadCount";
 import { Highlight } from "@/components/search/Highlight";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import {
@@ -98,15 +99,22 @@ export function TrackKey({ row }: { row: MusicRow }) {
   );
 }
 
-/** A listed track's tempo: its own, else the one detected in its audio. */
-export function TrackBpm({ row }: { row: MusicRow }) {
+/** A listed track's tempo: its own, else the one detected in its audio. `unit`
+ *  says "BPM" after it, where no header or label does. */
+export function TrackBpm({
+  row,
+  unit = false,
+}: {
+  row: MusicRow;
+  unit?: boolean;
+}) {
   return (
     <Formatted>
       {(format) =>
         row.bpm ? (
-          format.tempo(row.bpm)
+          format.tempo(row.bpm, { unit })
         ) : row.detectedBpm != null ? (
-          <Detected>{format.tempo(row.detectedBpm)}</Detected>
+          <Detected>{format.tempo(row.detectedBpm, { unit })}</Detected>
         ) : null
       }
     </Formatted>
@@ -131,6 +139,7 @@ export function trackColumns(
           id={info.row.original.id}
           title={info.row.original.title}
           collectionId={collectionId}
+          noAudio={!info.row.original.hasPlayableAudio}
         />
       ),
     }),
@@ -154,6 +163,7 @@ export function trackColumns(
       image: (row) => imageUrl(trackCoverImage(row), TABLE_THUMB_WIDTH),
       trailing: (row) => (
         <>
+          <UnreadMark kind="track" id={row.id} />
           {row.explicit && <ExplicitMark />}
           {row.duplicateOfVersion != null && (
             <DuplicateMark version={row.duplicateOfVersion} />
@@ -290,6 +300,12 @@ export function trackColumns(
       id: "lastSaveAt",
       header: "Last save",
       value: (row) => row.lastSaveAt,
+    }),
+    countColumn(columnHelper, {
+      id: "openComments",
+      header: "Open comments",
+      size: 148,
+      value: (row) => row.openComments,
     }),
     countColumn(columnHelper, {
       id: "saveCount",

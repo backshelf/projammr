@@ -234,6 +234,7 @@ describe("pitch command", () => {
       localRow("-2"),
       makeContext({
         playerActions: partial<ActionContext["playerActions"]>({
+          setLabBypass: () => {},
           setPitch: (v: number) => void set.push(v),
         }),
       })
@@ -287,10 +288,11 @@ describe("lab command and labAuditionOn", () => {
       localRow("mono"),
       makeContext({
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { stereo?: typeof stereo }) => {
             if (patch.stereo) stereo = patch.stereo;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(stereo).toBe("mono");
@@ -310,10 +312,11 @@ describe("lab command and labAuditionOn", () => {
           }),
         } as unknown as ActionContext["player"],
         playerActions: {
+          setLabBypass: () => {},
           setAudition: (patch: { device?: string | null }) => {
             if ("device" in patch) device = patch.device ?? null;
           },
-        } as ActionContext["playerActions"],
+        } as unknown as ActionContext["playerActions"],
       })
     );
     expect(device).toBeNull();
@@ -461,7 +464,19 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1#comments");
+    ).toBe("/project/1?comment=78");
+    // A comment on the song is not one on a version, whose panel it would open.
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 80,
+          parentType: "track",
+          parentId: 3,
+        }),
+        1
+      )
+    ).toBe("/project/1/track/3?songComment=80");
     expect(
       resultHref(
         searchResult({
@@ -472,7 +487,7 @@ describe("resultHref", () => {
         }),
         1
       )
-    ).toBe("/project/1/session/12?setComment=79#comments");
+    ).toBe("/project/1/session/12?setComment=79");
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );

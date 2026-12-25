@@ -1,6 +1,7 @@
 import { clientSearchProject } from "@/components/command-palette/use-search";
 import type { ActionContext } from "@/components/commands/types";
 import { trackToPlayable } from "@/components/music-player/play-track";
+import { parseTimecode } from "@/lib/timecode";
 import {
   LAB_AUDITIONS,
   labAuditionOn,
@@ -8,6 +9,7 @@ import {
   type LabAuditionKey,
 } from "@/lib/dsp/lab-auditions";
 import {
+  heardLab,
   PITCH_MAX,
   PITCH_MIN,
   SPEED_MAX,
@@ -109,7 +111,9 @@ function resolveLabAudition(
   ctx: ActionContext
 ): PrefixRow[] {
   const query = remainder.trim().toLowerCase();
-  const { settings, targetLufs } = ctx.player.getSnapshot().lab;
+  const { lab } = ctx.player.getSnapshot();
+  const settings = heardLab(lab);
+  const { targetLufs } = lab;
   return LAB_AUDITIONS.filter((audition) => audition.key.startsWith(query)).map(
     (audition) => {
       const verb = labAuditionOn(settings, audition.key)
@@ -126,18 +130,9 @@ function resolveLabAudition(
 function runLabAudition(row: PrefixRow, ctx: ActionContext) {
   if (row.kind !== "local") return;
   const key = row.id as LabAuditionKey;
-  ctx.playerActions.setAudition(
-    toggleLabAudition(ctx.player.getSnapshot().lab.settings, key)
-  );
-}
-
-/** `mm:ss` (or bare seconds) as whole seconds, or null if unparseable. */
-function parseTimecode(remainder: string): number | null {
-  const trimmed = remainder.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  const match = trimmed.match(/^(\d+):([0-5]?\d)$/);
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
+  const heard = heardLab(ctx.player.getSnapshot().lab);
+  ctx.playerActions.setLabBypass(false);
+  ctx.playerActions.setAudition(toggleLabAudition(heard, key));
 }
 
 function formatTimecode(totalSeconds: number): string {
@@ -235,7 +230,9 @@ export const PLAYER_CONTROL_PREFIX_COMMANDS: PrefixCommand[] = [
     isAvailable: (ctx) => ctx.currentTrack !== null,
     resolve: (remainder) => resolveSpeed(remainder),
     run: (row, ctx) => {
-      if (row.kind === "local") ctx.playerActions.setSpeed(Number(row.id));
+      if (row.kind !== "local") return;
+      ctx.playerActions.setLabBypass(false);
+      ctx.playerActions.setSpeed(Number(row.id));
     },
   },
   {
@@ -250,7 +247,9 @@ export const PLAYER_CONTROL_PREFIX_COMMANDS: PrefixCommand[] = [
     isAvailable: (ctx) => ctx.currentTrack !== null,
     resolve: (remainder) => resolvePitch(remainder),
     run: (row, ctx) => {
-      if (row.kind === "local") ctx.playerActions.setPitch(Number(row.id));
+      if (row.kind !== "local") return;
+      ctx.playerActions.setLabBypass(false);
+      ctx.playerActions.setPitch(Number(row.id));
     },
   },
   {

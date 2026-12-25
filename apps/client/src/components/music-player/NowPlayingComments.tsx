@@ -2,18 +2,19 @@
 
 import CommentCompose from "@/components/comments/CommentCompose";
 import CommentList from "@/components/comments/CommentList";
-import { Stamp } from "@/components/comments/compose-ui";
-import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
+import { useCommentDraft } from "@/components/comments/comment-drafts";
+import { useComposeTime } from "@/components/comments/use-compose-time";
 import {
+  useHeardOffset,
+  useDuration,
   usePlayerActions,
-  useProgressFrames,
-  writeText,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
-import type { useCommentThread } from "@/components/track-audio/AudioCommentSection";
+import {
+  type useCommentThread,
+  useVersionCommentHref,
+} from "@/components/track-audio/AudioCommentSection";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import { Clock } from "@backshelf/icons";
-import { formatTimecode } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
@@ -23,7 +24,7 @@ type CommentThread = ReturnType<typeof useCommentThread>;
 /**
  * Version comments inside NowPlaying: lets a listener read the playing
  * version's threads, tap any timestamp to seek without leaving the sheet, and
- * stamp a new timecoded note at the current playhead in one tap.
+ * write about the moment that is playing.
  */
 export function NowPlayingComments({
   current,
@@ -35,35 +36,37 @@ export function NowPlayingComments({
     trackAudio: NonNullable<MusicPlayerTrack["trackAudio"]>;
   };
   thread: CommentThread;
-  /** Hide the sub-header row while the compact keyboard mini-bar owns stamping. */
+  /** Hide the sub-header row while the compact keyboard mini-bar takes its place. */
   compactKeyboard?: boolean;
   /** Registers the one-tap stamp action so the keyboard mini-bar can invoke it. */
   stampActionRef?: RefObject<(() => void) | null>;
 }) {
   const { seek } = usePlayerActions();
+  const offset = useHeardOffset();
   const { trackAudio } = current;
   const { comments, loading, error, reload, registerScrollTarget } = thread;
   const visibleCount = !loading && !error ? comments.length : 0;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const stampTimeRef = useRef<HTMLSpanElement>(null);
-
-  const {
-    pinned,
-    composePosition,
-    capturePosition,
-    togglePinned: handleTogglePinned,
-    pinNow,
-  } = usePinnedPlayhead(trackAudio.id, true);
-
-  useProgressFrames((seconds) => {
-    writeText(stampTimeRef.current, formatTimecode(Math.round(seconds * 1000)));
-  }, !compactKeyboard);
+  const duration = useDuration();
+  const time = useComposeTime(
+    current.asset.id,
+    duration > 0 ? duration * 1000 : null
+  );
+  const { change } = useCommentDraft({
+    targetType: "track_audio",
+    targetId: trackAudio.id,
+  });
+  const hrefOf = useVersionCommentHref(
+    current.ownerType === "track"
+      ? { trackId: current.ownerId, version: trackAudio.version }
+      : undefined
+  );
 
   const handleStampNow = useCallback(() => {
-    pinNow();
+    change({ positionMs: time.now() });
     composerRef.current?.focus();
-  }, [pinNow]);
+  }, [change, time]);
 
   useLayoutEffect(() => {
     if (!stampActionRef) return;
@@ -75,9 +78,9 @@ export function NowPlayingComments({
 
   const handleSeek = useCallback(
     (positionMs: number) => {
-      seek(positionMs / 1000);
+      seek(Math.max(0, positionMs / 1000 - offset));
     },
-    [seek]
+    [seek, offset]
   );
 
   return (
@@ -88,25 +91,11 @@ export function NowPlayingComments({
       data-base-ui-swipe-ignore
     >
       {!compactKeyboard && (
-        <div className={"flex shrink-0 items-center justify-between gap-2"}>
-          <div className={"flex min-w-0 items-center gap-2"}>
-            <VersionBadge version={trackAudio.version} active />
-            <span className={cn(LABEL, "truncate text-ink-soft")}>
-              {visibleCount > 0 ? `Comments (${visibleCount})` : "Comments"}
-            </span>
-          </div>
-          <Stamp
-            onClick={handleStampNow}
-            className={"shrink-0 coarse:min-h-11 coarse:px-3"}
-          >
-            <Clock aria-hidden />
-            <span>
-              Stamp at{" "}
-              <span ref={stampTimeRef} className={"tabular-nums"}>
-                0:00
-              </span>
-            </span>
-          </Stamp>
+        <div className={"flex min-w-0 shrink-0 items-center gap-2"}>
+          <VersionBadge version={trackAudio.version} active />
+          <span className={cn(LABEL, "truncate text-ink-soft")}>
+            {visibleCount > 0 ? `Comments (${visibleCount})` : "Comments"}
+          </span>
         </div>
       )}
 
@@ -122,10 +111,7 @@ export function NowPlayingComments({
             entityType={"track_audio"}
             entityId={trackAudio.id}
             inputRef={composerRef}
-            positionMs={pinned ? composePosition : null}
-            onTogglePinned={handleTogglePinned}
-            onComposeStart={pinned ? capturePosition : undefined}
-            onStampNow={pinNow}
+            time={time}
             onPosted={reload}
           />
         </div>
@@ -137,6 +123,7 @@ export function NowPlayingComments({
           onSeek={handleSeek}
           onChange={reload}
           registerItem={registerScrollTarget}
+          hrefOf={hrefOf}
         />
       </div>
     </div>

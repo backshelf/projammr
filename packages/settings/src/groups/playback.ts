@@ -75,11 +75,12 @@ export const settings = [
     key: "playback.persistQueue",
     group: "playback",
     label: "Keep the queue",
-    description: "The queue and where it was survive a reload.",
+    description:
+      "A reload brings back the queue, paused where the track had got to.",
     keywords: ["queue", "reload", "remember", "resume"],
     scopes: ["user", "instance"],
     schema: z.boolean(),
-    default: false,
+    default: true,
     control: { kind: "toggle" },
     audience: "all",
   }),
@@ -154,17 +155,17 @@ export const settings = [
   defineSetting({
     key: "playback.rowPlayContext",
     group: "playback",
-    label: "Playing a track in a collection",
+    label: "Playing a track in a list",
     description:
-      "What a row's play button queues for a track listed in a collection.",
-    keywords: ["row", "play", "collection", "queue"],
+      "What a row's play button queues for a track in a table or a collection.",
+    keywords: ["row", "play", "list", "table", "collection", "queue"],
     scopes: ["user", "instance"],
     schema: z.enum(["collection", "track"]),
     default: "collection",
     control: {
       kind: "select",
       options: optionsOf({
-        collection: "The collection from that track",
+        collection: "The rest of the list, from that track",
         track: "That track alone",
       }),
     },

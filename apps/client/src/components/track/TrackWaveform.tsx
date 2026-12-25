@@ -44,6 +44,9 @@ import {
   type RefObject,
 } from "react";
 
+/** Marks the element whose width is the track's length, in either state. */
+export const WAVE_SURFACE = "data-wave-surface";
+
 const NO_PEAKS: number[] = [];
 
 /** The two series a wave draws — the played one in front, a compared one
@@ -207,6 +210,7 @@ function ActiveWave({
         <WaveStack compareBars={compareBars} size={size}>
           <div
             ref={waveRef}
+            {...{ [WAVE_SURFACE]: "" }}
             className={cn(waveSurface(size), "touch-pan-y select-none")}
             role={"slider"}
             tabIndex={0}
@@ -322,6 +326,7 @@ function IdleWave({
         <WaveStack compareBars={compareBars} size={size}>
           <button
             ref={waveRef}
+            {...{ [WAVE_SURFACE]: "" }}
             type={"button"}
             className={cn(waveSurface(size), "touch-pan-y select-none")}
             // A dedicated "Play {title}" control sits beside this wave wherever

@@ -1,5 +1,8 @@
 "use client";
 
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
+import { UnreadCount } from "@/components/feedback/UnreadCount";
+import { useAnswerInvite } from "@/components/invites/use-answer-invite";
 import { JobsTray } from "@/components/jobs/JobsTray";
 import { AppLink } from "@/components/navigation/AppLink";
 import LeaveProjectDropdownMenuItem, {
@@ -21,11 +24,14 @@ import {
   ChevronsUpDown,
   Home as HomeIcon,
   LayoutGrid,
+  Message,
   Plus,
   Settings,
   Users,
+  X,
 } from "@backshelf/icons";
-import type { Project } from "@workspace/api/api";
+import type { MyProject, ReceivedInvite } from "@workspace/api/api";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import {
   Avatar,
   AvatarFallback,
@@ -49,7 +55,10 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-type SwitcherProject = Pick<Project, "name" | "image" | "id">;
+type SwitcherProject = Pick<
+  MyProject,
+  "name" | "image" | "id" | "role" | "unreadComments"
+>;
 
 function ProjectAvatar({ project }: { project?: SwitcherProject }) {
   return (
@@ -62,15 +71,27 @@ function ProjectAvatar({ project }: { project?: SwitcherProject }) {
   );
 }
 
-/** The project switcher, search and Home, for the project the shell is on. */
+/** The project switcher, search, Home and Feedback, for the project the shell is on. */
 export default function AppSidebarHeader({
   projects,
+  invites,
 }: {
   projects: SwitcherProject[];
+  /** The invites waiting for the reader. */
+  invites: ReceivedInvite[];
 }) {
+  const { answering, accept, decline } = useAnswerInvite();
   const { projectId, loaded } = useSidebarData();
   const router = useRouter();
   const currentProject = projects.find((project) => project.id === projectId);
+  const { summary } = useFeedback();
+  const unreadElsewhere = projects.some(
+    (project) => project.id !== projectId && project.unreadComments > 0
+  );
+  const waiting = [
+    invites.length > 0 && pluralizeCount(invites.length, "invite"),
+    unreadElsewhere && "Unread comments in another project",
+  ].filter((what) => what !== false);
   const unassignedCount =
     loaded?.kind === "project" ? loaded.unassignedCount : 0;
 
@@ -113,10 +134,19 @@ export default function AppSidebarHeader({
                     )}
                   </span>
 
-                  <ChevronsUpDown
-                    className={"size-3.5 shrink-0 text-ink-faint"}
-                    aria-hidden
-                  />
+                  <span className={"flex shrink-0 items-center gap-1.5"}>
+                    {waiting.length > 0 && (
+                      <span
+                        role="img"
+                        aria-label={waiting.join(", ")}
+                        className={"size-1.5 shrink-0 rounded-full bg-art"}
+                      />
+                    )}
+                    <ChevronsUpDown
+                      className={"size-3.5 shrink-0 text-ink-faint"}
+                      aria-hidden
+                    />
+                  </span>
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -138,12 +168,18 @@ export default function AppSidebarHeader({
                           <span className="min-w-0 truncate">
                             {project.name}
                           </span>
-                          {project.id === projectId && (
-                            <Check
-                              className="ml-auto text-ink-soft"
-                              aria-hidden
+                          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                            <UnreadCount
+                              count={
+                                project.id === projectId
+                                  ? (summary?.unread ?? 0)
+                                  : project.unreadComments
+                              }
                             />
-                          )}
+                            {project.id === projectId && (
+                              <Check className="text-ink-soft" aria-hidden />
+                            )}
+                          </span>
                         </AppLink>
                       </DropdownMenuItem>
                     ))
@@ -151,6 +187,30 @@ export default function AppSidebarHeader({
                     <DropdownMenuLabel>No projects</DropdownMenuLabel>
                   )}
                 </DropdownMenuGroup>
+                {invites.map((invite) => (
+                  <DropdownMenuGroup key={invite.id}>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>
+                      Invite to {invite.projectName}
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      disabled={answering !== null}
+                      onSelect={() => void accept(invite)}
+                      aria-label={`Accept the invite to ${invite.projectName}`}
+                    >
+                      <Check />
+                      Accept
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={answering !== null}
+                      onSelect={() => void decline(invite)}
+                      aria-label={`Decline the invite to ${invite.projectName}`}
+                    >
+                      <X />
+                      Decline
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                ))}
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem asChild>
@@ -193,7 +253,9 @@ export default function AppSidebarHeader({
                           Members
                         </AppLink>
                       </DropdownMenuItem>
-                      <LeaveProjectDropdownMenuItem />
+                      <LeaveProjectDropdownMenuItem
+                        isOwner={currentProject.role === "owner"}
+                      />
                     </DropdownMenuGroup>
                   </>
                 )}
@@ -230,6 +292,24 @@ export default function AppSidebarHeader({
                     className={"ml-auto size-1.5 shrink-0 rounded-full bg-art"}
                   />
                 )}
+              </SidebarNavLink>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarNavLink
+                href={hrefFromParsedRoute(
+                  { kind: "feedback" },
+                  currentProject.id
+                )}
+                className={"flex items-center gap-2"}
+              >
+                <Message
+                  className={
+                    "size-3.5 shrink-0 text-ink-faint group-hover/menu-button:text-ink group-data-[active=true]/menu-button:text-ink"
+                  }
+                  aria-hidden
+                />
+                <span>Feedback</span>
+                <UnreadCount count={summary?.unread ?? 0} className="ml-auto" />
               </SidebarNavLink>
             </SidebarMenuItem>
           </>

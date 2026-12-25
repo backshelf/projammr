@@ -8,6 +8,7 @@ import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
 import { SidebarDataProvider } from "@/components/sidebar/SidebarDataProvider";
 import { HideSidebarButton } from "@/components/sidebar/SidebarReveal";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
+import { cachedReceivedInvites } from "@/lib/received-invites";
 import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
@@ -103,11 +104,14 @@ export const AppSidebar = ({
 };
 
 async function SidebarProjects() {
-  const { user, projects } = await cachedShellData();
+  const [{ user, projects }, invites] = await Promise.all([
+    cachedShellData(),
+    cachedReceivedInvites(),
+  ]);
 
   if (!user) return null;
 
-  return <AppSidebarHeader projects={projects} />;
+  return <AppSidebarHeader projects={projects} invites={invites} />;
 }
 
 function SidebarProjectsFallback({
@@ -155,24 +159,26 @@ function SidebarProjectsFallback({
                 <span className={"h-2.5 w-6 rounded-sm bg-paper-sunk"} />
               </div>
             </SidebarMenuItem>
-            <SidebarMenuItem>
-              <div
-                className={
-                  "flex h-7 w-full items-center gap-2 rounded-md px-2 py-1.5"
-                }
-              >
-                <span
+            {["home", "feedback"].map((link) => (
+              <SidebarMenuItem key={link}>
+                <div
                   className={
-                    "size-3.5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                    "flex h-7 w-full items-center gap-2 rounded-md px-2 py-1.5"
                   }
-                />
-                <span
-                  className={
-                    "h-2.5 w-12 rounded-sm border border-rule/70 bg-paper-sunk"
-                  }
-                />
-              </div>
-            </SidebarMenuItem>
+                >
+                  <span
+                    className={
+                      "size-3.5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                    }
+                  />
+                  <span
+                    className={
+                      "h-2.5 w-12 rounded-sm border border-rule/70 bg-paper-sunk"
+                    }
+                  />
+                </div>
+              </SidebarMenuItem>
+            ))}
           </>
         )}
       </SidebarMenu>

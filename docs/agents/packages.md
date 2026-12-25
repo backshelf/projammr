@@ -102,7 +102,7 @@ Projammr-specific components (see `DESIGN.md` for the language they implement):
 - **`table.tsx`** — `Table variant="entity"` (the `entityTable` class set: sticky Departure-caps `th`,
   hairline rows, flat 4% ink-over-paper hover, dead below the layout breakpoint via horizontal scroll
   rather than reflow), `TableScroll` (`tabIndex={0}`, `role="region"`, `aria-label="Scrollable table"` when no `aria-labelledby`, focus ring for keyboard horizontal scrolling), `PinnedCell`/`PinnedHead`/`PINNED_CELL` (`data-slot="pinned"`),
-  `TrackCell` (thumb + title, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
+  `TrackCell` (thumb + title, a hairlined tile with `placeholder` initials where there is no image, `size="sm"|"lg"|"xl"` — `xl` is the 44px phone row-card thumb; `wrapThumb` wraps the
   thumb alone, which the client uses to name it for a view transition),
   `RowPlay`/`rowPlay` (hover/focus-revealed, `fine:`-gated so a coarse pointer keeps it visible),
   `Meter` (0–100 progress bar, `fill` overrides the artwork accent, `showValue` prints the rounded
@@ -716,7 +716,7 @@ motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` an
 tailwind.config; PostCSS via `@tailwindcss/postcss`). It is the only sheet that emits utilities: a lazily loaded
 sheet that did would land after it in the same layer and beat its responsive variants. Custom variants: `dark` (`.dark *`), `stack`
 (`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
-and JS tiers can't drift), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
+and JS tiers can't drift), `short` (landscape and `height < 31.25rem`), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and
 `motion-reduce`/`motion-safe`, which take over Tailwind's own names so that the OS preference is overridden
 by `data-motion` on `<html>` (`reduce` everywhere, `full` never); each branch wraps its condition in
@@ -1398,10 +1398,10 @@ in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` versio
 formatting survives; `syncVersion(root, { check })` takes the root as a parameter and returns the files that
 differed. `src/release.ts` holds the pure decisions (`parseReleaseVersion`, `hasUnreleasedSection`,
 `rewriteChangelog`) and a thin git shell (`release(root, version, date)`): it refuses a dirty tree, an existing tag
-or a changelog without `## [Unreleased]`, then commits exactly the files it changed and makes an annotated tag.
+or a changelog whose `## [Unreleased]` section is missing or empty, then commits exactly the files it changed and makes an annotated tag.
 It never pushes. `src/verify-tag.ts` is what `release.yml` runs on the pushed tag: `verifyTag(root, tag)` requires `v<x.y.z>` or
 `v<x.y.z-rc.N>` equal to the root version and a non-empty `## [version] - date` section in `CHANGELOG.md`
-(`changelogSection`, sharing `releaseHeadingPrefix` with `rewriteChangelog`); the script writes the section to the file
+(`changelogSection` in `release.ts`, the check `release` makes before it writes anything); the script writes the section to the file
 it is given and prints `version=…` and `prerelease=…` for the workflow's output file. Tests run against temporary fixture trees and a throwaway `git init`.
 
 ## packages/security-headers (`@workspace/security-headers`)
@@ -1634,7 +1634,7 @@ record's own order, for a `select`/`multiselect` control built from an enum rath
 `{ id, shown, ...item }`, refined so each of the app's own ids appears at most once. `allShown(ids)` builds such a
 list's default: every id, in order, all shown. `completeArrangedList(stored, defaults)` is the one rule for ids a
 stored list leaves out: it keeps the stored rows whose id the default names, then appends each missing default row
-(`pinned` goes first instead, so a list stored before pins existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
+(`pinned` and `continue` go first instead, so a list stored before they existed still opens with them), so a missing id is shown with the default's own row for it. The shell policy mapping and the `ordered-list` control
 both run through it.
 
 **The Instance groups** (section instance, every key `INSTANCE_ONLY`). Each key but registration and the branding
@@ -1669,7 +1669,7 @@ skipped by the reader, not by the schema here.
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `project-defaults` Defaults (70)       | `trackStatusId`/`collectionStatusId` (custom `project-status`), `labelIds` (custom `project-labels`), `artists` (list of text), `explicit`, `newSessionMain` (toggles)                                                                                                                                                                                                                                                                                                                                             | What a new track, collection or session starts with when its creation leaves the field out                                                                                 |
 | `project-sharing` Sharing (80)         | `shareKind` (`SHARE_KINDS`, select), `shareExpiresDays` (duration, d, nullable, placeholder "Never"), `shareCommentPrivacy` (`SHARE_COMMENT_PRIVACIES`, select), `shareDownloads`/`guestComments` (toggles), `inviteRole` (`INVITE_ROLES`, select), `inviteDays` (duration, d), `whoMayInvite` (`WHO_MAY_INVITE_ROLES`, select)                                                                                                                                                                                    | `project-sharing.ts` owns and exports the enums the server's `Sharelink["shareType"]`, `ShareCommentPrivacy` and `WhoMayInvite` mirror                                     |
-| `project-conventions` Conventions (90) | `quietAfterDays` (duration d, 0 allowed and counts nothing quiet), `todayNewHours` (duration h)                                                                                                                                                                                                                                                                                                                                                                                                                    | the only two conventions fields                                                                                                                                            |
+| `project-conventions` Conventions (90) | `quietAfterDays` (duration d, 0 allowed and counts nothing quiet), `todayNewHours` (duration h, 168; what a member's first visit to a project's home counts as new)                                                                                                                                                                                                                                                                                                                                                | the only two conventions fields                                                                                                                                            |
 | `project-audio` Audio (100)            | `auditTooShortSeconds`/`auditNearSilentLufs`/`auditHotPeakDbtp`/`auditLeadSilenceSeconds`/`auditTailSilenceSeconds`/`auditNameMismatch` (number with a unit), `tempoKeyCorrection` (toggle), `tempoKeyCorrectionPercent` (number, %), `sameBounceWindowMinutes` (duration min), `duplicateKeep` (select, `DUPLICATE_KEEPS`), `mp3Kbps` (select, string enum of the bitrates `DownloadAssetDialog.tsx`'s `MP3_BITRATES` offers), `autoAnalyse` (toggle), `storageCapGb` (number GB, nullable, placeholder "No cap") | `mp3Kbps` is a string, since `SelectControl` edits strings only — the server side `Number()`s it; `storageCapGb` is `minRole: "owner"`; `DUPLICATE_KEEPS` is declared here |
 
 `packages/settings/src/registry.test.ts` and `apps/server/src/db/queries/project-policy-settings.test.ts` pin the scopes, `minRole`,

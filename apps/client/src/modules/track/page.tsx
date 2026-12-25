@@ -562,7 +562,11 @@ export default async function TrackPage({
             {canEdit && (
               <RailBlock>
                 <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
-                  <SharingRail entityType="track" entityId={trackId} />
+                  <SharingRail
+                    entityType="track"
+                    entityId={trackId}
+                    projectId={projectId}
+                  />
                 </Suspense>
               </RailBlock>
             )}

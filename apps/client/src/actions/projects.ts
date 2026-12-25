@@ -21,6 +21,7 @@ import {
   PluginUsage,
   Project,
   ProjectCounts,
+  ProjectSetup,
   ProjectToday,
   SampleSession,
   SampleUsage,
@@ -254,6 +255,17 @@ export const getProjectCounts = async (
   });
 
   return toActionResult(res, "Failed to fetch project counts");
+};
+
+/** Whether a project has audio, a save from dit, and a second member or pending invite. */
+export const getProjectSetup = async (
+  projectId: number
+): Promise<ProjectSetup | ActionError> => {
+  const res = await serverApi.GET("/api/projects/{id}/setup", {
+    params: { path: { id: String(projectId) } },
+  });
+
+  return toActionResult(res, "Failed to fetch the project's setup");
 };
 
 /**

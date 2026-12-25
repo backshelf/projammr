@@ -1,6 +1,16 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import type { CommentWithReplies } from "@workspace/api/api";
+import type {
+  CommentWithReplies,
+  TrackAudioWithAsset,
+} from "@workspace/api/api";
 import { SectionFold } from "@workspace/ui/components/layout/empty-section";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import type {
@@ -8,6 +18,7 @@ import type {
   PlayerSnapshot,
   PlayerStore,
 } from "@/components/music-player/player-store";
+import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
@@ -16,12 +27,15 @@ import type { CommentBackend } from "./comment-backend";
 mock.module("@/actions/comments", () => ({
   createComment: mock(),
   deleteComment: mock(),
-  getCommentsForTarget: mock(),
+  getCommentsForTarget: mock(async () => []),
   reopenComment: mock(),
   resolveComment: mock(),
   updateComment: mock(),
 }));
 mock.module("sonner", () => ({ toast: { error: mock() } }));
+
+const playAt = mock();
+const seek = mock();
 
 function makePlayerStore(): PlayerStore {
   const snapshot = {
@@ -33,7 +47,7 @@ function makePlayerStore(): PlayerStore {
     getServerSnapshot: () => snapshot,
     subscribeProgress: () => () => {},
     getProgress: () => 0,
-    actions: { playAt: mock(), seek: mock() } as unknown as PlayerActions,
+    actions: { playAt, seek } as unknown as PlayerActions,
   } as unknown as PlayerStore;
 }
 
@@ -73,6 +87,29 @@ const generalComment = makeComment({
   createdAt: "2026-10-01T11:00:00.000Z",
 });
 
+const olderComment = makeComment({
+  id: 3,
+  targetType: "track_audio",
+  targetId: 19,
+  positionMs: 40_000,
+  content: "Clicks at the drop",
+  createdAt: "2026-09-20T09:00:00.000Z",
+});
+
+const audio = (id: number, version: number, assetId: number) =>
+  ({
+    id,
+    version,
+    assetId,
+    isPrimary: false,
+    lufs: -10,
+    durationMs: 200_000,
+    asset: { id: assetId, name: `v${version}.wav`, assetPath: "a.wav" },
+  }) as unknown as TrackAudioWithAsset;
+const V3 = audio(20, 3, 50);
+const V2 = audio(19, 2, 49);
+
+const setSelectedAudioId = mock();
 let mockMixComments: CommentWithReplies[] = [mixComment];
 let mockMixLoading = false;
 let mockMixError: { error: string } | null = null;
@@ -80,14 +117,10 @@ const reloadCommentsMock = mock();
 
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
-    selected: {
-      id: 20,
-      version: 3,
-      assetId: 50,
-      isPrimary: true,
-      lufs: -10,
-      asset: { id: 50, name: "v3.wav", assetPath: "a/50.wav" },
-    },
+    audios: [V3, V2],
+    selected: V3,
+    setSelectedAudioId,
+    linkedCommentId: null,
     comments: mockMixComments,
     commentsLoading: mockMixLoading,
     commentsError: mockMixError,
@@ -96,40 +129,46 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
 }));
 
 const { CommentBackendProvider } = await import("./comment-backend");
+const { resetDrafts, writeDraft } = await import("./comment-drafts");
 const { TrackCommentsSection } = await import("./TrackCommentsSection");
 
+const create = mock(async () => ({ id: 90 }));
 const backend = {
-  list: mock(),
-  create: mock(),
+  list: mock(async () => []),
+  create,
   update: mock(),
   remove: mock(),
 } as unknown as CommentBackend;
 
 afterEach(() => {
   cleanup();
+  resetDrafts();
+  for (const spy of [playAt, seek, setSelectedAudioId, create]) spy.mockClear();
   mockMixComments = [mixComment];
   mockMixLoading = false;
   mockMixError = null;
   reloadCommentsMock.mockClear();
 });
 
-function renderUnified() {
+function renderUnified(trackComments = [generalComment, mixComment]) {
   return render(
     <MotionProvider>
-      <PoliciesProvider policies={DEFAULT_POLICIES}>
-        <PlayerStoreContext value={makePlayerStore()}>
-          <CommentBackendProvider backend={backend}>
-            <SectionFold>
-              <TrackCommentsSection
-                trackId={10}
-                trackTitle="Nightfall"
-                artists={[]}
-                generalComments={[generalComment]}
-              />
-            </SectionFold>
-          </CommentBackendProvider>
-        </PlayerStoreContext>
-      </PoliciesProvider>
+      <CopyTextProvider>
+        <PoliciesProvider policies={DEFAULT_POLICIES}>
+          <PlayerStoreContext value={makePlayerStore()}>
+            <CommentBackendProvider backend={backend}>
+              <SectionFold>
+                <TrackCommentsSection
+                  trackId={10}
+                  trackTitle="Nightfall"
+                  artists={[]}
+                  trackComments={trackComments}
+                />
+              </SectionFold>
+            </CommentBackendProvider>
+          </PlayerStoreContext>
+        </PoliciesProvider>
+      </CopyTextProvider>
     </MotionProvider>
   );
 }
@@ -187,5 +226,68 @@ describe("TrackCommentsSection", () => {
       screen.getByRole("status", { name: "Loading comments" })
     ).toBeTruthy();
     expect(screen.queryByText("No comments yet.")).toBeNull();
+  });
+
+  it("shows every version's comments on All, saying which each is on, and plays the version a time is in", () => {
+    renderUnified([generalComment, mixComment, olderComment]);
+
+    expect(screen.getByRole("tab", { name: "All 3" })).toBeTruthy();
+    const thread = (text: string) =>
+      screen.getByText(text).closest("div.flex") as HTMLElement;
+    expect(within(thread("Clicks at the drop")).getByText("v2")).toBeTruthy();
+    expect(within(thread("Kick is too hot")).getByText("v3")).toBeTruthy();
+    expect(
+      within(thread("Bridge feels strong")).getByText("Song")
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /0:12/ }));
+    expect(seek).toHaveBeenCalledWith(12);
+    expect(setSelectedAudioId).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /0:40/ }));
+    expect(setSelectedAudioId).toHaveBeenCalledWith(19);
+    expect(playAt).toHaveBeenCalledWith(
+      expect.objectContaining({ asset: expect.objectContaining({ id: 49 }) }),
+      40
+    );
+  });
+
+  it("keeps what was already half written where the words go", () => {
+    renderUnified();
+    const backendOf = backend as unknown as CommentBackend;
+    const song = { targetType: "track", targetId: 10 };
+    act(() => writeDraft(backendOf, song, { content: "Verse drags" }));
+    const field = screen.getByPlaceholderText("Write a comment…");
+    fireEvent.change(field, { target: { value: "Louder" } });
+    fireEvent.click(screen.getByRole("button", { name: "On the song" }));
+    expect((field as HTMLTextAreaElement).value).toBe("Verse drags\nLouder");
+  });
+
+  it("posts from All to the version shown, or to the song when told, carrying the words over", async () => {
+    renderUnified();
+    const field = screen.getByPlaceholderText("Write a comment…");
+    const post = () =>
+      act(async () => {
+        fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+      });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "Louder" } });
+
+    expect(
+      screen.getByRole("button", { name: "On v3" }).getAttribute("aria-pressed")
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "On the song" }));
+    expect((field as HTMLTextAreaElement).value).toBe("Louder");
+    expect(screen.queryByRole("button", { name: /^At / })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "On v3" }));
+    expect(screen.getByRole("button", { name: /^At 0:00/ })).toBeTruthy();
+    await post();
+    expect(create).toHaveBeenCalledWith({
+      targetType: "track_audio",
+      targetId: 20,
+      content: "Louder",
+      positionMs: 0,
+    });
   });
 });

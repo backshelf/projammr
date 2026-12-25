@@ -47,6 +47,9 @@ export type PeekField = {
   id: string;
   label: string;
   value: React.ReactNode;
+  /** What a card's meta line shows in place of `value`, where no label says
+   *  what it is. */
+  cardValue?: React.ReactNode;
   /** Columns spanned in the 3-column grid. */
   span?: 1 | 2 | 3;
   /** Renders the value in the mono face — for codes and identifiers. */
@@ -170,6 +173,7 @@ export type PeekPanelProps = {
     kind: "track" | "collection";
     id: number;
     title?: string;
+    noAudio?: boolean;
   } | null;
   /** Inline status picker configuration when the viewer can edit this row. */
   statusEdit?: {
@@ -439,6 +443,7 @@ export function PeekPanel({
                           kind={play.kind}
                           id={play.id}
                           title={play.title}
+                          noAudio={play.noAudio}
                           hideMenu
                         />
                       )}

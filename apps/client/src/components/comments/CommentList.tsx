@@ -6,7 +6,13 @@ import {
   canResolve,
   useCommentBackend,
 } from "@/components/comments/comment-backend";
+import { CommentAuthor } from "@/components/comments/CommentAuthor";
+import { useCommentDraft } from "@/components/comments/comment-drafts";
+import { CommentText } from "@/components/comments/CommentText";
+import { MentionInput } from "@/components/comments/MentionInput";
+import { useCommentSeen } from "@/components/comments/use-comment-seen";
 import { useComposeKey } from "@/components/comments/use-compose-key";
+import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { initials } from "@/lib/utils";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
@@ -17,16 +23,21 @@ import {
   ComposeField,
   ComposeFoot,
   ComposeHint,
-  ComposeInput,
   Stamp,
   STAMP_SHAPE,
 } from "@/components/comments/compose-ui";
 import { AlertCircle, Clock } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Skeleton } from "@workspace/ui/components/skeleton";
-import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
+import {
+  AnimatePresence,
+  m,
+  OPTICAL,
+  useReducedMotion,
+} from "@workspace/ui/lib/motion";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   ActionError,
@@ -35,6 +46,8 @@ import {
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
+  type ReactNode,
+  useEffect,
   useOptimistic,
   useRef,
   useState,
@@ -205,22 +218,35 @@ function applyOptimisticCommentAction(
   }
 }
 
+type AnyComment = CommentWithReplies | CommentWithUser;
+
+/** What a surface tells its thread's rows, whichever of them it is about. */
+type RowProps = {
+  /** Following a timecode. Without one a comment shows no time. */
+  onSeek?: (positionMs: number, comment: AnyComment) => void;
+  onChange?: () => void;
+  registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
+  /** The comment a link led here for: marked, and brought into view. */
+  linkedId?: number | null;
+  /** Off where another copy of the thread on the page is the one to scroll to. */
+  scrollToLinked?: boolean;
+  /** Where a thread belongs, said on its first comment, in a list that mixes them. */
+  tagOf?: (comment: AnyComment) => ReactNode;
+  /** The address of a comment. Without one it offers no link to copy. */
+  hrefOf?: (comment: AnyComment) => string | null;
+};
+
 export default function CommentList({
   comments,
   loading = false,
   onRetry,
   errorLabel,
-  onSeek,
-  onChange,
-  registerItem,
-}: {
+  ...rows
+}: RowProps & {
   comments: CommentWithReplies[] | ActionError;
   loading?: boolean;
   onRetry?: () => void;
   errorLabel?: string;
-  onSeek?: (positionMs: number) => void;
-  onChange?: () => void;
-  registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
 }) {
   if (loading) {
     return <CommentListSkeleton />;
@@ -236,27 +262,13 @@ export default function CommentList({
     );
   }
 
-  return (
-    <CommentThreadList
-      comments={comments}
-      onSeek={onSeek}
-      onChange={onChange}
-      registerItem={registerItem}
-    />
-  );
+  return <CommentThreadList comments={comments} {...rows} />;
 }
 
 function CommentThreadList({
   comments,
-  onSeek,
-  onChange,
-  registerItem,
-}: {
-  comments: CommentWithReplies[];
-  onSeek?: (positionMs: number) => void;
-  onChange?: () => void;
-  registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
-}) {
+  ...rows
+}: RowProps & { comments: CommentWithReplies[] }) {
   const [optimisticComments, dispatchOptimistic] = useOptimistic(
     comments,
     applyOptimisticCommentAction
@@ -278,9 +290,7 @@ function CommentThreadList({
           <CommentItem
             key={comment.id}
             comment={comment}
-            onSeek={onSeek}
-            onChange={onChange}
-            registerItem={registerItem}
+            {...rows}
             startTransition={startTransition}
             dispatchOptimistic={dispatchOptimistic}
             nextTempId={nextTempId}
@@ -293,38 +303,56 @@ function CommentThreadList({
 
 /** The actions under a comment: bare buttons that answer on colour alone. */
 const COMMENT_ACTIONS = cn(
-  "mt-1.5 flex gap-3.5 text-micro text-ink-soft",
+  "mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-micro text-ink-soft",
   "[&_button]:cursor-pointer [&_button]:border-none [&_button]:bg-transparent",
   "[&_button]:p-0 [&_button]:text-inherit",
   "[&_button:hover]:text-ink",
   "[&_button]:coarse:flex [&_button]:coarse:min-h-11 [&_button]:coarse:items-center"
 );
 
+/** Copies a comment's own address. */
+function CopyLinkButton({ href }: { href: string }) {
+  const copyText = useCopyText();
+  return (
+    <button
+      onClick={() =>
+        void copyText(new URL(href, window.location.origin).toString(), {
+          success: "Link copied",
+        })
+      }
+    >
+      Copy link
+    </button>
+  );
+}
+
 function CommentItem({
   comment,
   isReply = false,
   parentResolved = false,
-  onSeek,
-  onChange,
-  registerItem,
   startTransition,
   dispatchOptimistic,
   nextTempId,
-}: {
-  comment: CommentWithReplies | CommentWithUser;
+  ...rows
+}: RowProps & {
+  comment: AnyComment;
   isReply?: boolean;
   parentResolved?: boolean;
-  onSeek?: (positionMs: number) => void;
-  onChange?: () => void;
-  registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
   startTransition: TransitionStartFunction;
   dispatchOptimistic: (action: OptimisticCommentAction) => void;
   nextTempId: () => number;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [replying, setReplying] = useState(false);
-  const [replyContent, setReplyContent] = useState("");
-  const [content, setContent] = useState(comment.content);
+  const { onSeek, onChange, registerItem, scrollToLinked = true } = rows;
+  // An unsent reply or edit is a draft like any other: it is still here, and
+  // still open, when the panel comes back.
+  const edit = useCommentDraft({ edit: comment.id });
+  const reply = useCommentDraft({ reply: comment.id });
+  const content = edit.draft.content;
+  const replyContent = reply.draft.content;
+  const [editing, setEditing] = useState(content !== "");
+  const [replying, setReplying] = useState(replyContent !== "");
+  /** Whether the box was opened just now, rather than come back to. */
+  const [asked, setAsked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [replySubmitting, setReplySubmitting] = useState(false);
   const replySubmittingRef = useRef(false);
@@ -335,6 +363,23 @@ function CommentItem({
   const coarse = useCoarsePointer();
   const format = useFormat();
   const user = comment.user;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const isNew = useCommentSeen(comment, rowRef);
+
+  const linked = rows.linkedId === comment.id;
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useLatestRef(reducedMotion);
+  useEffect(() => {
+    if (!linked || !scrollToLinked) return;
+    // The panel the thread sits in is placed after its content mounts.
+    const frame = requestAnimationFrame(() =>
+      rowRef.current?.scrollIntoView({
+        behavior: reducedMotionRef.current ? "auto" : "smooth",
+        block: "center",
+      })
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [linked, scrollToLinked, reducedMotionRef]);
 
   // Every backend's writes are `written()`, so the route is already re-rendered
   // in the action's own response. `onChange` is for a surface holding its own
@@ -397,6 +442,7 @@ function CommentItem({
           setEditing(true);
           return;
         }
+        edit.write(null);
         refresh();
       } catch {
         toast.error("Failed to save comment");
@@ -408,7 +454,7 @@ function CommentItem({
   };
 
   const handleCancel = () => {
-    setContent(comment.content);
+    edit.write(null);
     setEditing(false);
   };
 
@@ -467,7 +513,7 @@ function CommentItem({
           return;
         }
         setReplying(false);
-        setReplyContent("");
+        reply.write(null);
         refresh();
       } catch {
         toast.error("Failed to post reply");
@@ -484,6 +530,7 @@ function CommentItem({
 
   const replies = "replies" in comment ? comment.replies || [] : [];
   const positionMs = comment.positionMs;
+  const href = comment.id > 0 ? rows.hrefOf?.(comment) : null;
 
   return (
     <m.div
@@ -494,9 +541,12 @@ function CommentItem({
       exit={"leaving"}
     >
       <div
+        ref={rowRef}
+        aria-current={linked ? "true" : undefined}
         className={cn(
           "flex gap-3 border-t border-rule py-3.5 first:border-t-0",
-          isReply && "ml-10"
+          isReply && "ml-10",
+          linked && "rounded-sm bg-paper-sunk px-2"
         )}
       >
         <span
@@ -509,20 +559,23 @@ function CommentItem({
         </span>
         <div className="min-w-0 flex-1">
           <div className="mb-[0.1875rem] flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span
+            {!isReply && rows.tagOf?.(comment)}
+            <CommentAuthor
+              comment={comment}
               className={cn(
                 "text-small motion-ink",
                 settled ? "text-ink-soft" : "text-ink"
               )}
-            >
-              {user?.name || "Unknown"}
-            </span>
+            />
+            {isNew && (
+              <span className={cn(STAMP_SHAPE, "bg-art text-paper")}>New</span>
+            )}
             <span className="text-micro text-ink-soft tabular-nums">
               {format.relative(comment.createdAt)}
             </span>
             {typeof positionMs === "number" && onSeek && (
               <Stamp
-                onClick={() => onSeek(positionMs)}
+                onClick={() => onSeek(positionMs, comment)}
                 title="Jump to this point"
               >
                 <Clock aria-hidden="true" />
@@ -545,12 +598,12 @@ function CommentItem({
           {editing ? (
             <div className="flex flex-col gap-2">
               <ComposeField className="py-1.5">
-                <ComposeInput
+                <MentionInput
                   aria-label={isReply ? "Edit reply" : "Edit comment"}
                   value={content}
-                  onChange={(e) => setContent(e.target.value)}
+                  onValueChange={(next) => edit.change({ content: next })}
                   rows={3}
-                  autoFocus
+                  autoFocus={asked}
                 />
               </ComposeField>
               <div className={COMMENT_ACTIONS}>
@@ -565,11 +618,21 @@ function CommentItem({
           ) : (
             <>
               <p className="text-small/[1.65] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-soft">
-                {comment.content}
+                <CommentText
+                  content={comment.content}
+                  mentions={comment.mentions}
+                />
               </p>
               <div className={COMMENT_ACTIONS}>
                 {!isReply && canReply(backend) && (
-                  <button onClick={() => setReplying((r) => !r)}>Reply</button>
+                  <button
+                    onClick={() => {
+                      setAsked(true);
+                      setReplying((r) => !r);
+                    }}
+                  >
+                    Reply
+                  </button>
                 )}
                 {!isReply && canResolve(backend, comment) && (
                   <button onClick={handleToggleResolved} disabled={toggling}>
@@ -580,7 +643,8 @@ function CommentItem({
                   <>
                     <button
                       onClick={() => {
-                        setContent(comment.content);
+                        edit.write({ content: comment.content });
+                        setAsked(true);
                         setEditing(true);
                       }}
                     >
@@ -600,23 +664,24 @@ function CommentItem({
                     />
                   </>
                 )}
+                {href && <CopyLinkButton href={href} />}
               </div>
 
               {replying && (
                 <Compose {...replyKey.focusProps}>
                   <ComposeField>
-                    <ComposeInput
+                    <MentionInput
                       aria-label="Write a reply"
                       onKeyDown={replyKey.onKeyDown}
                       value={replyContent}
-                      onChange={(e) => setReplyContent(e.target.value)}
+                      onValueChange={(next) => reply.change({ content: next })}
                       placeholder={
                         coarse
                           ? "Write a reply…"
                           : `Write a reply… (${apple ? "⌘+Enter" : "Ctrl+Enter"} to post)`
                       }
                       rows={2}
-                      autoFocus
+                      autoFocus={asked}
                     />
                     <ComposeFoot>
                       <ComposeHint />
@@ -642,8 +707,8 @@ function CommentItem({
           comment={{ ...reply } as CommentWithReplies}
           isReply
           parentResolved={resolved}
-          onChange={onChange}
-          registerItem={registerItem}
+          {...rows}
+          onSeek={undefined}
           startTransition={startTransition}
           dispatchOptimistic={dispatchOptimistic}
           nextTempId={nextTempId}

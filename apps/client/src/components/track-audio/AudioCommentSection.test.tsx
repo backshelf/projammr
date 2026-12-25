@@ -28,6 +28,8 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 const LOADED_ASSET = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => LOADED_ASSET,
+  useHeardTrack: () => ({ asset: { id: LOADED_ASSET } }),
+  useHeardOffset: () => 0,
   useMusicPlayerStore: () => ({
     getProgress: () => 0,
     subscribeProgress: () => () => {},
@@ -43,11 +45,13 @@ mock.module("@/components/music-player/player-hooks", () => ({
 
 const { CommentBackendProvider } =
   await import("@/components/comments/comment-backend");
+const { resetDrafts } = await import("@/components/comments/comment-drafts");
 const { AudioCommentSection, useCommentThread } =
   await import("./AudioCommentSection");
 
 afterEach(() => {
   cleanup();
+  resetDrafts();
   audioCommentStore.reset();
 });
 
@@ -87,23 +91,27 @@ function renderSection({
   );
 }
 
-describe("AudioCommentSection's pin", () => {
-  it("starts a comment on the loaded audio pinned to the playhead, by default", () => {
+describe("AudioCommentSection's time", () => {
+  const openComposer = () =>
+    act(() => screen.getByPlaceholderText("Write a comment…").focus());
+
+  it("starts a comment on the loaded audio at the playhead, by default", () => {
     renderSection();
-
-    expect(screen.getByText("At 0:00")).toBeTruthy();
+    openComposer();
+    expect(screen.getByRole("button", { name: /^At 0:00/ })).toBeTruthy();
   });
 
-  it("starts it as a general comment when the viewer's policy does not pin", () => {
+  it("starts it with no time when the viewer's policy does not pin", () => {
     renderSection({ audioCommentPinned: false });
-
-    expect(screen.getByText("General comment")).toBeTruthy();
+    openComposer();
+    expect(screen.getByRole("button", { name: "Add a time" })).toBeTruthy();
   });
 
-  it("never pins a comment on audio that is not loaded", () => {
+  it("starts it with no time on audio that is not loaded, and still offers one", () => {
     renderSection({ assetId: LOADED_ASSET + 1 });
-
-    expect(screen.queryByText(/^At /)).toBeNull();
+    openComposer();
+    expect(screen.queryByRole("button", { name: /^At / })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a time" })).toBeTruthy();
   });
 });
 

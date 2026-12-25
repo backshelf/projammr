@@ -43,7 +43,9 @@ describe("SharingRail", () => {
   it("renders compact ReadErrorState with retry on ActionError instead of 'No links yet'", async () => {
     sharelinksRes = { error: "Server unavailable", status: 503 };
 
-    render(await SharingRail({ entityType: "track", entityId: 7 }));
+    render(
+      await SharingRail({ entityType: "track", entityId: 7, projectId: 1 })
+    );
 
     const alert = screen.getByRole("alert");
     expect(alert.getAttribute("data-variant")).toBe("compact");
@@ -57,7 +59,7 @@ describe("SharingRail", () => {
 
     let redirected: string | null = null;
     try {
-      await SharingRail({ entityType: "track", entityId: 7 });
+      await SharingRail({ entityType: "track", entityId: 7, projectId: 1 });
     } catch (error) {
       if (error instanceof RedirectError) redirected = error.url;
       else throw error;
@@ -69,7 +71,9 @@ describe("SharingRail", () => {
   it("preserves 'No links yet' when the server returns []", async () => {
     sharelinksRes = [];
 
-    render(await SharingRail({ entityType: "track", entityId: 7 }));
+    render(
+      await SharingRail({ entityType: "track", entityId: 7, projectId: 1 })
+    );
 
     expect(screen.getByText("No links yet")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();

@@ -5,6 +5,7 @@ import { activity } from "../schema/activity.js";
 import { rawMemberRoleEnum } from "../schema/enums.js";
 import { members, projects, projectSchema } from "../schema/projects.js";
 import { tracks } from "../schema/tracks.js";
+import { unreadByProject } from "./feedback.js";
 
 /** A project as `getProjectsForUser` answers it, with the home page's two extra figures. */
 export const projectsForUserSchema = z.array(
@@ -15,6 +16,8 @@ export const projectsForUserSchema = z.array(
     trackCount: z.number().int(),
     archivedTrackCount: z.number().int(),
     lastActivityAt: z.date().nullable(),
+    /** Comments the user has not read. */
+    unreadComments: z.number().int(),
   })
 );
 
@@ -42,7 +45,7 @@ export async function getProjectsForUser(userId: string) {
     .groupBy(tracks.projectId)
     .as("track_counts");
 
-  return db
+  const rows = db
     .select({
       ...getColumns(projects),
       role: members.role,
@@ -56,4 +59,9 @@ export async function getProjectsForUser(userId: string) {
     .innerJoin(members, eq(projects.id, members.projectId))
     .leftJoin(trackCounts, eq(trackCounts.projectId, projects.id))
     .where(eq(members.userId, userId));
+  const [found, unread] = await Promise.all([rows, unreadByProject(userId)]);
+  return found.map((row) => ({
+    ...row,
+    unreadComments: unread.get(row.id) ?? 0,
+  }));
 }

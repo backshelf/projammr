@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { waitFor } from "@workspace/test/wait-for";
-import type { ActionError, Asset } from "@workspace/api/api";
+import type {
+  ActionError,
+  Asset,
+  LinkTrackAudiosResult,
+} from "@workspace/api/api";
+import { partial } from "@workspace/test/fixture";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { DEFAULT_LAB } from "./lab-settings";
 import {
@@ -149,6 +154,7 @@ function setup({
     uploadLimit,
     upload,
     attach,
+    addVersion: async () => ({ audios: [], analysisJobIds: [] }),
   };
 
   const input: BounceInput = {
@@ -344,8 +350,31 @@ describe("uploadBounce", () => {
       }),
       projectId: 3,
       trackId: 9,
+      as: "attachment",
     };
   }
+
+  it("adds the bounce as the track's next version when asked for one", async () => {
+    const { deps, attach } = setup();
+    const addVersion = mock<BounceDeps["addVersion"]>(async (_track, ids) => ({
+      audios: [
+        partial<LinkTrackAudiosResult["audios"][number]>({
+          assetId: ids[0]!,
+          version: 5,
+        }),
+      ],
+      analysisJobIds: [],
+    }));
+    const result = await uploadBounce(
+      { ...uploadTarget(), as: "version" },
+      { ...deps, addVersion },
+      () => {},
+      new AbortController().signal
+    );
+    expect(addVersion).toHaveBeenCalledWith(9, [42]);
+    expect(attach).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ id: 42, version: 5 });
+  });
 
   it("checks the upload cap, uploads with progress and attaches to the track", async () => {
     const { deps, uploadLimit, upload, attach } = setup();

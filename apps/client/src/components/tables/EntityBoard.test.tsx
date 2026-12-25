@@ -49,6 +49,9 @@ mock.module("@/components/navigation/AppLink", () => ({
 mock.module("@/components/music-player/use-playback", () => ({
   usePlayback: () => ({}),
 }));
+mock.module("@/components/music-player/PlayList", () => ({
+  TrackPlayList: ({ children }: ComponentProps<"div">) => children,
+}));
 mock.module("@/components/music-player/PlayAffordance", () => ({
   PlayAffordance: () => null,
 }));

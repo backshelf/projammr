@@ -164,7 +164,7 @@ export function logLinkChange(
  */
 export async function logComment(
   c: Ctx,
-  comment: Comment,
+  comment: Pick<Comment, "id" | "targetType" | "targetId">,
   projectId: number | null,
   action: "commented" | "resolved" | "reopened" = "commented"
 ): Promise<void> {

@@ -75,6 +75,7 @@ mock.module("@/components/navigation/AppLink", () => ({
 const openDeepLinkMock = mock();
 mock.module("@/components/deep-link/DeepLinkProvider", () => ({
   useOpenDeepLink: () => openDeepLinkMock,
+  useNeedsDit: () => () => {},
 }));
 
 mock.module("@/components/session/OpenInDawButton", () => ({
@@ -664,7 +665,7 @@ describe("TrackStudioDrawer", () => {
 
       const comment = await screen.findByText("printing them tonight");
       expect(commentsMock).toHaveBeenCalledWith("session", 812);
-      expect(scrolled).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
       expect((scrolled.mock.contexts[0] as Element).contains(comment)).toBe(
         true
       );

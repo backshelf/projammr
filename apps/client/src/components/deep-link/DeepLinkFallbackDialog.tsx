@@ -1,5 +1,7 @@
 "use client";
 
+import { AppLink } from "@/components/navigation/AppLink";
+import { DIT_SETUP_HREF } from "@/lib/dit";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
@@ -9,11 +11,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
-import { DESKTOP_APP_DOWNLOAD_URL } from "@workspace/ui/lib/site";
 
 /**
- * What a `projammr://` link shows when no app answered. Every link is
- * answered by dit, so the copy names dit for every sender.
+ * What a `projammr://` link shows when no app answered, and what a control
+ * that needs dit shows when none is there to answer. dit answers every link,
+ * so the copy names it for every sender.
  */
 export function DeepLinkFallbackDialog({
   open,
@@ -26,9 +28,11 @@ export function DeepLinkFallbackDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Projammr desktop app required</DialogTitle>
+          <DialogTitle>This needs dit</DialogTitle>
           <DialogDescription>
-            This link needs dit running on this computer.
+            dit is the desktop app that watches your Ableton folders. It has to
+            be running, and signed in, on the computer that has the set. If it
+            is already installed there, open it and try again.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -36,9 +40,9 @@ export function DeepLinkFallbackDialog({
             Cancel
           </Button>
           <Button asChild>
-            <a href={DESKTOP_APP_DOWNLOAD_URL} target="_blank" rel="noreferrer">
-              Download the desktop app
-            </a>
+            <AppLink href={DIT_SETUP_HREF} onClick={() => onOpenChange(false)}>
+              Get dit
+            </AppLink>
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -223,7 +223,7 @@ app.get(
     return respond(
       c,
       invitePreviewSchema,
-      await getInvitePreview(c.req.param("token"))
+      await getInvitePreview(c.req.param("token"), c.get("user")?.id)
     );
   }
 );
@@ -254,13 +254,14 @@ app.use("/track-audios/*", authenticated);
 app.use("/track-audios/*", authorizeProject(resolveTrackAudioRoute));
 app.route("/track-audios", trackAudios);
 
-// Revoking an invite is admin-only; accepting one is how a non-member joins,
+// Revoking an invite is for admins and the editor who sent it, which the query
+// checks; accepting one is how a non-member joins,
 // so its resolver returns an unscoped `Scope` and only authentication is
 // enforced.
 app.use("/invites/*", authenticated);
 app.use(
   "/invites/*",
-  authorizeProject(resolveInviteRoute, { default: "admin" })
+  authorizeProject(resolveInviteRoute, { DELETE: "editor", default: "admin" })
 );
 app.route("/invites", invites);
 

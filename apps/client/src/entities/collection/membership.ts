@@ -21,11 +21,7 @@ const setCollectionOrder = (collectionId: number, trackIds: number[]) =>
   );
 
 /** `ids` with `id` moved to where `overId` stands; null when either is missing. */
-function movedTo(
-  ids: number[],
-  id: number,
-  overId: number
-): number[] | null {
+function movedTo(ids: number[], id: number, overId: number): number[] | null {
   const from = ids.indexOf(id);
   const to = ids.indexOf(overId);
   if (from < 0 || to < 0) return null;

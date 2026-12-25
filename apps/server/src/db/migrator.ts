@@ -99,9 +99,9 @@ function dumpEnvironment(connectionString: string): NodeJS.ProcessEnv {
 /**
  * Runs `pg_dump --format=custom` against the pool's own database into
  * {@link BACKUPS_DIR}, so a migration that turns out to be wrong has a
- * restore point newer than the last nightly backup. A developer machine has
- * no `pg_dump` on `PATH` and is not a deployment, so a missing binary only
- * warns and lets the migration proceed; a `pg_dump` that starts and exits
+ * restore point newer than the last nightly backup. A machine without the
+ * PostgreSQL client tools can still migrate, so a missing binary only warns
+ * that there is no backup and how to get one; a `pg_dump` that starts and exits
  * non-zero aborts the migration outright — a deployment does not get to
  * alter a schema it just failed to back up.
  */
@@ -123,7 +123,13 @@ async function dumpBeforeMigrate(pool: Pool, tag: string): Promise<void> {
   if (result.error) {
     await unlink(tmpFile).catch(() => {});
     if ((result.error as NodeJS.ErrnoException).code === "ENOENT") {
-      logger.warn("pg_dump is not on PATH; skipping the pre-migrate backup");
+      logger.warn(
+        "No backup was taken before this migration: pg_dump was not found. " +
+          "The migration is going ahead, so there is no automatic copy of the database to go back to if it goes wrong. " +
+          "To have one next time, install the PostgreSQL client tools, the same version as your server or newer, " +
+          "and put pg_dump on the PATH of the user that runs this. " +
+          "MIGRATE_BACKUP=0 skips the backup on purpose."
+      );
       return;
     }
     throw result.error;
@@ -203,6 +209,9 @@ export async function applyMigrations(
     await client.query("set statement_timeout = 0");
     // Migrations work on the tables, never on the views the app reads.
     await client.query("set search_path to public");
+    // A migration's `now()` lands in zoneless `timestamp` columns that hold
+    // UTC, on whatever pool this was handed.
+    await client.query("set time zone 'UTC'");
     await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK]);
 
     const pending = await pendingMigrations(client);
@@ -224,6 +233,7 @@ export async function applyMigrations(
   } finally {
     await client.query("reset statement_timeout").catch(() => {});
     await client.query("reset search_path").catch(() => {});
+    await client.query("reset time zone").catch(() => {});
     await client
       .query("select pg_advisory_unlock($1)", [MIGRATION_LOCK])
       .catch(() => {});

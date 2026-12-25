@@ -1,12 +1,13 @@
-import { getCommentsForTarget } from "@/actions/comments";
+import { getCommentsForTarget, getCommentsForTrack } from "@/actions/comments";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { EmptySection } from "@workspace/ui/components/layout/empty-section";
 import {
   SectionHead,
   type SectionProminence,
 } from "@workspace/ui/components/layout/section-head";
-import CommentCompose, { type CommentEntityType } from "./CommentCompose";
-import CommentList from "./CommentList";
+import type { EntityKind } from "@workspace/api/lib/enums";
+import CommentCompose from "./CommentCompose";
+import { TargetCommentList } from "./TargetCommentList";
 import { TrackCommentsSection } from "./TrackCommentsSection";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
 
@@ -16,7 +17,7 @@ export default async function CommentSection({
   prominence,
   hint,
 }: {
-  entityType: CommentEntityType;
+  entityType: EntityKind;
   entityId: number;
   prominence?: SectionProminence;
   /** One line under the head saying what these comments are about, where the
@@ -43,7 +44,11 @@ export default async function CommentSection({
         </SectionHead>
         {hint && <p className={"mb-3.5 text-small text-ink-soft"}>{hint}</p>}
         <Arrive>
-          <CommentList comments={roots} />
+          <TargetCommentList
+            kind={entityType}
+            entityId={entityId}
+            comments={roots}
+          />
         </Arrive>
         <CommentCompose entityType={entityType} entityId={entityId} />
       </section>
@@ -51,8 +56,9 @@ export default async function CommentSection({
   );
 }
 
-/** Server wrapper that fetches the track's general comments and hands them to
- *  the unified client `TrackCommentsSection` inside `TrackAudioProvider`. */
+/** Server wrapper that fetches the comments on the track and on every version of
+ *  it, and hands them to the client `TrackCommentsSection` inside
+ *  `TrackAudioProvider`. */
 export async function TrackCommentSection({
   trackId,
   trackTitle,
@@ -62,17 +68,14 @@ export async function TrackCommentSection({
   trackTitle: string;
   artists: string[];
 }) {
-  const comments = await getCommentsForTarget("track", trackId);
-  const roots = isActionError(comments)
-    ? comments
-    : comments.filter((c) => c.parentId === null);
+  const comments = await getCommentsForTrack(trackId);
 
   return (
     <TrackCommentsSection
       trackId={trackId}
       trackTitle={trackTitle}
       artists={artists}
-      generalComments={roots}
+      trackComments={comments}
     />
   );
 }

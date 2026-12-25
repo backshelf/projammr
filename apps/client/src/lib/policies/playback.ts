@@ -41,7 +41,7 @@ export type PlaybackPolicy = {
   startMuted: boolean;
   repeat: RepeatMode;
   shuffle: boolean;
-  /** Whether the queue and its position survive a reload. */
+  /** Whether the queue, and the place in it, survive a reload, paused. */
   persistQueue: boolean;
   /** Seconds an arrow key seeks by; Shift takes the large step. */
   seekSmallSeconds: number;
@@ -73,7 +73,7 @@ export const DEFAULT_PLAYBACK: PlaybackPolicy = {
   startMuted: false,
   repeat: "off",
   shuffle: false,
-  persistQueue: false,
+  persistQueue: true,
   seekSmallSeconds: 5,
   seekLargeSeconds: 30,
   previousRestartsAfterSeconds: 3,

@@ -42,7 +42,7 @@ const logger = log("trash");
 
 /** The kinds a project's trash holds. A note's trash is its owner's; see `notes.ts`. */
 export const PROJECT_TRASH_KINDS = ["track", "collection"] as const;
-export const projectTrashKindSchema = z.enum(PROJECT_TRASH_KINDS);
+const projectTrashKindSchema = z.enum(PROJECT_TRASH_KINDS);
 export type ProjectTrashKind = z.infer<typeof projectTrashKindSchema>;
 
 /** Whether deleting one of `kind` moves it to its project's trash. */
@@ -53,7 +53,7 @@ export const hasTrash = (kind: string): kind is ProjectTrashKind =>
  * What a restore could not put back, because it is gone or was given to
  * something else meanwhile.
  */
-export const restoreLossSchema = z.object({
+const restoreLossSchema = z.object({
   collections: z
     .number()
     .int()
@@ -69,7 +69,7 @@ export const restoreLossSchema = z.object({
       "Lyrics their author has edited, linked elsewhere or deleted meanwhile"
     ),
 });
-export type RestoreLoss = z.infer<typeof restoreLossSchema>;
+type RestoreLoss = z.infer<typeof restoreLossSchema>;
 
 /** How one kind goes into its project's trash and comes back out of it. */
 type Trashable = {

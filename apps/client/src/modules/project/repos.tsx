@@ -1,6 +1,6 @@
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
-import { DocsLink } from "@/components/navigation/DocsLink";
+import { GetDitLink } from "@/components/dit/GetDitLink";
 import { ProjectReposList } from "@/components/settings/ProjectReposList";
 import { cachedFormatters } from "@/lib/formatters";
 import { loaded } from "@/lib/loaded";
@@ -17,7 +17,6 @@ import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { PAGE } from "@workspace/ui/lib/shell";
-import { DOCS } from "@workspace/ui/lib/site";
 
 export default async function ReposPage({ projectId }: { projectId: number }) {
   const [projectResult, reposResult, format] = await Promise.all([
@@ -66,11 +65,11 @@ export default async function ReposPage({ projectId }: { projectId: number }) {
           <div className="space-y-3 border-t border-rule pt-4">
             <p className="max-w-[54ch] text-body text-ink-soft">
               <span className="text-ink">No repositories yet.</span> Track an
-              Ableton project folder with dit to sync sets, commits, and samples
-              here.
+              Ableton project folder with dit, the desktop app, to sync sets,
+              commits, and samples here.
             </p>
             <div className="flex flex-wrap items-center gap-2 text-small text-ink-soft">
-              <DocsLink href={DOCS.installDit}>Set up dit</DocsLink>
+              <GetDitLink />
               <span aria-hidden="true" className="text-ink-faint">
                 ·
               </span>

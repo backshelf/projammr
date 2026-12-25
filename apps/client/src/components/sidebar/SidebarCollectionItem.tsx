@@ -87,6 +87,7 @@ export function SidebarCollectionItem({
             kind: "collection",
             id: collection.id,
             title: collection.title,
+            noAudio: !collection.hasPlayableAudio,
             href,
           }}
         >
@@ -132,6 +133,7 @@ export function SidebarCollectionItem({
                   id: track.id,
                   title: track.title,
                   collectionId: collection.id,
+                  noAudio: !track.hasPlayableAudio,
                   href: hrefFromParsedRoute(
                     {
                       kind: "track",

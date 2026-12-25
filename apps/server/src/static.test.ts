@@ -7,6 +7,7 @@ import { db } from "./db/index.js";
 import { images } from "./db/schema/images.js";
 import { variantKey } from "./lib/images.js";
 import { storageBackend } from "./lib/storage.js";
+import { directoryModesApply } from "./test/directory-modes.js";
 import {
   baseUrl,
   fakeWav,
@@ -326,19 +327,16 @@ describe("static files", () => {
     const countBefore = ((await before.json()) as { rowCount: number })
       .rowCount;
 
-    // On POSIX, read-and-execute only makes the write fail with EACCES (a run
-    // as root would write anyway and fail this test rather than silently pass).
-    // Windows NTFS ignores POSIX directory modes, so fail `putFromFile` with
-    // EACCES directly there.
-    const writeSpy =
-      process.platform === "win32"
-        ? spyOn(storageBackend(), "putFromFile").mockRejectedValueOnce(
-            Object.assign(new Error("EACCES: permission denied"), {
-              code: "EACCES",
-            })
-          )
-        : null;
-    if (!writeSpy) await chmod("./static/assets", 0o500);
+    // Read-and-execute only makes the write fail with EACCES. Where modes do
+    // not apply, `putFromFile` fails with the same error itself.
+    const writeSpy = !directoryModesApply
+      ? spyOn(storageBackend(), "putFromFile").mockRejectedValueOnce(
+          Object.assign(new Error("EACCES: permission denied"), {
+            code: "EACCES",
+          })
+        )
+      : null;
+    if (!writeSpy) await chmod(onDiskPath("assets"), 0o500);
     try {
       const form = new FormData();
       form.append(
@@ -357,7 +355,7 @@ describe("static files", () => {
       expect(res.status).toBe(500);
     } finally {
       if (writeSpy) writeSpy.mockRestore();
-      else await chmod("./static/assets", 0o755);
+      else await chmod(onDiskPath("assets"), 0o755);
     }
 
     const after = await request("owner", `/assets/project/${suite.projectId}`);

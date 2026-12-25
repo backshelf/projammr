@@ -94,6 +94,26 @@ describe("RowCard long-press", () => {
     });
   });
 
+  it("says what a bare number is, where the card has no label for it", () => {
+    render(
+      <div role="list">
+        <RowCard
+          row={{
+            ...ROW,
+            fields: [
+              { id: "bpm", label: "BPM", value: "120", cardValue: "120 BPM" },
+              { id: "collections", label: "Collections", value: "Longshore" },
+            ],
+          }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.getByText(/Alex/).parentElement!.textContent).toBe(
+      "Alex·120 BPM·Longshore"
+    );
+  });
+
   it("renders a 64px lazy-loaded thumbnail img with async decoding", () => {
     const { container } = render(
       <div role="list">
@@ -212,6 +232,17 @@ describe("RowCard long-press", () => {
     expect(controls.className).toContain("coarse:gap-1");
     expect(controls.parentElement?.className).toContain("contents");
     expect(controls.parentElement?.className).toContain("sm:flex");
+
+    // Nothing to play yet: the thumb stays, with no control over it.
+    rerender(
+      <div role="list">
+        <RowCard
+          row={{ ...ROW, play: { ...ROW.play, noAudio: true } }}
+          entityLabel="track"
+        />
+      </div>
+    );
+    expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
 
     // Without a thumbnail, Identity starts in column 1 and drag handle in column 2.
     rerender(

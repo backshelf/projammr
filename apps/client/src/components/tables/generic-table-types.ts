@@ -176,7 +176,7 @@ export type FilterPreset = {
  */
 export type SubRowsConfig<TData, TChild> = {
   getRows: (row: TData) => TChild[] | undefined;
-  cells: Record<string, (child: TChild) => ReactNode>;
+  cells: Record<string, (child: TChild, parent: TData) => ReactNode>;
   /**
    * Fired the first time a row is expanded, for hierarchies whose children
    * are loaded on demand. `getRows` stays pure: this is what fetches the rows

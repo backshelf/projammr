@@ -9,6 +9,7 @@ import {
   createComment,
   deleteComment,
   getCommentsForTarget,
+  getCommentsForTrack,
   reopenComment,
   resolveComment,
   updateComment,
@@ -86,13 +87,25 @@ app.get(
     targetType: z.enum(rawCommentTargetEnum),
     targetId: idValue,
   }),
+  validator(
+    "query",
+    z.object({
+      versions: z
+        .stringbool()
+        .optional()
+        .describe("On a track: the threads on every version of it too."),
+    })
+  ),
   async (c) => {
     const { targetType, targetId } = c.req.valid("param");
+    const actor = commentActor(c);
 
     return respond(
       c,
       commentThreadSchema,
-      await getCommentsForTarget(targetType, targetId, commentActor(c))
+      targetType === "track" && c.req.valid("query").versions
+        ? await getCommentsForTrack(targetId, actor)
+        : await getCommentsForTarget(targetType, targetId, actor)
     );
   }
 );

@@ -28,6 +28,7 @@ describe("table-params", () => {
     expect(
       parseTableQuery({
         explicit: "true",
+        openComments: "true",
         unassigned: "false",
         priority: "3,7",
         view: "board",
@@ -35,6 +36,7 @@ describe("table-params", () => {
       })
     ).toMatchObject({
       explicit: "true",
+      openComments: "true",
       unassigned: "false",
       priority: "3,7",
       view: "board",
@@ -43,6 +45,7 @@ describe("table-params", () => {
 
     const bad = parseTableQuery({
       explicit: "maybe",
+      openComments: "4",
       unassigned: "sometimes",
       priority: "High",
       status: "todo",
@@ -51,6 +54,7 @@ describe("table-params", () => {
       view: "calendar",
     });
     expect(bad.explicit).toBeUndefined();
+    expect(bad.openComments).toBeUndefined();
     expect(bad.unassigned).toBeUndefined();
     expect(bad.priority).toBeUndefined();
     expect(bad.status).toBeUndefined();

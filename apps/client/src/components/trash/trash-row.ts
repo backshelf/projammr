@@ -17,7 +17,7 @@ export type TrashRow = {
 };
 
 /** "12 days left", counting a part of a day as one; "Goes today" on the last. */
-export function timeLeft(
+function timeLeft(
   expiresAt: DateInput,
   now: DateInput = Date.now()
 ): string {

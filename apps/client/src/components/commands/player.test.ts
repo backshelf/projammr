@@ -94,7 +94,10 @@ describe("volume and speed commands", () => {
   it("steps volume and speed by 0.05 and gates both on a loaded track", () => {
     const setVolume = mock();
     const setSpeed = mock();
-    const loaded = makeContext({ playerActions: { setVolume, setSpeed } });
+    const setLabBypass = mock();
+    const loaded = makeContext({
+      playerActions: { setVolume, setSpeed, setLabBypass },
+    });
     const empty = makeContext({ currentTrack: null });
 
     command("volume-down").run(loaded);
@@ -104,6 +107,21 @@ describe("volume and speed commands", () => {
     command("speed-down").run(loaded);
     command("speed-up").run(loaded);
     expect(setSpeed.mock.calls).toEqual([[0.95], [1.05]]);
+
+    // A Lab that is off plays at 1×, so a step starts there and turns it on.
+    setLabBypass.mockClear();
+    command("speed-up").run(
+      makeContext({
+        player: {
+          getSnapshot: () => ({
+            lab: { settings: { speed: 0.5 }, bypass: true },
+          }),
+        },
+        playerActions: { setSpeed, setLabBypass },
+      })
+    );
+    expect(setSpeed).toHaveBeenLastCalledWith(1.05);
+    expect(setLabBypass).toHaveBeenCalledWith(false);
 
     for (const id of ["volume-down", "volume-up", "speed-down", "speed-up"]) {
       expect(command(id).when!(empty)).toBe(false);

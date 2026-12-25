@@ -11,6 +11,7 @@ let mockBounceState: BounceState | null = {
   phase: "done",
   assetId: 99,
   name: "mix-bounce.flac",
+  version: null,
 };
 let mockBypass = false;
 
@@ -75,6 +76,7 @@ afterEach(() => {
     phase: "done",
     assetId: 99,
     name: "mix-bounce.flac",
+    version: null,
   };
   mockBypass = false;
 });
@@ -88,8 +90,29 @@ describe("Bounce uploaded link", () => {
   });
 });
 
+const DOWNLOAD = "Download with Lab effects (FLAC)";
+
+describe("adding a downloaded bounce to its track", () => {
+  it("asks whether it is a version or an attachment", async () => {
+    mockBounceState = {
+      phase: "downloaded",
+      name: "mix-bounce.flac",
+      canUpload: true,
+    };
+    render(<Bounce current={track} />);
+    for (const [choice, as] of [
+      ["As new version", "version"],
+      ["As attachment", "attachment"],
+    ] as const) {
+      fireEvent.click(screen.getByRole("button", { name: "Add to track" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: choice }));
+      expect(uploadBounceMock).toHaveBeenLastCalledWith(as);
+    }
+  });
+});
+
 describe("Bounce bypass guard", () => {
-  it("shows amber warning, disables Bounce, and offers Turn off Bypass when bypassed and idle", () => {
+  it("shows amber warning, disables the download, and offers to turn the Lab on when it is off", () => {
     mockBounceState = null;
     mockBypass = true;
 
@@ -97,37 +120,37 @@ describe("Bounce bypass guard", () => {
 
     const status = screen.getByRole("status");
     expect(status.textContent).toBe(
-      "Bypass is on. Turn off Bypass to print Lab settings."
+      "The Lab is off. Turn it on to download with its effects."
     );
     expect(status.className).toContain("text-warn");
 
-    const bounceButton = screen.getByRole("button", { name: "Bounce" });
+    const bounceButton = screen.getByRole("button", { name: DOWNLOAD });
     expect(bounceButton.hasAttribute("disabled")).toBe(true);
 
-    const turnOffButton = screen.getByRole("button", {
-      name: "Turn off Bypass",
+    const turnOnButton = screen.getByRole("button", {
+      name: "Turn on the Lab",
     });
-    expect(turnOffButton.hasAttribute("disabled")).toBe(false);
-    expect(turnOffButton.className).toContain("coarse:min-h-11");
+    expect(turnOnButton.hasAttribute("disabled")).toBe(false);
+    expect(turnOnButton.className).toContain("coarse:min-h-11");
 
-    fireEvent.click(turnOffButton);
+    fireEvent.click(turnOnButton);
     expect(setLabBypassMock).toHaveBeenCalledWith(false);
   });
 
-  it("shows idle caption and enables Bounce when bypass is off", () => {
+  it("says what the download is, and enables it, while the Lab is on", () => {
     mockBounceState = null;
     mockBypass = false;
 
     render(<Bounce current={track} />);
 
     const status = screen.getByRole("status");
-    expect(status.textContent).toBe("Print what you hear");
+    expect(status.textContent).toBe("What you hear now, as a file");
     expect(status.className).not.toContain("text-warn");
     expect(
-      screen.queryByRole("button", { name: "Turn off Bypass" })
+      screen.queryByRole("button", { name: "Turn on the Lab" })
     ).toBeNull();
 
-    const bounceButton = screen.getByRole("button", { name: "Bounce" });
+    const bounceButton = screen.getByRole("button", { name: DOWNLOAD });
     expect(bounceButton.hasAttribute("disabled")).toBe(false);
 
     fireEvent.click(bounceButton);

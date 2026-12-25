@@ -25,7 +25,7 @@ type Restored = { restored: TrashRef[]; lost: RestoreLoss };
 const REQUEST_LIMIT = 1000;
 
 /** Whether a deleted row of this kind waits in the trash; a session does not. */
-export const isTrashKind = (kind: TableEntityKind): kind is TrashKind =>
+const isTrashKind = (kind: TableEntityKind): kind is TrashKind =>
   kind !== "session";
 
 function batches<T>(items: readonly T[]): T[][] {
