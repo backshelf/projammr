@@ -10,8 +10,7 @@ import {
 } from "react";
 import { HubNav, type HubNavSection, type HubPlace } from "./HubNav";
 import { HubSearchField, HubSearchResults } from "./HubSearch";
-import type { HubSearchEntry } from "./layout";
-import { groupAnchor } from "./SettingGroupView";
+import type { HubSearchEntry, HubSearchPage } from "./layout";
 
 /** How long a row a `#<key>` link lands on stays marked. */
 const TARGET_MARK_MS = 1600;
@@ -32,22 +31,23 @@ function rowKeyOf(hash: string): string {
  * state underneath.
  *
  * On arrival it brings the page's target into view: the row a `#<key>` names,
- * marked for a moment (a machine's row, `#machine-<id>`, also takes focus), or
- * else the group the URL names.
+ * marked for a moment (a machine's row, `#machine-<id>`, also takes focus).
  */
 export function HubShell({
   sections,
   place,
   index,
+  pages,
   children,
 }: {
   sections: readonly HubNavSection[];
   place: HubPlace;
   index: readonly HubSearchEntry[];
+  pages: readonly HubSearchPage[];
   children: ReactNode;
 }) {
   const [query, setQuery] = useState("");
-  const placeKey = `${place.section}:${place.entry ?? ""}`;
+  const placeKey = `${place.section}:${place.entry}`;
   const [seenPlace, setSeenPlace] = useState(placeKey);
   if (seenPlace !== placeKey) {
     setSeenPlace(placeKey);
@@ -59,7 +59,6 @@ export function HubShell({
   const searching = deferred.trim() !== "";
 
   const contentRef = useRef<HTMLDivElement>(null);
-  const { entry } = place;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let markedRow: HTMLElement | null = null;
@@ -103,36 +102,26 @@ export function HubShell({
       return false;
     };
 
-    const applyHash = (allowGroupFallback: boolean) => {
+    const applyHash = () => {
       stopObserving();
-      const key = rowKeyOf(window.location.hash);
-      if (key !== "") {
-        if (focusHashTarget()) return;
-        const root = contentRef.current;
-        if (root) {
-          observer = new MutationObserver(() => {
-            if (focusHashTarget()) stopObserving();
-          });
-          observer.observe(root, { childList: true, subtree: true });
-        }
-        return;
-      }
-      if (allowGroupFallback && entry !== undefined) {
-        document.getElementById(groupAnchor(entry))?.scrollIntoView({
-          block: "start",
-        });
-      }
+      if (rowKeyOf(window.location.hash) === "" || focusHashTarget()) return;
+      const root = contentRef.current;
+      if (!root) return;
+      // The page may still be streaming in.
+      observer = new MutationObserver(() => {
+        if (focusHashTarget()) stopObserving();
+      });
+      observer.observe(root, { childList: true, subtree: true });
     };
 
-    applyHash(true);
-    const onHashChange = () => applyHash(false);
-    window.addEventListener("hashchange", onHashChange);
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
     return () => {
-      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("hashchange", applyHash);
       stopObserving();
       clearMark();
     };
-  }, [entry]);
+  }, [placeKey]);
 
   return (
     <div className="mx-auto grid w-full max-w-[68rem] grid-cols-[12rem_minmax(0,1fr)] items-start gap-x-12 phone:grid-cols-1">
@@ -149,6 +138,7 @@ export function HubShell({
         {searching && (
           <HubSearchResults
             index={index}
+            pages={pages}
             query={deferred}
             onClear={() => setQuery("")}
           />

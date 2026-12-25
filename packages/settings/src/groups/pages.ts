@@ -118,6 +118,7 @@ export const group = defineGroup({
   description:
     "The sections each page shows, what the inventories open on, and what happens after you create something.",
   order: 70,
+  advanced: true,
 });
 
 export const settings = [

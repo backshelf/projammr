@@ -5,7 +5,6 @@ import InviteLoading from "./invite/[token]/loading";
 import AppRootLoading from "./loading";
 import NoteLoading from "./notes/[id]/loading";
 import NotesLoading from "./notes/loading";
-import ProfileLoading from "./profile/loading";
 import ProjectRouteLoading from "./project/[projectId]/[...route]/loading";
 import ProjectLoading from "./project/[projectId]/loading";
 import ProjectsLoading from "./projects/loading";
@@ -21,11 +20,6 @@ describe("route loading skeletons", () => {
       name: "(app) root",
       Component: AppRootLoading,
       label: "Loading",
-    },
-    {
-      name: "profile",
-      Component: ProfileLoading,
-      label: "Loading profile",
     },
     {
       name: "invite/[token]",

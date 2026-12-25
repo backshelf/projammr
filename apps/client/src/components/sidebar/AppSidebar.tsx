@@ -11,7 +11,7 @@ import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuIte
 import { cachedReceivedInvites } from "@/lib/received-invites";
 import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
-import { SETTINGS_HREF } from "@/lib/settings/href";
+import { ACCOUNT_HREF, SETTINGS_HREF } from "@/lib/settings/href";
 import { imageUrl, initials } from "@/lib/utils";
 import { Settings as SettingsIcon, UserCircle } from "@backshelf/icons";
 import {
@@ -245,8 +245,8 @@ async function SidebarAccount() {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuItem asChild>
-          <AppLink href="/profile" prefetch="intent">
-            Profile
+          <AppLink href={ACCOUNT_HREF} prefetch="intent">
+            Account
           </AppLink>
         </DropdownMenuItem>
         <AccountHelpItems />

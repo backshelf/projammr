@@ -41,6 +41,7 @@ export const group = defineGroup({
   description:
     "Each table's default columns, sort, grouping and view, and how a row behaves.",
   order: 75,
+  advanced: true,
 });
 
 /** One kind's `Columns`, `Sort` and `Grouping` keys. */

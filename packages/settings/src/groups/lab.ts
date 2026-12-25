@@ -9,6 +9,7 @@ export const group = defineGroup({
   description:
     "What the Lab starts with and how far it goes. Changes made in the Lab stay in this browser.",
   order: 40,
+  advanced: true,
 });
 
 /** DSP parameter domain bounds aligned with `@workspace/dsp/params`. */

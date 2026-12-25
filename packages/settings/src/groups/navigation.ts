@@ -15,7 +15,7 @@ const chosenProject = z.number().int().positive().nullable();
 export const group = defineGroup({
   id: "navigation",
   section: "personal",
-  label: "Navigation",
+  label: "Start page",
   description: "What “/” opens to when you sign in.",
   order: 75,
 });
@@ -25,6 +25,7 @@ export const settings = [
     key: "navigation.landing",
     group: "navigation",
     label: "Landing page",
+    common: true,
     description:
       "What “/” opens: your last project, a project you choose, the projects list, or your notebook.",
     keywords: ["home", "start", "default page", "open"],
@@ -46,6 +47,7 @@ export const settings = [
     key: "navigation.defaultProject",
     group: "navigation",
     label: "Default project",
+    common: true,
     description:
       "The project “Landing page” opens to when it is set to a chosen project.",
     keywords: ["home", "start", "default project"],

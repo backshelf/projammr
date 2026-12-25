@@ -1,4 +1,3 @@
-import { AppLink } from "@/components/navigation/AppLink";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { CommandProjectRole } from "@/components/commands/provider";
 import { JobsRole } from "@/components/jobs/JobsProvider";
@@ -9,9 +8,7 @@ import {
   cachedProject,
   currentProjectIdCookie,
 } from "@/lib/server-data";
-import { roleSatisfies } from "@/lib/roles";
 import { getCachedSession, sessionUser } from "@/lib/session";
-import { settingsHref } from "@/lib/settings/href";
 import { SettingsProvider } from "@/lib/settings/provider";
 import {
   cachedEffectiveSettings,
@@ -21,7 +18,7 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { Skeleton } from "@workspace/ui/components/skeleton";
-import { PAGE } from "@workspace/ui/lib/shell";
+import { LABEL, PAGE } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   SETTINGS,
@@ -30,19 +27,13 @@ import {
 } from "@workspace/settings";
 import { notFound, redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { RecentChanges } from "./audit/RecentChanges";
-import { PersonalFooter } from "./export/PersonalFooter";
 import { ResetGroupButton } from "./export/ResetGroupButton";
 import { HubRowsProvider } from "./hub-rows";
 import type { HubNavSection } from "./HubNav";
 import { HubShell } from "./HubShell";
-import {
-  hubLayout,
-  type HubEntry,
-  type HubGroupEntry,
-  type HubSectionView,
-} from "./layout";
-import { HUB_PANES } from "./panes";
+import { hubLayout, type HubGroupEntry, type HubSectionView } from "./layout";
+import { PANE_CONTENT } from "./panes";
+import { HUB_PANES } from "./panes/catalogue";
 import type { HubPaneProps, HubProject } from "./panes/types";
 import { RestartNotice } from "./RestartNotice";
 import { SavePruneNote } from "./SavePruneNote";
@@ -112,13 +103,13 @@ const navOf = (sections: readonly HubSectionView[]): HubNavSection[] =>
       id: entry.id,
       label: entry.label,
       href: entry.href,
+      advanced: entry.advanced ?? false,
     })),
-    hasPanes: entries.some(({ kind }) => kind === "pane"),
   }));
 
 /**
- * One page of the settings hub: a section, or one of its groups or panes.
- * Everything a row shows comes from one hub read, resolved with the page's
+ * One page of the settings hub: one of a section's groups or panes, the first
+ * where the URL names none. Everything a row shows comes from one hub read, resolved with the page's
  * project (the URL's in the Project section, the current one elsewhere), so
  * the rows and the search agree. A group or pane the section does not have,
  * for this caller, is a 404.
@@ -163,7 +154,7 @@ export async function HubPage({
   const inProject = section === "project" && project !== null;
   const rows = loaded(hub);
 
-  const { sections, index } = hubLayout({
+  const { sections, index, pages } = hubLayout({
     visible: new Set(Object.keys(rows)),
     isAdmin,
     project,
@@ -171,30 +162,11 @@ export async function HubPage({
   });
   const current = sections.find(({ id }) => id === section);
   if (!current) notFound();
-  const named =
-    entry === undefined
-      ? undefined
-      : current.entries.find(({ id }) => id === entry);
-  if (entry !== undefined && !named) notFound();
-
-  // A section with no groups of its own opens on its first pane.
-  const groups = current.entries.filter((each) => each.kind === "group");
   const shown =
-    named ??
-    (current.stacked || groups.length > 0 ? undefined : current.entries[0]);
-
-  const content =
-    shown?.kind === "pane" ? (
-      <PanePage pane={shown} project={project} searchParams={searchParams} />
-    ) : (
-      <SectionPage
-        section={current}
-        project={project}
-        notice={notice}
-        entry={named?.id}
-        searchParams={searchParams}
-      />
-    );
+    entry === undefined
+      ? current.entries[0]
+      : current.entries.find(({ id }) => id === entry);
+  if (!shown) notFound();
 
   const hubPage = (
     <HubRowsProvider
@@ -204,10 +176,43 @@ export async function HubPage({
     >
       <HubShell
         sections={navOf(sections)}
-        place={{ section, ...(shown ? { entry: shown.id } : {}) }}
+        place={{ section, entry: shown.id }}
         index={index}
+        pages={pages}
       >
-        {content}
+        <PageHead
+          crumbs={
+            <p className={cn(LABEL, "text-ink-faint")}>
+              {current.detail ?? current.label}
+            </p>
+          }
+          title={shown.label}
+          lede={shown.description}
+          action={
+            shown.kind === "group" && resetsWhole(section, shown) ? (
+              <ResetGroupButton group={shown} />
+            ) : undefined
+          }
+        />
+        <RestartNotice keys={restartKeys(current)} />
+        {notice && (
+          <p
+            role="status"
+            className="max-w-[54ch] border-l border-rule-strong pl-3 text-small text-pretty text-ink-soft"
+          >
+            {HUB_NOTICES[notice]}
+          </p>
+        )}
+        {shown.kind === "group" ? (
+          <SettingGroupView group={shown} notes={ROW_NOTES} />
+        ) : (
+          <PaneContent
+            section={section}
+            id={shown.id}
+            project={project}
+            searchParams={searchParams}
+          />
+        )}
       </HubShell>
     </HubRowsProvider>
   );
@@ -231,70 +236,18 @@ export async function HubPage({
   );
 }
 
-/** What a section's own page adds to the groups and panes the registry gives it. */
-type SectionExtras = {
-  /** The action beside each of its groups' labels. */
-  groupAction?(group: HubGroupEntry): ReactNode;
-  /** A line under a setting's row, by key. */
-  notes?: Partial<Record<SettingKey, ReactNode>>;
-  /** What closes the page, after its groups. */
-  end?(project: HubProject | null): ReactNode;
-};
-
-const SECTION_EXTRAS: Partial<Record<SettingSection, SectionExtras>> = {
-  personal: {
-    groupAction: (group) => <ResetGroupButton group={group} />,
-    end: () => <PersonalFooter />,
-  },
-  // The changes at a project are for its owner and admins.
-  project: {
-    end: (project) =>
-      project && roleSatisfies(project.role, "admin") ? (
-        <RecentChanges target={{ scope: "project", id: project.id }} />
-      ) : null,
-  },
-  // The Instance section is an instance admin's alone. Its advanced groups,
-  // folded out of the way, reset in one go.
-  instance: {
-    notes: {
-      "instance-jobs.saveContentRetentionDays": (
-        <Suspense fallback={<Skeleton className="h-3 w-56" aria-hidden />}>
-          <SavePruneNote />
-        </Suspense>
-      ),
-    },
-    groupAction: (group) =>
-      group.advanced ? <ResetGroupButton group={group} /> : null,
-    end: () => <RecentChanges target={{ scope: "instance", id: "instance" }} />,
-  },
-};
-
 /**
- * A section's own page: its groups one after another, or its stacked panes,
- * or a note that it has none. Under its head, a notice while any of its
- * restart-required settings waits for the server to restart.
+ * Whether a group's page offers to reset it whole: a person's own settings,
+ * and the instance's advanced tuning. A gathered page would clear rows of
+ * several groups under one name, so it does not.
  */
-function SectionPage({
-  section,
-  project,
-  notice,
-  entry,
-  searchParams,
-}: {
-  section: HubSectionView;
-  project: HubProject | null;
-  notice?: HubNotice;
-  /** The group or pane the URL names, which opens even when it folds. */
-  entry?: string;
-  searchParams: SearchParams;
-}) {
-  const { heading } = section;
-  const extras = SECTION_EXTRAS[section.id];
-  // Elsewhere a pane is a page of its own, reached from the nav.
-  const entries = section.stacked
-    ? section.entries
-    : section.entries.filter(({ kind }) => kind === "group");
-  const restartRequired = entries.flatMap((each) =>
+const resetsWhole = (section: SettingSection, group: HubGroupEntry) =>
+  (section === "personal" && !group.gathered) ||
+  (section === "instance" && group.advanced === true);
+
+/** The section's restart-required settings: any of them waiting shows on each of its pages. */
+const restartKeys = (section: HubSectionView): SettingKey[] =>
+  section.entries.flatMap((each) =>
     each.kind === "group"
       ? each.rows
           .filter(({ key }) => SETTINGS[key].restartRequired)
@@ -302,64 +255,14 @@ function SectionPage({
       : []
   );
 
-  return (
-    <>
-      <PageHead title={heading.title} lede={heading.lede} />
-      {restartRequired.length > 0 && <RestartNotice keys={restartRequired} />}
-      {notice && (
-        <p
-          role="status"
-          className="max-w-[54ch] border-l border-rule-strong pl-3 text-small text-pretty text-ink-soft"
-        >
-          {HUB_NOTICES[notice]}
-        </p>
-      )}
-      {entries.length === 0 ? (
-        <HubEmpty />
-      ) : (
-        entries.map((each) =>
-          each.kind === "group" ? (
-            // Keyed on whether the URL names it too, so navigating to a
-            // folded group opens it rather than scrolling to its closed head.
-            <SettingGroupView
-              key={each.id === entry ? `${each.id}:named` : each.id}
-              group={each}
-              action={extras?.groupAction?.(each)}
-              notes={extras?.notes}
-              opened={each.id === entry}
-            />
-          ) : (
-            <PaneContent
-              key={each.id}
-              pane={each}
-              project={project}
-              searchParams={searchParams}
-            />
-          )
-        )
-      )}
-      {extras?.end?.(project)}
-    </>
-  );
-}
-
-/** A pane as a page of its own in its section. */
-function PanePage({
-  pane,
-  project,
-  searchParams,
-}: {
-  pane: HubEntry;
-  project: HubProject | null;
-  searchParams: SearchParams;
-}) {
-  return (
-    <>
-      <PageHead title={pane.label} />
-      <PaneContent pane={pane} project={project} searchParams={searchParams} />
-    </>
-  );
-}
+/** A line under a setting's row, by key. */
+const ROW_NOTES: Partial<Record<SettingKey, ReactNode>> = {
+  "instance-jobs.saveContentRetentionDays": (
+    <Suspense fallback={<Skeleton className="h-3 w-56" aria-hidden />}>
+      <SavePruneNote />
+    </Suspense>
+  ),
+};
 
 /** Quiet hairline-row placeholder while an async hub pane streams in. */
 function PaneSkeleton() {
@@ -382,36 +285,21 @@ function PaneSkeleton() {
 }
 
 function PaneContent({
-  pane,
+  section,
+  id,
   project,
   searchParams,
 }: {
-  pane: HubEntry;
+  section: SettingSection;
+  id: string;
   project: HubProject | null;
   searchParams: SearchParams;
 }) {
-  const registered = HUB_PANES.find(({ id }) => id === pane.id);
-  if (!registered) return null;
+  const Content = PANE_CONTENT[`${section}/${id}`];
+  if (!Content) return null;
   return (
     <Suspense fallback={<PaneSkeleton />}>
-      <registered.Content project={project} searchParams={searchParams} />
+      <Content project={project} searchParams={searchParams} />
     </Suspense>
-  );
-}
-
-/** A section with nothing in it yet for this caller. */
-function HubEmpty() {
-  return (
-    <div className="flex flex-col items-start gap-2 border-t border-rule pt-5">
-      <p className="max-w-[54ch] text-body text-pretty text-ink-soft">
-        Nothing to set here yet.
-      </p>
-      <AppLink
-        href={settingsHref({ section: "personal" })}
-        className="text-small text-art underline-offset-4 hover:underline"
-      >
-        Your personal settings
-      </AppLink>
-    </div>
   );
 }

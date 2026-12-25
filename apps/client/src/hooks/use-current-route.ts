@@ -9,7 +9,7 @@ export type CurrentRoute = { projectId: number; route: ParsedRoute };
 
 /**
  * The project the URL is scoped to and the route within it, or `null`
- * everywhere outside `/project/:id` — `/`, `/profile`, `/invite/*` and
+ * everywhere outside `/project/:id` — `/`, `/settings`, `/invite/*` and
  * `/project/new`, none of which belong to a project.
  */
 export function useCurrentRoute(): CurrentRoute | null {

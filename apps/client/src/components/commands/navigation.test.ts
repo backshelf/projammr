@@ -36,6 +36,7 @@ describe("NAVIGATION_COMMANDS", () => {
       ["new-session", "/project/7/session/new"],
       ["go-to-project-settings", "/settings/project/7"],
       ["go-to-members", "/settings/project/7/members"],
+      ["invite-someone", "/settings/project/7/members"],
       ["go-to-statuses", "/settings/project/7/statuses"],
       ["go-to-labels", "/settings/project/7/labels"],
     ] as const;
@@ -83,8 +84,9 @@ describe("NAVIGATION_COMMANDS", () => {
       ["new-note", "/notes/new"],
       ["new-project", "/project/new"],
       ["go-to-projects", "/projects"],
-      ["go-to-connect-dit", "/settings/devices"],
-      ["go-to-profile", "/profile"],
+      ["go-to-machines", "/settings/devices"],
+      ["go-to-connect-dit", "/device"],
+      ["go-to-account", "/settings/personal/account"],
     ] as const;
 
     for (const [id, href] of globalRoutes) {

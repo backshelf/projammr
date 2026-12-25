@@ -1,4 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { HubSearchPage } from "./layout";
+import { HUB_PANES } from "./panes/catalogue";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { SETTINGS } from "@workspace/settings";
 import { useState, type ComponentProps } from "react";
@@ -57,11 +65,21 @@ const rows = Object.fromEntries(
   ])
 );
 
-function results(query: string, index = memberIndex, onClear = () => {}) {
+function results(
+  query: string,
+  index = memberIndex,
+  onClear = () => {},
+  pages: readonly HubSearchPage[] = []
+) {
   return render(
     <SettingsProvider initial={effectiveSettings({}, "v1")}>
       <HubRowsProvider initial={rows} projectId={null} userId="u1">
-        <HubSearchResults index={index} query={query} onClear={onClear} />
+        <HubSearchResults
+          index={index}
+          pages={pages}
+          query={query}
+          onClear={onClear}
+        />
       </HubRowsProvider>
     </SettingsProvider>
   );
@@ -110,18 +128,45 @@ describe("HubSearchResults", () => {
     expect(ranked[0]).toBe("editor.rhymePrefix");
   });
 
-  it("finds a setting in every section the caller can open, under its group and section", () => {
+  it("shows a setting once as its reader's own, and folds the rows that set it for others", () => {
     results("rhyme prefix", adminIndex);
 
-    const found = screen.getAllByRole("region");
-    expect(found.map((region) => region.getAttribute("aria-label"))).toEqual([
-      "Editor, Personal",
-      "Member defaults, Instance",
-    ]);
+    const found = () =>
+      screen
+        .getAllByRole("region")
+        .map((region) => region.getAttribute("aria-label"));
+    expect(found()).toEqual(["Editor, Personal"]);
+    expect(shownLabels()).toEqual(["Rhyme prefix"]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Also as a default for others/ })
+    );
+    expect(found()).toEqual(["Editor, Personal", "Member defaults, Instance"]);
     expect(shownLabels()).toEqual(["Rhyme prefix", "Rhyme prefix"]);
     expect(
       screen.getByRole("link", { name: "Instance" }).getAttribute("href")
     ).toBe("/settings/instance/member-defaults");
+  });
+
+  it("finds pages, and the parts of a page, by name and by other words for them", () => {
+    const { pages } = hubLayout({
+      visible: everyKey,
+      isAdmin: false,
+      project: { id: 7, name: "Low Tide", role: "owner" },
+      panes: HUB_PANES,
+    });
+    const hrefs = () =>
+      within(screen.getByRole("region", { name: "Pages" }))
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"));
+
+    results("invite", [], undefined, pages);
+    expect(hrefs()).toEqual(["/settings/project/7/members"]);
+    expect(summary()).toBe("1 page matches “invite”");
+    cleanup();
+
+    results("change password", [], undefined, pages);
+    expect(hrefs()[0]).toBe("/settings/personal/account#account-password");
   });
 
   it("says when nothing matches, and offers to clear the search", () => {

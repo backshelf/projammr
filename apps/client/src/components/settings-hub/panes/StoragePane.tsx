@@ -2,9 +2,9 @@ import { getAdminStorage } from "@/actions/admin";
 import { AdminStorageSection } from "@/components/admin/AdminStorageSection";
 import { cachedFormatters } from "@/lib/formatters";
 import { isActionError } from "@workspace/api/lib/action-result";
-import type { HubPane } from "./types";
 
-async function Storage() {
+/** Storage across the instance, by project and by account. */
+export async function StoragePane() {
   const [storage, format] = await Promise.all([
     getAdminStorage(),
     cachedFormatters(),
@@ -14,12 +14,3 @@ async function Storage() {
   }
   return <AdminStorageSection storage={storage} format={format} />;
 }
-
-/** Storage across the instance, by project and by account. */
-export const StoragePane: HubPane = {
-  id: "storage",
-  section: "instance",
-  label: "Storage",
-  order: 30,
-  Content: Storage,
-};

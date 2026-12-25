@@ -6,7 +6,7 @@ import {
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
-import { SETTINGS_HREF } from "@/lib/settings/href";
+import { ACCOUNT_HREF, SETTINGS_HREF } from "@/lib/settings/href";
 import { signOut } from "@/lib/sign-out";
 import { imageUrl } from "@/lib/utils";
 import {
@@ -62,8 +62,8 @@ export function AccountSheet({
         </div>
       </div>
       <SheetClose asChild nativeButton={false}>
-        <AppLink href={"/profile"} prefetch="intent" className={SHEET_ROW}>
-          Profile
+        <AppLink href={ACCOUNT_HREF} prefetch="intent" className={SHEET_ROW}>
+          Account
         </AppLink>
       </SheetClose>
       <SheetClose asChild nativeButton={false}>

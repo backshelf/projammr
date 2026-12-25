@@ -49,6 +49,12 @@ export const machineHref = (machineId: string): string =>
 /** Where every "Settings" entry point opens the hub: the caller's own settings. */
 export const SETTINGS_HREF = settingsHref({ section: "personal" });
 
+/** The caller's own account: name, photo, email, password and sign-ins. */
+export const ACCOUNT_HREF = settingsHref({
+  section: "personal",
+  group: "account",
+});
+
 /** Whether a pathname is in the settings hub, rather than merely starting like it. */
 export const isSettingsPath = (pathname: string): boolean =>
   pathname === "/settings" || pathname.startsWith("/settings/");

@@ -1,7 +1,8 @@
 import { defineCommands, GLOBAL } from "@/components/commands/define";
 import type { ActionContext } from "@/components/commands/types";
 import type { ParsedRoute } from "@/lib/route-parser";
-import { SETTINGS_HREF, settingsHref } from "@/lib/settings/href";
+import { DIT_SETUP_HREF } from "@/lib/dit";
+import { ACCOUNT_HREF, SETTINGS_HREF, settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -199,7 +200,15 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     group: "Go to",
     when: inProject,
     run: goToProjectSettings("members"),
-    palette: { icon: Users, keywords: "invite people team roles" },
+    palette: { icon: Users, keywords: "people team roles collaborators" },
+  },
+  {
+    id: "invite-someone",
+    label: "Invite someone",
+    group: "New",
+    when: canEditInProject,
+    run: goToProjectSettings("members"),
+    palette: { icon: Users, keywords: "add member collaborator" },
   },
   {
     id: "go-to-statuses",
@@ -218,21 +227,28 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     palette: { icon: Tag, keywords: "edit label tags" },
   },
   {
+    id: "go-to-machines",
+    label: "Machines",
+    group: "Go to",
+    run: (ctx) => ctx.router.push(settingsHref({ section: "devices" })),
+    palette: { icon: Laptop, keywords: "devices computers dit" },
+  },
+  {
     id: "go-to-connect-dit",
     label: "Connect dit",
     group: "Go to",
-    run: (ctx) => ctx.router.push(settingsHref({ section: "devices" })),
+    run: (ctx) => ctx.router.push(DIT_SETUP_HREF),
     palette: {
       icon: Laptop,
-      keywords: "install download desktop app devices machines",
+      keywords: "download dit install desktop app another machine computer",
     },
   },
   {
-    id: "go-to-profile",
-    label: "Profile",
+    id: "go-to-account",
+    label: "Account",
     group: "Go to",
-    run: (ctx) => ctx.router.push("/profile"),
-    palette: { icon: UserCircle, keywords: "account name email password" },
+    run: (ctx) => ctx.router.push(ACCOUNT_HREF),
+    palette: { icon: UserCircle, keywords: "profile" },
   },
   {
     id: "new-track",

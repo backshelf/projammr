@@ -194,6 +194,8 @@ describe("CommandPalette", () => {
       },
       settings: [
         {
+          kind: "setting",
+          advanced: false,
           key: "appearance.theme",
           label: "Theme",
           group: "Appearance",
@@ -251,6 +253,8 @@ describe("CommandPalette", () => {
 
   it("lists a setting once per section that has it, and drops both rows when the query stops matching", async () => {
     const row = (section: string, path: string): SettingResult => ({
+      kind: "setting",
+      advanced: false,
       key: "project-conventions.quietAfterDays",
       label: "Quiet after",
       group: "Quiet tracks",
@@ -320,8 +324,13 @@ describe("CommandPalette", () => {
     expect(headings()[0]).toBe("Tracks");
 
     type("memb");
-    expect(headings()).toEqual(["Commands"]);
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(headings()).toEqual(["Commands", "Commands & Settings"]);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent)
+    ).toEqual([
+      expect.stringContaining("Members"),
+      expect.stringContaining("Invite someone"),
+    ]);
   });
 
   it("lists files apart from comments, under a filter of their own", async () => {

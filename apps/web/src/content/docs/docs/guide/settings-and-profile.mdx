@@ -1,5 +1,5 @@
 ---
-title: Your profile and settings
+title: Your account and settings
 description: Change your name, photo, email and password, see where you are signed in, and find your way around Settings, yours and a project's.
 sidebar:
   order: 46
@@ -8,27 +8,28 @@ sidebar:
 import { Aside, Steps } from "@astrojs/starlight/components";
 import Screenshot from "@/components/Screenshot.astro";
 
-Your profile holds everything about you: your name, avatar, email address and password, and where you are signed
-in. Your preferences and a project's own settings are in **Settings**, covered at the end of this page.
+The **Account** page of [Settings](#settings) holds everything about you: your name, photo, email address and
+password, where you are signed in, and the apps you have let in.
 
-Open your profile from the account menu: select your name at the foot of the sidebar and choose **Profile**. On a
-phone, it is in the account menu at the top right.
+Open it from the account menu: select your name at the foot of the sidebar and choose **Account**. On a phone, it is
+in the account menu at the top right.
 
 <Screenshot
   id="profile"
-  alt="Your profile: name and photo, email, password and signed-in devices"
+  alt="Your account: name and photo, email, password and signed-in devices"
 />
 
 ## Name and photo
 
-The name and photo in **Profile** are what everyone in your projects sees beside your comments and changes. Click
+Your name and photo are what everyone in your projects sees beside your comments and changes. Click
 the photo, or drag an image onto it, to change it (**Change photo**), or **Remove** it. Change your **Name** and
 select **Save**.
 
 ## Email
 
-**Email** shows the address you sign in with, marked "(unverified)" if it has not been confirmed. Enter a **New
-email** and save.
+**Email** shows the address you sign in with. If your instance sends email and the address has not been confirmed, it
+is marked "(unverified)", and **Send verification email** sends the link again. To change it, enter a **New email**
+and save.
 
 - **If your instance sends email**, Projammr sends a message to the new address, and the change happens once you
   confirm it there.
@@ -45,20 +46,22 @@ changed".
 beside the one you are using and when each was last active. **Sign out** beside any other device signs it out. [dit
 shows here](/dit/) by its own name, so you can sign it out too.
 
+## Connected apps
+
+**Connected apps** lists the AI assistants and other apps you have let into your account, what each may do, and when
+it last signed in. **Disconnect** turns one away from its next request on. To come back, it has to ask you again. The
+section shows while [the instance lets apps connect](/docs/admin/).
+
 ## Activity
 
-Once you have saves in any of your projects, your profile shows an **Activity** heatmap of them across every
+Once you have saves in any of your projects, your account shows an **Activity** heatmap of them across every
 project. See [Plugins and work heatmaps](/docs/guide/plugins-and-heatmaps/#activity-across-everything).
 
 ## Deleting your account
 
-**Delete account** tells you exactly what it will remove before you go ahead:
-
-- projects only you are in, with everything in them;
-- your comments, activity and notes.
-
-Projects you share with other people stay, and your comments and activity in them are kept, credited to "Deleted
-user".
+**Delete account** deletes your account and your notes, along with any project only you are in, which it names before
+you go ahead. Projects you share with other people stay, and so do your comments and activity in them, shown as
+"Deleted user".
 
 If you are the only owner of a project that other people are still in, you cannot delete your account until you
 make someone else its owner or remove the other members. The section lists those projects, each with a link to its
@@ -86,15 +89,22 @@ device again. On a phone, the account menu has **light**, **dark** and **system*
 ## Settings
 
 Select **Settings** in the sidebar or the account menu, or press <kbd>G</kbd> then <kbd>,</kbd>, from any page.
-Settings opens on your own. The list beside them (above them on a phone) holds each section you can open:
-**Personal**, which is yours wherever you sign in; **Project**, the current project's, while a project is open;
-**Instance**, [the instance's](/docs/admin/), for its admins; and **Devices**, which holds browser-local settings and
-your registered [dit](/dit/) machines (their open set, pushed repositories, "Never here" folders, "Not a bounce"
-files, and Remove).
+Settings opens on **Common**, the few settings people change most: theme, text size, language, clock, time zone, what
+opens first and how playback behaves. The list beside it (above it on a phone) holds every page of each section you
+can open:
 
-A setting saves as soon as you change it. The search box at the top finds a setting by name in every section, and
-so does the [command palette](/docs/guide/search-and-shortcuts/): type a setting's name and choose it to open
-Settings at that setting. Under **Appearance**, you can tune theme, typography (`Sans`, `Mono`, `Serif`), density,
+- **Personal**, which is yours wherever you sign in;
+- **Project**, the current project's, while a project is open;
+- **Instance**, [the instance's](/docs/admin/), for its admins;
+- **Machines**, the computers you run [dit](/dit/) on.
+
+Pages most people never need, such as the Lab's and the tables', are folded under **Advanced** at the end of a
+section's list.
+
+A setting saves as soon as you change it. One you have changed is marked **Yours**, with a **Reset** beside it. The
+search box at the top finds settings and pages in every section, and so does the [command
+palette](/docs/guide/search-and-shortcuts/): type "invite", "password" or a setting's name, and choose a result to go
+to it. Under **Appearance**, you can tune theme, typography (`Sans`, `Mono`, `Serif`), density,
 corners, film grain, artwork glow, and **Glyph dither** (`Off`, `Subtle`, `Full`). On desktop entity pages you can
 also collapse or reopen the sticky right details rail from its header button or by pressing <kbd>Ctrl</kbd>
 
@@ -120,6 +130,7 @@ Each project has its own settings: open Settings with the project open and choos
 | Images         | Every image uploaded to the project. See [Artwork and colour](/docs/guide/artwork/#every-image-in-the-project).                                               |
 | Assets         | Storage, dit repositories and every file in the project. See [Every file in the project](/docs/guide/relations-attachments-links/#every-file-in-the-project). |
 | Members        | [Who is in the project, and their roles](/docs/collaboration/members-and-roles/).                                                                             |
+| Share links    | Every link into the project, for its editors. See [Share links](/docs/collaboration/share-links/).                                                            |
 | Export         | A copy of the project's catalogue to download. See [Exporting a project](#exporting-a-project).                                                               |
 | Danger zone    | Deleting the project, for its owner only. See [Deleting a project](/docs/guide/creating-and-editing/#deleting-a-project).                                     |
 

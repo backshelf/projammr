@@ -47,7 +47,7 @@ describe("MembersPane", () => {
   it("passes emailEnabled from cachedInstance to SettingsMembers", async () => {
     instanceResult = { emailEnabled: true } as Instance;
 
-    const element = (await MembersPane.Content({
+    const element = (await MembersPane({
       project,
       searchParams: {},
     })) as ReactElement<{ emailEnabled?: boolean }>;
@@ -58,7 +58,7 @@ describe("MembersPane", () => {
   it("reads the invites for whoever the project lets invite", async () => {
     const readsInvites = async (role: Project["role"]) => {
       getProjectInvites.mockClear();
-      await MembersPane.Content({
+      await MembersPane({
         project: { ...project, role },
         searchParams: {},
       });
@@ -77,7 +77,7 @@ describe("MembersPane", () => {
   it("falls back to emailEnabled=false when cachedInstance fails", async () => {
     instanceResult = { error: "unavailable" };
 
-    const element = (await MembersPane.Content({
+    const element = (await MembersPane({
       project,
       searchParams: {},
     })) as ReactElement<{ emailEnabled?: boolean }>;

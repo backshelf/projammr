@@ -47,14 +47,15 @@ const sections: HubNavSection[] = [
         id: "appearance",
         label: "Appearance",
         href: "/settings/personal/appearance",
+        advanced: false,
       },
       {
         id: "playback",
         label: "Playback",
         href: "/settings/personal/playback",
+        advanced: false,
       },
     ],
-    hasPanes: false,
   },
   {
     id: "project",
@@ -66,14 +67,15 @@ const sections: HubNavSection[] = [
         id: "members",
         label: "Members",
         href: "/settings/project/1/members",
+        advanced: false,
       },
       {
         id: "statuses",
         label: "Statuses",
         href: "/settings/project/1/statuses",
+        advanced: false,
       },
     ],
-    hasPanes: true,
   },
 ];
 
@@ -85,23 +87,28 @@ describe("HubNav", () => {
   });
 
   it("expands only the active desktop section by default and toggles others on demand", () => {
-    render(<HubNav sections={sections} place={{ section: "personal" }} />);
+    render(
+      <HubNav
+        sections={sections}
+        place={{ section: "personal", entry: "appearance" }}
+      />
+    );
 
     expect(screen.getByRole("link", { name: "Appearance" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Expand Project sections" })
+      screen.getByRole("button", { name: "Expand Project pages" })
     );
     expect(screen.getByRole("link", { name: "Members" })).toBeTruthy();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Collapse Project sections" })
+      screen.getByRole("button", { name: "Collapse Project pages" })
     );
     expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
   });
 
-  it("renders a Jump to section picker for Personal and Project scopes on mobile", () => {
+  it("names the page it is on in the phone's picker, which opens the section's other pages", () => {
     const { rerender } = render(
       <HubNav
         sections={sections}
@@ -110,7 +117,7 @@ describe("HubNav", () => {
     );
 
     const trigger = screen.getByRole("button", {
-      name: "Jump to section · Appearance",
+      name: "Personal · Appearance",
     });
     expectLabelInName(trigger);
     expect(trigger.textContent).toContain("Appearance");
@@ -126,14 +133,85 @@ describe("HubNav", () => {
       />
     );
     const projectTrigger = screen.getByRole("button", {
-      name: "Jump to section · Members",
+      name: "Project · Members",
     });
     expectLabelInName(projectTrigger);
     expect(projectTrigger.textContent).toContain("Members");
   });
 
+  it("folds the advanced pages, except while one of them is the page", () => {
+    const withLab: HubNavSection[] = [
+      {
+        ...sections[0]!,
+        entries: [
+          ...sections[0]!.entries,
+          {
+            id: "lab",
+            label: "Lab",
+            href: "/settings/personal/lab",
+            advanced: true,
+          },
+        ],
+      },
+    ];
+    const { rerender } = render(
+      <HubNav
+        sections={withLab}
+        place={{ section: "personal", entry: "appearance" }}
+      />
+    );
+    expect(screen.queryByRole("link", { name: "Lab" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByRole("link", { name: "Lab" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.queryByRole("link", { name: "Lab" })).toBeNull();
+
+    rerender(
+      <HubNav
+        sections={withLab}
+        place={{ section: "personal", entry: "lab" }}
+      />
+    );
+    expect(
+      screen.getByRole("link", { name: "Lab" }).getAttribute("aria-current")
+    ).toBe("page");
+  });
+
+  it("lists no pages under a section with only one", () => {
+    render(
+      <HubNav
+        sections={[
+          sections[0]!,
+          {
+            id: "devices",
+            label: "Machines",
+            href: "/settings/devices",
+            entries: [
+              {
+                id: "devices",
+                label: "Machines",
+                href: "/settings/devices/devices",
+                advanced: false,
+              },
+            ],
+          },
+        ]}
+        place={{ section: "devices", entry: "devices" }}
+      />
+    );
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    const machines = within(nav).getAllByRole("link", { name: "Machines" });
+    expect(machines).toHaveLength(1);
+    expect(machines[0]!.getAttribute("aria-current")).toBe("page");
+  });
+
   it("prefetches desktop settings links on hover intent", () => {
-    render(<HubNav sections={sections} place={{ section: "personal" }} />);
+    render(
+      <HubNav
+        sections={sections}
+        place={{ section: "personal", entry: "appearance" }}
+      />
+    );
 
     const desktopNav = screen.getByRole("navigation", { name: "Settings" });
     const projectLink = within(desktopNav).getByRole("link", {

@@ -43,6 +43,7 @@ export const group = defineGroup({
   label: "Command palette",
   description: "What the palette offers and the words that open its commands.",
   order: 80,
+  advanced: true,
 });
 
 export const settings = [

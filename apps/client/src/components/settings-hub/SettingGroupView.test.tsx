@@ -60,15 +60,12 @@ const atDefault = (key: SettingKey): HubRow => ({
 const everyDefault = (): HubRows =>
   Object.fromEntries(KEYS.map((key) => [key, atDefault(key)]));
 
-function mount(rows: HubRows, opened = false) {
+function mount(rows: HubRows) {
   return render(
     <SettingsProvider initial={effectiveSettings({}, "v1")}>
       <HubRowsProvider initial={rows} projectId={null} userId="u1">
-        <SettingGroupView
-          group={rateLimits}
-          action={<ResetGroupButton group={rateLimits} />}
-          opened={opened}
-        />
+        <ResetGroupButton group={rateLimits} />
+        <SettingGroupView group={rateLimits} />
       </HubRowsProvider>
     </SettingsProvider>
   );
@@ -89,32 +86,33 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe("an advanced group", () => {
-  it("folds under its head, with its count, until it is opened", () => {
+describe("a group's page", () => {
+  it("shows every row, and nothing to reset while each is at its default", () => {
     mount(everyDefault());
 
-    // The count sits apart from the title in the head's name.
-    const head = screen.getByRole("button", {
-      name: new RegExp(`^Rate limits\\W+${KEYS.length}$`),
-    });
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    expect(row(SIGN_IN)).toBeNull();
-
-    fireEvent.click(head);
-
-    expect(head.getAttribute("aria-expanded")).toBe("true");
-    expect(row(SIGN_IN)).not.toBeNull();
-  });
-
-  it("opens from the start when the page's URL names it", () => {
-    mount(everyDefault(), true);
-
-    expect(row(SIGN_IN)).not.toBeNull();
-    // Every row is at its default, so there is nothing to reset.
+    expect(KEYS.map((key) => row(key) !== null)).toEqual(KEYS.map(() => true));
     expect(resetButton()).toBeNull();
   });
 
-  it("resets every row in one reset write from its folded head, once confirmed", async () => {
+  it("folds a group in parts, each under its own head with its count", () => {
+    const part = { id: "sign-in", label: "Signing in", rows: rateLimits.rows };
+    render(
+      <SettingsProvider initial={effectiveSettings({}, "v1")}>
+        <HubRowsProvider initial={everyDefault()} projectId={null} userId="u1">
+          <SettingGroupView group={{ ...rateLimits, parts: [part] }} />
+        </HubRowsProvider>
+      </SettingsProvider>
+    );
+
+    const head = screen.getByRole("button", {
+      name: new RegExp(`^Signing in\\W+${KEYS.length}$`),
+    });
+    expect(row(SIGN_IN)).toBeNull();
+    fireEvent.click(head);
+    expect(row(SIGN_IN)).not.toBeNull();
+  });
+
+  it("resets every row in one reset write once confirmed", async () => {
     mount({
       ...everyDefault(),
       [SIGN_IN]: {
@@ -129,7 +127,6 @@ describe("an advanced group", () => {
       data: { [SIGN_IN]: atDefault(SIGN_IN) },
       response: new Response(null, { status: 200 }),
     });
-    expect(row(SIGN_IN)).toBeNull();
 
     fireEvent.click(resetButton()!);
     const dialog = screen.getByRole("alertdialog", {

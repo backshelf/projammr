@@ -37,6 +37,7 @@ export const settings = [
     key: "formats.locale",
     group: "formats",
     label: "Language and region",
+    common: true,
     description:
       "The locale dates and numbers are written in, such as en-GB or de-DE.",
     keywords: ["locale", "region", "country", "date format", "numbers"],
@@ -53,6 +54,7 @@ export const settings = [
     key: "formats.clock",
     group: "formats",
     label: "Clock",
+    common: true,
     description: "Times on a 24-hour or a 12-hour clock.",
     keywords: ["time", "am", "pm", "24 hour", "12 hour"],
     scopes: ["user", "instance"],
@@ -102,6 +104,7 @@ export const settings = [
     key: "formats.timeZone",
     group: "formats",
     label: "Time zone",
+    common: true,
     description:
       "An IANA zone such as Europe/London, or auto for this browser's own.",
     keywords: ["zone", "timezone", "utc", "clock"],

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { GROUPS, SETTINGS, type SettingScope } from "@workspace/settings";
+import {
+  GROUPS,
+  SETTINGS,
+  type RegisteredSetting,
+  type SettingScope,
+} from "@workspace/settings";
 import { hubLayout, type HubContext } from "./layout";
 
 const EVERY_KEY = new Set(Object.keys(SETTINGS));
@@ -68,9 +73,10 @@ describe("hubLayout's groups", () => {
       ({ id }) => id === "member-defaults"
     )!;
 
-    expect(defaults.kind === "group" && defaults.rows).toEqual(
-      personalRowsAt("instance")
-    );
+    // Listed by group, in the nav's order rather than the registry's.
+    const rows = defaults.kind === "group" ? defaults.rows : [];
+    expect(rows).toHaveLength(personalRowsAt("instance").length);
+    expect(rows).toEqual(expect.arrayContaining(personalRowsAt("instance")));
     expect(defaults.href).toBe("/settings/instance/member-defaults");
   });
 
@@ -120,6 +126,48 @@ describe("hubLayout's groups", () => {
     }
   });
 
+  it("opens Personal on the settings people change most, which the search leaves to their own groups", () => {
+    const { sections, index } = layout();
+    const [first] = sections[0]!.entries;
+    if (first?.kind !== "group") throw new Error("The first page is a group");
+
+    expect(first.id).toBe("common");
+    expect(first.rows.map(({ key }) => key).toSorted()).toEqual(
+      Object.values<RegisteredSetting>(SETTINGS)
+        .filter(({ common }) => common)
+        .map(({ key }) => key)
+        .toSorted()
+    );
+    expect(index.some(({ group }) => group === "Common")).toBe(false);
+  });
+
+  it("lists the advanced groups after every other page, and marks their rows in the search", () => {
+    const { sections, index } = layout({ isAdmin: true });
+    for (const { entries } of sections) {
+      const flags = entries.map(({ advanced }) => advanced ?? false);
+      expect(flags).toEqual(flags.toSorted((a, b) => Number(a) - Number(b)));
+    }
+    expect(sections[0]!.entries.at(-1)!.advanced).toBe(true);
+    expect(index.find(({ key }) => key === "lab.speedRange")?.advanced).toBe(
+      true
+    );
+  });
+
+  it("sorts member defaults into a part for each personal group", () => {
+    const defaults = layout({ isAdmin: true })
+      .sections.find(({ id }) => id === "instance")!
+      .entries.find(({ id }) => id === "member-defaults")!;
+    if (defaults.kind !== "group")
+      throw new Error("Member defaults is a group");
+
+    expect(defaults.parts!.flatMap(({ rows }) => rows)).toEqual(defaults.rows);
+    for (const { id, rows } of defaults.parts!) {
+      expect([
+        ...new Set<string>(rows.map(({ key }) => SETTINGS[key].group)),
+      ]).toEqual([id]);
+    }
+  });
+
   it("renders no group none of whose settings the caller receives", () => {
     const { sections, index } = layout({
       isAdmin: true,
@@ -142,7 +190,14 @@ describe("hubLayout's panes", () => {
     section: HubContext["panes"][number]["section"],
     order: number,
     minRole?: "viewer" | "editor" | "admin" | "owner"
-  ) => ({ id, section, label: id, order, ...(minRole ? { minRole } : {}) });
+  ) => ({
+    id,
+    section,
+    label: id,
+    order,
+    keywords: [],
+    ...(minRole ? { minRole } : {}),
+  });
 
   it("sorts a section's panes among its groups by order", () => {
     const personal = layout({
@@ -152,7 +207,9 @@ describe("hubLayout's panes", () => {
       ],
     }).sections[0]!;
 
-    const ids = personal.entries.map(({ id, kind }) => `${kind} ${id}`);
+    const ids = personal.entries
+      .filter(({ advanced }) => !advanced)
+      .map(({ id, kind }) => `${kind} ${id}`);
     expect(ids[0]).toBe("pane look");
     expect(ids.at(-1)).toBe("pane export");
     expect(ids).toContain("group editor");

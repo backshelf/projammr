@@ -6,10 +6,10 @@ import { loaded } from "@/lib/loaded";
 import { cachedProject } from "@/lib/server-data";
 import { settingsHref } from "@/lib/settings/href";
 import { Button } from "@workspace/ui/components/button";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
 /** The page's head names the zone, so the pane is the two gentler ways out, the warning and the delete. */
-async function Danger({ project }: HubPaneProps) {
+export async function DangerPane({ project }: HubPaneProps) {
   if (!project) return null;
   const { archivedAt } = loaded(await cachedProject(project.id));
 
@@ -42,13 +42,3 @@ async function Danger({ project }: HubPaneProps) {
     </section>
   );
 }
-
-/** Handing over, archiving or deleting the project, for its owner alone. */
-export const DangerPane: HubPane = {
-  id: "danger",
-  section: "project",
-  label: "Danger zone",
-  order: 60,
-  minRole: "owner",
-  Content: Danger,
-};

@@ -224,7 +224,7 @@ afterEach(cleanup);
 describe("Project Settings panes read error handling", () => {
   it("renders ReadErrorState on ActionError across single-read panes and preserves valid empty arrays", async () => {
     statusesRes = serverError;
-    render(await StatusesPane.Content({ project, searchParams: {} }));
+    render(await StatusesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project statuses from the server."
     );
@@ -232,7 +232,7 @@ describe("Project Settings panes read error handling", () => {
     cleanup();
 
     statusesRes = [];
-    render(await StatusesPane.Content({ project, searchParams: {} }));
+    render(await StatusesPane({ project, searchParams: {} }));
     expect(screen.getByTestId("settings-statuses").textContent).toBe(
       "statuses:0"
     );
@@ -240,21 +240,21 @@ describe("Project Settings panes read error handling", () => {
     cleanup();
 
     labelsRes = serverError;
-    render(await LabelsPane.Content({ project, searchParams: {} }));
+    render(await LabelsPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load project labels from the server."
     );
     cleanup();
 
     prioritiesRes = serverError;
-    render(await PrioritiesPane.Content({ project, searchParams: {} }));
+    render(await PrioritiesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load priority levels from the server."
     );
     cleanup();
 
     relationTypesRes = serverError;
-    render(await RelationTypesPane.Content({ project, searchParams: {} }));
+    render(await RelationTypesPane({ project, searchParams: {} }));
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't load relation types from the server."
     );
@@ -264,7 +264,7 @@ describe("Project Settings panes read error handling", () => {
     trackFieldsRes = serverError;
     collectionFieldsRes = [];
 
-    render(await FieldsPane.Content({ project, searchParams: {} }));
+    render(await FieldsPane({ project, searchParams: {} }));
 
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
@@ -297,7 +297,7 @@ describe("Project Settings panes read error handling", () => {
     ];
     invitesRes = serverError;
 
-    render(await MembersPane.Content({ project, searchParams: {} }));
+    render(await MembersPane({ project, searchParams: {} }));
 
     expect(screen.getByText("Ada")).toBeTruthy();
     const alerts = screen.getAllByRole("alert");
@@ -318,7 +318,7 @@ describe("Project Settings panes read error handling", () => {
       repositoryBytes: 0,
     };
 
-    render(await AssetsPane.Content({ project, searchParams: {} }));
+    render(await AssetsPane({ project, searchParams: {} }));
 
     expect(screen.getByText("STORAGE")).toBeTruthy();
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
@@ -339,14 +339,14 @@ describe("Project Settings panes read error handling", () => {
       } as Repo,
     ];
 
-    render(await AssetsPane.Content({ project, searchParams: {} }));
+    render(await AssetsPane({ project, searchParams: {} }));
     expect(screen.getByTestId("project-repos").textContent).toBe("repos:1");
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
     expect(screen.getByTestId("assets-table")).toBeTruthy();
     cleanup();
 
     reposRes = serverError;
-    render(await AssetsPane.Content({ project, searchParams: {} }));
+    render(await AssetsPane({ project, searchParams: {} }));
     expect(screen.queryByTestId("project-repos")).toBeNull();
     expect(screen.getByTestId("file-uploader")).toBeTruthy();
     expect(screen.getByTestId("assets-table")).toBeTruthy();
@@ -357,7 +357,7 @@ describe("Project Settings panes read error handling", () => {
 
     let redirected: string | null = null;
     try {
-      await StatusesPane.Content({ project, searchParams: {} });
+      await StatusesPane({ project, searchParams: {} });
     } catch (error) {
       if (error instanceof RedirectError) redirected = error.url;
       else throw error;

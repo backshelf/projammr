@@ -41,7 +41,7 @@ export function TopStripFallback() {
  * With no project open the strip still renders — it is the only way to reach
  * the projects you already have from a page that has none.
  *
- * `back` is for the pages outside any project (`/profile`, `/project/new`):
+ * `back` is for the pages outside any project (`/settings`, `/project/new`):
  * an installed PWA has no browser chrome to go back with, so the name slot
  * becomes a back affordance that uses history back within the app and falls
  * back to the last project on cold landings.

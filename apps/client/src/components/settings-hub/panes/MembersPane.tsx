@@ -6,9 +6,10 @@ import { cachedInstance } from "@/lib/server-data";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Members({ project }: HubPaneProps) {
+/** Who is in the project, their roles, and the invites still open. */
+export async function MembersPane({ project }: HubPaneProps) {
   if (!project) return null;
   const { values } = await cachedEffectiveSettings(project.id);
   const seesInvites =
@@ -36,13 +37,3 @@ async function Members({ project }: HubPaneProps) {
     />
   );
 }
-
-/** Who is in the project, their roles, and the invites still open. */
-export const MembersPane: HubPane = {
-  id: "members",
-  section: "project",
-  label: "Members",
-  order: 50,
-  minRole: "viewer",
-  Content: Members,
-};

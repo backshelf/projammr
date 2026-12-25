@@ -62,6 +62,7 @@ export const settings = [
     key: "appearance.theme",
     group: "appearance",
     label: "Theme",
+    common: true,
     description: "Light, dark, or whichever your system is using.",
     keywords: ["dark mode", "light mode", "colour scheme", "night"],
     scopes: ["user", "instance"],
@@ -135,6 +136,7 @@ export const settings = [
   }),
   defineSetting({
     key: "appearance.text",
+    common: true,
     ...fromAppearance(APPEARANCE.text, {
       label: "Text size",
       description: "The size of body text, with headings scaled to match.",

@@ -13,9 +13,10 @@ import { parseTableQuery } from "@/lib/table-params";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { Separator } from "@workspace/ui/components/separator";
-import type { HubPane, HubPaneProps } from "./types";
+import type { HubPaneProps } from "./types";
 
-async function Assets({ project, searchParams }: HubPaneProps) {
+/** The project's storage, its uploads and every file it holds. */
+export async function AssetsPane({ project, searchParams }: HubPaneProps) {
   if (!project) return null;
   const query = parseTableQuery(searchParams);
   const [result, storage, repos, format] = await Promise.all([
@@ -61,13 +62,3 @@ async function Assets({ project, searchParams }: HubPaneProps) {
     </div>
   );
 }
-
-/** The project's storage, its uploads and every file it holds. */
-export const AssetsPane: HubPane = {
-  id: "assets",
-  section: "project",
-  label: "Assets",
-  order: 40,
-  minRole: "viewer",
-  Content: Assets,
-};

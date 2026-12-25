@@ -14,6 +14,7 @@ export const group = defineGroup({
   label: "Command bar",
   description: "The desktop command bar: whether it shows, and where.",
   order: 85,
+  advanced: true,
 });
 
 export const settings = [

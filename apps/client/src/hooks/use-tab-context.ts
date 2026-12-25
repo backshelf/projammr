@@ -12,7 +12,7 @@ import { useMemo } from "react";
  * The phone chrome's view of the current URL: the project in scope (the
  * route's own, else the shell's), the parsed route within a project, and the
  * raw pathname the Notes tab matches directly. `null` outside `/project/:id`, `/projects`, `/notes` and
- * `/settings`, where the dock has nothing to show — `/profile`, `/`,
+ * `/settings`, where the dock has nothing to show — `/`,
  * `/invite/*`, `/project/new`.
  */
 export function useTabContext(): TabContext | null {

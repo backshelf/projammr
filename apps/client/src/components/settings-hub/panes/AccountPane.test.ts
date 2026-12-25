@@ -31,12 +31,10 @@ mock.module("@/lib/session", () => ({
   getCachedSession,
 }));
 
-const cachedMe = mock();
 const cachedInstance = mock();
 const serverData = await import("@/lib/server-data");
 mock.module("@/lib/server-data", () => ({
   ...serverData,
-  cachedMe,
   cachedInstance,
 }));
 
@@ -50,9 +48,10 @@ mock.module("@/actions/me", () => ({
   getMe: mock(),
   getMyProjects: mock(),
   getMyHeatmap,
+  getMyApps: async () => ({ enabled: false, apps: [] }),
 }));
 
-const Page = (await import("./page")).default;
+const { AccountPane } = await import("./AccountPane");
 
 const memberSession = {
   kind: "member" as const,
@@ -68,16 +67,14 @@ const memberSession = {
 
 beforeEach(() => {
   getCachedSession.mockReset();
-  cachedMe.mockReset();
   cachedInstance.mockReset();
   cachedFormatters.mockReset();
   getMyHeatmap.mockReset();
 });
 
-describe("the profile page", () => {
-  it("starts session, account, formatters, and instance reads in one parallel batch", async () => {
+describe("the Account pane", () => {
+  it("starts session, formatters, and instance reads in one parallel batch", async () => {
     const sessionD = deferred<typeof memberSession>();
-    const meD = deferred<{ id: string }>();
     const formattersD = deferred<{ timeZone: string }>();
     const instanceD = deferred<{
       emailEnabled: boolean;
@@ -87,21 +84,18 @@ describe("the profile page", () => {
     }>();
 
     getCachedSession.mockReturnValue(sessionD.promise);
-    cachedMe.mockReturnValue(meD.promise);
     cachedFormatters.mockReturnValue(formattersD.promise);
     cachedInstance.mockReturnValue(instanceD.promise);
     getMyHeatmap.mockResolvedValue([]);
 
-    const renderPromise = Page();
+    const renderPromise = AccountPane();
 
     // All initial reads start before any resolves.
     expect(getCachedSession).toHaveBeenCalledTimes(1);
-    expect(cachedMe).toHaveBeenCalledTimes(1);
     expect(cachedFormatters).toHaveBeenCalledTimes(1);
     expect(cachedInstance).toHaveBeenCalledTimes(1);
 
     sessionD.resolve(memberSession);
-    meD.resolve({ id: "u1" });
     formattersD.resolve({ timeZone: "UTC" });
     instanceD.resolve({
       emailEnabled: true,
@@ -116,11 +110,10 @@ describe("the profile page", () => {
 
   it("redirects unauthenticated callers to /", async () => {
     getCachedSession.mockResolvedValue({ kind: "signed-out" });
-    cachedMe.mockResolvedValue({ error: "Unauthorized", status: 401 });
     cachedFormatters.mockResolvedValue({ timeZone: "UTC" });
     cachedInstance.mockResolvedValue({ error: "Unavailable", status: 503 });
     getMyHeatmap.mockResolvedValue({ error: "Unauthorized", status: 401 });
 
-    await expect(Page()).rejects.toEqual(new RedirectError("/"));
+    await expect(AccountPane()).rejects.toEqual(new RedirectError("/"));
   });
 });
