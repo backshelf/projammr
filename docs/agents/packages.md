@@ -715,7 +715,7 @@ motion utilities, base layer), `atmosphere.css` (the fixed layers on `<body>` an
 tailwind.config; PostCSS via `@tailwindcss/postcss`). It is the only sheet that emits utilities: a lazily loaded
 sheet that did would land after it in the same layer and beat its responsive variants. Custom variants: `dark` (`.dark *`), `stack`
 (`width <= 1180px`), `phone` (`width < 768px`, the same floor `useIsMobile`/`MOBILE_BREAKPOINT` use so CSS
-and JS tiers can't drift), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
+and JS tiers can't drift), `short` (landscape and `height < 31.25rem`), `fine`/`coarse` (hover-capable vs coarse pointer), `rail-seam` (a rail block
 following another, including through the `display: contents` wrapper `RailMore` folds away), and
 `motion-reduce`/`motion-safe`, which take over Tailwind's own names so that the OS preference is overridden
 by `data-motion` on `<html>` (`reduce` everywhere, `full` never); each branch wraps its condition in

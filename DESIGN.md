@@ -489,7 +489,9 @@ column pinned.
 making rather than restating a pixel width. `phone:` sits on Tailwind's `md` floor, which is also where
 `useIsMobile` switches (`MOBILE_BREAKPOINT` in `hooks/use-mobile.ts`), so there is exactly one phone tier. The two
 token overrides that cannot be a utility (the ultrawide `--column`/`--rail` step and the phone `--art-blur` step)
-stay as raw `@media` in the stylesheet.
+stay as raw `@media` in the stylesheet. `short:` is a phone on its side (landscape, under 31.25rem tall): the
+now-playing sheet sets its pane and its controls next to each other there. Its cover is the largest square its row
+leaves room for at every height, and the loudness block folds away on a phone too short to show both.
 
 A piece of gear that is set at several widths lays itself out by **container query** instead, against its own
 width rather than the viewport's: the save diff card is `@container/save-diff` (its readouts go to two columns at

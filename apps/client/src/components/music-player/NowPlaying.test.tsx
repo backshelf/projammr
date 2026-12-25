@@ -316,6 +316,24 @@ describe("NowPlaying during a comparison", () => {
   });
 });
 
+describe("the player pane on a small screen", () => {
+  it("scrolls on its own, and takes the cover's size from the room it has left", () => {
+    mockNowPlayingView = "player";
+    render(
+      <Wrapper current={TRACK}>
+        <NowPlaying />
+      </Wrapper>
+    );
+    const slot = (name: string) =>
+      document.querySelector(`[data-slot="${name}"]`)?.classList;
+    expect(slot("now-playing-pane")?.contains("overflow-y-auto")).toBe(true);
+    const cover = slot("now-playing-cover");
+    expect(cover?.contains("@container-size")).toBe(true);
+    // A height of its own is what ran it over the header and the seek bar.
+    expect(cover?.contains("shrink-0")).toBe(false);
+  });
+});
+
 describe("showsRoutedNotice", () => {
   it("distinguishes Lab live from analysisOnTouch and stays silent on fine pointers or unrouted playback", () => {
     expect(showsRoutedNotice(false, true, false)).toBeNull();

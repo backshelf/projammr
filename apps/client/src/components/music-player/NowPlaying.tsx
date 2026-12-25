@@ -121,7 +121,8 @@ const SHEET =
 const CONTENT = cn(
   "relative z-1 mx-auto flex min-h-0 w-full flex-1 flex-col gap-3 pb-4",
   "pr-[max(var(--gutter),env(safe-area-inset-right))] pl-[max(var(--gutter),env(safe-area-inset-left))]",
-  "md:max-w-xl md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pl-[max(1.25rem,env(safe-area-inset-left))] lg:max-w-4xl"
+  "md:max-w-xl md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pl-[max(1.25rem,env(safe-area-inset-left))] lg:max-w-4xl",
+  "short:max-w-4xl"
 );
 
 /** Studio hairline pill shared across the sheet header action and mode bar. */
@@ -145,6 +146,11 @@ const ownerHref = (track: MusicPlayerTrack | null) => {
 const COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
 
 /** The artwork at full studio sleeve scale, or the recessed mark panel when bare. */
+/**
+ * The cover as the largest square its grid row leaves room for, so a short
+ * screen shrinks the artwork instead of running it under its neighbours. From
+ * `lg` it is as wide as its column.
+ */
 function Cover({ cover }: { cover: string | undefined }) {
   const url = imageUrl(cover, 1024);
   const smallUrl = imageUrl(cover, 256);
@@ -159,36 +165,43 @@ function Cover({ cover }: { cover: string | undefined }) {
 
   return (
     <div
+      data-slot={"now-playing-cover"}
       className={
-        "mx-auto aspect-square w-full max-w-[40dvh] shrink-0 md:max-w-[25rem] lg:max-w-none"
+        "@container-size grid size-full place-items-center lg:[container-type:normal] short:[container-type:size]"
       }
     >
-      {url ? (
-        <CoverMorph active={isPhone && coverInSheet}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            srcSet={srcSet}
-            sizes={srcSet ? "(max-width: 767px) 40dvh, 400px" : undefined}
-            decoding={"async"}
-            alt={""}
-            className={cn(
-              "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",
-              isPhone && !coverInSheet && "invisible"
-            )}
-          />
-        </CoverMorph>
-      ) : (
-        <div
-          className={
-            "grid size-full place-items-center rounded-md border border-rule bg-paper-sunk/80"
-          }
-        >
-          <span className={"text-title opacity-25"} aria-hidden>
-            <Logo />
-          </span>
-        </div>
-      )}
+      <div
+        className={
+          "aspect-square w-[min(100cqw,100cqh)] lg:w-full short:w-[min(100cqw,100cqh)]"
+        }
+      >
+        {url ? (
+          <CoverMorph active={isPhone && coverInSheet}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={url}
+              srcSet={srcSet}
+              sizes={srcSet ? "(max-width: 767px) 40dvh, 400px" : undefined}
+              decoding={"async"}
+              alt={""}
+              className={cn(
+                "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",
+                isPhone && !coverInSheet && "invisible"
+              )}
+            />
+          </CoverMorph>
+        ) : (
+          <div
+            className={
+              "grid size-full place-items-center rounded-md border border-rule bg-paper-sunk/80"
+            }
+          >
+            <span className={"text-title opacity-25"} aria-hidden>
+              <Logo />
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -348,9 +361,13 @@ function PlayerPane({
 }) {
   return (
     <div
+      data-slot={"now-playing-pane"}
       className={cn(
-        "grid min-h-0 flex-1 grid-cols-1 content-center gap-4",
-        "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-center lg:gap-10"
+        // The negative margin gives the cover's shadow room inside the scroller.
+        "-mx-3 grid min-h-0 flex-1 grid-cols-1 content-center-safe gap-4 overflow-y-auto overscroll-contain px-3",
+        "grid-rows-[minmax(7rem,min(25rem,100vw))_auto]",
+        "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:grid-rows-[auto] lg:items-center lg:gap-10",
+        "short:grid-cols-1 short:grid-rows-[minmax(7rem,25rem)_auto] short:gap-3"
       )}
     >
       <Cover cover={current?.cover} />
@@ -362,7 +379,11 @@ function PlayerPane({
             onNavigate={onNavigate}
             bare={bare}
           />
-          <div className={"flex flex-col gap-4 border-t border-rule pt-4"}>
+          <div
+            className={
+              "flex flex-col gap-4 border-t border-rule pt-4 short:hidden phone:[@media(height<50rem)]:hidden"
+            }
+          >
             <PlayingLoudness current={current} bare={bare} />
             <PlayingSpectrum current={current} bare={bare} />
           </div>
@@ -751,78 +772,90 @@ export default function NowPlaying() {
             )}
           </header>
 
-          <AnimatePresence mode={"wait"} initial={false}>
-            <m.div
-              key={view}
-              variants={OPTICAL}
-              initial={"hidden"}
-              animate={"shown"}
-              exit={{ opacity: 0, transition: LEAVE.quick }}
-              className={"flex min-h-0 flex-1 flex-col"}
-            >
-              {view === "queue" ? (
-                <QueueView current={current} />
-              ) : view === "lab" ? (
-                <LabView current={loaded} audios={versionAudios} />
-              ) : view === "comments" &&
-                commentsAvailable &&
-                current?.trackAudio ? (
-                <NowPlayingComments
-                  current={{ ...current, trackAudio: current.trackAudio }}
-                  thread={thread}
-                  compactKeyboard={compactKeyboard}
-                  stampActionRef={stampActionRef}
-                />
-              ) : (
-                <PlayerPane
-                  current={current}
-                  href={href}
-                  onNavigate={close}
-                  bare={bare}
-                />
-              )}
-            </m.div>
-          </AnimatePresence>
-
-          {!compactKeyboard && (
-            <>
-              <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
-                {failed ? (
-                  <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
+          <div
+            className={
+              "flex min-h-0 flex-1 flex-col gap-3 short:flex-row short:gap-8"
+            }
+          >
+            <AnimatePresence mode={"wait"} initial={false}>
+              <m.div
+                key={view}
+                variants={OPTICAL}
+                initial={"hidden"}
+                animate={"shown"}
+                exit={{ opacity: 0, transition: LEAVE.quick }}
+                className={"flex min-h-0 min-w-0 flex-1 flex-col"}
+              >
+                {view === "queue" ? (
+                  <QueueView current={current} />
+                ) : view === "lab" ? (
+                  <LabView current={loaded} audios={versionAudios} />
+                ) : view === "comments" &&
+                  commentsAvailable &&
+                  current?.trackAudio ? (
+                  <NowPlayingComments
+                    current={{ ...current, trackAudio: current.trackAudio }}
+                    thread={thread}
+                    compactKeyboard={compactKeyboard}
+                    stampActionRef={stampActionRef}
+                  />
                 ) : (
-                  <Scrub
-                    size={"full"}
-                    marks={
-                      commentsAvailable
-                        ? marksOnPlayerClock(thread.commentMarks, heardOffset)
-                        : undefined
-                    }
+                  <PlayerPane
+                    current={current}
+                    href={href}
+                    onNavigate={close}
+                    bare={bare}
                   />
                 )}
-              </div>
+              </m.div>
+            </AnimatePresence>
 
+            {!compactKeyboard && (
               <div
                 className={
-                  "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
+                  "flex shrink-0 flex-col gap-3 short:min-w-0 short:flex-1 short:justify-center-safe short:overflow-y-auto"
                 }
               >
-                <Transport size={"full"} />
+                <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
+                  {failed ? (
+                    <AudioLoadErrorNotice variant={"inline"} onRetry={retry} />
+                  ) : (
+                    <Scrub
+                      size={"full"}
+                      marks={
+                        commentsAvailable
+                          ? marksOnPlayerClock(thread.commentMarks, heardOffset)
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
+
+                <div
+                  className={
+                    "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
+                  }
+                >
+                  <Transport size={"full"} />
+                </div>
+
+                <RoutedNotice />
+
+                <SecondaryRow
+                  current={current}
+                  audios={versionAudios}
+                  available={versionsAvailable}
+                  commentsAvailable={commentsAvailable}
+                  commentCount={
+                    !thread.loading && !thread.error
+                      ? thread.comments.length
+                      : 0
+                  }
+                  onSelectVersion={selectVersion}
+                />
               </div>
-
-              <RoutedNotice />
-
-              <SecondaryRow
-                current={current}
-                audios={versionAudios}
-                available={versionsAvailable}
-                commentsAvailable={commentsAvailable}
-                commentCount={
-                  !thread.loading && !thread.error ? thread.comments.length : 0
-                }
-                onSelectVersion={selectVersion}
-              />
-            </>
-          )}
+            )}
+          </div>
         </div>
         {compactKeyboard && (
           <KeyboardMiniBar
