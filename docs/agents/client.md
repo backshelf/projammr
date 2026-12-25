@@ -3073,6 +3073,8 @@ The ruler sits under the head (`HistoryRuler`, a client wrapper: click scrolls t
 click + shift-click writes `?from=&to=`; Esc clears them; the rest of the query stays; `asOf` fixed at mount). The session page's HISTORY section renders the first six rows of the same log (checkpoints folded) with "All n
 commits" when the set has commits, and the first six saves as the same save rows (`SessionSaveLog`) when it has none.
 
+**A set's comments** show on its page (`CommentSection`) and in the Studio drawer's Overview (`comments/SetComments.tsx`, which reads the thread itself). `?setComment=<id>` (`lib/set-comment.ts`) names the one to bring into view; the session page passes it on when it redirects a linked set to the drawer.
+
 **Session page and Studio drawer deep diffs / branch state** (`modules/session/`, `components/session/`, `components/track/TrackStudioDrawer.tsx`): the diff lives in `@workspace/session-diff` and its drawing in `@workspace/ui`, so the marketing site
 renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `diffStructure`,
 `changedTrackCount`, `DiffChip { kind, sign, from, to }`, the facet registry) does the computation, gated by the
