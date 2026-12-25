@@ -1,5 +1,5 @@
 import { INVITE_ROLES } from "@workspace/settings/groups/project-sharing";
-import { and, eq, getTableColumns, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -140,7 +140,7 @@ export async function projectIdForInvite(
 
 export async function listInvites(projectId: number) {
   return db
-    .select({ ...getTableColumns(invites), invitedByName: users.name })
+    .select({ ...getColumns(invites), invitedByName: users.name })
     .from(invites)
     .leftJoin(users, eq(invites.invitedBy, users.id))
     .where(and(eq(invites.projectId, projectId), isNull(invites.acceptedAt)));
