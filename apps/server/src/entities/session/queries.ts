@@ -17,8 +17,9 @@ import { positiveInt4 } from "../../lib/http.js";
 import { db, type Tx } from "../../db/index.js";
 import { sessionArchived } from "../../db/queries/session-archive.js";
 import {
-  replaceSessionSamples,
   heldSampleObjects,
+  otherSessionCountsForSamples,
+  replaceSessionSamples,
   samplesForSessions,
 } from "../../db/queries/session-samples.js";
 import { recordActivityDiffs } from "../../db/queries/activity.js";
@@ -486,13 +487,16 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
   openOn: openOnSchema,
   /**
    * The samples the session file references, in the file's order, each with
-   * whether the hub holds its bytes.
+   * whether the hub holds its bytes and how many other sets in the project
+   * reference the same path.
    */
   samples: z.array(
     sessionSampleSchema.extend({
       held: z.boolean(),
       /** The object id `GET /samples/:hash` serves it by, when held. */
       object: z.string().nullable(),
+      /** How many other sessions in this project reference this sample path. */
+      otherSessions: z.number().int().nonnegative(),
     })
   ),
   /** How many saves the session has recorded, independent of `saves`' page size. */
@@ -505,15 +509,30 @@ export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
 
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
 
-/** The session's samples, each marked with whether its repo holds the bytes. */
-async function samplesWithHeld(sessionId: number, repoId: number | null) {
+/**
+ * The session's samples, each marked with whether its repo holds the bytes
+ * and how many other sessions in the project reference the same path.
+ */
+async function samplesWithHeld(
+  sessionId: number,
+  projectId: number,
+  repoId: number | null
+) {
   const samples = (await samplesForSessions([sessionId])).get(sessionId) ?? [];
   if (samples.length === 0) return [];
-  const held = await heldSampleObjects(sessionId, repoId);
+  const [held, otherSessions] = await Promise.all([
+    heldSampleObjects(sessionId, repoId),
+    otherSessionCountsForSamples(
+      projectId,
+      sessionId,
+      samples.map((s) => s.path)
+    ),
+  ]);
   return samples.map((sample) => ({
     ...sample,
     held: held.has(sample.path),
     object: held.get(sample.path) ?? null,
+    otherSessions: otherSessions.get(sample.path) ?? 0,
   }));
 }
 
@@ -550,7 +569,7 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
       openOnFor(sessionId),
       getEntityLabels("session", sessionId),
       artworkForSession(result),
-      samplesWithHeld(sessionId, result.repoId),
+      samplesWithHeld(sessionId, result.projectId, result.repoId),
       getSessionHistory(sessionId),
       activeBranchName(result.currentBranchId),
     ]);

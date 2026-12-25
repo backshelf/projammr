@@ -30496,6 +30496,11 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "otherSessions": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
@@ -30503,7 +30508,8 @@
                           "kind",
                           "status",
                           "held",
-                          "object"
+                          "object",
+                          "otherSessions"
                         ],
                         "additionalProperties": false
                       }
