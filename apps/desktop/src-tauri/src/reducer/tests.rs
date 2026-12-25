@@ -1145,7 +1145,7 @@ fn what_the_hub_says_of_the_session_gives_the_set_its_cover_and_its_page() {
     );
     assert_eq!(
         snapshot.open.as_ref().unwrap().web_path.as_deref(),
-        Some("/project/4/track/12")
+        Some("/project/4/track/12?studio=overview&session=812")
     );
     assert_eq!(
         snapshot.open.as_ref().unwrap().track,

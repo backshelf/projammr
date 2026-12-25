@@ -713,7 +713,11 @@ impl Reducer {
         self.snapshot.track_proposal = proposal;
         let track = hub_set.and_then(|set| set.track.clone());
         let web_path = hub_set.map(|set| match &set.track {
-            Some(track) => format!("/project/{}/track/{}", set.project_id, track.id),
+            // The song with this set open over it, so its history is one step away.
+            Some(track) => format!(
+                "/project/{}/track/{}?studio=overview&session={}",
+                set.project_id, track.id, set.session_id
+            ),
             None => format!("/project/{}/session/{}", set.project_id, set.session_id),
         });
         self.snapshot.live_tracks = self
