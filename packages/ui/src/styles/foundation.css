@@ -391,7 +391,7 @@
 @supports (color: oklch(from white l c h)) {
   [style*="--art-fallback:"] {
     --art-fallback-light: oklch(
-      from var(--art-fallback) 0.5 min(c * 1.3, 0.19) h
+      from var(--art-fallback) 0.44 min(c * 1.3, 0.19) h
     );
     --art-fallback-glow-light: oklch(
       from var(--art-fallback) 0.72 min(c, 0.14) h
@@ -648,6 +648,26 @@
   box-shadow:
     inset 0 0 0 2px var(--ring),
     inset 0 0 0 4px var(--paper);
+}
+
+/* Accent-tinted chip surface: opaque mix with --paper so text-art holds
+   >= 4.5:1 across all 360 cover hues in both themes, with an opaque --paper
+   fallback for browsers without color-mix() support. */
+@utility art-chip {
+  color: var(--art);
+  border-color: var(--art);
+  background-color: var(--paper);
+  @supports (background-color: color-mix(in oklab, white, black)) {
+    border-color: color-mix(in oklab, var(--art) 45%, transparent);
+    background-color: color-mix(in oklab, var(--paper) 88%, var(--art) 12%);
+  }
+}
+
+@utility art-chip-hover {
+  background-color: var(--paper-sunk);
+  @supports (background-color: color-mix(in oklab, white, black)) {
+    background-color: color-mix(in oklab, var(--paper) 82%, var(--art) 18%);
+  }
 }
 
 @layer base {

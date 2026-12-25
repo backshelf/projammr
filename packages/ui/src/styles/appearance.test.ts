@@ -289,20 +289,88 @@ describe("appearance stylesheet invariants", () => {
         ).toBeGreaterThanOrEqual(3.0);
       }
 
+      const artChipBase = files["foundation.css"]!.find(
+        (b) => b.prelude === "@utility art-chip" && b.context.length === 0
+      );
+      expect(artChipBase?.declarations["background-color"]).toBe(
+        "var(--paper)"
+      );
+      expect(artChipBase?.declarations.color).toBe("var(--art)");
+
+      const artChipMix = files["foundation.css"]!.find(
+        (b) =>
+          b.prelude.startsWith("@supports") &&
+          b.context.includes("@utility art-chip")
+      );
+      const artChipHoverBase = files["foundation.css"]!.find(
+        (b) => b.prelude === "@utility art-chip-hover" && b.context.length === 0
+      );
+      expect(artChipHoverBase?.declarations["background-color"]).toBe(
+        "var(--paper-sunk)"
+      );
+      const artChipHoverMix = files["foundation.css"]!.find(
+        (b) =>
+          b.prelude.startsWith("@supports") &&
+          b.context.includes("@utility art-chip-hover")
+      );
+
+      const parsePaperArtMix = (value: string | undefined) => {
+        const match = value?.match(
+          /^color-mix\(in oklab, var\(--paper\) ([\d.]+)%, var\(--art\) ([\d.]+)%\)$/
+        );
+        expect(match, value).not.toBeNull();
+        const paperPct = Number(match![1]) / 100;
+        const artPct = Number(match![2]) / 100;
+        expect(paperPct + artPct).toBeCloseTo(1, 5);
+        return { paperPct, artPct };
+      };
+
+      const chipMix = parsePaperArtMix(
+        artChipMix?.declarations["background-color"]
+      );
+      const chipHoverMix = parsePaperArtMix(
+        artChipHoverMix?.declarations["background-color"]
+      );
+
       const tone =
         selector === ":root" ? ACCENT_TONES.art : ACCENT_TONES.artDark;
-      for (let hue = 0; hue < 360; hue += 15) {
+      for (let hue = 0; hue < 360; hue++) {
         const artLum = luminance(
           oklchToLinearRgb(tone.lightness, tone.maxChroma, hue)
         );
         expect(
           contrastRatio(artLum, paperLum),
           `${selector} artwork hue ${hue} on --paper`
-        ).toBeGreaterThanOrEqual(3.0);
+        ).toBeGreaterThanOrEqual(4.5);
         expect(
           contrastRatio(artLum, sunkLum),
           `${selector} artwork hue ${hue} on --paper-sunk`
-        ).toBeGreaterThanOrEqual(3.0);
+        ).toBeGreaterThanOrEqual(4.5);
+
+        const chipLum = luminance(
+          oklchToLinearRgb(
+            chipMix.paperPct * paper.L + chipMix.artPct * tone.lightness,
+            chipMix.artPct * tone.maxChroma,
+            hue
+          )
+        );
+        expect(
+          contrastRatio(artLum, chipLum),
+          `${selector} artwork hue ${hue} on art-chip`
+        ).toBeGreaterThanOrEqual(4.5);
+
+        const chipHoverLum = luminance(
+          oklchToLinearRgb(
+            chipHoverMix.paperPct * paper.L +
+              chipHoverMix.artPct * tone.lightness,
+            chipHoverMix.artPct * tone.maxChroma,
+            hue
+          )
+        );
+        expect(
+          contrastRatio(artLum, chipHoverLum),
+          `${selector} artwork hue ${hue} on art-chip-hover`
+        ).toBeGreaterThanOrEqual(4.5);
       }
     }
 
