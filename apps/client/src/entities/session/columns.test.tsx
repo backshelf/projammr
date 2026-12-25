@@ -63,8 +63,10 @@ describe("session table columns", () => {
   });
 
   it("tells sets apart by the folder they sit in, or by the repo holding them", () => {
-    const row = (localFilepath: string | null, repoName: string | null = null) =>
-      sessionFolder({ localFilepath, repoName });
+    const row = (
+      localFilepath: string | null,
+      repoName: string | null = null
+    ) => sessionFolder({ localFilepath, repoName });
     expect(row("D:\\Music\\Halogen Project\\Halogen 2.als")?.text).toBe(
       "Halogen Project"
     );
