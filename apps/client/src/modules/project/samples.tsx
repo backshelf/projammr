@@ -1,4 +1,5 @@
 import { getSampleSessions } from "@/actions/projects";
+import { AppLink } from "@/components/navigation/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { InventoryPage } from "@/components/inventory/InventoryPage";
 import { SampleRows } from "@/components/inventory/SampleRows";
@@ -55,11 +56,30 @@ export default async function SamplesPage({
 
   const project = loaded(projectResult);
   const { counts } = graph;
-  const lede = [
+  const summary = [
     `${pluralizeCount(counts.samples, "sample")} across ${pluralizeCount(counts.sets, "set")}`,
     `${counts.shared} shared by more than one`,
     `${counts.missing} missing`,
   ].join(" · ");
+
+  const lede =
+    counts.hidden === 0 ? (
+      summary
+    ) : (
+      <>
+        {summary} · {pluralizeCount(counts.hidden, "library sample")} hidden{" "}
+        <AppLink
+          href={samplesPageHref(
+            projectId,
+            { show, library: true, stock },
+            defaults
+          )}
+          className="text-ink underline underline-offset-2"
+        >
+          Show<span className="sr-only"> library samples</span>
+        </AppLink>
+      </>
+    );
 
   const emptyLine =
     usage.length === 0 ? (
@@ -71,7 +91,7 @@ export default async function SamplesPage({
     ) : show === "missing" ? (
       "Nothing missing."
     ) : (
-      "Every sample is in the Library. Turn Library on to see them."
+      "Every sample comes from a library. Show library samples to see them."
     );
 
   return (
@@ -101,7 +121,7 @@ export default async function SamplesPage({
           param: "library",
           on: library,
           fallback: defaults.library,
-          label: "Library",
+          label: "Show library samples",
         },
         expandParam: "sample",
       }}
@@ -110,7 +130,7 @@ export default async function SamplesPage({
           ? undefined
           : {
               layout: () => cachedSamplesWeb(projectId, show, library, stock),
-              label: lede,
+              label: summary,
               stock,
               toggleHref: samplesPageHref(
                 projectId,

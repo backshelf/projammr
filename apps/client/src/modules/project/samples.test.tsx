@@ -116,7 +116,9 @@ const webOf = async (searchParams: Params = {}) =>
   (await pageOf(searchParams)).props.web;
 
 const rowTexts = (container: HTMLElement) =>
-  [...container.querySelectorAll("a")].map((link) => link.textContent ?? "");
+  [...container.querySelectorAll("a")]
+    .filter((link) => !link.closest("header"))
+    .map((link) => link.textContent ?? "");
 
 beforeEach(() => {
   cleanup();
@@ -143,6 +145,22 @@ beforeEach(() => {
 });
 
 describe("SamplesPage", () => {
+  test("says how many library samples are hidden, with a way to show them", async () => {
+    const hidden = await renderPage({ show: "missing" });
+    expect(hidden.container.textContent).toContain(
+      "1 missing · 1 library sample hidden"
+    );
+    expect(
+      hidden
+        .getByRole("link", { name: "Show library samples" })
+        .getAttribute("href")
+    ).toBe("/project/7/samples?show=missing&library=1");
+    hidden.unmount();
+
+    const shown = await renderPage({ library: "1" });
+    expect(shown.container.textContent).not.toContain("hidden");
+  });
+
   test("filters ?show=missing and ?library=1, and falls back unknown ?show= to all", async () => {
     const missing = await renderPage({ show: "missing" });
     expect(rowTexts(missing.container)).toEqual([

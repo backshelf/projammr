@@ -71,9 +71,16 @@ export type SamplesGraph = {
   /**
    * The lede's numbers. They follow the Library toggle but not the tab, so
    * switching to Missing does not change the head: samples, the sets using
-   * them, those used by more than one set, and those a set cannot find.
+   * them, those used by more than one set, those a set cannot find, and the
+   * library samples the toggle leaves out.
    */
-  counts: { samples: number; sets: number; shared: number; missing: number };
+  counts: {
+    samples: number;
+    sets: number;
+    shared: number;
+    missing: number;
+    hidden: number;
+  };
 };
 
 /**
@@ -111,6 +118,7 @@ export function samplesGraph(
       (sample) => sample.sessionIds.filter(known).length > 1
     ).length,
     missing: inLibraryScope.filter((sample) => sample.missing).length,
+    hidden: usage.length - inLibraryScope.length,
   };
 
   const samples = inLibraryScope.filter(

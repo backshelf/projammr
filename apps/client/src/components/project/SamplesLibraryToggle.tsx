@@ -9,7 +9,7 @@ import { cn } from "@workspace/ui/lib/utils";
  * server component and the toggle's state lives in the URL. `TOGGLE_PILL`
  * comes from a client module, so its class string can only be read here.
  * `aria-pressed` belongs to buttons, so a link says its state in its name:
- * where following it goes, with the visible word inside it.
+ * what following it does.
  */
 export function SamplesLibraryToggle({
   href,
@@ -23,10 +23,9 @@ export function SamplesLibraryToggle({
     <AppLink
       href={href}
       className={cn(TOGGLE_PILL)}
-      aria-label={pressed ? "Hide Library samples" : "Show Library samples"}
       data-pressed={pressed ? "" : undefined}
     >
-      Library
+      {pressed ? "Hide library samples" : "Show library samples"}
     </AppLink>
   );
 }

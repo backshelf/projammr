@@ -1,7 +1,22 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "bun:test";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 import { DEFAULT_SHELL } from "@/lib/policies/shell";
-import { SessionSamples } from "./SessionSamples";
+
+const copied: string[] = [];
+mock.module("@/components/copy-text/CopyTextProvider", () => ({
+  useCopyText: () => async (text: string) => {
+    copied.push(text);
+    return true;
+  },
+}));
+
+const { SessionSamples } = await import("./SessionSamples");
 
 type Sample = {
   path: string;
@@ -107,12 +122,46 @@ describe("SessionSamples", () => {
       sample(CHOP, { status: "missing" }),
       sample(KICK, { kind: "outside" }),
     ]);
-    expect(screen.getByText("Live can't find 1 sample")).toBeTruthy();
+    expect(
+      screen.getByText("Live can't find 1 sample, listed first.")
+    ).toBeTruthy();
     expect(
       screen.getByText(
-        "Collect All and Save in Live brings these into the project."
+        "1 sample lives outside the project. Collect All and Save in Live copies it in."
       )
     ).toBeTruthy();
+  });
+
+  it("does not offer Collect All and Save for a file Live cannot find", () => {
+    renderSamples([sample(CHOP, { kind: "outside", status: "missing" })]);
+    expect(screen.queryByText(/Collect All/)).toBeNull();
+    expect(screen.getByText(/choose Locate/)).toBeTruthy();
+  });
+
+  it("lists missing files first, copies their paths, and folds the rest", async () => {
+    const found = Array.from({ length: 14 }, (_, n) =>
+      sample(`/Users/demo/Samples/Loop ${n}.wav`)
+    );
+    renderSamples([
+      ...found,
+      sample(CHOP, { status: "missing" }),
+      sample(PAD, { status: "missing" }),
+    ]);
+    const rows = () =>
+      screen.getAllByRole("listitem").map((row) => row.textContent ?? "");
+    expect(rows()).toHaveLength(12);
+    expect(rows()[0]).toContain("Invented Vocal Chop.wav");
+    expect(rows()[1]).toContain("Invented Pad Loop.wav");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy list of missing files" })
+    );
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(copied).toEqual([`${CHOP}\n${PAD}`]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));
+    expect(rows()).toHaveLength(16);
+    expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
   });
 
   it("states repo status and offers download only for held samples when a repo exists", () => {

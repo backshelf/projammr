@@ -110,6 +110,7 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   pane of that id; deeper is a 404. The hub's Instance page is the admin gate.
 (app)/not-found.tsx               `notFound()` under the shell: CenteredPageShell "Not found" + "Back to projects".
 not-found.tsx                     An address no route matches, outside the shell: the same page.
+global-error.tsx                  An error in the root layout itself: a document of its own, with its own styles.
 (app)/error.tsx                   Client component (error boundaries must be); CenteredPageShell + "Try again"
                                   (calls the `retry` prop — the Next 16.3 replacement for `reset` that re-fetches
                                   the segment) and a link back to "/".
@@ -3148,7 +3149,7 @@ fallback)` (`1` on, `0` off, anything else `fallback` — here `undefined`), and
 the shell policy's `inventoryDefaults.samples.library`. It reads
 `getProjectSamples`, `cachedSessionSummaries` and `cachedPolicies()` together, feeds `samplesGraph` into a compact
 `Patchbay` of 8 sets and 12 samples inside `PatchbayControls`, with the lede counts, an "All samples" link carrying
-the Library state, and `SamplesLibraryToggle`, a client `AppLink` styled with `TOGGLE_PILL` whose href flips
+the Library state, and `SamplesLibraryToggle` ("Show library samples" / "Hide library samples"), a client `AppLink` styled with `TOGGLE_PILL` whose href flips
 `?library=` on the project page (left out when the flipped state is the default);
 renders `null` with no sample at all or on an action error), `PluginInventory({ projectId, plugins, sessionCount })` (async
 RSC: awaits `cachedSessionSummaries` and `cachedPolicies()`, feeds `pluginsGraph` into the same compact `Patchbay` of 8 sets and 12 devices
@@ -3220,15 +3221,15 @@ and, when `open` names a new row whose `aria-current` element is outside the win
 `?library=`, `?stock=` (`1`/`0`, through `flagOr`) and `?sample=`, each view param the URL does not set taking the
 shell policy's `inventoryDefaults.samples`; awaits `cachedProject`, `cachedSamplesGraph` and, with `sample`
 set, `getSampleSessions` together; and renders `InventoryPage` with the lede "{n} samples across {m} sets · {k}
-shared by more than one · {j} missing" (also the web's `label`), tabs All · Missing, Library toggle, a `web` whose
+shared by more than one · {j} missing" (also the web's `label`), then "{h} library samples hidden" with a Show link while the toggle leaves any out (`counts.hidden`), tabs All · Missing, Library toggle, a `web` whose
 `layout` is `cachedSamplesWeb` and `SampleRows`. `SampleRows` (client, `{ projectId, samples, view, emptyLine,
 expanded? }`, `view` the show, library and stock state) filters by filename or folder against the search ("No
 samples match."), links each row through `samplesPageHref` (the open row links back without `sample`, marked
 `aria-current`) and, under the open row, lists its sets (`expanded.sessions`, read by the page) as session links; a
 missing sample shows struck through with "missing", as on the session page. A `?sample=` naming no visible row opens
 nothing. `emptyLine` is chosen by the page: the no-usage copy ("No set has reported its samples yet. Scan a project
-folder to fill this."), "Nothing missing." on the Missing tab, or "Every sample is in the Library. Turn Library on to
-see them." when only Library samples exist and the toggle is off. The plugins page (`modules/project/plugins.tsx`,
+folder to fill this."), "Nothing missing." on the Missing tab, or "Every sample comes from a library. Show library
+samples to see them." when only Library samples exist and the toggle is off. The plugins page (`modules/project/plugins.tsx`,
 `PluginsPage`) is the recipe's second instance: it parses `?origin=` (`all`, `plugin` or `builtin`), `?stock=` and
 `?device=`, the unset view params taking `inventoryDefaults.plugins`; awaits `cachedProject`, `cachedPluginsGraph`
 (given `undefined` for all) and, with `device` set, `getPluginSessions`
@@ -3306,7 +3307,7 @@ client caller passes `link={AppLink}`, since the default is a plain `<a>`). Cont
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty
-with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a server component; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
+with no samples) around `components/session/SessionSamples` (`{ session, defaults }`, a client component: the missing first, with where in Live to locate them and "Copy list of missing files", then the first ten of the rest and "Show n more"; in a dit repo (`session.repoId`) each row also states its place via `sampleState` (`lib/sample-state.ts`: "on the hub" with a Download anchor to `/api/samples/<object>?repo=<id>` from the detail's `held`/`object`, "not pushed", "outside the project folder" for outside and library kinds, "missing" winning over all; a set with no repo says nothing),
 `defaults` the shell policy's samples-page defaults its links are written against). Each row is the filename in ink over its folder (`sampleFileName` / `sampleFolder` from
 `@workspace/ui/lib/sample-path`), a `status: "missing"` sample carries the `−` glyph, the struck name and the word
 "missing" (the `SampleDelta` removal treatment), and "in {n} other sets" (from each sample's embedded `otherSessions`;
