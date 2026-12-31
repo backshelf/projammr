@@ -22,7 +22,7 @@ import {
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { commentHref } from "@/lib/comment-href";
 import type {
   ActionError,

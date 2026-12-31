@@ -28,7 +28,7 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { ArrowsDiagonal, Playlist } from "@backshelf/icons";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";

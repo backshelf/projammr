@@ -21,7 +21,7 @@ import {
 } from "@/components/music-player/player-hooks";
 import { Scrub } from "@/components/music-player/Scrub";
 import { artistLabel, trackLabel } from "@/components/music-player/types";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { imageUrl } from "@/lib/utils";
 import { PlayGlyph } from "@/components/music-player/PlayGlyph";
 import { SkipForwardFilled } from "@backshelf/icons";

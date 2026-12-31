@@ -10,7 +10,7 @@ import {
 import { Scrub } from "@/components/music-player/Scrub";
 import { DurationReadout } from "@/components/share/ShareMasthead";
 import { useShareRoom } from "@/components/share/ShareRoom";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { SkipBackFilled, SkipForwardFilled } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useCanvasRoot } from "@workspace/ui/components/layout/scroll-root";

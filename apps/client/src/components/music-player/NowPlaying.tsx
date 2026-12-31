@@ -59,7 +59,7 @@ import {
 } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
 import { CompareSwitch } from "@/components/track-audio/CompareSwitch";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute, IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import {

@@ -16,7 +16,7 @@ import {
   byNewest,
   commentsLost,
 } from "@/components/track-audio/version-rows";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { VersionWordsDialog } from "@/components/track-audio/VersionWordsDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";

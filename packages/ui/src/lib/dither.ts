@@ -340,6 +340,50 @@ export function glyphTierFor(value: number): DitherGlyphTier | -1 {
   return 5;
 }
 
+/** How many opacity steps a drawn lattice groups its glyphs into. */
+export const DITHER_ALPHA_BUCKETS = 8;
+
+/** The faintest and strongest opacity a glyph is drawn at, per theme. */
+const ditherAlphaRange = (dark: boolean) =>
+  dark ? { lo: 0.14, hi: 0.8 } : { lo: 0.11, hi: 0.62 };
+
+/** The opacity the glyphs of one bucket share. */
+export function ditherBucketAlpha(bucket: number, dark: boolean): number {
+  const { lo, hi } = ditherAlphaRange(dark);
+  return lo + ((bucket + 0.5) / DITHER_ALPHA_BUCKETS) * (hi - lo);
+}
+
+/** The opacity bucket a cell intensity falls in, lifted by `boost` on a beat. */
+export function ditherAlphaBucket(
+  value: number,
+  dark: boolean,
+  boost = 0
+): number {
+  const { lo, hi } = ditherAlphaRange(dark);
+  const alpha = dark
+    ? Math.min(hi, 0.12 + value * 0.56 + boost)
+    : Math.min(hi, 0.1 + value * 0.42 + boost * 0.8);
+  const bucket = Math.floor(((alpha - lo) / (hi - lo)) * DITHER_ALPHA_BUCKETS);
+  return Math.min(DITHER_ALPHA_BUCKETS - 1, Math.max(0, bucket));
+}
+
+/** The lattice's pitch in a masthead at full strength, in CSS pixels. */
+export const DITHER_CELL = 12;
+
+/** Glyph dimensions at scale 1, in CSS pixels. `slash`, `cross` and `ring` are
+ * reaches from the cell's centre; `dot`, `core`, `square` and `block` are
+ * sides. */
+export const DITHER_GLYPH_SIZE = {
+  stroke: 1.2,
+  dot: 1.5,
+  slash: 2.3,
+  cross: 2.5,
+  ring: 3,
+  core: 1.6,
+  square: 6,
+  block: 6.4,
+} as const;
+
 /**
  * Pre-computed per-cell static weights for fast canvas rendering: calm-zone
  * masks, cover luminance samples (or procedural lobes), deterministic jitter,

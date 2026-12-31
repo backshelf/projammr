@@ -4,7 +4,7 @@ import { GlyphSwap } from "@/components/music-player/PlayGlyph";
 import { useIsPlaying } from "@/components/music-player/player-hooks";
 import { shareDownloadUrl } from "@/components/share/share-playables";
 import { useShareRoom } from "@/components/share/ShareRoom";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { Download, PlayFilled, Volume } from "@backshelf/icons";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {

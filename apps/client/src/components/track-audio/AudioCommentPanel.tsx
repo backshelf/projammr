@@ -4,7 +4,7 @@ import { useEntityKey } from "@/components/commands/entity-surface";
 import { useDraftedTargets } from "@/components/comments/comment-drafts";
 import { AudioCommentSection } from "@/components/track-audio/AudioCommentSection";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import {
   AUDIO_PILL,
   isAllResolved,

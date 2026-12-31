@@ -10,7 +10,7 @@ import { STAMP_SHAPE } from "@/components/comments/compose-ui";
 import { excerptOf } from "@/components/comments/excerpt";
 import { UnreadCount } from "@/components/feedback/UnreadCount";
 import { AppLink } from "@/components/navigation/AppLink";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { ENTITIES } from "@/entities";
 import { commentHref } from "@/lib/comment-href";
 import { hrefFromParsedRoute } from "@/lib/utils";

@@ -22,7 +22,7 @@ import {
   shareDownloadUrl,
 } from "@/components/share/share-playables";
 import { useShareRoom } from "@/components/share/ShareRoom";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
 import { storeAmbient } from "@/lib/theme/script";

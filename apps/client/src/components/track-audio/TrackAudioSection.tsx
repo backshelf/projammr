@@ -40,7 +40,7 @@ import { NewerCommitsLink } from "@/components/track-audio/NewerCommitsLink";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
 import { TrackAudioDialog } from "@/components/track-audio/TrackAudioDialog";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { WaveformMenu } from "@/components/track-audio/WaveformMenu";
 import {
   AUDIO_PILL,

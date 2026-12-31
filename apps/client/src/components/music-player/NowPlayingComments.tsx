@@ -14,7 +14,7 @@ import {
   type useCommentThread,
   useVersionCommentHref,
 } from "@/components/track-audio/AudioCommentSection";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";

@@ -4,7 +4,7 @@ import {
   trackLabel,
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { imageUrl } from "@/lib/utils";
 import { Volume } from "@backshelf/icons";
 

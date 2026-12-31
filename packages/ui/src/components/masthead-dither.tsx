@@ -6,8 +6,13 @@ import {
   buildDitherGridCache,
   configureDitherAnalyser,
   createDitherEnvelope,
+  DITHER_ALPHA_BUCKETS as ALPHA_BUCKETS,
+  DITHER_CELL,
+  DITHER_GLYPH_SIZE,
   DITHER_SAMPLE_H,
   DITHER_SAMPLE_W,
+  ditherAlphaBucket,
+  ditherBucketAlpha,
   type DitherAudioEnergy,
   type DitherGridCache,
   ditherFrameParams,
@@ -74,8 +79,6 @@ function readArtRgb(el: HTMLElement): [number, number, number] {
   }
 }
 
-const ALPHA_BUCKETS = 8;
-
 /** Reusable per-bucket cell lists so animated draws allocate zero objects or strings. */
 interface DrawScratch {
   capacity: number;
@@ -111,13 +114,10 @@ function buildAlphaPalette(
   dark: boolean
 ): string[] {
   const [r, g, b] = rgb;
-  const lo = dark ? 0.14 : 0.11;
-  const hi = dark ? 0.8 : 0.62;
-  const span = hi - lo;
-  return Array.from({ length: ALPHA_BUCKETS }, (_, i) => {
-    const a = lo + ((i + 0.5) / ALPHA_BUCKETS) * span;
-    return `rgba(${r},${g},${b},${a.toFixed(2)})`;
-  });
+  return Array.from(
+    { length: ALPHA_BUCKETS },
+    (_, i) => `rgba(${r},${g},${b},${ditherBucketAlpha(i, dark).toFixed(2)})`
+  );
 }
 
 function drawGlyphMatrix(
@@ -160,7 +160,15 @@ function drawGlyphMatrix(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  const cell = compact ? 10 : fullBleed ? (subtle ? 18 : 15) : subtle ? 14 : 12;
+  const cell = compact
+    ? 10
+    : fullBleed
+      ? subtle
+        ? 18
+        : 15
+      : subtle
+        ? 14
+        : DITHER_CELL;
   const cols = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
 
@@ -185,8 +193,6 @@ function drawGlyphMatrix(
   const params = ditherFrameParams(audio, cache.hasGrid);
   const phaseStep = Math.floor(phase * 3);
   const alphaBoost = audio.bass * 0.12 + audio.kick * 0.1;
-  const loAlpha = dark ? 0.14 : 0.11;
-  const invSpan = ALPHA_BUCKETS / (dark ? 0.8 - loAlpha : 0.62 - loAlpha);
   const halfCell = cell * 0.5;
 
   for (let row = 0; row < rows; row++) {
@@ -199,12 +205,7 @@ function drawGlyphMatrix(
       const tier = glyphTierFor(val);
       if (tier === -1) continue;
 
-      const alpha = dark
-        ? Math.min(0.8, 0.12 + val * 0.56 + alphaBoost)
-        : Math.min(0.62, 0.1 + val * 0.42 + alphaBoost * 0.8);
-      let bucket = ((alpha - loAlpha) * invSpan) | 0;
-      if (bucket < 0) bucket = 0;
-      else if (bucket >= ALPHA_BUCKETS) bucket = ALPHA_BUCKETS - 1;
+      const bucket = ditherAlphaBucket(val, dark, alphaBoost);
 
       const pos = scratch.len[bucket]!;
       scratch.cx[bucket]![pos] = col * cell + halfCell;
@@ -214,19 +215,19 @@ function drawGlyphMatrix(
     }
   }
 
-  const strokeW = compact ? 1.05 : fullBleed ? 1.25 : 1.2;
+  const strokeW = compact ? 1.05 : fullBleed ? 1.25 : DITHER_GLYPH_SIZE.stroke;
   const scale =
     (compact ? 0.82 : fullBleed ? 1.08 : 1) * (1 + audio.kick * 0.16);
-  const s0 = 1.5 * scale;
+  const s0 = DITHER_GLYPH_SIZE.dot * scale;
   const hs0 = s0 * 0.5;
-  const d1 = 2.3 * scale;
-  const d2 = 2.5 * scale;
-  const rad3 = 3.0 * scale;
-  const dot3 = 1.6 * scale;
+  const d1 = DITHER_GLYPH_SIZE.slash * scale;
+  const d2 = DITHER_GLYPH_SIZE.cross * scale;
+  const rad3 = DITHER_GLYPH_SIZE.ring * scale;
+  const dot3 = DITHER_GLYPH_SIZE.core * scale;
   const hdot3 = dot3 * 0.5;
-  const s4 = 6.0 * scale;
+  const s4 = DITHER_GLYPH_SIZE.square * scale;
   const hs4 = s4 * 0.5;
-  const s5 = 6.4 * scale;
+  const s5 = DITHER_GLYPH_SIZE.block * scale;
   const hs5 = s5 * 0.5;
   const TAU = Math.PI * 2;
 

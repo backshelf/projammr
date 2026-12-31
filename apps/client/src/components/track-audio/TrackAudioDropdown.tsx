@@ -6,7 +6,7 @@ import {
 } from "@/actions/track-audios";
 import { BottomSheet, SHEET_ROW } from "@/components/dock/BottomSheet";
 import { DuplicateFlag } from "@/components/track-audio/DuplicateFlag";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { useProjectRole } from "@/hooks/use-project-role";
 import {
   byNewest,

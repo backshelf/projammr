@@ -11,7 +11,7 @@ import {
   provenanceLine,
 } from "@/components/attachments/AssetProvenance";
 import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
-import { VersionBadge } from "@/components/track-audio/VersionBadge";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { toastActionResult } from "@/lib/action-toast";
