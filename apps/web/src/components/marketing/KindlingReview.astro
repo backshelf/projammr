@@ -1,17 +1,27 @@
 ---
-/* A track under review, from the demo catalogue: Kindling's first mix with
-   the comments left on it, the final with the first drawn behind it and the
-   playhead stopped where a comment was answered, and both on the loudness
-   scale with the caret on the final. Every figure is the server's own
+/* A track under review, from the demo catalogue, set as the app sets a track
+   page: the cover's sleeve beside the title, the final mix's waveform with the
+   first mix behind it and the playhead stopped where a comment was answered,
+   the version line under it, then the comments on both versions beside the
+   recessed bay the measurements sit in. The page's own controls are left out,
+   since nothing here could answer a press. Every figure is the server's own
    (`@/data/kindling`); every drawing is the app's own gear. */
+import { Image } from "astro:assets";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { LoudnessReading } from "@workspace/ui/components/loudness/loudness-reading";
 import { LoudnessScale } from "@workspace/ui/components/loudness/loudness-scale";
-import { formatLufs, formatTruePeakValue } from "@workspace/ui/lib/loudness";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
+import { formatTimecode } from "@workspace/ui/lib/format";
+import {
+  formatLufs,
+  formatSignedDecimal,
+  formatTruePeakValue,
+} from "@workspace/ui/lib/loudness";
+import { LABEL } from "@workspace/ui/lib/shell";
 import { peakCeiling } from "@workspace/ui/lib/waveform-bars";
 
-import ProofCaption from "@/components/marketing/ProofCaption.astro";
 import VersionWave from "@/components/marketing/VersionWave.astro";
+import { COVERS } from "@/data/covers";
 import { KINDLING } from "@/data/kindling";
 
 type Props = { class?: string };
@@ -26,35 +36,100 @@ const { mix, final, durationMs } = KINDLING;
 const scale = peakCeiling(mix.bars, final.bars);
 const answered = final.pins[0]!.positionMs / durationMs;
 const versions = [mix, final];
+const comments = versions
+  .flatMap((v) => v.pins.map((pin) => ({ ...pin, version: v.version })))
+  .sort((a, b) => a.positionMs - b.positionMs || a.version - b.version);
 ---
 
 <figure class:list={["flex min-w-0 flex-col gap-8", className]}>
-  <ProofCaption
-    name={KINDLING.title}
-    detail={`${KINDLING.collection} · ${versions.length} versions`}
-  />
-  <VersionWave version={mix} durationMs={durationMs} scale={scale} />
-  <VersionWave
-    version={final}
-    durationMs={durationMs}
-    scale={scale}
-    compare={mix}
-    progress={answered}
-  />
-  <div class="flex flex-col gap-3">
-    <RailLabel action={`${versions.length} versions`}>Loudness</RailLabel>
-    <LoudnessReading lufs={final.lufs}>
-      <span>LUFS</span>
-      <span>TP {formatTruePeakValue(final.truePeakDb)}</span>
-    </LoudnessReading>
-    <LoudnessScale
-      marks={versions.map((v) => ({
-        lufs: v.lufs,
-        label: `v${v.version} · ${v.name}`,
-      }))}
-      reference={STREAMING_REFERENCE_LUFS}
-      pointer={final.lufs}
-      label={`Loudness ${formatLufs(final.lufs)} LUFS, across ${versions.length} measured versions`}
+  <figcaption class="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-x-5 phone:gap-x-3.5">
+    <Image
+      src={COVERS.sunset.image}
+      alt=""
+      widths={[144, 288]}
+      sizes="9rem"
+      class="size-36 rounded-md border border-rule phone:size-20"
     />
+    <span class="flex min-w-0 flex-col gap-2">
+      <span class:list={[LABEL, "text-ink-soft"]}>
+        <span class="text-art">+</span> Track <span aria-hidden="true">//</span>{" "}
+        Demo
+      </span>
+      <span class="font-heading text-title leading-none text-ink phone:text-subtitle">
+        {KINDLING.title}
+      </span>
+      <span class="text-body text-ink-soft">
+        {KINDLING.collection} · {versions.length} versions
+      </span>
+    </span>
+  </figcaption>
+
+  <div>
+    <VersionWave
+      version={final}
+      durationMs={durationMs}
+      scale={scale}
+      compare={mix}
+      progress={answered}
+    />
+    <p class="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-2.5 font-mono text-micro text-ink-soft">
+      <span class="flex min-w-0 flex-wrap items-center gap-2">
+        <VersionBadge version={final.version} active />
+        <span>{final.name}</span>
+        <span aria-hidden="true" class="text-rule-strong phone:hidden">
+          /
+        </span>
+        <span class="tabular-nums">
+          {formatLufs(final.lufs)} LUFS{" "}
+          <span class:list={[final.truePeakDb > 0 && "text-warn"]}>
+            · {formatSignedDecimal(final.truePeakDb)} dBTP
+          </span>
+        </span>
+      </span>
+      <span class="flex items-center gap-2">
+        <VersionBadge version={mix.version} />
+        <span>drawn behind</span>
+      </span>
+    </p>
+  </div>
+
+  <div class="grid grid-cols-2 items-start gap-x-14 gap-y-8 stack:grid-cols-1">
+    <div>
+      <RailLabel action={String(comments.length)}>Comments</RailLabel>
+      <ol class="mt-3 flex flex-col">
+        {comments.map((comment) => (
+          <li class="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 border-t border-rule py-3">
+            <span class="pt-0.5 font-mono text-micro text-art tabular-nums">
+              {formatTimecode(comment.positionMs)}
+            </span>
+            <span class="flex flex-col gap-1">
+              <span class="flex items-center gap-2 text-small text-ink">
+                {comment.author}
+                <VersionBadge version={comment.version} />
+              </span>
+              <span class="text-body text-pretty text-ink-soft">
+                {comment.text}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+    <div class="flex flex-col gap-3 rounded-md border border-rule bg-[color-mix(in_oklab,var(--paper-sunk)_78%,transparent)] p-5">
+      <RailLabel action={`${versions.length} versions`}>Loudness</RailLabel>
+      <LoudnessReading lufs={final.lufs}>
+        <span>LUFS</span>
+        <span>TP {formatTruePeakValue(final.truePeakDb)}</span>
+      </LoudnessReading>
+      <LoudnessScale
+        marks={versions.map((v) => ({
+          lufs: v.lufs,
+          label: `v${v.version} · ${v.name}`,
+        }))}
+        reference={STREAMING_REFERENCE_LUFS}
+        pointer={final.lufs}
+        label={`Loudness ${formatLufs(final.lufs)} LUFS, across ${versions.length} measured versions`}
+      />
+    </div>
   </div>
 </figure>

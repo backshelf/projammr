@@ -5,18 +5,30 @@
    are the token layer's, shared with the app; site.css sets the band's
    height (`.site-masthead`).
    At a 64px blur none of the cover's detail survives, so the field is drawn
-   from a small copy of it. */
+   from a small copy of it.
+   `dither` lays the cover's glyph lattice over it, as an entity masthead's
+   `MastheadDither` does: drawn at build time (`pages/dither/`) and painted in
+   the accent through a mask. */
 import { getImage } from "astro:assets";
 
 import { COVERS, type CoverKey } from "@/data/covers";
+import { DITHER_SIZES } from "@/data/dither";
+import { siteHref } from "@/lib/urls";
 
 type Props = {
   cover: CoverKey;
   /** `hero` fills the first viewport; `page` is a shorter band. */
   size?: "hero" | "page";
+  dither?: boolean;
 };
 
-const { cover, size = "page" } = Astro.props;
+const { cover, size = "page", dither = false } = Astro.props;
+
+const lattice = Object.keys(DITHER_SIZES)
+  .map(
+    (at) => `--dither-${at}: url("${siteHref(`/dither/${cover}-${at}.svg`)}")`
+  )
+  .join("; ");
 
 const field = await getImage({
   src: COVERS[cover].image,
@@ -36,4 +48,9 @@ const field = await getImage({
     </div>
   </div>
   <div class="masthead__scrim"></div>
+  {dither && (
+    <div class="masthead__dither site-dither" style={lattice}>
+      <div class="site-dither__glyphs" />
+    </div>
+  )}
 </div>

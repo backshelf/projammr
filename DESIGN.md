@@ -1104,6 +1104,10 @@ of what follows.
   `--masthead-h`: 82vh behind the landing's first viewport, 64vh behind a page head (56vh and 48vh on phones). The
   field is drawn from a 480px copy of the cover, since none of its detail survives the blur. There is no page-load
   reveal: nothing hydrates, so the page arrives whole.
+- **Glyph dither** (`MastheadArt dither`, the landing page): the lattice `MastheadDither` draws at rest, at the same
+  12px pitch, made at build time and painted in `--art` through a mask, so it needs no script. On the landing page it
+  is held to the right and drawn wider, so its thickest part clears the save diff. The edge barcode stays in the app: it prints a record's own code, and the
+  site has none.
 - **Hero** (landing): two columns, `minmax(0,1fr)` and `minmax(0,34rem)`, gap 3.5rem: the Display headline (11ch
   cap), a `text-lead` lede in `.on-art-soft` (46ch), the actions, and the save diff beside them. One column at
   `stack:`, headline and actions first. No eyebrow.
@@ -1181,6 +1185,9 @@ call to action takes, a size up from the app's buttons because a page, not a for
 - **Screenshots** (`Screenshot`): captured from the seeded demo catalogue in both themes, the page's theme showing
   one; `adaptive` swaps in the phone capture below 768px. A screenshot is an image, not a container: a hairline
   edge at `{rounded.lg}` gives a paper-on-paper capture its edge. No browser frame.
+- **A track under review** (`KindlingReview`): the track page's own order: the sleeve beside an eyebrow, the title in
+  the display face and a byline, the waveform with the earlier version behind it, the version line in mono, then the
+  comments beside the recessed bay. Its controls are left out rather than drawn dead.
 - **Covers** (`CoverAccents`): four square covers at `{rounded.sm}`, four across (two on phones), each over a 4px
   `--art` bar and its stored hue and chroma in the label shape; a cover with no hue says it stays grey.
 - **Plans** (`PlanList`): hairline rows, not cards, in five columns under label heads; the price at

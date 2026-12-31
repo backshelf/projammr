@@ -23,6 +23,7 @@
 @source "../../../../packages/ui/src/components/session-structure/save-timeline.tsx";
 @source "../../../../packages/ui/src/components/session-structure/track-swatch.tsx";
 @source "../../../../packages/ui/src/components/status-chip.tsx";
+@source "../../../../packages/ui/src/components/version-badge.tsx";
 @source "../../../../packages/ui/src/components/waveform.tsx";
 @source "../../../../packages/ui/src/components/loudness/loudness-reading.tsx";
 @source "../../../../packages/ui/src/components/loudness/loudness-scale.tsx";
@@ -78,6 +79,73 @@ html {
 
   .site-masthead--page {
     --masthead-h: 48vh;
+  }
+}
+
+/* The cover's glyph lattice over the masthead's art. The wrapper takes the
+   token layer's fade (`.masthead__dither`); the glyphs are the accent seen
+   through a drawing of the lattice, the one made nearest the page's width. The
+   drawings carry the dark theme's opacities, so the light theme, where the app
+   draws every glyph fainter, holds the layer back by the same share. */
+.site-dither {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--masthead-h);
+  overflow: hidden;
+}
+
+.site-dither__glyphs {
+  --lattice: var(--dither-page);
+  --lattice-width: 100%;
+  position: absolute;
+  inset: 0;
+  opacity: 0.775;
+  background: var(--art);
+  -webkit-mask: var(--lattice) top right / var(--lattice-width) auto no-repeat;
+  mask: var(--lattice) top right / var(--lattice-width) auto no-repeat;
+}
+
+.dark .site-dither__glyphs {
+  opacity: 1;
+}
+
+@media (width <= 1180px) {
+  .site-dither__glyphs {
+    --lattice: var(--dither-stack);
+  }
+}
+
+@media (width < 768px) {
+  .site-dither__glyphs {
+    --lattice: var(--dither-phone);
+  }
+}
+
+@media (width > 1680px) {
+  .site-dither__glyphs {
+    --lattice: var(--dither-wide);
+  }
+}
+
+@media (width > 2240px) {
+  .site-dither__glyphs {
+    --lattice: var(--dither-ultra);
+  }
+}
+
+/* On the landing page the save diff stands where the lattice is thickest. The
+   next drawing up, at the same glyph size and held to the right edge, brings
+   that part out into the open sky over the headline. */
+@media (width > 1180px) {
+  .site-masthead:not(.site-masthead--page) .site-dither__glyphs {
+    --lattice: var(--dither-wide);
+    --lattice-width: 133.4%;
+  }
+}
+
+@media (width > 1680px) {
+  .site-masthead:not(.site-masthead--page) .site-dither__glyphs {
+    --lattice: var(--dither-ultra);
   }
 }
 

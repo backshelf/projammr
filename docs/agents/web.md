@@ -49,6 +49,8 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 - `/ai/`: how AI is used: in writing the code, in the app, and through the MCP endpoint.
 - `404.astro`: the not-found page for the whole site, docs included; Starlight's own is off
   (`disable404Route: true`).
+- `/dither/<cover>-<size>.svg` (`dither/[cover]-[size].svg.ts`): each cover's glyph lattice at the widths in
+  `src/data/dither.ts`, from `ditherSvg` (`@workspace/ui/lib/dither-svg`), which `MastheadArt dither` masks `--art` with.
 - `/favicon.svg` (`favicon.svg.ts`): the logo from `@workspace/ui/lib/logo-paths`, inked per colour scheme.
 
 Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.config.ts`:
