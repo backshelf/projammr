@@ -1,5 +1,5 @@
 ---
-/* The marketing header: the brand, the three primary links as tracked-caps
+/* The marketing header: the brand, the primary links as tracked-caps
    labels, the source link and the theme mark. It sits in normal flow over the
    page's own atmosphere, so a masthead's art reads behind it. On a phone the
    links drop to a row of their own under the brand. */
@@ -10,7 +10,7 @@ import Brand from "@/components/chrome/Brand.astro";
 import AmbientMotionToggle from "@/components/theme/AmbientMotionToggle.astro";
 import ThemeToggle from "@/components/theme/ThemeToggle.astro";
 import { siteHref } from "@/lib/urls";
-import { isNavLinkActive, PRIMARY_NAV } from "@/nav";
+import { navCurrent, PRIMARY_NAV } from "@/nav";
 import { SITE } from "@/site";
 
 const current = Astro.url.pathname;
@@ -28,10 +28,10 @@ const current = Astro.url.pathname;
         return (
           <a
             href={href}
-            aria-current={isNavLinkActive(current, link) ? "page" : undefined}
+            aria-current={navCurrent(current, link)}
             class:list={[
               LABEL,
-              "inline-flex items-center rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring aria-[current=page]:text-ink coarse:min-h-11",
+              "inline-flex items-center rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring aria-[current]:text-ink coarse:min-h-11",
             ]}
           >
             {link.label}

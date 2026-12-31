@@ -6,7 +6,7 @@ import Default from "@astrojs/starlight/components/SocialIcons.astro";
 import { LABEL } from "@workspace/ui/lib/shell";
 
 import { siteHref } from "@/lib/urls";
-import { isNavLinkActive, PRIMARY_NAV } from "@/nav";
+import { navCurrent, PRIMARY_NAV } from "@/nav";
 
 const current = Astro.url.pathname;
 ---
@@ -17,10 +17,10 @@ const current = Astro.url.pathname;
     return (
       <a
         href={href}
-        aria-current={isNavLinkActive(current, link) ? "page" : undefined}
+        aria-current={navCurrent(current, link)}
         class:list={[
           LABEL,
-          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:focus-ring aria-[current=page]:text-ink coarse:min-h-11",
+          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:focus-ring aria-[current]:text-ink coarse:min-h-11",
         ]}
       >
         {link.label}

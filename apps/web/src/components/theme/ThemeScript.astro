@@ -26,11 +26,10 @@ import { AMBIENT_STORAGE_KEY, THEME_STORAGE_KEY } from "@/theme";
     };
     const syncAmbient = (paused) => {
       if (typeof document.querySelectorAll !== "function") return;
-      const pressed = paused ? "true" : "false";
       const title = paused ? "Resume ambient motion" : "Pause ambient motion";
       for (const button of document.querySelectorAll("[data-ambient-toggle]")) {
-        button.setAttribute("aria-pressed", pressed);
         button.setAttribute("title", title);
+        button.setAttribute("aria-label", title);
       }
     };
     const setTheme = (dark) => {

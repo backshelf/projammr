@@ -23,9 +23,11 @@ type Props = {
   title: string;
   description: string;
   art?: ArtVars;
+  /** Keeps the page out of search results, and gives it no canonical URL. */
+  noindex?: boolean;
 };
 
-const { title, description, art } = Astro.props;
+const { title, description, art, noindex = false } = Astro.props;
 const fullTitle = title === SITE.name ? title : `${title} · ${SITE.name}`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
@@ -37,14 +39,18 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {noindex ? (
+      <meta name="robots" content="noindex" />
+    ) : (
+      <link rel="canonical" href={canonical} />
+    )}
     <link rel="icon" href={siteHref("/favicon.svg")} type="image/svg+xml" />
     <link rel="sitemap" href={siteHref("/sitemap-index.xml")} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.name} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
+    {!noindex && <meta property="og:url" content={canonical} />}
     <link
       rel="preload"
       href={displayFont}

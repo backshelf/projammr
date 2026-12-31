@@ -27,9 +27,7 @@ async function brokenMarketingLinks(
 ): Promise<string[]> {
   const basePrefix = normalizeBasePath(basePath);
   const files = new Set(await builtFiles(dir));
-  const pages = [...files].filter(
-    (file) => file.endsWith(".html") && !file.startsWith("docs/")
-  );
+  const pages = [...files].filter((file) => file.endsWith(".html"));
   const idsOf = new Map<string, Set<string>>();
   const ids = async (file: string) => {
     let found = idsOf.get(file);
@@ -68,6 +66,12 @@ async function brokenMarketingLinks(
       if (href.startsWith("//")) continue;
       const url = new URL(href, base);
       const target = fileFor(url.pathname);
+      /* Links between docs pages are the Starlight validator's to judge. */
+      if (
+        page.startsWith("docs/") &&
+        stripBasePath(url.pathname, basePrefix).startsWith("/docs/")
+      )
+        continue;
       const hash = decodeURIComponent(url.hash.slice(1));
       if (!target) broken.push(`${urlOf(page)} → ${href}`);
       else if (
@@ -97,14 +101,16 @@ describe("marketing link validation", () => {
       );
       await write("pricing/index.html", `<a href="../">home</a>`);
       await write("favicon.svg", "<svg/>");
-      await write("docs/index.html", `<a href="/nowhere/">docs ignored</a>`);
+      await write("docs/index.html", `<a href="/docs/nowhere/">docs</a>`);
       expect(await brokenMarketingLinks(dir)).toEqual([]);
 
       await write("dit/index.html", `<a href="/features/nowhere/">x</a>`);
       await write("ai/index.html", `<a href="/#download">x</a>`);
+      await write("docs/dit/index.html", `<a href="/dit/#gone">x</a>`);
       expect((await brokenMarketingLinks(dir)).sort()).toEqual([
         "/ai/ → /#download (no #download)",
         "/dit/ → /features/nowhere/",
+        "/docs/dit/ → /dit/#gone (no #gone)",
       ]);
 
       const baseDir = await mkdtemp(join(tmpdir(), "marketing-links-base-"));
@@ -129,7 +135,7 @@ describe("marketing link validation", () => {
     }
   });
 
-  it("built marketing pages link only to pages, files and anchors the build wrote", async () => {
+  it("built pages link only to marketing pages, files and anchors the build wrote", async () => {
     const dist = join(import.meta.dir, "..", "dist");
     expect(await brokenMarketingLinks(dist, SITE.basePath)).toEqual([]);
   });

@@ -67,7 +67,7 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
 
 ## Layout
 
-- `src/layouts/SiteLayout.astro`: the shell of every marketing page: the head (meta, canonical URL, Open Graph, the
+- `src/layouts/SiteLayout.astro`: the shell of every marketing page: the head (meta, canonical URL or `noindex`, Open Graph, the
   two faces the first viewport paints preloaded), the theme script, header and footer. `art` takes a cover's accent
   variables (`coverArt` in `src/data/covers.ts`); the `atmosphere` slot takes what paints behind the top of the
   page, under the header.
@@ -198,9 +198,10 @@ in the same change.
 
 `bun run test` adds:
 
-- `test/marketing-links.test.ts`: over the built `dist/`, every internal `href` on a marketing page carries
+- `test/marketing-links.test.ts`: over the built `dist/`, every internal `href` carries
   `SITE.basePath`, reaches a file the build wrote once that prefix is stripped, and every `#hash` reaches an `id` on
-  the page it points at. Docs pages are the validator's and skipped.
+  the page it points at. Links from one docs page to another are the validator's and skipped; a docs page's links to
+  the marketing pages are checked here.
 - `test/screenshots.test.ts`: every `<Screenshot id>` in `src/**/*.{astro,mdx}` has both themes captured for its
   viewport.
 - `test/openapi.test.ts`, `test/env-reference.test.ts`, `test/stack.test.ts`: above.
@@ -279,6 +280,7 @@ is built and deployed by `.github/workflows/pages.yml`.
   `<meta http-equiv="refresh">` redirect stubs for retired `/scanner/` → `/projammr/dit/` and
   `/docs/scanner/` → `/projammr/docs/` URLs (Astro's own `redirects` config would emit stubs that
   `starlightLinksValidator` crawls).
+- `public/robots.txt` names the sitemap. The redirect stubs and the 404 page are `noindex`.
 - A build is a Bun install of the workspace (the `workspace:*` dependencies resolve through the root `bun.lock`)
   and `bun run build` in `apps/web`, into `apps/web/dist/`. turbo's `web#build` depends on nothing, so it needs no
   server typegen, secret, database or Rust toolchain: the OpenAPI documents and the screenshots are committed.

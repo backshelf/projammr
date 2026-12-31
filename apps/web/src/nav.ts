@@ -4,7 +4,7 @@ import { SITE } from "@/site";
 export type NavLink = {
   label: string;
   href: string;
-  /** Route prefix that marks this link active when its href is an anchor or index. */
+  /** Route prefix of the link's section, when its href is an anchor or index. */
   activePrefix?: string;
   external?: boolean;
 };
@@ -17,13 +17,16 @@ export const PRIMARY_NAV: NavLink[] = [
   { label: "Pricing", href: "/pricing/" },
 ];
 
-export function isNavLinkActive(
+/** A link's `aria-current`: `page` on the very page it opens, `true` elsewhere
+ * in its section, and nothing outside it. */
+export function navCurrent(
   pathname: string,
   link: NavLink,
   basePath?: string
-): boolean {
+): "page" | "true" | undefined {
+  if (pathname === siteHref(link.href, basePath)) return "page";
   const prefix = siteHref(link.activePrefix ?? link.href, basePath);
-  return pathname.startsWith(prefix);
+  return pathname.startsWith(prefix) ? "true" : undefined;
 }
 
 /** The footer's link groups. */
@@ -43,6 +46,8 @@ export const FOOTER_NAV: { heading: string; links: NavLink[] }[] = [
     links: [
       { label: "Using Projammr", href: "/docs/guide/" },
       { label: "dit", href: "/docs/dit/" },
+      { label: "Working together", href: "/docs/collaboration/" },
+      { label: "Running an instance", href: "/docs/admin/" },
       { label: "API", href: "/docs/api/" },
       { label: "Self-hosting", href: "/docs/self-hosting/" },
       { label: "Contributing", href: "/docs/contributing/" },

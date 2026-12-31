@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import { isNavLinkActive, PRIMARY_NAV } from "../src/nav";
+import { navCurrent, PRIMARY_NAV } from "../src/nav";
 import { SITE } from "../src/site";
 
 const webRoot = join(import.meta.dir, "..");
@@ -26,27 +26,17 @@ async function marketingHtmlFiles(): Promise<string[]> {
 }
 
 describe("marketing UI & accessibility invariants (UI-25)", () => {
-  it("highlights the Features nav link across /features/* routes", () => {
-    const features = PRIMARY_NAV.find((link) => link.label === "Features");
-    expect(features).toBeDefined();
+  it("marks a nav link as the page on its own route and as current across its section", () => {
+    const link = (label: string) =>
+      PRIMARY_NAV.find((item) => item.label === label)!;
+    const current = (path: string, label: string) =>
+      navCurrent(`/projammr${path}`, link(label), SITE.basePath);
 
-    expect(
-      isNavLinkActive("/projammr/features/listening/", features!, SITE.basePath)
-    ).toBe(true);
-    expect(
-      isNavLinkActive("/projammr/features/writing/", features!, SITE.basePath)
-    ).toBe(true);
-    expect(
-      isNavLinkActive(
-        "/projammr/features/collaboration/",
-        features!,
-        SITE.basePath
-      )
-    ).toBe(true);
-    expect(isNavLinkActive("/projammr/", features!, SITE.basePath)).toBe(false);
-    expect(isNavLinkActive("/projammr/dit/", features!, SITE.basePath)).toBe(
-      false
-    );
+    expect(current("/dit/", "dit")).toBe("page");
+    expect(current("/docs/guide/", "Docs")).toBe("true");
+    expect(current("/features/listening/", "Features")).toBe("true");
+    expect(current("/", "Features")).toBeUndefined();
+    expect(current("/dit/", "Features")).toBeUndefined();
   });
 
   it("never emits aria-disabled on generic <span> elements across built marketing pages", async () => {
@@ -72,12 +62,12 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     }
   });
 
-  it("marks Features active with aria-current='page' and 44px coarse tap targets on /features/* pages", async () => {
+  it("marks Features current on /features/* pages, with 44px coarse tap targets", async () => {
     for (const slug of ["listening", "writing", "collaboration"]) {
       const page = `features/${slug}/index.html`;
       const html = await Bun.file(join(dist, page)).text();
       expect(html, page).toMatch(
-        /<a\b[^>]*aria-current="page"[^>]*>\s*Features\s*<\/a>/i
+        /<a\b[^>]*aria-current="true"[^>]*>\s*Features\s*<\/a>/i
       );
       expect(html, page).toContain("coarse:min-h-11");
     }
@@ -327,7 +317,7 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
   it("AmbientMotionToggle renders on marketing pages and ThemeScript restores, toggles, and degrades when storage throws", async () => {
     const html = await Bun.file(join(dist, "index.html")).text();
     expect(html).toMatch(
-      /<button\b[^>]*data-ambient-toggle[^>]*aria-pressed="false"[^>]*aria-label="Pause ambient motion"/i
+      /<button\b[^>]*data-ambient-toggle[^>]*aria-label="Pause ambient motion"/i
     );
 
     const scriptMatch = html.match(
@@ -376,7 +366,7 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
       return { dataset, listeners, ambientAttrs, ambientButton };
     };
 
-    // Stored "off" applies data-ambient="off" before first paint and syncs aria-pressed.
+    // Stored "off" applies data-ambient="off" before first paint and names the button for what it does next.
     const store = new Map<string, string>([["projammr-ambient", "off"]]);
     const persisted = makeEnv({
       getItem: (key) => store.get(key) ?? null,
@@ -384,7 +374,9 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     });
     expect(persisted.dataset.ambient).toBe("off");
     persisted.listeners.get("DOMContentLoaded")?.();
-    expect(persisted.ambientAttrs.get("aria-pressed")).toBe("true");
+    expect(persisted.ambientAttrs.get("aria-label")).toBe(
+      "Resume ambient motion"
+    );
     expect(persisted.ambientAttrs.get("title")).toBe("Resume ambient motion");
 
     // Clicking [data-ambient-toggle] resumes motion and persists "on".
@@ -396,7 +388,9 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     });
     expect(persisted.dataset.ambient).toBeUndefined();
     expect(store.get("projammr-ambient")).toBe("on");
-    expect(persisted.ambientAttrs.get("aria-pressed")).toBe("false");
+    expect(persisted.ambientAttrs.get("aria-label")).toBe(
+      "Pause ambient motion"
+    );
 
     // Throwing localStorage still allows toggling ambient motion in-memory.
     const blocked = makeEnv({
@@ -417,6 +411,8 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
       })
     ).not.toThrow();
     expect(blocked.dataset.ambient).toBe("off");
-    expect(blocked.ambientAttrs.get("aria-pressed")).toBe("true");
+    expect(blocked.ambientAttrs.get("aria-label")).toBe(
+      "Resume ambient motion"
+    );
   });
 });

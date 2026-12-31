@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://backshelf.github.io/projammr/sitemap-index.xml
