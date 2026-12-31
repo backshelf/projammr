@@ -85,6 +85,8 @@ const getNoteClient = mock();
 mock.module("@/lib/notes-client", () => ({
   createNoteClient,
   getNoteClient,
+  getNoteVersionClient: mock(),
+  listNoteVersionsClient: mock(),
   restoreNoteVersionClient,
   saveNoteClient,
 }));

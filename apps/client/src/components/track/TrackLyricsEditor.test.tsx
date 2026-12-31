@@ -80,6 +80,9 @@ mock.module("@/components/track/LinkNoteAction", () => ({
 mock.module("@/lib/notes-client", () => ({
   createNoteClient: mock(),
   getNoteClient: mock(),
+  getNoteVersionClient: mock(),
+  listNoteVersionsClient: mock(),
+  restoreNoteVersionClient: mock(),
   saveNoteClient: mock(),
 }));
 mock.module("@/lib/settings/provider", () => ({
