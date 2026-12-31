@@ -90,6 +90,14 @@
   --sl-shadow-lg: var(--shadow-overlay);
 }
 
+/* Starlight fits its own Markdown images to the column, but a `<Screenshot>` is
+   `not-content`, which opts out of that, and there is no preflight here to do
+   it instead. */
+.sl-markdown-content .not-content img {
+  max-width: 100%;
+  height: auto;
+}
+
 /* The page title is a compact page head: the display face at headline size,
    as `PageHead` sets it in the app. */
 .content-panel h1#_top {
