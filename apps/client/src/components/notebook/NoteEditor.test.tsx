@@ -69,12 +69,23 @@ mock.module("@/components/navigation/AppLink", () => ({
     <a {...props}>{children}</a>
   ),
 }));
+let restoreVersion: ((versionId: number) => Promise<void>) | null = null;
+mock.module("@/components/notebook/NoteVersionsDialog", () => ({
+  NoteVersionsDialog: (props: {
+    onRestore: (versionId: number) => Promise<void>;
+  }) => {
+    restoreVersion = props.onRestore;
+    return null;
+  },
+}));
+const restoreNoteVersionClient = mock();
 const createNoteClient = mock();
 const saveNoteClient = mock();
 const getNoteClient = mock();
 mock.module("@/lib/notes-client", () => ({
   createNoteClient,
   getNoteClient,
+  restoreNoteVersionClient,
   saveNoteClient,
 }));
 mock.module("@/lib/settings/provider", () => ({
@@ -888,6 +899,40 @@ describe("NoteEditor with unsaved text", () => {
       fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
     });
     expect(warnsBeforeUnload()).toBe(false);
+  });
+
+  it("saves what was just typed before restoring an earlier version", async () => {
+    mobile = true;
+    restoreNoteVersionClient.mockImplementation(async (id, _, version) =>
+      saved({ id, version: version + 1, body: blocks("as it was") })
+    );
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface={"notebook"}
+          note={detail()}
+          layout={({ menu, editor }) => (
+            <div>
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+    act(() => latestEditorProps!.onDocumentDirty!(() => blocks("just typed")));
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Earlier versions" }));
+
+    await act(() => restoreVersion!(3));
+
+    expect(saveNoteClient).toHaveBeenCalledTimes(1);
+    // The restore names the version that save made, not the one loaded.
+    expect(restoreNoteVersionClient).toHaveBeenCalledWith(7, 3, 2);
+    expect(latestEditorProps!.value).toContain("as it was");
   });
 
   it("saves by itself when the connection returns", async () => {

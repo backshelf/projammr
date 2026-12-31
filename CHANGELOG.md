@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Earlier versions in a note's or lyrics' menu: what the text said before it was rewritten, by you, someone else or
+  an AI assistant, with a button to restore it. Lyrics written before a note was shared with a track stay yours alone.
 - A file can be removed from one track, collection, set or project and stay on the others, with Undo.
 - An AI assistant can move a version to another track with its comments and analysis, unpin a track's primary version,
   and take a file off a track.
