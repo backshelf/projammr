@@ -113,7 +113,7 @@
       "name": "server",
       "version": "1.0.2",
       "dependencies": {
-        "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz",
+        "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.2.0/dit-wasm-0.2.0.tgz",
         "@better-auth/drizzle-adapter": "^1.7.29",
         "@better-auth/mcp": "^1.7.29",
         "@mjackson/multipart-parser": "^0.10.1",
@@ -208,7 +208,7 @@
       "name": "@workspace/demo",
       "version": "1.0.2",
       "dependencies": {
-        "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz",
+        "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.2.0/dit-wasm-0.2.0.tgz",
         "@workspace/api": "workspace:*",
       },
       "devDependencies": {
@@ -498,7 +498,7 @@
 
     "@babel/types": ["@babel/types@7.29.17", "", { "dependencies": { "@babel/helper-string-parser": "^7.29.17", "@babel/helper-validator-identifier": "^7.29.17" } }, "sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q=="],
 
-    "@backshelf/dit-wasm": ["@backshelf/dit-wasm@https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz", {}, "sha512-mvT49EX1NXUWEg9d3MGk4foe0fF+ben0Hv1DVnSU5vqUocHtY4Ze145Lve/Ymty4zN586riTqm/+7y8oHCnzjg=="],
+    "@backshelf/dit-wasm": ["@backshelf/dit-wasm@https://github.com/backshelf/dit/releases/download/v0.2.0/dit-wasm-0.2.0.tgz", {}, "sha512-elcjwj6CdY6KxdJmtXx9WHf3dSdlonR2OjZlwqdYDj2mlLV2eTmEqlnL5U1lssDccwuchmZDFT9lO+Xg5rSvpQ=="],
 
     "@backshelf/icons": ["@backshelf/icons@github:backshelf/icons#7b90e3c", { "peerDependencies": { "react": ">=18.0.0" } }, "backshelf-icons-7b90e3c", "sha512-GOxjHGTobSsBN1t7RUk2tc7zD93RY0wv+CVoRLY1cYk4lVDPKTckRvUtJo4tL5taH34DZIhLtF4HpMqpZyL76A=="],
 

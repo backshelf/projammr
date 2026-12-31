@@ -15,7 +15,7 @@ in `docs/agents/`; contribution process is in `CONTRIBUTING.md`.
 - **`apps/desktop` & `crates/dit-projammr`** — Projammr Desktop (Tauri 2 menu bar app) and Projammr's `dit-projammr`
   extension crate in the root Cargo workspace (`Cargo.toml`, AGPL-3.0-only), consuming generic `dit` crates
   (`dit-core`, `dit-daws`, `dit-daw-ableton`, `dit-cli`, `dit-ipc`, `dit-daemon`) from `backshelf/dit` by release tag
-  (`v0.1.0`, Apache-2.0) and `@backshelf/dit-wasm` via its GitHub release tarball (enforced by `bun run check:dit-pin`).
+  (`v0.2.0`, Apache-2.0) and `@backshelf/dit-wasm` via its GitHub release tarball (enforced by `bun run check:dit-pin`).
 - **`apps/web`** — Static Astro + Starlight marketing site and docs deployed to GitHub Pages; reads committed OpenAPI
   specs in `apps/web/openapi/` at build time.
 - **`apps/e2e`** — Docker Compose smoke check and Playwright + axe suite.

@@ -1,6 +1,6 @@
 # Reference: dit (`backshelf/dit`, `@backshelf/dit-wasm`, `crates/dit-projammr`, `apps/desktop`)
 
-**`dit` is an external standalone Apache-2.0 repository ([`backshelf/dit`](https://github.com/backshelf/dit))**, consumed by Projammr's root Cargo workspace (`Cargo.toml`: `crates/dit-projammr` and `apps/desktop/src-tauri`, AGPL-3.0-only) via pinned Cargo `git` + `tag` dependencies (`v0.1.0`), and by `apps/server` / `packages/demo` via the prebuilt `@backshelf/dit-wasm` GitHub release tarball (`https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz`). `packages/dsp/rust` stays independent with its own lock and release profile. `bun run check:dit-pin` enforces that every `backshelf/dit` Cargo tag, WASM tarball URL, and CI binary pin agrees on one release tag.
+**`dit` is an external standalone Apache-2.0 repository ([`backshelf/dit`](https://github.com/backshelf/dit))**, consumed by Projammr's root Cargo workspace (`Cargo.toml`: `crates/dit-projammr` and `apps/desktop/src-tauri`, AGPL-3.0-only) via pinned Cargo `git` + `tag` dependencies (`v0.2.0`), and by `apps/server` / `packages/demo` via the prebuilt `@backshelf/dit-wasm` GitHub release tarball (`https://github.com/backshelf/dit/releases/download/v0.2.0/dit-wasm-0.2.0.tgz`). `packages/dsp/rust` stays independent with its own lock and release profile. `bun run check:dit-pin` enforces that every `backshelf/dit` Cargo tag, WASM tarball URL, and CI binary pin agrees on one release tag.
 
 ```
 backshelf/dit (external Apache-2.0 repo, pinned by tag in Cargo.toml & package.json):
