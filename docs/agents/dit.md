@@ -2378,13 +2378,14 @@ before `dit_parse` and gzips after `dit_materialise`: the module has no zlib.
 
 | Export                                                                                                       | Does                                                                                              |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `dit_abi_version() -> u32`                                                                                   | `ABI_VERSION` (4); changes with any export's name, signature or meaning                           |
+| `dit_abi_version() -> u32`                                                                                   | `ABI_VERSION` (5); changes with any export's name, signature or meaning                           |
 | `dit_daw_index(name, len) -> i32`                                                                            | registry index for a UTF-8 DAW id (e.g. `"ableton"`), or -1 and error 4 when unknown              |
 | `dit_last_error() -> u32`                                                                                    | the code the most recent export recorded                                                          |
 | `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                        | host-filled memory (`dit_free` preserves `LAST_ERROR`); `dit_alloc(0)` is null and error 4        |
 | `dit_parse(daw, xml, len) -> u32`                                                                            | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
 | `dit_materialise(daw, pack, len, tree, side) -> u32`                                                         | the document bytes of a stored save, as a handle                                                  |
 | `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32`  | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |
+| `dit_arrangement(daw, pack, pack_len, tree, meta, len) -> u32`                                               | `Arrangement` JSON (clips and locators) of one save, from the same Text-leaf-only pack            |
 | `dit_object_id(kind, body, len) -> u32`                                                                      | 32-byte `ObjectId::of(kind, body)` digest, as a handle                                            |
 | `dit_pack_new() -> u32`, `dit_pack_push(...) -> u32`, `dit_pack_finish(b) -> u32`, `dit_pack_free(b) -> u32` | incremental builder for binary packs (`[id 32][kind u8][len u32 LE][payload]*`)                   |
 | `dit_pack_record_header(id, kind, len) -> u32`, `dit_decode_pack_header(hdr, len) -> u32`                    | encode/decode one 37-byte pack record header (`decode` reports `{hash, kind, validKind, length}`) |
@@ -2437,7 +2438,7 @@ workspace-wide `panic = "abort"` or `lto` because that would change the cli's bu
 
 `@backshelf/dit-wasm/wasm` (also exported as `@backshelf/dit-wasm`) is the server-only host. `loadDit()` reads `pkg/dit.wasm`
 beside the package, compiles and instantiates it synchronously (one instance per call), and checks
-`dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both. `Dit` exposes `parse`, `materialise`, `deepDiff`, `objectId`, `objectHash`, `buildPack`, `packRecordHeader`,
+`dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both. `Dit` exposes `parse`, `materialise`, `deepDiff`, `arrangement`, `objectId`, `objectHash`, `buildPack`, `packRecordHeader`,
 `decodePackHeader`, `encodeTree`, `decodeTreeTextLeaves`, `encodeChunked`, `decodeChunked`, and `replacedSamples`.
 `daw` is a name from `DAWS` (`"ableton"` = index 0, the registry order). Methods copy their inputs into `dit_alloc`
 memory and free it, copy the result out and free its handle. A failing export throws `DitError` carrying `code`
