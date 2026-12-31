@@ -13,7 +13,8 @@
     "typecheck": "astro sync && bun scripts/typecheck.ts",
     "test": "bun test --timeout=30000",
     "typegen": "bun scripts/openapi.ts",
-    "screenshots": "bun scripts/screenshots/capture.ts"
+    "screenshots": "bun scripts/screenshots/capture.ts",
+    "social-card": "bun scripts/social-card.ts"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.4.10",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@astrojs/ts-content-mapper": "^0.2.0",
+    "@playwright/test": "^1.65.2",
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

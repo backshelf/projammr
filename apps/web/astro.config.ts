@@ -12,12 +12,14 @@ import { jsBudget } from "./src/integrations/js-budget";
 import { remarkBaseUrl } from "./src/lib/remark-base-url";
 import { siteHref } from "./src/lib/urls";
 import { SITE } from "./src/site";
+import { SOCIAL_CARD } from "./src/social-card";
 
 const VALIDATOR_EXCLUDE = [
   "/",
   "/dit/",
   "/pricing/",
   "/ai/",
+  "/features/",
   "/features/**",
   "/docs/api/reference/",
   "/docs/api/reference/**",
@@ -39,6 +41,7 @@ export default defineConfig({
       title: SITE.name,
       disable404Route: true,
       favicon: "/favicon.svg",
+      head: SOCIAL_CARD.map((attrs) => ({ tag: "meta", attrs })),
       customCss: ["./src/styles/docs.css"],
       components: {
         SiteTitle: "./src/components/starlight/SiteTitle.astro",
