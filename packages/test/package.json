@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
-    "motion": "^14.14.0"
+    "motion": "^15.0.3"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
