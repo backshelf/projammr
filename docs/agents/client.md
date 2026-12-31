@@ -3161,7 +3161,8 @@ A save that creates or retitles a note fires `notifyInvalidated("notes")`, which
 refetching notes alone, since a route refresh could take the caret. `ExportNoteDialog.tsx` (.txt download, or print
 through a `[data-print-sheet]` portal styled in `doc-prose.css`), `LinkNoteDialog` (note → track, project-scoped
 `LinkPickerDialog` starting on the current project, listing only projects the reader can edit and disabling tracks whose
-summary has `hasLyrics`). New links call `lib/hold-keyboard.ts` so iOS keeps the soft keyboard up into the editor. Note helpers in
+summary has `hasLyrics`), `NoteVersionsDialog` (the menu's Earlier versions: list, read-only look, restore; the
+editor settles its queue before restoring, then starts again from the answer). New links call `lib/hold-keyboard.ts` so iOS keeps the soft keyboard up into the editor. Note helpers in
 `lib/utils.ts`: `noteTitle`, `noteMatches`, `noteIdFromPath`. `lib/rich-text.ts` `richTextDocument` parses a
 BlockNote JSON string for `jsonb` fields (undefined on empty/invalid).
 
