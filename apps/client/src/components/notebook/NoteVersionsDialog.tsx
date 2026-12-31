@@ -21,9 +21,6 @@ import {
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { useCallback, useState } from "react";
 
-const writerOf = (version: NoteVersionSummary) =>
-  version.writtenBy?.name ?? "Someone";
-
 /**
  * The texts a note held before: a list by time and person, then a read-only
  * look at the one picked, with the way to put it back.
@@ -64,7 +61,9 @@ export function NoteVersionsDialog({
           <DialogTitle>Earlier versions</DialogTitle>
           <DialogDescription>
             {picked
-              ? `${format.dateTime(picked.writtenAt)}, by ${writerOf(picked)}`
+              ? [format.dateTime(picked.writtenAt), picked.writtenBy?.name]
+                  .filter(Boolean)
+                  .join(", by ")
               : "What this text said before it was rewritten."}
           </DialogDescription>
         </DialogHeader>
@@ -137,7 +136,12 @@ function VersionList({
           >
             <span className={"text-small text-ink"}>
               {format.dateTime(version.writtenAt)}
-              <span className={"text-ink-soft"}> · {writerOf(version)}</span>
+              {version.writtenBy && (
+                <span className={"text-ink-soft"}>
+                  {" "}
+                  · {version.writtenBy.name}
+                </span>
+              )}
             </span>
             <span className={"w-full truncate text-micro text-ink-soft"}>
               {version.title}
