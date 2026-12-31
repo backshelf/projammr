@@ -21,6 +21,9 @@
 @source "../../../../packages/ui/src/components/session-structure/set-skyline.tsx";
 @source "../../../../packages/ui/src/components/session-structure/structure-outline.tsx";
 @source "../../../../packages/ui/src/components/session-structure/save-timeline.tsx";
+@source "../../../../packages/ui/src/components/session-structure/save-row-body.tsx";
+@source "../../../../packages/ui/src/components/session-structure/arrangement-map.tsx";
+@source "../../../../packages/ui/src/components/session-structure/branch-graph.tsx";
 @source "../../../../packages/ui/src/components/session-structure/track-swatch.tsx";
 @source "../../../../packages/ui/src/components/status-chip.tsx";
 @source "../../../../packages/ui/src/components/version-badge.tsx";

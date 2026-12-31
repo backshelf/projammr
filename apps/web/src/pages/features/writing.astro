@@ -21,7 +21,8 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   <MastheadArt slot="atmosphere" cover="teal" />
 
   <PageHead
-    crumb={{ href: "/#features", label: "Features" }}
+    crumb={{ href: "/features/", label: "Features" }}
+    sleeve="teal"
     title="From a line in the notebook to the finished record."
     lede="A private notebook for the ideas, a lyrics editor for the words, and notes on every project, collection, track and set."
   >
@@ -97,6 +98,26 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       alt="The lyrics editor: sections with a syllable count on each line and the rhyme scheme lettered beside it."
     />
   </Hunk>
+
+  <Hunk
+    id="earlier"
+    title="What it said before is still there."
+    lines={[
+      {
+        sign: "+",
+        text: "When a note or a lyric is rewritten, the text it replaced is kept.",
+      },
+      {
+        sign: "+",
+        text: "Open Earlier versions from its menu, read one, and restore it.",
+      },
+      {
+        sign: "~",
+        text: "What you wrote before you shared a note with a track stays yours alone.",
+      },
+    ]}
+    link={{ href: "/docs/guide/lyrics/", label: "Writing lyrics" }}
+  />
 
   <Hunk
     id="notes"

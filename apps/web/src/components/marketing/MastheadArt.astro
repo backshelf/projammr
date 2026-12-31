@@ -6,7 +6,7 @@
    height (`.site-masthead`).
    At a 64px blur none of the cover's detail survives, so the field is drawn
    from a small copy of it.
-   `dither` lays the cover's glyph lattice over it, as an entity masthead's
+   The cover's glyph lattice lies over it, as an entity masthead's
    `MastheadDither` does: drawn at build time (`pages/dither/`) and painted in
    the accent through a mask. */
 import { getImage } from "astro:assets";
@@ -19,10 +19,9 @@ type Props = {
   cover: CoverKey;
   /** `hero` fills the first viewport; `page` is a shorter band. */
   size?: "hero" | "page";
-  dither?: boolean;
 };
 
-const { cover, size = "page", dither = false } = Astro.props;
+const { cover, size = "page" } = Astro.props;
 
 const lattice = Object.keys(DITHER_SIZES)
   .map(
@@ -48,9 +47,7 @@ const field = await getImage({
     </div>
   </div>
   <div class="masthead__scrim"></div>
-  {dither && (
-    <div class="masthead__dither site-dither" style={lattice}>
-      <div class="site-dither__glyphs" />
-    </div>
-  )}
+  <div class="masthead__dither site-dither" style={lattice}>
+    <div class="site-dither__glyphs"></div>
+  </div>
 </div>

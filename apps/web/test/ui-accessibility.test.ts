@@ -35,6 +35,7 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     expect(current("/dit/", "dit")).toBe("page");
     expect(current("/docs/guide/", "Docs")).toBe("true");
     expect(current("/features/listening/", "Features")).toBe("true");
+    expect(current("/features/", "Features")).toBe("page");
     expect(current("/", "Features")).toBeUndefined();
     expect(current("/dit/", "Features")).toBeUndefined();
   });

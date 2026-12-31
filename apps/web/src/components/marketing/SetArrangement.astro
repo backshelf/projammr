@@ -1,0 +1,30 @@
+---
+/* A set's Arrangement as the app draws it on the set's page, and on a track
+   with no version yet: `@workspace/ui`'s own map over the demo catalogue's
+   Halogen set, drawn still, since a static page has nothing to read a clip
+   out. */
+import { ArrangementMap } from "@workspace/ui/components/session-structure/arrangement-map";
+
+import ProofCaption from "@/components/marketing/ProofCaption.astro";
+import { HALOGEN_ARRANGEMENT } from "@/data/halogen-arrangement";
+import { HALOGEN_SET } from "@/data/halogen-saves";
+---
+
+<figure class="flex min-w-0 flex-col gap-5">
+  <ProofCaption
+    name={HALOGEN_SET.file}
+    detail={`${HALOGEN_SET.track} · arrangement`}
+  />
+  {/* Section names need the room a desktop gives them, so a phone scrolls the
+      map sideways, as it does a table. */}
+  <div
+    class="phone:overflow-x-auto phone:focus-visible:focus-ring"
+    tabindex="0"
+    role="group"
+    aria-label="Arrangement map"
+  >
+    <div class="phone:min-w-[44rem]">
+      <ArrangementMap still arrangement={HALOGEN_ARRANGEMENT} />
+    </div>
+  </div>
+</figure>

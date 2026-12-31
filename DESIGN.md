@@ -1104,7 +1104,7 @@ of what follows.
   `--masthead-h`: 82vh behind the landing's first viewport, 64vh behind a page head (56vh and 48vh on phones). The
   field is drawn from a 480px copy of the cover, since none of its detail survives the blur. There is no page-load
   reveal: nothing hydrates, so the page arrives whole.
-- **Glyph dither** (`MastheadArt dither`, the landing page): the lattice `MastheadDither` draws at rest, at the same
+- **Glyph dither** (`MastheadArt`, every marketing page): the lattice `MastheadDither` draws at rest, at the same
   12px pitch, made at build time and painted in `--art` through a mask, so it needs no script. On the landing page it
   is held to the right and drawn wider, so its thickest part clears the save diff. The edge barcode stays in the app: it prints a record's own code, and the
   site has none.
@@ -1112,7 +1112,8 @@ of what follows.
   cap), a `text-lead` lede in `.on-art-soft` (46ch), the actions, and the save diff beside them. One column at
   `stack:`, headline and actions first. No eyebrow.
 - **`PageHead`** (every other page): bottom-aligned in `min(52vh, 34rem)` (no floor on phones), an optional crumb
-  in the label shape and `.on-art-soft`, the Display `<h1>` (14ch cap), the lede (52ch) and the actions. Every
+  in the label shape and `.on-art-soft` behind an `--art` `+`, the Display `<h1>` (14ch cap), the lede (52ch) and the actions. `sleeve` sets the page's cover (13rem, 9rem at `stack:`) at
+  the foot of that column's left, as an entity masthead does; on phones it is 5rem, in a row with the crumb. Every
   marketing page opens on a masthead, so its `<h1>` is always Display.
 - **Header.** Brand (the mark and the name in `font-display-clean`, as the sidebar brand), the primary links in
   the label shape at soft ink (ink on hover and on `aria-current`), then the source link and the theme toggle as
@@ -1177,7 +1178,7 @@ call to action takes, a size up from the app's buttons because a page, not a for
 **Proof.** Real gear or a real screenshot, never a mock.
 
 - **Gear** from `@workspace/ui` (the save diff, the version waves, the loudness reading and scale, the save
-  history) renders as HTML only, with no `client:` directive, over the seeded demo catalogue's data. The save diff
+  history, the arrangement map, the branch graph) renders as HTML only, with no `client:` directive, over the seeded demo catalogue's data. The save diff
   is the app's own `SaveDiffCard` as a `<figure>`, on its glass as the rail sits over a masthead; its outline's
   groups and unchanged runs are native disclosures, and its skyline is lit by the demo set's own track colours.
   Each piece is a `<figure>` whose `ProofCaption` is a hairline: the name in ink `text-body`, and a label-shape

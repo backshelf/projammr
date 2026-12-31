@@ -10,6 +10,7 @@ import Hunk from "@/components/marketing/Hunk.astro";
 import KindlingReview from "@/components/marketing/KindlingReview.astro";
 import MastheadArt from "@/components/marketing/MastheadArt.astro";
 import PageHead from "@/components/marketing/PageHead.astro";
+import SetArrangement from "@/components/marketing/SetArrangement.astro";
 import Screenshot from "@/components/Screenshot.astro";
 import { coverArt } from "@/data/covers";
 import SiteLayout from "@/layouts/SiteLayout.astro";
@@ -23,7 +24,8 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   <MastheadArt slot="atmosphere" cover="sunset" />
 
   <PageHead
-    crumb={{ href: "/#features", label: "Features" }}
+    crumb={{ href: "/features/", label: "Features" }}
+    sleeve="sunset"
     title="Listening comes first."
     lede="Every bounce of a song as a version you can play, compare and comment on to the second, with its loudness measured for you."
   >
@@ -40,7 +42,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     lines={[
       {
         sign: "+",
-        text: "Each bounce — uploaded or sent from dit — becomes a numbered version of its track, with its own waveform, comments and measurements.",
+        text: "Each bounce, uploaded or sent from dit, becomes a numbered version of its track, with its own waveform, comments and measurements.",
       },
       {
         sign: "+",
@@ -68,7 +70,32 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   </Hunk>
 
   <Hunk
+    id="arrangement"
+    cover="magenta"
+    title="See the shape of a song before there is a bounce."
+    layout="stack"
+    lines={[
+      {
+        sign: "+",
+        text: "A track with no version yet shows the arrangement of its set, read by dit.",
+      },
+      {
+        sign: "+",
+        text: "How long it runs, its sections, and where every clip sits, in the set's own colours.",
+      },
+      {
+        sign: "~",
+        text: "The same map is on the set's own page, for anyone without Ableton Live.",
+      },
+    ]}
+    link={{ href: "/docs/guide/sessions/", label: "Sets" }}
+  >
+    <SetArrangement />
+  </Hunk>
+
+  <Hunk
     id="measurements"
+    cover="sunset"
     title="The numbers a master is judged by, measured for you."
     lines={[
       {
@@ -96,8 +123,8 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   >
     <Screenshot
       adaptive
-      id="track"
-      alt="A track in Projammr: its waveform with the loudness, spectrogram and change strips beneath, and its loudness and spectrum in the rail."
+      id="collection"
+      alt="A collection in Projammr: the median loudness, spectrum, tempo and keys of its tracks in the rail beside the running order."
     />
   </Hunk>
 
@@ -175,7 +202,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       { sign: "+", text: "Visitors comment on the audio with just a name." },
       {
         sign: "+",
-        text: "The link can follow the primary version or hold the ones you chose, and it can expire.",
+        text: "The link can follow the primary version or hold the ones you chose, ask for a password, and expire.",
       },
       {
         sign: "~",

@@ -4,14 +4,12 @@ import { SITE } from "@/site";
 export type NavLink = {
   label: string;
   href: string;
-  /** Route prefix of the link's section, when its href is an anchor or index. */
-  activePrefix?: string;
   external?: boolean;
 };
 
 /** The header's links, on marketing pages and in the docs alike. */
 export const PRIMARY_NAV: NavLink[] = [
-  { label: "Features", href: "/#features", activePrefix: "/features/" },
+  { label: "Features", href: "/features/" },
   { label: "dit", href: "/dit/" },
   { label: "Docs", href: "/docs/" },
   { label: "Pricing", href: "/pricing/" },
@@ -24,9 +22,9 @@ export function navCurrent(
   link: NavLink,
   basePath?: string
 ): "page" | "true" | undefined {
-  if (pathname === siteHref(link.href, basePath)) return "page";
-  const prefix = siteHref(link.activePrefix ?? link.href, basePath);
-  return pathname.startsWith(prefix) ? "true" : undefined;
+  const href = siteHref(link.href, basePath);
+  if (pathname === href) return "page";
+  return pathname.startsWith(href) ? "true" : undefined;
 }
 
 /** The footer's link groups. */
@@ -34,6 +32,7 @@ export const FOOTER_NAV: { heading: string; links: NavLink[] }[] = [
   {
     heading: "Product",
     links: [
+      { label: "All features", href: "/features/" },
       { label: "dit, the desktop app", href: "/dit/" },
       { label: "Listening and review", href: "/features/listening/" },
       { label: "Notebook and lyrics", href: "/features/writing/" },

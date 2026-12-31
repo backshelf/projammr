@@ -1,15 +1,17 @@
 ---
 /* dit's own page: what the menu bar app records, how it handles bounces and
-   old projects, how it connects, and the download. Lit by the mono cover, so
-   the page stays grey as dit's panel does. Every claim is from the dit docs
+   old projects, how it connects, and the download. Headed by the mono cover, so
+   it opens as grey as dit's panel, and lit below by the songs it shows. Every claim is from the dit docs
    (`docs/agents/dit.md`) and the dit app's own copy. */
 import Close from "@/components/marketing/Close.astro";
+import BounceVersion from "@/components/marketing/BounceVersion.astro";
 import DitDownload from "@/components/marketing/DitDownload.astro";
 import Hunk from "@/components/marketing/Hunk.astro";
 import MastheadArt from "@/components/marketing/MastheadArt.astro";
 import PageHead from "@/components/marketing/PageHead.astro";
 import SaveHistory from "@/components/marketing/SaveHistory.astro";
 import SessionDiff from "@/components/marketing/SessionDiff.astro";
+import SetBranches from "@/components/marketing/SetBranches.astro";
 import { coverArt } from "@/data/covers";
 import SiteLayout from "@/layouts/SiteLayout.astro";
 ---
@@ -32,6 +34,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
 
   <Hunk
     id="records"
+    cover="magenta"
     title="It keeps a set's saves as they were, and shows what changed."
     lines={[
       {
@@ -61,7 +64,43 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   </Hunk>
 
   <Hunk
+    id="branches"
+    cover="magenta"
+    title="Try something else, and keep the set you have."
+    layout="stack"
+    lines={[
+      {
+        sign: "+",
+        text: "Branch a set, and dit puts a second file beside it with a history of its own.",
+      },
+      {
+        sign: "+",
+        text: "Merge it back track by track. Where both sides changed a track, you choose which to keep.",
+      },
+      {
+        sign: "+",
+        text: "Bring an earlier commit back as a branch, without overwriting what is there.",
+      },
+      {
+        sign: "+",
+        text: "Work on two computers: dit says when the other has newer commits, and gets them when you ask.",
+      },
+      {
+        sign: "~",
+        text: "It will not merge into a set while Live has it open.",
+      },
+    ]}
+    link={{
+      href: "/docs/dit/merging-and-rebasing/",
+      label: "Merging and rebasing",
+    }}
+  >
+    <SetBranches />
+  </Hunk>
+
+  <Hunk
     id="bounces"
+    cover="sunset"
     title="It offers the bounces you make, and remembers your answer."
     lines={[
       {
@@ -78,17 +117,20 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       },
       {
         sign: "~",
-        text: "“Never here” keeps one folder on one machine out of it.",
+        text: "Tell it never to watch a folder, and that folder is left alone.",
       },
     ]}
     link={{
       href: "/docs/dit/renders-and-bounces/",
       label: "Renders and bounces",
     }}
-  />
+  >
+    <BounceVersion />
+  </Hunk>
 
   <Hunk
     id="backfill"
+    cover="magenta"
     title="The years before dit come with it."
     lines={[
       {

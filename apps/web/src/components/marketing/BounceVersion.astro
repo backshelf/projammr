@@ -1,0 +1,32 @@
+---
+/* What an accepted bounce becomes: the file, its waveform, and the version it
+   is on the track it belongs to. Kindling's final mix, from the demo
+   catalogue, drawn with the app's own gear. */
+import { Waveform } from "@workspace/ui/components/waveform";
+import { VersionBadge } from "@workspace/ui/components/version-badge";
+import { MAX_BARS, peakCeiling } from "@workspace/ui/lib/waveform-bars";
+
+import ProofCaption from "@/components/marketing/ProofCaption.astro";
+import { KINDLING } from "@/data/kindling";
+
+const { final } = KINDLING;
+---
+
+<figure class="flex min-w-0 flex-col gap-6">
+  <ProofCaption name={final.name} detail={`${KINDLING.title} · a bounce`} />
+  <Waveform
+    peaks={final.bars}
+    scale={peakCeiling(final.bars)}
+    count={MAX_BARS / 2}
+    size="lg"
+    label={`Waveform of ${final.name}`}
+  />
+  <p class="flex flex-wrap items-center gap-2 border-t border-rule pt-3 font-mono text-micro text-ink-soft">
+    <VersionBadge version={final.version} active />
+    <span class="text-ink">{KINDLING.title}</span>
+    <span aria-hidden="true" class="text-rule-strong">
+      /
+    </span>
+    <span>{KINDLING.collection}</span>
+  </p>
+</figure>

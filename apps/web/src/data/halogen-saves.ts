@@ -204,6 +204,9 @@ const HALOGEN_AFTER = save(
   { ValhallaShimmer: { host: "vst3", manufacturer: "Valhalla DSP" } }
 );
 
+/** The newest save's tracks, in set order. */
+export const HALOGEN_TRACKS = HALOGEN_AFTER.structure!.tracks;
+
 /** An earlier save: the one before `HALOGEN_BEFORE`, with fewer clips. */
 const withClips = (audio: number, midi: number): SaveMeta => ({
   ...HALOGEN_BEFORE,

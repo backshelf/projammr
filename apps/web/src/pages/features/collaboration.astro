@@ -21,7 +21,8 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
   <MastheadArt slot="atmosphere" cover="magenta" />
 
   <PageHead
-    crumb={{ href: "/#features", label: "Features" }}
+    crumb={{ href: "/features/", label: "Features" }}
+    sleeve="magenta"
     title="Bring the whole circle in."
     lede="Members with roles, invites, share pages for people outside the project, and the statuses, views and activity that keep everyone on the same song."
   >
@@ -104,11 +105,15 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       },
       {
         sign: "+",
-        text: "Add a note for the visitor, an expiry date, and downloads if you want them.",
+        text: "Add a note for the visitor, an expiry date, a password, and downloads if you want them.",
+      },
+      {
+        sign: "+",
+        text: "See how often a link was opened, and turn it off and on again.",
       },
       {
         sign: "~",
-        text: "You can keep guests from seeing each other's comments.",
+        text: "The team's own comments stay hidden unless you show them, and guests can be kept from seeing each other's.",
       },
     ]}
     link={{ href: "/docs/collaboration/share-links/", label: "Share links" }}
@@ -119,6 +124,37 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       alt="A share page: what was shared, lit by its cover, with its waveform and a visitor's comment."
     />
   </Hunk>
+
+  <Hunk
+    id="feedback"
+    title="Every open comment, in one place."
+    lines={[
+      {
+        sign: "+",
+        text: "The Feedback page lists what nobody has resolved, across the whole project.",
+      },
+      {
+        sign: "+",
+        text: "Comments you have not seen are marked New, and counted in the sidebar.",
+      },
+      {
+        sign: "+",
+        text: "Type @ to mention someone, and the comment is marked for them.",
+      },
+      {
+        sign: "+",
+        text: "Select one to open that version, at that moment.",
+      },
+      {
+        sign: "−",
+        text: "Emails and push notifications about comments.",
+      },
+    ]}
+    link={{
+      href: "/docs/collaboration/comments-and-activity/",
+      label: "Comments and activity",
+    }}
+  />
 
   <Hunk
     id="tracking"

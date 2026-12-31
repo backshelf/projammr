@@ -24,7 +24,7 @@ import { SITE } from "@/site";
   description="dit records your Ableton Live saves and bounces, and Projammr keeps every version, comment and lyric for a song in one place. Open source and self-hosted."
   art={coverArt("teal")}
 >
-  <MastheadArt slot="atmosphere" cover="teal" size="hero" dither />
+  <MastheadArt slot="atmosphere" cover="teal" size="hero" />
 
   <section
     aria-labelledby="hero-title"
@@ -186,6 +186,30 @@ import { SITE } from "@/site";
   >
     <CoverAccents />
   </Hunk>
+
+  <Hunk
+    id="everyday"
+    title="And the small things you reach for every day."
+    lines={[
+      {
+        sign: "+",
+        text: "A trash that keeps deleted tracks and collections for 30 days, and Undo as you go.",
+      },
+      {
+        sign: "+",
+        text: "Pin what you are working on, and archive what you are not.",
+      },
+      {
+        sign: "+",
+        text: "Duplicate a track for a remix, and note how the two are related.",
+      },
+      {
+        sign: "+",
+        text: "Export a list to CSV, or a project's whole catalogue to a zip.",
+      },
+    ]}
+    link={{ href: "/features/", label: "All features" }}
+  />
 
   <Hunk
     id="plans"

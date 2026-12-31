@@ -1,0 +1,187 @@
+---
+/* Every part of Projammr on one page, a band to each: the cover its own page
+   is lit by, what it is for, what is in it, and the way in. The last band is
+   what belongs to no one page. */
+import { Image } from "astro:assets";
+
+import Action from "@/components/marketing/Action.astro";
+import Band from "@/components/marketing/Band.astro";
+import Close from "@/components/marketing/Close.astro";
+import Hunk from "@/components/marketing/Hunk.astro";
+import MastheadArt from "@/components/marketing/MastheadArt.astro";
+import PageHead from "@/components/marketing/PageHead.astro";
+import { COVERS, coverArt, type CoverKey } from "@/data/covers";
+import SiteLayout from "@/layouts/SiteLayout.astro";
+
+const PARTS: {
+  id: string;
+  cover: CoverKey;
+  title: string;
+  lede: string;
+  items: string[];
+  link: { href: string; label: string };
+}[] = [
+  {
+    id: "listening",
+    cover: "sunset",
+    title: "Listening and review",
+    lede: "Every bounce as a version you can play, compare and comment on.",
+    items: [
+      "Versions with waveforms",
+      "Comments pinned to a moment",
+      "Loudness and true peak",
+      "Matched A/B comparison",
+      "Arrangement map",
+      "Player, queue and the Lab",
+    ],
+    link: { href: "/features/listening/", label: "Listening and review" },
+  },
+  {
+    id: "writing",
+    cover: "teal",
+    title: "Notebook and lyrics",
+    lede: "Somewhere for the idea, and an editor for the words it turns into.",
+    items: [
+      "A private, encrypted notebook",
+      "Syllable counts",
+      "Rhyme schemes and rhymes",
+      "Synonyms",
+      "Earlier versions",
+      "Notes on every page",
+    ],
+    link: { href: "/features/writing/", label: "Notebook and lyrics" },
+  },
+  {
+    id: "collaboration",
+    cover: "magenta",
+    title: "Collaboration",
+    lede: "Everyone on the song, and the people outside it who only need to hear it.",
+    items: [
+      "Roles and invites",
+      "Share links and passwords",
+      "Feedback and mentions",
+      "Statuses in your colours",
+      "Saved views and boards",
+      "Command palette",
+    ],
+    link: { href: "/features/collaboration/", label: "Collaboration" },
+  },
+  {
+    id: "dit",
+    cover: "mono",
+    title: "dit, the desktop app",
+    lede: "It reads your Ableton Live sets as you save them, so the history writes itself.",
+    items: [
+      "Every save, and what changed",
+      "Branches and merging",
+      "Work across two computers",
+      "Bounces found for you",
+      "Older projects brought in",
+      "Ableton Live extension",
+    ],
+    link: { href: "/dit/", label: "How dit works" },
+  },
+];
+---
+
+<SiteLayout
+  title="Features"
+  description="Listening and review, a notebook and lyrics editor, collaboration, and dit, the desktop app that reads your Ableton Live sets: everything in Projammr."
+  art={coverArt("teal")}
+>
+  <MastheadArt slot="atmosphere" cover="teal" />
+
+  <PageHead
+    title="Everything a song needs until it is done."
+    lede="Four parts that share one catalogue: the bounces, the words, the people and the sets."
+  >
+    <Action slot="actions" href="/docs/guide/" variant="quiet">
+      Using Projammr
+    </Action>
+  </PageHead>
+
+  {PARTS.map(({ id, cover, title, lede, items, link }) => (
+    <Band
+      id={id}
+      cover={cover}
+      labelledby={`${id}-title`}
+      class="py-14 phone:py-12"
+    >
+      <div class="grid grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)] items-start gap-x-10 gap-y-7 border-t border-rule pt-10 stack:grid-cols-[7rem_minmax(0,1fr)] phone:grid-cols-1">
+        <Image
+          src={COVERS[cover].image}
+          alt=""
+          widths={[144, 288]}
+          sizes="9rem"
+          class="aspect-square w-full rounded-md border border-rule phone:w-24"
+        />
+        <div class="flex flex-col items-start gap-3">
+          <h2
+            id={`${id}-title`}
+            class="text-subtitle/[1.2] tracking-[-0.02em] text-ink phone:text-section/[1.25]"
+          >
+            {title}
+          </h2>
+          <p class="max-w-[38ch] text-lead text-pretty text-ink-soft">{lede}</p>
+          <Action href={link.href} variant="quiet">
+            {link.label}
+          </Action>
+        </div>
+        <ul class="grid grid-cols-2 gap-x-6 stack:col-start-2 phone:col-start-1">
+          {items.map((item) => (
+            <li class="flex gap-2.5 border-b border-rule py-2.5 text-body text-ink">
+              <span aria-hidden="true" class="font-sub text-art">
+                +
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Band>
+  ))}
+
+  <Hunk
+    id="everyday"
+    title="And what you reach for every day."
+    lines={[
+      {
+        sign: "+",
+        text: "Projects, collections, tracks and sets in tables you can filter, group and save.",
+      },
+      {
+        sign: "+",
+        text: "A trash that keeps deleted tracks and collections for 30 days, and Undo as you go.",
+      },
+      {
+        sign: "+",
+        text: "Pin what you are working on, and archive what you are not.",
+      },
+      {
+        sign: "+",
+        text: "Duplicate a track for a remix, and note how the two are related.",
+      },
+      {
+        sign: "+",
+        text: "Export a list to CSV, or a project's whole catalogue to a zip.",
+      },
+      {
+        sign: "~",
+        text: "On a phone it installs like an app, and needs a connection.",
+      },
+    ]}
+    link={{
+      href: "/docs/guide/creating-and-editing/",
+      label: "Creating, editing and deleting",
+    }}
+  />
+
+  <Close id="next" cover="teal" title="All of it, on a server you run.">
+    <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <Action href="/docs/self-hosting/quickstart/">Self-host it</Action>
+      <Action href="/pricing/" variant="quiet">
+        Pricing
+      </Action>
+    </div>
+  </Close>
+</SiteLayout>

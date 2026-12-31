@@ -1,0 +1,31 @@
+---
+/* A set's branches as the app draws them on its history page:
+   `@workspace/ui`'s own graph over the demo catalogue's Halogen set, drawn
+   still, since a static page has no commits to compare. The graph sets its row
+   height by the viewport's tier, which a page with no script cannot ask, so it
+   is drawn for both and the other is hidden. */
+import { BranchGraph } from "@workspace/ui/components/session-structure/branch-graph";
+
+import { BranchGraphPhone } from "@/components/marketing/BranchGraphPhone";
+import ProofCaption from "@/components/marketing/ProofCaption.astro";
+import { HALOGEN_BRANCHES, HALOGEN_COMMITS } from "@/data/halogen-branches";
+import { HALOGEN_SET } from "@/data/halogen-saves";
+
+const graph = {
+  still: true,
+  commits: HALOGEN_COMMITS,
+  branches: HALOGEN_BRANCHES,
+  activeBranch: "main",
+  /* Two days past the last commit. */
+  asOf: new Date("2026-09-20T12:00:00+10:00"),
+} as const;
+---
+
+<figure class="flex min-w-0 flex-col gap-3">
+  <ProofCaption
+    name={HALOGEN_SET.file}
+    detail={`${HALOGEN_SET.track} · branches`}
+  />
+  <BranchGraph {...graph} className="border-0 py-0 phone:hidden" />
+  <BranchGraphPhone {...graph} className="hidden border-0 py-0 phone:flex" />
+</figure>

@@ -93,6 +93,7 @@ import { SITE } from "@/site";
   <Hunk
     id="mcp"
     title="An AI client can work in your projects, if you let it."
+    layout="stack"
     lines={[
       {
         sign: "+",
@@ -104,11 +105,15 @@ import { SITE } from "@/site";
       },
       {
         sign: "+",
-        text: "With read, it can list and search your projects, tracks, collections and sets, and read your notes and lyrics.",
+        text: "With read, it can search your catalogue, read your notes and lyrics, and see what changed between two commits of a set.",
       },
       {
         sign: "+",
-        text: "With write, it can also change them: statuses, running orders, notes, lyrics and versions.",
+        text: "With write, it can also change them: statuses, running orders, notes, lyrics, artwork and versions.",
+      },
+      {
+        sign: "+",
+        text: "Your account settings list the clients you have let in, and disconnect them.",
       },
       {
         sign: "~",
@@ -124,7 +129,21 @@ import { SITE } from "@/site";
       },
       { sign: "−", text: "A model of Projammr's own." },
     ]}
-  />
+  >
+    <figure class="flex min-w-0 flex-col gap-3">
+      <figcaption class="border-b border-rule pb-3 text-body text-ink">
+        Connecting Claude Code, for one
+      </figcaption>
+      <pre
+        tabindex="0"
+        class="overflow-x-auto rounded-md border border-rule bg-paper-sunk p-4 font-mono text-small text-ink focus-visible:focus-ring"
+      ><code>claude mcp add --transport http projammr https://your-server/api/mcp{"\n"}claude mcp login projammr</code></pre>
+      <p class="text-small text-ink-soft">
+        The second line opens your browser, where you sign in and choose what to
+        allow.
+      </p>
+    </figure>
+  </Hunk>
 
   <Close
     id="choice"

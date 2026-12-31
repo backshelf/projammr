@@ -4,42 +4,72 @@
    `atmosphere` slot), a lede, and the page's actions. `crumb` names the
    page's parent where it has one, as the app's mastheads do; the `before`
    slot takes anything else that belongs above the title. Secondary type
-   over the art takes `.on-art-soft`, which holds its contrast there. */
+   over the art takes `.on-art-soft`, which holds its contrast there. `sleeve`
+   sets the page's cover beside the title, as an entity masthead does: at the
+   foot of the crumb, title and lede on a desktop, and in a row with the crumb
+   on a phone, so a long title keeps the full column. */
+import { Image } from "astro:assets";
 import { LABEL } from "@workspace/ui/lib/shell";
 
+import { COVERS, type CoverKey } from "@/data/covers";
 import { siteHref } from "@/lib/urls";
 
 type Props = {
   title: string;
   lede: string;
   crumb?: { href: string; label: string };
+  sleeve?: CoverKey;
 };
 
-const { title, lede, crumb } = Astro.props;
+const { title, lede, crumb, sleeve } = Astro.props;
 ---
 
 <header class="flex min-h-[min(52vh,34rem)] flex-col justify-end px-(--gutter) pt-16 pb-14 phone:min-h-0 phone:pt-14 phone:pb-10">
-  <div class="mx-auto flex w-full max-w-(--page) flex-col gap-6">
-    {crumb && (
-      <nav aria-label="Breadcrumb">
-        <a
-          href={siteHref(crumb.href)}
-          class:list={[
-            LABEL,
-            "on-art-soft rounded-sm underline decoration-transparent underline-offset-4 motion-ink hover:decoration-current focus-visible:focus-ring",
-          ]}
-        >
-          {crumb.label}
-        </a>
-      </nav>
+  <div
+    class:list={[
+      "mx-auto w-full max-w-(--page)",
+      sleeve
+        ? "grid grid-cols-[13rem_minmax(0,1fr)] items-end gap-x-9 gap-y-6 stack:grid-cols-[9rem_minmax(0,1fr)] phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-3.5"
+        : "flex flex-col gap-6",
+    ]}
+  >
+    {sleeve && (
+      <Image
+        src={COVERS[sleeve].image}
+        alt=""
+        widths={[208, 416]}
+        sizes="13rem"
+        loading="eager"
+        class="aspect-square w-full rounded-md border border-rule phone:w-20"
+      />
     )}
-    <slot name="before" />
-    <h1 class="max-w-[14ch] font-heading text-display leading-none text-balance text-ink">
-      {title}
-    </h1>
-    <p class="on-art-soft max-w-[52ch] text-lead text-pretty">{lede}</p>
-    <div class="flex flex-wrap items-center gap-x-6 gap-y-3 empty:hidden">
-      <slot name="actions" />
+    <div class:list={["flex flex-col gap-6", sleeve && "phone:contents"]}>
+      {crumb && (
+        <nav aria-label="Breadcrumb" class="phone:self-end">
+          <a
+            href={siteHref(crumb.href)}
+            class:list={[
+              LABEL,
+              "on-art-soft rounded-sm underline decoration-transparent underline-offset-4 motion-ink hover:decoration-current focus-visible:focus-ring",
+            ]}
+          >
+            <span aria-hidden="true" class="mr-2 text-art">
+              +
+            </span>
+            {crumb.label}
+          </a>
+        </nav>
+      )}
+      <slot name="before" />
+      <h1 class="max-w-[14ch] font-heading text-display leading-none text-balance text-ink phone:col-span-full">
+        {title}
+      </h1>
+      <p class="on-art-soft max-w-[52ch] text-lead text-pretty phone:col-span-full">
+        {lede}
+      </p>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-3 empty:hidden phone:col-span-full">
+        <slot name="actions" />
+      </div>
     </div>
   </div>
 </header>

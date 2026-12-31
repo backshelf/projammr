@@ -41,8 +41,9 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 - `/`: the landing page, set as a save-to-save diff: a masthead with a diff of two saves, one hunk per pillar of the
   product (each proved by real gear or a screenshot), the plans and a close.
 - `/dit/`: the dit page, which replaced `/scanner/`: what the desktop app records, its bounces, backfill and
-  updates, and the three-platform download list (`DitDownload.astro`, from `DIT_DOWNLOADS`), lit by the `mono` cover. The
+  updates, branches, and the three-platform download list (`DitDownload.astro`, from `DIT_DOWNLOADS`), lit by the `mono` cover. The
   download is in the header and the close, and the nav, the landing page's calls to action and the 404 page link here.
+- `/features/`: every part of the product, a band to each, and the way into its page. The header's Features link.
 - `/features/listening/`, `/features/writing/`, `/features/collaboration/`: one pillar each, a level deeper than its
   hunk on the landing page.
 - `/pricing/`: the plans, what self-hosting involves, and the stack drawing.
@@ -50,7 +51,7 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 - `404.astro`: the not-found page for the whole site, docs included; Starlight's own is off
   (`disable404Route: true`).
 - `/dither/<cover>-<size>.svg` (`dither/[cover]-[size].svg.ts`): each cover's glyph lattice at the widths in
-  `src/data/dither.ts`, from `ditherSvg` (`@workspace/ui/lib/dither-svg`), which `MastheadArt dither` masks `--art` with.
+  `src/data/dither.ts`, from `ditherSvg` (`@workspace/ui/lib/dither-svg`), which `MastheadArt` masks `--art` with.
 - `/favicon.svg` (`favicon.svg.ts`): the logo from `@workspace/ui/lib/logo-paths`, inked per colour scheme.
 
 Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.config.ts`:
@@ -81,7 +82,9 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
   gear (session diff, save history, a version's waveform with its pins, a track under review) drawn with
   `@workspace/ui`'s own components. The session diff (`SessionDiff.astro`) is the app's `SaveDiffCard` as a
   `figure` captioned by `ProofCaption`, over `diffSave` of Halogen's last two saves (`src/data/halogen-saves.ts`,
-  whose tracks carry authored colours from Live's palette); its skyline rises and its tempo caret travels on a view
+  whose tracks carry authored colours from Live's palette; the arrangement map and the branch graph draw the same set
+  from `halogen-arrangement.ts` and `halogen-branches.ts`, through those components' `still` mode, which leaves out
+  everything there is to press); its skyline rises and its tempo caret travels on a view
   timeline (`site.css`), so the hero's card, already in view, arrives whole.
 - `src/data/`: what the pages draw. `covers.ts` pairs copies of the `fixtures/covers/` covers
   (`src/assets/covers/`) with the hue and chroma the server's `extractPalette` gives each; the gear's data is the
@@ -105,7 +108,9 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
   and member limit is a placeholder, and a hosted plan's `href: null` renders the "Coming soon" mark. The
   self-hosted plan's storage line refers to the instance's storage caps (the `instance-limits` settings, which
   `MAX_PROJECT_GB`/`MAX_USER_GB` can seed).
-- `src/theme.ts`: `THEME_STORAGE_KEY`.
+- `src/theme.ts`: `THEME_STORAGE_KEY` and `AMBIENT_STORAGE_KEY`.
+- `src/social-card.ts`: the link preview's tags, on marketing pages (`SiteLayout`) and docs (Starlight's `head`) alike.
+  The picture, `public/social-card.png`, is taken from a running build by `scripts/social-card.ts` with Playwright.
 
 ## Theme bridge
 
