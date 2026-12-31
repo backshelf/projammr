@@ -127,8 +127,9 @@ renames its release assets to unversioned names (`dit-macos-arm64.{dmg,app.tar.g
 `.github/workflows/release.yml` runs on a pushed `v*` tag, in one run, with `concurrency: release-<ref>` and no
 cancelling. `verify` runs `packages/release/src/verify-tag.ts` (the tag is `v<root version>`, the changelog has a
 non-empty `## [version] - date` section; the section is the release body and the update feed's notes; `-rc.N` is a
-pre-release). A release builds and publishes without testing again: `ci.yml` already ran on the commit when it reached
-`master`, and `e2e.yml` is run by hand when a change calls for it. After `verify`, `images-arch` builds `api` and `web` natively on
+pre-release). A release builds and publishes without testing again: `ci.yml` runs on the commit when it reaches
+`master`, `publish` waits for that run and stops if it did not pass (re-run CI, then the job), and `e2e.yml` is run by
+hand when a change calls for it. After `verify`, `images-arch` builds `api` and `web` natively on
 `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) — no QEMU emulation — with
 `docker/build-push-action`, pushing each single-arch image by digest (`push-by-digest=true,name-canonical=true,push=true`)
 to `ghcr.io/backshelf/projammr-{api,web}` under per-arch GHA cache scopes (`{api,web}-{amd64,arm64}`), with buildx

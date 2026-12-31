@@ -2,10 +2,10 @@ name: Release
 
 # A pushed `v*` tag publishes a release: the api and web images on GHCR and the
 # dit app installers (macOS, Windows, Linux) with the update feed the app reads.
-# It builds and publishes, and tests nothing again: `ci.yml` ran when the commit
-# reached `master`, and `e2e.yml` runs the browser suite by hand. Nothing is
-# public until the last job: `latest` stays where it was and the GitHub release
-# is a draft until everything has built.
+# It builds and publishes, and tests nothing again: `ci.yml` runs when the commit
+# reaches `master`, and the last job waits for that run to pass. `e2e.yml` runs
+# the browser suite by hand. Nothing is public until the last job: `latest` stays
+# where it was and the GitHub release is a draft until everything has built.
 #
 #   verify ─┬─ images-arch ─ images ─┬─ publish
 #           └─ app ─ draft ──────────┘
@@ -298,7 +298,9 @@ jobs:
   publish:
     needs: [verify, images, draft]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
+      actions: read
       contents: write
       packages: write
     env:
@@ -307,6 +309,22 @@ jobs:
       PRERELEASE: ${{ needs.verify.outputs.prerelease }}
       TAG: ${{ github.ref_name }}
     steps:
+      # The tag is pushed with its commit, so that commit's CI may still be
+      # running. After a failure, re-run CI, then this job.
+      - name: Wait for CI to pass on the tagged commit
+        run: |
+          set -euo pipefail
+          for _ in $(seq 100); do
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --json status,conclusion --jq '[.[] | if .status == "completed" then .conclusion else "running" end] | join(" ")')
+            case " $runs " in
+              *" success "*) exit 0 ;;
+              "  " | *" running "*) sleep 30 ;;
+              *) echo "::error::CI did not pass on $GITHUB_SHA ($runs)"; exit 1 ;;
+            esac
+          done
+          echo "::error::No finished CI run on $GITHUB_SHA"
+          exit 1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
