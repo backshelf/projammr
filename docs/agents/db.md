@@ -1008,7 +1008,7 @@ hashes, userId)` answers `{missing, claimed}`: hashes with no `repo_objects` row
   `z.number().int()` and the richer one's are not, so they generate different OpenAPI and are not
   interchangeable; `escapeLikeTerm` escapes `%`, `_` and `\` in a user-typed search term, and every `ilike`
   over user text goes through it (an `ilike` over an API-controlled value, an enum or a kind, does not);
-  `statusFilterSql`/`selectionNumber`/`selectionString`/`selectionScope`/`selectionFilters`;
+  `statusFilterSql`/`selectionStatuses`/`selectionNumber`/`selectionString`/`selectionScope`/`selectionFilters`;
   `membershipFilterSql(column, ids)` and `selectionIds` (an `all: true` selection's comma-separated id list, parsed
   with `idListParamSchema` defined here and re-exported from `entities/filters.ts`, blank = no filter), the priority filter's pieces;
   `deleteSelected` (bulk delete over a `BulkSelection` — explicit ids or "all matching this filter");

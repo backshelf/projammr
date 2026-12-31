@@ -844,7 +844,7 @@ true`, gated at `module.deleteRole ?? "editor"` — `project` sets `"owner"`, th
   `set_cover`/`remove_cover`. `tools/notes.ts` also exposes `append_notes` (`{kind, id, markdown}`, `write` scope),
   which appends converted markdown blocks onto an entity's existing `BlockDocument` without disturbing existing or
   non-markdown blocks. `list_tracks` accepts boolean audit filters (`unlabeled`, `uncollected`, `hasNotes`, `hasLyrics`,
-  `hasImage`, `hasSessions` via `trackAuditFilterSchema`, `hasAudio` and `openComments` via `trackFilterSchema`) and `compact: true` for slim rows, plus
+  `hasImage`, `hasSessions`, `hasAudio`, `openComments`, all in `trackFilterSchema`) and `compact: true` for slim rows, plus
   `hasNotes`/`hasLyrics`/`audioCount`/`primaryVersion`/`durationMs`/`hasPlayableAudio` on `listTrackSchema`; `list_track_sessions` omits `structure` unless
   `includeStructure: true`; `list_repos` includes `setCount` and omits `sets` unless `includeSets: true`.
   `create_*`, `update_*`, and `bulk_update` accept inline `labels` / `addLabels` / `removeLabels` for label-capable
@@ -1197,7 +1197,8 @@ list's `filterParams` (`EntityList`) is its keys. `scripts/generate-api.ts` emit
 `packages/api/src/enums.ts` from `FILTER_PARAMS`, its own block after `ENUMS`. `packages/api/src/enums.test.ts`
 compares them with the filter schemas; `scripts/generate-api.test.ts` checks each is a param of its query
 schema. `archived` is a scope, not a filter, and is not listed. A parser the listings share (`idListParamSchema`,
-the `priority` list) lives in `entities/filters.ts`, which, like the kind files, imports nothing from the query
+the `priority` list, and `statusListParamSchema`, the same with `0` for no status, which also takes a lone
+number from MCP) lives in `entities/filters.ts`, which, like the kind files, imports nothing from the query
 layer, so the drift guard can load them. A range filter (`bpm`, `lufs`, `releaseDate`) is `<from>..<to>` with either
 end open, read by `lib/ranges.ts` `parseRange`, which the custom fields' number and date filters use too; one that
 does not read narrows nothing.

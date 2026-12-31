@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idListParamSchema } from "../filters.js";
+import { idListParamSchema, statusListParamSchema } from "../filters.js";
 
 /**
  * The column filters a collection listing reads, on top of the shared
@@ -9,6 +9,6 @@ import { idListParamSchema } from "../filters.js";
  * query layer so that package's drift guard can import it.
  */
 export const collectionFilterSchema = z.object({
-  status: z.coerce.number().int().optional(),
+  status: statusListParamSchema,
   priority: idListParamSchema,
 });
