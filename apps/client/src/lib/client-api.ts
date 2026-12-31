@@ -50,6 +50,7 @@ import {
 } from "@workspace/api/api";
 import type { MeasureName } from "@workspace/api/lib/enums";
 import type { DeepDiff } from "@workspace/session-diff";
+import type { Arrangement } from "@workspace/session-diff/arrangement";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 
 export type { HeatmapFilters };
@@ -531,6 +532,39 @@ export const getSessionDeepDiff = async (
   return toActionResult<SessionDeepDiffResponse>(
     res,
     "Failed to load deep diff"
+  );
+};
+
+/** Response body from `GET /api/sessions/{id}/arrangement`. */
+export type SessionArrangementResponse =
+  | {
+      status: "ok";
+      saveId: number;
+      savedAt: string;
+      newerSaves: boolean;
+      arrangement: Arrangement;
+      sessionClips?: number;
+    }
+  | { status: "no_content" }
+  | {
+      status: "unsupported_daw" | "raw" | "unavailable";
+      saveId: number;
+      savedAt: string;
+    };
+
+/** Where the clips and sections of a session's newest stored save sit. */
+export const getSessionArrangement = async (
+  sessionId: number,
+  options?: { signal?: AbortSignal }
+): Promise<SessionArrangementResponse | ActionError> => {
+  const res = await browserApi.GET("/api/sessions/{id}/arrangement", {
+    params: { path: { id: String(sessionId) } },
+    signal: options?.signal,
+  });
+
+  return toActionResult<SessionArrangementResponse>(
+    res,
+    "Failed to load the arrangement"
   );
 };
 

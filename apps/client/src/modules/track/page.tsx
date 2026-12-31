@@ -277,6 +277,7 @@ export default async function TrackPage({
               trackId={trackId}
               title={track.title}
               artists={track.artists}
+              hasSets={track.studio.sessionCount > 0}
             />
           </Masthead>
           {/* The listening block above carries the page, so the paperwork

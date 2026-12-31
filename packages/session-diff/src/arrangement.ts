@@ -133,13 +133,13 @@ export function barRuler(
 
 export type SectionLabel = {
   name: string;
-  /** Where it starts, and the room it has before the edge, in pixels. */
+  /** Where it starts, and the room it has, in pixels. */
   x: number;
   width: number;
 };
 
-/** The label face's advance, and the gap kept after a name. */
-const CHAR_PX = 7;
+/** The label face's advance with its tracking, and the gap kept after a name. */
+const CHAR_PX = 8.5;
 const LABEL_GAP_PX = 8;
 /** A name longer than this is cut short rather than crowding out the next. */
 const LABEL_CHARS = 16;
@@ -155,17 +155,21 @@ export function sectionLabels(
   spanBeats: number,
   widthPx: number
 ): SectionLabel[] {
-  const labels: SectionLabel[] = [];
+  const kept: { name: string; x: number }[] = [];
   let taken = 0;
   for (const { beat, name } of locators) {
     const x = (beat / spanBeats) * widthPx;
     const wanted = Math.min(name.length, LABEL_CHARS) * CHAR_PX;
-    const width = Math.min(wanted, widthPx - x);
-    if (x < taken || width < Math.min(wanted, LABEL_FLOOR_PX)) continue;
-    labels.push({ name, x, width });
-    taken = x + width + LABEL_GAP_PX;
+    if (x < taken || widthPx - x < Math.min(wanted, LABEL_FLOOR_PX)) continue;
+    kept.push({ name, x });
+    taken = x + wanted + LABEL_GAP_PX;
   }
-  return labels;
+  // The estimate only chooses the names; each has all the room up to the next.
+  return kept.map(({ name, x }, index) => ({
+    name,
+    x,
+    width: (kept[index + 1] ? kept[index + 1]!.x - LABEL_GAP_PX : widthPx) - x,
+  }));
 }
 
 /**

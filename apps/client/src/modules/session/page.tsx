@@ -21,6 +21,7 @@ import Description from "@/components/editing/Description";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
 import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
 import { SetActionsMenu } from "@/components/session/SetActionsMenu";
+import { SessionArrangement } from "@/components/session/SessionArrangement";
 import MainToggle from "@/components/session/MainToggle";
 import { SessionSamples } from "@/components/session/SessionSamples";
 import { Masthead } from "@/components/masthead/Masthead";
@@ -397,6 +398,10 @@ export default async function SessionPage({
               </Button>
             </LinkToDialog>
           </div>
+        )}
+        {/* Only a set in a dit repo has content to read it from. */}
+        {session.repoId != null && (
+          <SessionArrangement key={sessionId} sessionId={sessionId} />
         )}
         <SectionFold>
           <PageSections

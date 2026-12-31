@@ -22,6 +22,7 @@ import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { versionHref } from "@/lib/comment-href";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { usePlayback } from "@/components/music-player/use-playback";
+import { TrackArrangement } from "@/components/session/SessionArrangement";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
 import {
   AudioCommentPanel,
@@ -203,10 +204,13 @@ export function TrackAudioSection({
   trackId,
   title,
   artists,
+  hasSets = false,
 }: {
   trackId: number;
   title: string;
   artists: string[];
+  /** Whether the track has a set, whose arrangement stands in for audio. */
+  hasSets?: boolean;
 }) {
   const canEdit = useProjectRole()?.can("editor") ?? false;
   const [manageOpen, setManageOpen] = useState(false);
@@ -634,36 +638,43 @@ export function TrackAudioSection({
             </HeightReveal>
           )}
         </>
-      ) : uploads ? (
-        <DropZone
-          onFiles={uploads.uploadVersions}
-          accept={AUDIO_ACCEPT}
-          multiple
-
-          className={cn(
-            "group flex w-full items-center justify-between gap-4 rounded-sm",
-            "border-[color-mix(in_oklab,var(--ink)_24%,transparent)]",
-            "bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] px-4 py-3.5 text-left backdrop-blur-xs"
+      ) : (
+        <>
+          {hasSets && audios.length === 0 && (
+            <TrackArrangement key={trackId} trackId={trackId} />
           )}
-        >
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-rule-strong bg-paper-sunk/70 text-ink-soft motion-ink group-hover:border-art/60 group-hover:text-ink">
-              <Upload className="size-4" aria-hidden />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-small font-medium text-ink">
-                Drop the first version here, or choose a file
+          {uploads && (
+            <DropZone
+              onFiles={uploads.uploadVersions}
+              accept={AUDIO_ACCEPT}
+              multiple
+
+              className={cn(
+                "group flex w-full items-center justify-between gap-4 rounded-sm",
+                "border-[color-mix(in_oklab,var(--ink)_24%,transparent)]",
+                "bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] px-4 py-3.5 text-left backdrop-blur-xs"
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-rule-strong bg-paper-sunk/70 text-ink-soft motion-ink group-hover:border-art/60 group-hover:text-ink">
+                  <Upload className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-small font-medium text-ink">
+                    Drop the first version here, or choose a file
+                  </span>
+                  <span className="block truncate font-mono text-micro text-ink-soft">
+                    WAV · FLAC · MP3 · AIFF · M4A · AAC · OGG
+                  </span>
+                </span>
               </span>
-              <span className="block truncate font-mono text-micro text-ink-soft">
-                WAV · FLAC · MP3 · AIFF · M4A · AAC · OGG
+              <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong px-2.5 font-mono text-micro text-ink-soft motion-ink group-hover:border-ink-faint group-hover:text-ink phone:hidden">
+                Upload
               </span>
-            </span>
-          </span>
-          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong px-2.5 font-mono text-micro text-ink-soft motion-ink group-hover:border-ink-faint group-hover:text-ink phone:hidden">
-            Upload
-          </span>
-        </DropZone>
-      ) : null}
+            </DropZone>
+          )}
+        </>
+      )}
 
       {/* One place whichever branch is above, so a row that is following its
           analysis is not remounted when the first version arrives. */}
