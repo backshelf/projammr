@@ -3327,6 +3327,11 @@ renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `dif
 `changedTrackCount`, `DiffChip { kind, sign, from, to }`, the facet registry) does the computation, gated by the
 session's `dawCapabilities`. `components/session/branch-state.ts`'s `resolveBranchSessionView` resolves the active branch's structure, rail metadata, latest-save diff, and `deepDiffRefs` (`save:<from>` / `save:<to>`): when viewing the session's current branch, the session row is authoritative; when viewing another branch, that branch's newest save supplies metadata and structure diffed against the prior save on that branch.
 Both standalone session/history pages (via `components/session/SessionSaveDiffCard.tsx`) and `TrackStudioDrawer` wire `useSessionDeepDiff(sessionId, fromRef, toRef)` (`components/session/use-session-deep-diff.ts`) into `SaveDiffCard` / `StructureOutline`: it stays `"idle"` with zero requests on mount, fetches `GET /sessions/:id/deep-diff` lazily when the user first expands a changed track row (or retries an error), caches up to 64 resolved (`"ok"` | `"pruned"` | `"unavailable"`) answers in memory keyed by `(sessionId, fromRef, toRef)`, and aborts stale in-flight requests whenever the session, branch, or compared pair changes.
+`components/session/SessionArrangement.tsx` reads `GET /sessions/:id/arrangement` from the browser and draws
+`ArrangementMap`: `SessionArrangement` near the top of the page of a set in a dit repo, and `TrackArrangement` in
+`TrackAudioSection` while a track has no version (its main set, else the one saved last). Any answer other than
+`ok` draws nothing, and so does an empty Arrangement on a track.
+
 The session page's STRUCTURE uses `SessionSaveDiffCard` (`defaultMode="whole"`,
 keyed by the compared pair) with `SaveDiffModeSwitch` and `SaveDiffStepper` in its `actions`, and `daw` is the
 `dawLabel(session, version)` (`lib/daw.ts`, "Ableton Live 12.2.1" however the file spells it), with `changesHeading` set ("Since the previous save"), so the card says nothing about changes when there are none. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by

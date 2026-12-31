@@ -300,7 +300,8 @@ default level included, and the scale's order lives in the menus that list it.
 **Track colours** are user colours too: the colour each track has in the DAW, read by dit and stored on
 the session's structure as `#rrggbb` (`TrackRow.color`). They are the DAW's exact colours, so a producer finds a
 track by the colour they gave it, and they only ever appear as small marks: the 6px `TrackSwatch` beside a row,
-the save diff skyline's bars (at most 8px wide) and its 1–2px group spans.
+the save diff skyline's bars (at most 8px wide) and its 1–2px group spans, and the arrangement map's clips
+(rows at most 10px).
 Never as a fill behind text. Each carries a hairline ring (`color-mix(in oklab, var(--ink) 10–14%, transparent)`)
 so a pale one holds its edge on paper. A track with no colour is an empty ring, or an `--ink-faint` bar.
 
@@ -1002,6 +1003,12 @@ moves. Under reduced motion the camera moves at once. Without WebGL the web is o
   Changes / Whole set (unchanged rows hide, unchanged bars drop to 25%; a save that changed no track always shows
   the whole set, with no switch), and a stepper walks the changed tracks with `[` and `]`. A stepped row takes the
   4% plate and an `--art` position number, never a coloured left border.
+- **Arrangement map** (`ArrangementMap`): a set's Arrangement, like the overview strip in Live, bare on the page
+  with no card. A line of facts in mono ("108 bars · about 2:35 · 9 sections"; the time only for a known, steady
+  tempo); section names in the label shape, one that would collide dropped; a row per track with clips, in set
+  order, 10px shrinking so all of them fit 240px; clips in their own colour, else the track's, muted ones at 30%,
+  each with a hairline ink edge; `--rule-strong` hairlines where sections start; bar numbers in faint mono on every
+  1, 2, 4, 8… bars. Under it a line names the clip being pointed at, tapped or reached with the arrow keys.
 - **Structure outline groups:** a native `<details>` whose `<summary>` is the group's own row, with no client JS. The
   marker is replaced by a 12px chevron in faint ink that rotates 90° on open; the row always carries its subtree
   count (`12 tracks`). Each level insets by one `pl-4` step. A group arrives open unless its subtree exceeds eight
