@@ -6,7 +6,7 @@ import { app } from "../../app.js";
 import { ENTITIES } from "../../entities/index.js";
 import { setRegistration } from "./settings.js";
 import { withMigratedDatabase } from "../../test/database.js";
-import { seedScale } from "../../test/priority.js";
+import { defaultLevelId } from "./priority-levels.js";
 import {
   authUrl,
   baseUrl,
@@ -492,7 +492,7 @@ describe("deleteAccount", () => {
         title: "Lyrics",
         artists: [],
         projectId: shared,
-        priorityId: await seedScale(shared),
+        priorityId: await defaultLevelId(shared),
       })
       .returning({ id: tracks.id });
     const body = [
