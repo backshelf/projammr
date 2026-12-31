@@ -589,7 +589,7 @@ export const noteVersionSummarySchema = z.object({
   writtenAt: z.date(),
   writtenBy: noteAuthorSchema.nullable(),
 });
-export type NoteVersionSummary = z.infer<typeof noteVersionSummarySchema>;
+type NoteVersionSummary = z.infer<typeof noteVersionSummarySchema>;
 
 export const noteVersionSchema = noteVersionSummarySchema.extend({
   body: blockDocumentSchema,
@@ -617,9 +617,7 @@ async function visibleVersions(
         eq(noteVersions.noteId, noteId),
         versionId === undefined ? undefined : eq(noteVersions.id, versionId),
         // Whoever is not the author reads the note through its track.
-        access.isAuthor
-          ? undefined
-          : eq(noteVersions.trackId, access.track!.id)
+        access.isAuthor ? undefined : eq(noteVersions.trackId, access.track!.id)
       )
     )
     .orderBy(desc(noteVersions.id));

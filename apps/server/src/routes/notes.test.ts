@@ -374,9 +374,7 @@ describe("a note's earlier versions", () => {
       .where(eq(noteVersions.id, firstId));
     await db
       .insert(noteVersions)
-      .values(
-        Array.from({ length: 49 }, () => ({ ...copy, keptAt: longAgo }))
-      );
+      .values(Array.from({ length: 49 }, () => ({ ...copy, keptAt: longAgo })));
 
     await save("owner", { id: note.id, version: note.version + 1 }, "next");
     const ids = (await kept("owner", note.id)).map((version) => version.id);
