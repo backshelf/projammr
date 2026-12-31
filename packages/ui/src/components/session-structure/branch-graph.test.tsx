@@ -113,6 +113,23 @@ const C_MAIN_2 = makeCommit(3, "main-2", "main", 1, 6, 20, C_MAIN_1.hash);
 const C_ALT_2 = makeCommit(4, "alt-2", "alt-mix", 2, 8, 40, C_ALT_1.hash);
 const COMMITS = [C_ALT_2, C_MAIN_2, C_ALT_1, C_MAIN_1];
 
+describe("BranchGraph still", () => {
+  it("draws every commit with nothing to press or focus", () => {
+    const { container } = render(
+      <BranchGraph
+        still
+        commits={COMMITS}
+        branches={BRANCHES}
+        activeBranch="main"
+        asOf={asOf}
+        format={format}
+      />
+    );
+    expect(container.querySelectorAll("[data-commit]")).toHaveLength(4);
+    expect(container.querySelector("button, [tabindex]")).toBeNull();
+  });
+});
+
 describe("buildBranchGraph", () => {
   it("assigns stable branch lanes, detects fork edges and fork points, and labels branch heads", () => {
     const model = buildBranchGraph({

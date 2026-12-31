@@ -19,6 +19,7 @@ import { positionOf } from "@workspace/ui/lib/ruler-scale";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
   memo,
@@ -86,10 +87,12 @@ function Drawing({
   arrangement,
   rows,
   facts,
+  still,
 }: {
   arrangement: Arrangement;
   rows: ArrangementTrack[];
   facts: string[];
+  still: boolean;
 }) {
   const format = useFormat();
   const [width, setWidth] = useState(ASSUMED_WIDTH_PX);
@@ -107,6 +110,7 @@ function Drawing({
   const ruler = barRuler(arrangement, width, format.number);
   const labels = sectionLabels(arrangement.locators, ruler.max, width);
   const height = rows.length * rowHeight(rows.length);
+  const summary = arrangementSummary(arrangement, facts);
   // A reload can bring fewer rows than the reader was on.
   const track = place ? rows[place.row] : undefined;
   const clip = place ? track?.clips[place.clip] : undefined;
@@ -151,7 +155,7 @@ function Drawing({
               )}
               style={{
                 left: `${(label.x / width) * 100}%`,
-                maxWidth: label.width,
+                maxWidth: `${(label.width / width) * 100}%`,
               }}
             >
               {label.name}
@@ -160,16 +164,20 @@ function Drawing({
         </div>
       )}
       <div
-        role="application"
-        aria-roledescription="arrangement map"
-        aria-label={`${arrangementSummary(arrangement, facts)} Arrow keys read the clips.`}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onFocus={(event) => {
-          if (!clip && event.currentTarget.matches(":focus-visible"))
-            setPlace({ row: 0, clip: 0 });
-        }}
-        onBlur={() => setPlace(null)}
+        {...(still
+          ? { role: "img", "aria-label": summary }
+          : {
+              role: "application",
+              "aria-roledescription": "arrangement map",
+              "aria-label": `${summary} Arrow keys read the clips.`,
+              tabIndex: 0,
+              onKeyDown,
+              onFocus: (event: FocusEvent<HTMLDivElement>) => {
+                if (!clip && event.currentTarget.matches(":focus-visible"))
+                  setPlace({ row: 0, clip: 0 });
+              },
+              onBlur: () => setPlace(null),
+            })}
         className="rounded-sm border-b border-rule-strong outline-none focus-visible:focus-ring"
       >
         <svg
@@ -224,23 +232,27 @@ function Drawing({
           </span>
         ))}
       </div>
-      <p
-        aria-live="polite"
-        aria-atomic="true"
-        data-slot="clip-readout"
-        className="mt-1 flex min-h-5 min-w-0 gap-2 text-micro text-ink-soft"
-      >
-        {track && clip ? (
-          <>
-            <span className="truncate font-medium text-ink">{track.name}</span>
-            {clip.name && <span className="truncate">{clip.name}</span>}
-            <span className="shrink-0 font-mono tabular-nums">
-              {barWords(barsOfClip(clip, arrangement.beatsPerBar))}
-              {clip.muted && " · muted"}
-            </span>
-          </>
-        ) : null}
-      </p>
+      {!still && (
+        <p
+          aria-live="polite"
+          aria-atomic="true"
+          data-slot="clip-readout"
+          className="mt-1 flex min-h-5 min-w-0 gap-2 text-micro text-ink-soft"
+        >
+          {track && clip ? (
+            <>
+              <span className="truncate font-medium text-ink">
+                {track.name}
+              </span>
+              {clip.name && <span className="truncate">{clip.name}</span>}
+              <span className="shrink-0 font-mono tabular-nums">
+                {barWords(barsOfClip(clip, arrangement.beatsPerBar))}
+                {clip.muted && " · muted"}
+              </span>
+            </>
+          ) : null}
+        </p>
+      )}
     </div>
   );
 }
@@ -249,12 +261,14 @@ function Drawing({
  * A set's Arrangement as a map, like the overview strip in Live: a thin row
  * per track with clips, in set order, the clips as blocks in their own
  * colour, section names from the locators along the top and bar numbers under
- * it, led by a line saying how long the song is.
+ * it, led by a line saying how long the song is. `still` draws it as a
+ * picture, with nothing to focus or read out, for a page that ships no script.
  */
 export function ArrangementMap({
   arrangement,
   sessionClips,
   note,
+  still = false,
   className,
 }: {
   arrangement: Arrangement;
@@ -262,6 +276,7 @@ export function ArrangementMap({
   sessionClips?: number;
   /** Which save this is, where it is not the newest. */
   note?: string;
+  still?: boolean;
   className?: string;
 }) {
   const format = useFormat();
@@ -294,7 +309,12 @@ export function ArrangementMap({
           </span>
         )}
       </p>
-      <Drawing arrangement={arrangement} rows={rows} facts={facts} />
+      <Drawing
+        arrangement={arrangement}
+        rows={rows}
+        facts={facts}
+        still={still}
+      />
     </div>
   );
 }

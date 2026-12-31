@@ -82,14 +82,23 @@ export type BranchGraphProps = {
   format?: Formatters;
   /** Fixed "now" for deterministic relative timestamps (SSR and tests). */
   asOf?: Date;
-  /** Invoked when two commits (same or different branches) are chosen to compare. */
-  onCompare: (compare: BranchGraphCompare) => void;
   /** Invoked when Escape clears the active comparison. */
   onClear?: () => void;
   /** Invoked when a branch label chip is clicked to switch branches. */
   onSelectBranch?: (branchName: string) => void;
   className?: string;
-};
+} & (
+  | {
+      /** Invoked when two commits (same or different branches) are chosen to compare. */
+      onCompare: (compare: BranchGraphCompare) => void;
+      still?: false;
+    }
+  | {
+      /** Draws the graph with nothing to press, for a page that ships no script. */
+      still: true;
+      onCompare?: undefined;
+    }
+);
 
 /**
  * Per-set branch commit graph consuming all-branch commit history.
@@ -113,6 +122,7 @@ export function BranchGraph({
   onCompare,
   onClear,
   onSelectBranch,
+  still = false,
   className,
 }: BranchGraphProps) {
   const formats = format ?? defaultFormatters();
@@ -177,6 +187,8 @@ export function BranchGraph({
     28
   );
   const graphHeight = visibleNodes.length * rowHeight;
+  // Typed as the button it is wherever the button props below are given.
+  const Row = (still ? "div" : "button") as "button";
 
   const markedEndOf = (node: BranchGraphNode): "from" | "to" | null => {
     if (node.saveId == null) return null;
@@ -230,7 +242,7 @@ export function BranchGraph({
         setAnnounced(
           `Comparing ${anchor.message} (${anchor.branch}) with ${node.message} (${node.branch}).`
         );
-        onCompare(result);
+        onCompare?.(result);
         return;
       }
     }
@@ -345,38 +357,40 @@ export function BranchGraph({
           })}
         </div>
 
-        <div className="flex items-center gap-2 text-micro text-ink-soft">
-          {anchor ? (
-            <>
-              <span className="text-ink">
-                From <span className="tabular-nums">{anchor.shortId}</span> (
-                {anchor.branch}) — pick another commit
+        {!still && (
+          <div className="flex items-center gap-2 text-micro text-ink-soft">
+            {anchor ? (
+              <>
+                <span className="text-ink">
+                  From <span className="tabular-nums">{anchor.shortId}</span> (
+                  {anchor.branch}) — pick another commit
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setAnchorId(null);
+                    setAnnounced("Selection cleared.");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <span id={helpId}>
+                Select any two commits to compare across branches
               </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setAnchorId(null);
-                  setAnnounced("Selection cleared.");
-                }}
-              >
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <span id={helpId}>
-              Select any two commits to compare across branches
-            </span>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div
         role="group"
         aria-label="Branch commit graph"
-        aria-describedby={anchor ? undefined : helpId}
-        onKeyDown={handleKeyDown}
+        aria-describedby={anchor || still ? undefined : helpId}
+        onKeyDown={still ? undefined : handleKeyDown}
         className="relative overflow-x-auto"
       >
         <div
@@ -492,15 +506,19 @@ export function BranchGraph({
                   style={{ height: `${rowHeight}px` }}
                   className="flex items-center"
                 >
-                  <button
-                    ref={(el) => {
-                      if (el) buttonsRef.current.set(node.id, el);
-                      else buttonsRef.current.delete(node.id);
-                    }}
-                    type="button"
-                    tabIndex={isTabStop ? 0 : -1}
-                    aria-label={describeNode(node)}
-                    aria-pressed={isAnchored || end != null}
+                  <Row
+                    {...(!still && {
+                      ref: (el: HTMLButtonElement | null) => {
+                        if (el) buttonsRef.current.set(node.id, el);
+                        else buttonsRef.current.delete(node.id);
+                      },
+                      type: "button" as const,
+                      tabIndex: isTabStop ? 0 : -1,
+                      "aria-label": describeNode(node),
+                      "aria-pressed": isAnchored || end != null,
+                      onClick: () => selectForCompare(node),
+                      onFocus: () => setActiveId(node.id),
+                    })}
                     data-commit={node.id}
                     data-branch={node.branch}
                     data-lane={node.lane}
@@ -508,13 +526,11 @@ export function BranchGraph({
                     data-fork-point={node.isForkPoint ? "true" : undefined}
                     data-merge={node.mergeParentHash ? "true" : undefined}
                     data-marked={end ?? (isAnchored ? "anchor" : undefined)}
-                    onClick={() => selectForCompare(node)}
-                    onFocus={() => setActiveId(node.id)}
                     className={cn(
                       "flex h-full w-full min-w-0 items-center gap-2 overflow-hidden rounded-sm px-2 text-left motion-ink outline-none",
                       "phone:flex-col phone:items-stretch phone:justify-center phone:gap-1 phone:py-1.5",
-                      "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
-                      "focus-visible:ring-2 focus-visible:ring-art focus-visible:ring-inset",
+                      !still &&
+                        "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] focus-visible:ring-2 focus-visible:ring-art focus-visible:ring-inset",
                       (isAnchored || end != null) &&
                         "bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]"
                     )}
@@ -586,7 +602,11 @@ export function BranchGraph({
                         <span className="text-ink-faint">{node.shortId}</span>
                         <time
                           dateTime={node.committedAt}
-                          title={formats.dateTime(node.committedAt)}
+                          title={
+                            still
+                              ? undefined
+                              : formats.dateTime(node.committedAt)
+                          }
                         >
                           {effectiveAsOf
                             ? formats.relative(node.committedAt, effectiveAsOf)
@@ -594,7 +614,7 @@ export function BranchGraph({
                         </time>
                       </span>
                     </span>
-                  </button>
+                  </Row>
                 </li>
               );
             })}
@@ -602,7 +622,7 @@ export function BranchGraph({
         </div>
       </div>
 
-      {!expanded && model.nodes.length > INITIAL_VISIBLE && (
+      {!still && !expanded && model.nodes.length > INITIAL_VISIBLE && (
         <div className="flex justify-center pt-1">
           <Button
             type="button"
@@ -615,9 +635,11 @@ export function BranchGraph({
         </div>
       )}
 
-      <span role="status" aria-live="polite" className="sr-only">
-        {announced}
-      </span>
+      {!still && (
+        <span role="status" aria-live="polite" className="sr-only">
+          {announced}
+        </span>
+      )}
     </div>
   );
 }
