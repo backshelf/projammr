@@ -146,9 +146,9 @@ export function Panel(): JSX.Element {
   const syncLines = useMemo(
     () =>
       snapshot && snapshot.auth.state === "signed-in"
-        ? pushLines(snapshot)
+        ? pushLines(snapshot, screen?.kind === "set")
         : [],
-    [snapshot]
+    [snapshot, screen?.kind]
   );
 
   const retryAction = useMemo(

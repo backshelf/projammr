@@ -21,7 +21,7 @@ use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, Rect, Size,
 };
 
-use crate::core::Core;
+use crate::core::{Core, Trigger};
 
 pub const LABEL: &str = "panel";
 
@@ -137,6 +137,7 @@ fn show_here(app: &AppHandle, anchor: Option<Rect>) {
     // opened. Refresh off the UI thread so opening the panel never stalls on system or binary verification I/O.
     if let Some(core) = app.try_state::<Arc<Core>>() {
         core.refresh_machine_async();
+        core.check_incoming(Trigger::Looked);
     }
     position_panel(app, anchor);
     if platform::present(app, true) {

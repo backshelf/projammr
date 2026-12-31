@@ -240,6 +240,16 @@ export type ScriptState = {
   path: string | null;
 };
 
+export type Incoming = {
+  count: number;
+  /** The machine the newest came from, when the hub says. */
+  machine: string | null;
+  /** This computer has commits the hub lacks too, so getting them combines the two. */
+  diverged: boolean;
+  /** Set while they are being brought here. */
+  step: "fetching" | "writing" | null;
+};
+
 /** Summary of a paused merge or rebase conflict on a tracked repo, shown on {@link RepoRow}. */
 export type PausedConflict = {
   mode: MergeMode;
@@ -583,6 +593,8 @@ export type Snapshot = {
   /** Detected set renames waiting for the producer to accept or decline. */
   renameProposals: RenameProposal[];
   push: PushState;
+  /** The hub's commits of the open set's branch that this computer lacks; null when there are none, or unknown. */
+  incoming: Incoming | null;
   script: ScriptState;
   repos: RepoRow[];
   adoptOffer: AdoptOffer | null;
@@ -656,6 +668,8 @@ export type Commands = {
   commit: { args: { set: string; message: string }; result: void };
   /** Re-queues pending, waiting, and failed repositories in the push queue immediately. */
   retry_push: { args: undefined; result: void };
+  /** Brings the hub's commits of the open set's branch here; progress and the outcome arrive in the snapshot. */
+  get_latest: { args: undefined; result: void };
   set_draft: { args: { set: string; message: string }; result: void };
   /** Asks the configured LLM to summarize the changes waiting on `set` into a single-line commit message. */
   generate_commit_message: { args: { set: string }; result: string };

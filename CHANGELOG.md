@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A file can be removed from one track, collection, set or project and stay on the others, with Undo.
 - An AI assistant can move a version to another track with its comments and analysis, unpin a track's primary version,
   and take a file off a track.
+- The dit panel says when another computer has newer commits of the open set, with a button to get them.
 
 ### Changed
 
@@ -21,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- When two computers have both committed to a set, dit can combine them and push, asking which version to keep of any
+  track both changed, instead of offering a retry that could never work.
 - Retrying a track that failed to load, after a lost connection say, carries on from where it stopped.
 - A shared collection's zip numbers each file with its own track number, so a track with no audio yet no longer shifts
   the ones after it.

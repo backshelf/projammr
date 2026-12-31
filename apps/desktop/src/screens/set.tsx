@@ -4,6 +4,7 @@ import { artVarsFromAccent } from "@workspace/ui/lib/art";
 import { artUrl, type OpenSet, type Snapshot } from "../ipc";
 import { CommitBox } from "../set/commit-box";
 import { DeepDiffTracks } from "../set/deep-diff-tracks";
+import { IncomingLine } from "../set/incoming-line";
 import { NothingToCommit } from "../set/last-commit";
 import { SavesList } from "../set/saves-list";
 import { RenderBand } from "../renders/render-list";
@@ -88,6 +89,7 @@ export function SetScreen({
           hasSectionOrSampleChanges={hasSectionOrSampleChanges}
         />
       )}
+      <IncomingLine snapshot={snapshot} signal={open.signal} />
       <StatusLines lines={liveLines(snapshot)} />
       <RenameProposals proposals={snapshot.renameProposals} />
       {snapshot.trackProposal && (

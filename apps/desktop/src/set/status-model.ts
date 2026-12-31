@@ -1,4 +1,4 @@
-import type { Snapshot } from "../ipc";
+import type { OpenSet, Snapshot } from "../ipc";
 import { platformMeta } from "../platform";
 
 /** One line the panel or set screen holds while a state lasts. */
@@ -51,9 +51,35 @@ export function liveLines(
   return [];
 }
 
+/**
+ * The line for the other computer's commits on the open set's branch, with whether its button can be pressed: it is
+ * missing while Live holds the set open, which is what would stop the file updating in place.
+ */
+export function incomingLine(
+  snapshot: Pick<Snapshot, "incoming" | "live">,
+  signal: OpenSet["signal"]
+): (StatusLine & { button: string }) | null {
+  const { incoming } = snapshot;
+  if (incoming === null) return null;
+  const openInLive = snapshot.live && signal !== "saves";
+  const from = incoming.machine === null ? "" : ` from ${incoming.machine}`;
+  const said = incoming.diverged
+    ? "This set also has commits from another computer."
+    : `${incoming.count} newer ${incoming.count === 1 ? "commit" : "commits"}${from}.`;
+  return {
+    key: "incoming",
+    text: openInLive ? `${said} Close this set in Live to get them.` : said,
+    tone: "info",
+    retryable: !openInLive,
+    button: incoming.diverged ? "Combine them" : "Get latest",
+  };
+}
+
 /** What the snapshot says about getting sets to the hub: not signed in, refused, waiting, unreachable, or on its way. */
 export function pushLines(
-  snapshot: Pick<Snapshot, "auth" | "connection" | "push">
+  snapshot: Pick<Snapshot, "auth" | "connection" | "push"> &
+    Partial<Pick<Snapshot, "incoming">>,
+  onSetScreen = false
 ): StatusLine[] {
   const host = hostOf(snapshot.auth.host);
   if (snapshot.connection === "no-hub") {
@@ -66,6 +92,28 @@ export function pushLines(
     ];
   }
   if (snapshot.push.state === "failed" || snapshot.connection === "refused") {
+    // The other computer committed too: pushing again can only be refused again.
+    if (snapshot.push.message?.includes("not a fast-forward")) {
+      // The set screen's own line says so, and holds the way forward.
+      if (snapshot.incoming?.diverged) {
+        return onSetScreen
+          ? []
+          : [
+              {
+                key: "diverged",
+                text: "This set also has commits from another computer. Open the set to combine them.",
+                tone: "problem",
+              },
+            ];
+      }
+      return [
+        {
+          key: "diverged",
+          text: "A set also has commits from another computer. Open it in Live to combine them.",
+          tone: "problem",
+        },
+      ];
+    }
     const why =
       snapshot.push.message === null
         ? "."

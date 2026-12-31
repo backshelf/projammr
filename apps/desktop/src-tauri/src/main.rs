@@ -184,6 +184,7 @@ fn main() {
             commands::bind_repo,
             commands::commit,
             commands::retry_push,
+            commands::get_latest,
             commands::set_draft,
             commands::generate_commit_message,
             commands::set_llm_api_key,

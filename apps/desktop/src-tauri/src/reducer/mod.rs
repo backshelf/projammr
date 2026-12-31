@@ -21,11 +21,12 @@ use dit_daemon::script::{ScriptEvent, ScriptMessage, ScriptTrack};
 use dit_projammr::daemon::ProjammrEvent;
 use dit_projammr::daemon::renders::RenderEvent;
 
+use crate::core::Newer;
 use crate::snapshot::{
-    Artwork, Auth, BackfillState, BranchRow, Connection, FailedBind, HeadCommit, LastCommit,
-    MergeConflictSnapshot, OpenSet, OpenTrack, PausedConflict, PendingRestore, RestoreState,
-    SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UntrackedSet,
-    UpdateState,
+    Artwork, Auth, BackfillState, BranchRow, Connection, FailedBind, HeadCommit, Incoming,
+    LastCommit, MergeConflictSnapshot, OpenSet, OpenTrack, PausedConflict, PendingRestore,
+    RestoreState, SavePush, SaveRow, ScriptPhase, Settings, Snapshot, SyncStep, TrackChoice,
+    TrackProposal, UntrackedSet, UpdateState,
 };
 
 /// How many notices the panel keeps: the newest.
@@ -207,6 +208,9 @@ pub struct Reducer {
     script_document: Option<String>,
     /// The hub's word on one set's session, which the readout's session decides is still the open set's.
     hub_set: Option<HubSet>,
+    /// What the hub last said it holds beyond this computer, with the set file and branch it was said of.
+    incoming: Option<(String, String, Newer)>,
+    sync_step: Option<SyncStep>,
     /// The renders the engine has not rejected, as it last said them.
     renders: Vec<RenderEvent>,
     /// Renders that were added during this run, oldest first; only these (and the newest few) stay as cards.
@@ -314,6 +318,8 @@ impl Reducer {
             live: None,
             script_document: None,
             hub_set: None,
+            incoming: None,
+            sync_step: None,
             renders: Vec::new(),
             added: Vec::new(),
             durations: HashMap::new(),
@@ -593,6 +599,36 @@ impl Reducer {
         self.derive();
     }
 
+    /// What the hub said it holds beyond this computer of a set file's branch.
+    pub fn set_incoming(&mut self, path: String, branch: String, newer: Option<Newer>) {
+        self.incoming = newer.map(|newer| (path, branch, newer));
+        self.derive();
+    }
+
+    pub fn set_sync_step(&mut self, step: Option<SyncStep>) {
+        self.sync_step = step;
+        self.derive();
+    }
+
+    /// The hub's newer commits, while they are of the open set's branch and a sign-in is held.
+    fn derive_incoming(&mut self) {
+        let open = self.snapshot.open.as_ref().filter(|_| self.hub);
+        self.snapshot.incoming = self
+            .incoming
+            .as_ref()
+            .filter(|(path, branch, _)| {
+                open.is_some_and(|open| {
+                    open.path == *path && open.branch.as_deref() == Some(branch.as_str())
+                })
+            })
+            .map(|(_, _, newer)| Incoming {
+                count: newer.count,
+                machine: newer.machine.clone(),
+                diverged: newer.diverged,
+                step: self.sync_step,
+            });
+    }
+
     /// What the script said of the open document's tracks.
     fn script_said(&mut self, message: &ScriptMessage) {
         match message {
@@ -773,6 +809,7 @@ impl Reducer {
         self.snapshot.tracks_changed = self.read.tracks_changed.clone();
         self.show_draft();
         self.derive_hub_set();
+        self.derive_incoming();
 
         let host = self.snapshot.auth.host.as_deref();
         for row in &mut self.snapshot.repos {

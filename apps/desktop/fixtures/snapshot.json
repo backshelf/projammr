@@ -255,6 +255,12 @@
     "message": "The hub is unreachable.",
     "progress": null
   },
+  "incoming": {
+    "count": 3,
+    "machine": "spenbook",
+    "diverged": false,
+    "step": null
+  },
   "script": {
     "state": "connected",
     "live": "12.4.6",

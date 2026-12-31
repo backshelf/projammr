@@ -49,9 +49,11 @@ mod rename;
 mod renders;
 mod restore;
 mod set_hub;
+mod sync;
 
 pub use branches::live_has_set_open;
 pub use renders::{Rejection, check_roots};
+pub use sync::{Newer, Trigger};
 
 /// The event the panel listens for; its payload is the whole snapshot.
 pub const STATE_EVENT: &str = "dit://state";
@@ -102,6 +104,10 @@ pub struct Core {
     live: Mutex<Option<Live>>,
     /// The open set's session is being read from the hub.
     reading_set: Mutex<set_hub::Reading>,
+    /// When the hub was last asked what it holds of each set file and branch.
+    checked: Mutex<HashMap<(String, String), Instant>>,
+    /// The other computer's commits are being brought here.
+    syncing: AtomicBool,
     /// Held for each read-modify-write of the user config, so two commands never lose each other's change.
     config: Mutex<()>,
     /// The address that finishes the sign-in in flight; empty until the instance has issued its code.
@@ -355,6 +361,8 @@ impl Core {
                 dirty,
                 live: Mutex::default(),
                 reading_set: Mutex::default(),
+                checked: Mutex::default(),
+                syncing: AtomicBool::new(false),
                 config: Mutex::default(),
                 login: LoginFlight::default(),
                 serving: Mutex::default(),
@@ -702,6 +710,16 @@ impl Core {
                     ) {
                         self.learn_set();
                     }
+                    match &event {
+                        ProjammrEvent::Daemon(DaemonEvent::OpenSet(_)) => {
+                            self.check_incoming(Trigger::Looked)
+                        }
+                        ProjammrEvent::Daemon(
+                            DaemonEvent::Committed { .. }
+                            | DaemonEvent::Push(PushEvent::Pushed { .. } | PushEvent::Failed { .. }),
+                        ) => self.check_incoming(Trigger::Changed),
+                        _ => {}
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -755,6 +773,7 @@ impl Core {
         if attached {
             self.learn_repo_projects();
             self.learn_set();
+            self.check_incoming(Trigger::Looked);
         }
     }
 

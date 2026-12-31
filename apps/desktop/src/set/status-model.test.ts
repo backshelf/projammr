@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Snapshot } from "../ipc";
-import { pushLines } from "./status-model";
+import { incomingLine, pushLines } from "./status-model";
 
 type PushInput = Pick<Snapshot, "auth" | "connection" | "push">;
 
@@ -172,5 +172,44 @@ describe("pushLines", () => {
         tone: "info",
       },
     ]);
+  });
+});
+
+describe("another computer's commits", () => {
+  const refused = state({
+    connection: "refused",
+    push: {
+      state: "failed",
+      pending: 1,
+      message: "projammr.example refused the push: not a fast-forward.",
+      progress: null,
+    },
+  });
+  const incoming = {
+    count: 3,
+    machine: "spenbook",
+    diverged: false,
+    step: null,
+  };
+
+  test("a push refused as not a fast-forward offers no retry", () => {
+    const lines = pushLines(refused);
+    expect(lines.map((line) => line.key)).toEqual(["diverged"]);
+    expect(lines[0]?.retryable).toBeUndefined();
+    expect(
+      pushLines({ ...refused, incoming: { ...incoming, diverged: true } }, true)
+    ).toEqual([]);
+  });
+
+  test("an open set is told to close before its button appears", () => {
+    expect(incomingLine({ live: true, incoming }, "script")).toMatchObject({
+      text: "3 newer commits from spenbook. Close this set in Live to get them.",
+      retryable: false,
+    });
+    expect(incomingLine({ live: true, incoming }, "saves")).toMatchObject({
+      text: "3 newer commits from spenbook.",
+      button: "Get latest",
+      retryable: true,
+    });
   });
 });

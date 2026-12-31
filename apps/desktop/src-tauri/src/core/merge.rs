@@ -10,6 +10,7 @@ use dit_daemon::queue::Phase;
 use super::Core;
 use super::backfill::author;
 use super::branches::{live_has_set_open, resolve_set_branch};
+use super::sync::{is_hub_copy, settle};
 use crate::snapshot::{MergeConflictSnapshot, MergeMode, OpenSet};
 
 /// Outcome of starting or continuing a merge/rebase in a repo.
@@ -22,7 +23,7 @@ pub struct MergeActionOutcome {
     pub notice: Option<String>,
 }
 
-fn merge_error(error: RepoError, action: &str) -> String {
+pub(super) fn merge_error(error: RepoError, action: &str) -> String {
     match error {
         RepoError::FileOpenInDaw { path } => {
             let file = path.file_name().map_or_else(
@@ -239,9 +240,23 @@ pub fn continue_merge_in_repo(
             ))
         }
         MergeMode::Rebase => {
+            let state = repo.rebase_state().map_err(|e| e.to_string())?;
             let result = repo
                 .rebase_continue(None, is_file_open(live, open))
                 .map_err(|e| merge_error(e, "continuing the rebase"))?;
+            // The other computer's commits, replayed under this one's: see `sync::get_latest`.
+            if let Some(state) = state
+                && matches!(result, RebaseResult::Rebased { .. })
+                && is_hub_copy(&repo, &state.set_id, &state.onto_branch)
+            {
+                settle(
+                    &repo,
+                    &state.set_id,
+                    &state.target_branch,
+                    state.onto_commit,
+                )?;
+                let _ = repo.delete_branch(&state.set_id, &state.onto_branch, false, |_| false);
+            }
             Ok(describe_rebase_result(
                 root,
                 &active.target_branch,
@@ -266,8 +281,14 @@ pub fn abort_merge_in_repo(
                 .map_err(|e| merge_error(e, "aborting the merge"))?;
         }
         MergeMode::Rebase => {
+            let state = repo.rebase_state().map_err(|e| e.to_string())?;
             repo.rebase_abort(is_file_open(live, open))
                 .map_err(|e| merge_error(e, "aborting the rebase"))?;
+            if let Some(state) = state
+                && is_hub_copy(&repo, &state.set_id, &state.onto_branch)
+            {
+                let _ = repo.delete_branch(&state.set_id, &state.onto_branch, false, |_| false);
+            }
         }
     }
     Ok(repo.root().to_path_buf())
@@ -385,7 +406,7 @@ impl Core {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::fs;
     use std::sync::Arc;
 
@@ -401,7 +422,7 @@ mod tests {
 
     /// Minimal valid Ableton Live XML with two tracks (AudioTrack Id="1" and MidiTrack Id="2") so 3-way track merges
     /// produce real clean merges and real per-track conflicts with deep diffs.
-    fn als_xml(drums_vol: &str, bass_vol: &str, bass_name: &str) -> Vec<u8> {
+    pub(in crate::core) fn als_xml(drums_vol: &str, bass_vol: &str, bass_name: &str) -> Vec<u8> {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <Ableton MajorVersion="5" MinorVersion="12.0_12049" SchemaChangeCount="3" Creator="Ableton Live 12.1">

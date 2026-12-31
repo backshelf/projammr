@@ -578,6 +578,27 @@ pub struct MergeConflictSnapshot {
     pub step: Option<RebaseStepSnapshot>,
 }
 
+/// The hub's commits of the open set's branch that this computer lacks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Incoming {
+    pub count: usize,
+    /// The machine the newest came from, when the hub says.
+    pub machine: Option<String>,
+    /// This computer has commits the hub lacks too, so getting them combines the two.
+    pub diverged: bool,
+    /// Set while they are being brought here.
+    pub step: Option<SyncStep>,
+}
+
+/// How far bringing the hub's commits here has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncStep {
+    Fetching,
+    Writing,
+}
+
 /// The whole of what the panel shows. The reducer owns it; the panel derives its screen from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -606,6 +627,7 @@ pub struct Snapshot {
     /// Detected set renames waiting for the producer to accept or decline.
     pub rename_proposals: Vec<RenameProposal>,
     pub push: PushState,
+    pub incoming: Option<Incoming>,
     pub script: ScriptState,
     pub repos: Vec<RepoRow>,
     pub adopt_offer: Option<AdoptOffer>,
@@ -735,6 +757,7 @@ impl Snapshot {
             artwork: None,
             track_proposal: None,
             rename_proposals: Vec::new(),
+            incoming: None,
             push: PushState {
                 state: PushPhase::Idle,
                 pending: 0,

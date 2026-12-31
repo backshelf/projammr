@@ -110,6 +110,11 @@ pub fn commit(core: Shared, set: String, message: String) -> Answer {
 
 /// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
 #[tauri::command(async)]
+pub fn get_latest(core: Shared) -> Answer {
+    core.inner().get_latest()
+}
+
+#[tauri::command(async)]
 pub fn retry_push(core: Shared) -> Answer {
     core.retry_push()
 }
