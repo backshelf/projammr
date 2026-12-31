@@ -46,7 +46,7 @@ export const statusListParamSchema = z
       .filter((part) => part !== "")
       .map(Number)
   )
-  .pipe(z.array(z.number().int().nonnegative()).optional())
+  .pipe(z.array(z.number().int()).optional())
   .describe("A status id, or several comma-separated; 0 is no status.");
 
 /**
@@ -655,11 +655,18 @@ export function selectionString(
   return v == null ? undefined : String(v);
 }
 
-/** A selection's status filter, ignored unless every id parses. */
+/** Names no status, so a filter on it matches nothing. */
+const NO_SUCH_STATUS = -1;
+
+/**
+ * A selection's status filter. One that does not parse matches nothing: were
+ * it ignored, a bulk move or delete would take every row instead.
+ */
 export function selectionStatuses(
   v: string | number | undefined
 ): number[] | undefined {
-  return statusListParamSchema.safeParse(v).data;
+  const parsed = statusListParamSchema.safeParse(v);
+  return parsed.success ? parsed.data : [NO_SUCH_STATUS];
 }
 
 /**

@@ -926,11 +926,18 @@ describe("moving an entity between projects", () => {
       ).json()
     ).toEqual({ moved: 1, droppedFields: [], priorityFallbacks: [] });
 
-    expect(
-      await (
-        await moveBulk("tracks", { all: true, status: -1 }, targetProjectId)
-      ).json()
-    ).toEqual({ moved: 0, droppedFields: [], priorityFallbacks: [] });
+    // A status that names nothing, or is not one, must never widen to every row.
+    for (const unknown of [-1, "7,x"]) {
+      expect(
+        await (
+          await moveBulk(
+            "tracks",
+            { all: true, status: unknown },
+            targetProjectId
+          )
+        ).json()
+      ).toEqual({ moved: 0, droppedFields: [], priorityFallbacks: [] });
+    }
   });
 
   it("batches activity inserts in constant queries for a 50-track bulk move", async () => {
