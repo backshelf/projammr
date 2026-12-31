@@ -217,8 +217,12 @@ const SAMPLE_NOTE = {
   track: null,
 };
 
-const SAMPLE_TODAY = {
-  unassignedSets: { total: 4 },
+const SAMPLE_COUNTS = {
+  activeTracks: 4,
+  archivedTracks: 1,
+  archivedCollections: 0,
+  activeSessions: 6,
+  unassignedSets: 4,
   missingSamples: 2,
   hasSets: true,
 };
@@ -237,8 +241,8 @@ function defaultDesktopHandler(
         return okResponse([SAMPLE_TRACK]);
       case "/api/notes":
         return okResponse([SAMPLE_NOTE]);
-      case "/api/projects/{id}/today":
-        return okResponse(SAMPLE_TODAY);
+      case "/api/projects/{id}/counts":
+        return okResponse(SAMPLE_COUNTS);
       case "/api/projects/{id}/pins":
         return okResponse([]);
       case "/api/projects/{id}/statuses":
@@ -398,6 +402,31 @@ describe("AppSidebarGroup", () => {
         screen.getByText("2 missing").closest("a")?.getAttribute("href")
       ).toBe("/project/7/samples?show=missing&library=1");
     });
+
+    const paths = browserApiGet.mock.calls.map(([path]) => path);
+    expect(paths).toContain("/api/projects/{id}/counts");
+    expect(paths).not.toContain("/api/projects/{id}/today");
+  });
+
+  it("skips project counts fetch for viewer role", async () => {
+    setViewportWidth(1280);
+    browserApiGet.mockImplementation(
+      defaultDesktopHandler({
+        "/api/projects/{id}": () =>
+          okResponse({ ...SAMPLE_PROJECT, role: "viewer" }),
+      })
+    );
+
+    renderSidebarGroup(7);
+
+    await waitFor(() => {
+      expect(screen.getByText("Summer EP")).toBeTruthy();
+      expect(screen.getByText("Low Tide")).toBeTruthy();
+    });
+
+    const paths = browserApiGet.mock.calls.map(([path]) => path);
+    expect(paths).not.toContain("/api/projects/{id}/counts");
+    expect(paths).not.toContain("/api/projects/{id}/today");
   });
 
   it("starts Studio open once the project has a set, and folded before", async () => {
@@ -413,8 +442,8 @@ describe("AppSidebarGroup", () => {
 
     browserApiGet.mockImplementation(
       defaultDesktopHandler({
-        "/api/projects/{id}/today": () =>
-          okResponse({ ...SAMPLE_TODAY, hasSets: false }),
+        "/api/projects/{id}/counts": () =>
+          okResponse({ ...SAMPLE_COUNTS, hasSets: false }),
       })
     );
     render(sidebarGroup(7, "first", Fragment, DEFAULT_POLICIES));
@@ -450,11 +479,11 @@ describe("AppSidebarGroup", () => {
   it("reloads when a route refresh renders the shell again, and not on a plain navigation", async () => {
     setViewportWidth(1280);
     let track = SAMPLE_TRACK;
-    let today = SAMPLE_TODAY;
+    let counts = SAMPLE_COUNTS;
     browserApiGet.mockImplementation(
       defaultDesktopHandler({
         "/api/projects/{id}/tracks/summary": () => okResponse([track]),
-        "/api/projects/{id}/today": () => okResponse(today),
+        "/api/projects/{id}/counts": () => okResponse(counts),
       })
     );
     const { container, rerender } = renderSidebarGroup(7);
@@ -467,7 +496,7 @@ describe("AppSidebarGroup", () => {
 
     // The track is renamed and a set assigned in place, on the same page.
     track = { ...SAMPLE_TRACK, title: "High Tide" };
-    today = { ...SAMPLE_TODAY, unassignedSets: { total: 3 } };
+    counts = { ...SAMPLE_COUNTS, unassignedSets: 3 };
     rerender(sidebarGroup(7, "second"));
     expect(
       container.querySelector('[data-slot="sidebar-groups-skeleton"]')

@@ -51,7 +51,7 @@ export function RecentSaves({
 
     void clientGetProjectSaves(
       projectId,
-      { limit: LIMIT, tz, day },
+      { limit: LIMIT, tz, day, includeMeta: false },
       filters
     ).then((result) => {
       if (cancelled) return;

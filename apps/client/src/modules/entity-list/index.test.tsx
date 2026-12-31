@@ -27,6 +27,9 @@ const getProjectCounts = mock<
   archivedTracks: 0,
   archivedCollections: 0,
   activeSessions: 0,
+  unassignedSets: 0,
+  missingSamples: 0,
+  hasSets: false,
 }));
 const getTracksPageForProject = mock(async () => ({
   rows: [],
@@ -80,6 +83,9 @@ beforeEach(() => {
     archivedTracks: 0,
     archivedCollections: 0,
     activeSessions: 0,
+    unassignedSets: 0,
+    missingSamples: 0,
+    hasSets: false,
   });
   getTracksPageForProject.mockClear();
 });
@@ -240,6 +246,9 @@ describe("list size", () => {
       archivedTracks: 4,
       archivedCollections: 0,
       activeSessions: 6,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
     expect(await ENTITY_LISTS.track.total(7)).toBe(10);
     expect(await ENTITY_LISTS.track.total(7, "include")).toBe(14);
@@ -272,6 +281,9 @@ describe("collectionList.archived", () => {
       archivedTracks: 4,
       archivedCollections: 2,
       activeSessions: 6,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
     const { archived } = ENTITY_LISTS.collection;
     expect(archived!.route).toEqual({ kind: "collection-archived" });
@@ -286,6 +298,9 @@ describe("trackList.archived.count", () => {
       archivedTracks: 4,
       archivedCollections: 0,
       activeSessions: 6,
+      unassignedSets: 0,
+      missingSamples: 0,
+      hasSets: true,
     });
 
     const count = await ENTITY_LISTS.track.archived!.count(7);

@@ -7,7 +7,8 @@ import type { Formatters } from "@workspace/ui/lib/formatters";
 export type SaveEntry = SaveTimelineEntry & { href: string };
 
 /** A project's saves as timeline entries, each linking to its session and
- *  its chips worded in the viewer's `format`. */
+ *  using server-computed chips when present (falling back to client-side
+ *  diffing in the viewer's `format` only when `chips` is absent). */
 export function saveEntries(
   saves: ProjectSave[],
   projectId: number,
@@ -19,9 +20,11 @@ export function saveEntries(
     machineName: save.machineName,
     source: save.source,
     title: save.session.name,
-    chips: save.meta
-      ? diffSaves(save.previousMeta, save.meta, undefined, format)
-      : [],
+    chips:
+      save.chips ??
+      (save.meta
+        ? diffSaves(save.previousMeta ?? null, save.meta, undefined, format)
+        : []),
     href: hrefFromParsedRoute(
       {
         kind: "session",
