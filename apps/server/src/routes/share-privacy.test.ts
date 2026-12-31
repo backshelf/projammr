@@ -713,11 +713,14 @@ describe("whose music a share is", () => {
 });
 
 describe("downloading a whole share", () => {
-  it("zips every track in order, only where downloads are allowed", async () => {
+  it("zips every track under its own number, only where downloads are allowed", async () => {
     requireProject();
     const collectionId = await mkCollection("Zipped EP");
-    for (const [index, title] of ["Zip B", "Zip A"].entries()) {
-      const { trackId } = await mkShared(title);
+    for (const [index, title] of ["Zip B", "No audio", "Zip A"].entries()) {
+      const trackId =
+        title === "No audio"
+          ? await mkTrack(title)
+          : (await mkShared(title)).trackId;
       await request("owner", `/collections/${collectionId}/tracks`, {
         method: "POST",
         body: JSON.stringify({ trackId, trackNumber: index + 1 }),
@@ -737,6 +740,6 @@ describe("downloading a whole share", () => {
     const names = new TextDecoder("latin1")
       .decode(await res.arrayBuffer())
       .match(/0\d Zip [AB]\.jpeg/g);
-    expect([...new Set(names)]).toEqual(["01 Zip B.jpeg", "02 Zip A.jpeg"]);
+    expect([...new Set(names)]).toEqual(["01 Zip B.jpeg", "03 Zip A.jpeg"]);
   });
 });

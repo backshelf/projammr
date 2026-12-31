@@ -953,11 +953,12 @@ export async function resolveSharelinkDownloads(
   const { title, tracks: trackList } = await readableSharelink(sharelink);
   return {
     title: title ?? "Shared audio",
-    files: trackList.flatMap(({ title: name, trackAudio }) =>
+    files: trackList.flatMap(({ title: name, position, trackAudio }) =>
       trackAudio.assetPath
         ? [
             {
               title: name ?? "Untitled",
+              position: position ?? null,
               assetPath: trackAudio.assetPath,
               fileName: trackAudio.name ?? "",
             },

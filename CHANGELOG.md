@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Retrying a track that failed to load, after a lost connection say, carries on from where it stopped.
+- A shared collection's zip numbers each file with its own track number, so a track with no audio yet no longer shifts
+  the ones after it.
 - An audio check no longer suggests linking a version that was just unlinked, and names the other track by its title when
   two tracks have the same file.
 

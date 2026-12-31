@@ -209,14 +209,30 @@ app.get(
   }
 );
 
-/** The files of a share as zip entries, numbered in the order they play. */
+/**
+ * The files of a share as zip entries, each under its own track number, so a
+ * track with no audio leaves a gap. One without a number follows the last.
+ */
 function* downloadEntries(
-  files: { title: string; assetPath: string; fileName: string }[]
+  files: {
+    title: string;
+    position: number | null;
+    assetPath: string;
+    fileName: string;
+  }[]
 ): Generator<ZipEntry> {
   const used = new Set<string>();
-  const digits = String(files.length).length;
-  for (const [index, file] of files.entries()) {
-    const number = String(index + 1).padStart(Math.max(2, digits), "0");
+  let last = 0;
+  const numbered = files.map((file) => {
+    last = file.position ?? last + 1;
+    return { ...file, position: last };
+  });
+  const digits = Math.max(
+    2,
+    ...numbered.map((file) => String(file.position).length)
+  );
+  for (const file of numbered) {
+    const number = String(file.position).padStart(digits, "0");
     const name = uniqueEntryName(
       safeFilename(`${number} ${file.title}${extname(file.fileName)}`),
       used
