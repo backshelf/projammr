@@ -2,9 +2,7 @@
 /* Collaboration: members and roles, invites, share links, the shared
    tracking of the work, and getting around. Lit by the magenta cover, the
    Low Tide project's in the demo catalogue. Every claim is from the
-   collaboration docs and the guide's tables, statuses and search pages. The
-   app has no mentions or notifications, and a project's members cannot leave
-   it or edit its links from the app, so none of that is claimed here. */
+   collaboration docs and the guide's tables, statuses and search pages. */
 import Action from "@/components/marketing/Action.astro";
 import Close from "@/components/marketing/Close.astro";
 import Hunk from "@/components/marketing/Hunk.astro";
@@ -37,10 +35,13 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     cover="magenta"
     title="Everyone gets the role their part needs."
     lines={[
-      { sign: "+", text: "Viewers play the audio and read everything." },
       {
         sign: "+",
-        text: "Editors create, change and delete, upload, comment, share and push from dit.",
+        text: "Viewers play the audio, read everything and comment.",
+      },
+      {
+        sign: "+",
+        text: "Editors also create, change and delete, upload, share and push from dit.",
       },
       {
         sign: "+",
@@ -69,7 +70,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     lines={[
       {
         sign: "+",
-        text: "An invite names the role, starting at editor, and lasts seven days.",
+        text: "An invite names the role, viewer unless you pick another, and lasts seven days unless the project changes it.",
       },
       {
         sign: "+",
@@ -78,7 +79,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       { sign: "+", text: "Revoke an invite any time before it is used." },
       {
         sign: "~",
-        text: "The link is the invitation: whoever opens it joins as the account they are signed in with, so send it only to the person it is for.",
+        text: "Only an account with the invited email address can accept it.",
       },
     ]}
     link={{ href: "/docs/collaboration/invites/", label: "Invites" }}
@@ -107,7 +108,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       },
       {
         sign: "~",
-        text: "Guest comments can stay private to the project.",
+        text: "You can keep guests from seeing each other's comments.",
       },
     ]}
     link={{ href: "/docs/collaboration/share-links/", label: "Share links" }}
@@ -142,7 +143,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       },
       {
         sign: "~",
-        text: "Every change lands in the activity feed, from its old value to its new one.",
+        text: "The activity feed says who changed what, and when.",
       },
     ]}
     link={{ href: "/docs/guide/tables/", label: "Tables and views" }}
@@ -159,7 +160,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     lines={[
       {
         sign: "+",
-        text: "The command palette opens on ⌘K or /, and searches tracks, collections, sets, files and comments.",
+        text: "The command palette opens on Ctrl K (⌘K on a Mac) or /, and searches tracks, collections, sets, files and comments.",
       },
       {
         sign: "+",

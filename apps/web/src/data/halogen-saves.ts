@@ -211,23 +211,22 @@ const withClips = (audio: number, midi: number): SaveMeta => ({
 });
 
 /** The set's last four saves, newest first, as dit recorded them:
- * two it read on the evening of the tempo change, and two before them that
- * it filled in from the dated copies in Live's Backup folder. */
+ * two on the evening of the tempo change, and two the night before. */
 export const HALOGEN_HISTORY: {
   at: string;
-  source: "scan" | "backup";
+  source: "dit";
   meta: SaveMeta;
 }[] = [
-  { at: "2026-06-14T21:05:00+10:00", source: "scan", meta: HALOGEN_AFTER },
-  { at: "2026-06-14T18:32:00+10:00", source: "scan", meta: HALOGEN_BEFORE },
+  { at: "2026-06-14T21:05:00+10:00", source: "dit", meta: HALOGEN_AFTER },
+  { at: "2026-06-14T18:32:00+10:00", source: "dit", meta: HALOGEN_BEFORE },
   {
     at: "2026-06-13T22:10:00+10:00",
-    source: "backup",
+    source: "dit",
     meta: withClips(35, 52),
   },
   {
     at: "2026-06-13T19:48:00+10:00",
-    source: "backup",
+    source: "dit",
     meta: withClips(35, 48),
   },
 ];

@@ -48,11 +48,11 @@ import { SITE } from "@/site";
       },
       {
         sign: "+",
-        text: "Build, tests, lint, format, typecheck, knip, audit and desktop Rust checks run on every pull request, and the Docker smoke and Playwright + axe browser suite run on every release.",
+        text: "Build, tests, lint, format, typecheck, knip, audit and desktop Rust checks run on every pull request. The Docker smoke test and the Playwright + axe browser suite are started by hand.",
       },
       {
         sign: "~",
-        text: "Small fixes go straight to the main branch without a pull request, and a large pull request does not always get a line-by-line read.",
+        text: "Small fixes go straight to the default branch without a pull request, and a large pull request does not always get a line-by-line read.",
       },
       {
         sign: "~",
@@ -120,7 +120,7 @@ import { SITE } from "@/site";
       },
       {
         sign: "~",
-        text: "It is on when your server's public address is HTTPS or on the same machine. MCP_DISABLED=1 turns it off.",
+        text: "It is on when your server's public address is HTTPS or on the same machine. An instance admin can turn it off under Settings → Instance → Integrations.",
       },
       { sign: "−", text: "A model of Projammr's own." },
     ]}

@@ -1,8 +1,7 @@
 ---
 /* A session's saves as dit records them: newest first, grouped by
    day, each with what changed since the one before and the machine it was
-   saved on, and the saves it filled in from Live's Backup folder marked as
-   such. `@workspace/ui`'s own `SaveTimeline` over the demo catalogue's
+   saved on. `@workspace/ui`'s own `SaveTimeline` over the demo catalogue's
    Halogen set, with its entries drawn as plain rows (`StaticRow`) because a
    static page has no save to open. The oldest save shown is diffed against
    the one before it, as the app does, so it is not read as the first. The
