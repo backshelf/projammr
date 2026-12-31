@@ -48949,6 +48949,351 @@
         ]
       }
     },
+    "/api/sessions/{id}/arrangement": {
+      "get": {
+        "operationId": "getApiSessionsByIdArrangement",
+        "tags": [
+          "Repos"
+        ],
+        "summary": "Where the clips and locators of one save sit on its Arrangement timeline, read from its stored dit tree and Text leaves",
+        "description": "Where the clips and locators of one save sit on its Arrangement timeline, read from its stored dit tree and Text leaves. `ref` is `save:<id>` or `commit:<id>`; without it, the newest save of the set's main branch whose content is stored. Returns `status: \"ok\"` with the save and its arrangement, `\"no_content\"` when no content is stored, `\"raw\"` for a save dit could not read, `\"unsupported_daw\"` or `\"unavailable\"`. A reference outside the session is a 404.",
+        "responses": {
+          "200": {
+            "description": "Arrangement read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "ok"
+                        },
+                        "saveId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "savedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "newerSaves": {
+                          "type": "boolean"
+                        },
+                        "arrangement": {
+                          "type": "object",
+                          "properties": {
+                            "lengthBeats": {
+                              "type": "number"
+                            },
+                            "beatsPerBar": {
+                              "type": "number"
+                            },
+                            "timeSignature": {
+                              "type": "string"
+                            },
+                            "tempo": {
+                              "type": "string"
+                            },
+                            "tempoChanges": {
+                              "type": "boolean"
+                            },
+                            "locators": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "beat": {
+                                    "type": "number"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "beat",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "tracks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "audio",
+                                      "midi",
+                                      "return",
+                                      "group",
+                                      "master",
+                                      "other"
+                                    ]
+                                  },
+                                  "color": {
+                                    "type": "string"
+                                  },
+                                  "groupId": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "clips": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "start": {
+                                          "type": "number"
+                                        },
+                                        "end": {
+                                          "type": "number"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "color": {
+                                          "type": "string"
+                                        },
+                                        "muted": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "start",
+                                        "end"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "kind",
+                                  "clips"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "lengthBeats",
+                            "beatsPerBar",
+                            "tempoChanges",
+                            "locators",
+                            "tracks",
+                            "truncated"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "sessionClips": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "saveId",
+                        "savedAt",
+                        "newerSaves",
+                        "arrangement"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "no_content"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "unsupported_daw"
+                        },
+                        "saveId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "savedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "saveId",
+                        "savedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "raw"
+                        },
+                        "saveId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "savedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "saveId",
+                        "savedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "unavailable"
+                        },
+                        "saveId": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "savedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "saveId",
+                        "savedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "type": "string",
+              "pattern": "^(save|commit):[1-9]\\d*$"
+            }
+          }
+        ]
+      }
+    },
     "/api/sessions/{id}/presence": {
       "get": {
         "operationId": "getApiSessionsByIdPresence",

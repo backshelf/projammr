@@ -92,6 +92,22 @@ workerSelf.addEventListener("message", (event: MessageEvent) => {
       return;
     }
 
+    if (request.kind === "arrangement") {
+      const arrangement = loadDit().arrangement(
+        request.daw,
+        new Uint8Array(request.pack),
+        request.tree,
+        request.options
+      );
+      workerSelf.postMessage({
+        id: request.id,
+        ok: true,
+        kind: "arrangement",
+        arrangement,
+      } satisfies DitWorkerResponse);
+      return;
+    }
+
     if (request.kind === "materialise") {
       const xml = loadDit().materialise(
         request.daw,

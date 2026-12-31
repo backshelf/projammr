@@ -1,5 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import {
+  type Arrangement,
   DAWS,
   type Daw,
   type DeepDiff,
@@ -12,7 +13,11 @@ import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
 import { objects as objectsTable, saveObjects } from "../db/schema/objects.js";
 import { OBJECT_READ_CONCURRENCY, mapConcurrent } from "./concurrency.js";
-import { deepDiffInWorker, materialiseInWorker } from "./dit-worker-client.js";
+import {
+  arrangementInWorker,
+  deepDiffInWorker,
+  materialiseInWorker,
+} from "./dit-worker-client.js";
 import { storedBody } from "./object-body.js";
 import { sampleBytes, sampleLeaves } from "./sample-objects.js";
 
@@ -204,6 +209,38 @@ export async function deepDiffSaves(
       samplesReplaced,
     }
   );
+}
+
+export type ArrangementSaveInput = {
+  daw: Daw;
+  saveId: number;
+  tree: string;
+  meta?: SetMeta | null;
+};
+
+/**
+ * Reads where a stored save's clips and locators sit on its timeline, from the
+ * same Text-leaf-only pack a deep diff takes, for its one tree.
+ */
+export async function arrangementOfSave({
+  daw,
+  saveId,
+  tree,
+  meta,
+}: ArrangementSaveInput): Promise<Arrangement> {
+  const linked = await db
+    .select({ hash: objectsTable.hash, kind: objectsTable.kind })
+    .from(saveObjects)
+    .innerJoin(objectsTable, eq(objectsTable.hash, saveObjects.objectHash))
+    .where(eq(saveObjects.saveId, saveId));
+  const pack = await loadTextOnlyPack(
+    tree,
+    tree,
+    new Map(linked.map((row) => [row.hash, row.kind]))
+  );
+  return arrangementInWorker(daw, pack, Buffer.from(tree, "hex"), {
+    meta: meta ?? undefined,
+  });
 }
 
 /** Known DAW module id -> project/set file extension (without leading dot). */

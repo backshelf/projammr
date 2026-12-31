@@ -10,6 +10,10 @@ import {
 } from "../db/queries/commits.js";
 import { booleanQueryParam } from "../db/queries/pagination.js";
 import { commitsQuerySchema } from "../hub/queries.js";
+import {
+  arrangementResponseSchema,
+  sessionArrangement,
+} from "../lib/arrangement.js";
 import { describer, idParam, respond, validator } from "../lib/http.js";
 import {
   deepDiffResponseSchema,
@@ -38,6 +42,11 @@ const diffQuerySchema = z.object({
   /** `save:<id>` or `commit:<id>`: a commit stands for the save it names. */
   from: stateRefSchema,
   to: stateRefSchema,
+});
+
+const arrangementQuerySchema = z.object({
+  /** `save:<id>` or `commit:<id>`: omit for the newest stored save on main. */
+  ref: stateRefSchema.optional(),
 });
 
 /**
@@ -141,6 +150,33 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
         await deepDiffStates(c.req.valid("param").id, from, to)
       );
     }
+  );
+
+  app.get(
+    "/:id/arrangement",
+    describe(
+      "Where the clips and locators of one save sit on its Arrangement " +
+        "timeline, read from its stored dit tree and Text leaves. `ref` is " +
+        "`save:<id>` or `commit:<id>`; without it, the newest save of the " +
+        'set\'s main branch whose content is stored. Returns `status: "ok"` ' +
+        'with the save and its arrangement, `"no_content"` when no content is ' +
+        'stored, `"raw"` for a save dit could not read, `"unsupported_daw"` or ' +
+        '`"unavailable"`. A reference outside the session is a 404.',
+      { schema: arrangementResponseSchema, description: "Arrangement read" },
+      400,
+      404
+    ),
+    idParam(),
+    validator("query", arrangementQuerySchema),
+    async (c) =>
+      respond(
+        c,
+        arrangementResponseSchema,
+        await sessionArrangement(
+          c.req.valid("param").id,
+          c.req.valid("query").ref
+        )
+      )
   );
 
   return app;

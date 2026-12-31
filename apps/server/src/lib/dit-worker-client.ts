@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  type Arrangement,
+  type ArrangementOptions,
   type Daw,
   type DeepDiff,
   type DeepDiffOptions,
@@ -58,6 +60,14 @@ export type DitWorkerRequest =
     }
   | {
       id: number;
+      kind: "arrangement";
+      daw: Daw;
+      pack: ArrayBuffer;
+      tree: Uint8Array;
+      options?: ArrangementOptions;
+    }
+  | {
+      id: number;
       kind: "materialise";
       daw: Daw;
       pack: ArrayBuffer;
@@ -86,6 +96,7 @@ export type DitWorkerRequest =
 
 export type DitWorkerResponse =
   | { id: number; ok: true; kind: "deepDiff"; diff: DeepDiff }
+  | { id: number; ok: true; kind: "arrangement"; arrangement: Arrangement }
   | { id: number; ok: true; kind: "materialise"; bytes: ArrayBuffer }
   | { id: number; ok: true; kind: "verifyPackRecord"; frame: ArrayBuffer }
   | {
@@ -518,6 +529,39 @@ export class DitWorkerPool {
   }
 
   /**
+   * Reads one save's `Arrangement` in a worker thread. Transfers `pack` as
+   * `deepDiff` does.
+   */
+  async arrangement(
+    daw: Daw,
+    pack: Uint8Array,
+    tree: Uint8Array,
+    options?: ArrangementOptions,
+    callOptions?: DitWorkerCallOptions
+  ): Promise<Arrangement> {
+    const response = await this.run((id) => {
+      const packBuffer = toTransferableBuffer(pack);
+      return {
+        request: {
+          id,
+          kind: "arrangement",
+          daw,
+          pack: packBuffer,
+          tree,
+          options,
+        },
+        transfers: [packBuffer],
+      };
+    }, callOptions);
+
+    if (!response.ok) throw reconstructError(response.error);
+    if (response.kind !== "arrangement") {
+      throw new Error(`unexpected dit worker response kind: ${response.kind}`);
+    }
+    return response.arrangement;
+  }
+
+  /**
    * Materialises a save's XML (and optionally gzips it) in a worker thread.
    * Transfers `pack`'s backing `ArrayBuffer` when unpooled and owned; callers
    * must not read `pack` afterwards.
@@ -706,6 +750,15 @@ export function deepDiffInWorker(
     options,
     callOptions
   );
+}
+
+export function arrangementInWorker(
+  daw: Daw,
+  pack: Uint8Array,
+  tree: Uint8Array,
+  options?: ArrangementOptions
+): Promise<Arrangement> {
+  return getSharedPool().arrangement(daw, pack, tree, options);
 }
 
 export function materialiseInWorker(
