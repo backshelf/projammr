@@ -38,6 +38,10 @@ with the stack running you can copy every backup out of it:
 docker compose cp api:/app/apps/server/backups ./projammr-backups
 ```
 
+Keep a copy of `.env` too, somewhere apart from the backups. `NOTES_MASTER_KEY` in it is what opens the notes and
+lyrics: without it they cannot be read, and the API does not start on a database that has any. The backups never
+contain it, so a copy of them alone gives nobody your notes.
+
 ## The pre-migrate dump
 
 When the API starts and finds database migrations it has not applied yet, it first dumps the database to
@@ -114,6 +118,37 @@ docker compose run --rm --entrypoint sh api -c 'tar -xzf backups/static-20260923
 
 Restore the database and the media from the same backup, so the rows and the files agree. Files uploaded after that
 backup stay in the volume, but nothing in the restored database refers to them.
+
+## Move to a new machine
+
+After a dead disk, or to change server, you need two things from the old machine: the `projammr-backups` folder you
+copied off it, and its `.env`.
+
+<Steps>
+
+1. Follow the [quickstart](/docs/self-hosting/quickstart/) as far as the `.env` file, then put your old `.env` there
+   instead of making a new one. If it sets `PROJAMMR_VERSION`, that has to be the version you ran or a newer one. Do
+   not start the stack yet.
+
+2. Put `projammr-backups` beside `docker-compose.yml`, and copy it into the new machine's backups volume.
+
+   ```sh
+   docker compose --profile backup run --rm -v "$PWD/projammr-backups:/from:ro" backup 'cp /from/* /backups/ && chown -R 1000:1000 /backups && ls -l /backups'
+   ```
+
+3. Restore the database with the command in [Restore the database](#restore-the-database), then the media with the one
+   in [Restore the media](#restore-the-media). Use the newest `manual-` dump and the `static-` archive with the same
+   time.
+
+4. Start the stack, then check it: play a track, and open a note.
+
+   ```sh
+   docker compose up -d
+   ```
+
+</Steps>
+
+If the API stops with a message about `NOTES_MASTER_KEY`, the `.env` is not the one that belongs to this database.
 
 ## Backups with S3 or R2 storage
 
