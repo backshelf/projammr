@@ -108,12 +108,13 @@ pub fn commit(core: Shared, set: String, message: String) -> Answer {
     core.commit(&set, &message)
 }
 
-/// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
+/// Brings the hub's newer commits of the open set's branch to this computer.
 #[tauri::command(async)]
 pub fn get_latest(core: Shared) -> Answer {
     core.inner().get_latest()
 }
 
+/// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
 #[tauri::command(async)]
 pub fn retry_push(core: Shared) -> Answer {
     core.retry_push()

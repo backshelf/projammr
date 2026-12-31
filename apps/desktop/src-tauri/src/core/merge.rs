@@ -10,7 +10,7 @@ use dit_daemon::queue::Phase;
 use super::Core;
 use super::backfill::author;
 use super::branches::{live_has_set_open, resolve_set_branch};
-use super::sync::{is_hub_copy, settle};
+use super::sync::finish_hub_copy;
 use crate::snapshot::{MergeConflictSnapshot, MergeMode, OpenSet};
 
 /// Outcome of starting or continuing a merge/rebase in a repo.
@@ -244,18 +244,11 @@ pub fn continue_merge_in_repo(
             let result = repo
                 .rebase_continue(None, is_file_open(live, open))
                 .map_err(|e| merge_error(e, "continuing the rebase"))?;
-            // The other computer's commits, replayed under this one's: see `sync::get_latest`.
+            // Still paused on another conflict, it has not finished with the hub's side.
             if let Some(state) = state
                 && matches!(result, RebaseResult::Rebased { .. })
-                && is_hub_copy(&repo, &state.set_id, &state.onto_branch)
             {
-                settle(
-                    &repo,
-                    &state.set_id,
-                    &state.target_branch,
-                    state.onto_commit,
-                )?;
-                let _ = repo.delete_branch(&state.set_id, &state.onto_branch, false, |_| false);
+                finish_hub_copy(&repo, &state, true)?;
             }
             Ok(describe_rebase_result(
                 root,
@@ -284,10 +277,8 @@ pub fn abort_merge_in_repo(
             let state = repo.rebase_state().map_err(|e| e.to_string())?;
             repo.rebase_abort(is_file_open(live, open))
                 .map_err(|e| merge_error(e, "aborting the rebase"))?;
-            if let Some(state) = state
-                && is_hub_copy(&repo, &state.set_id, &state.onto_branch)
-            {
-                let _ = repo.delete_branch(&state.set_id, &state.onto_branch, false, |_| false);
+            if let Some(state) = state {
+                finish_hub_copy(&repo, &state, false)?;
             }
         }
     }

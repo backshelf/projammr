@@ -16,7 +16,7 @@ use dit_core::remote::{
     HttpRemote, HubSetCommit, Instance, PullOptions, PullOutcome, PullReport, RemoteBackend,
     SiblingReason, SyncProgress, fetch_from, list_set_commits, pull_from,
 };
-use dit_core::{ObjectId, RebaseResult, Registry, Repo, RepoError};
+use dit_core::{ObjectId, RebaseResult, RebaseState, Registry, Repo, RepoError};
 
 use super::Core;
 use super::backfill::author;
@@ -233,60 +233,30 @@ fn hub_copy_name(machine: Option<&str>) -> String {
     }
 }
 
-/// Whether `branch` is a hub copy [`get_latest`] made: a `from-` branch with neither a file nor a save.
-pub(super) fn is_hub_copy(repo: &Repo, set_id: &str, branch: &str) -> bool {
-    branch.starts_with(HUB_COPY)
-        && repo.log(set_id, branch).is_ok_and(|log| log.is_empty())
-        && repo
-            .branch_file_path(set_id, branch)
-            .is_ok_and(|file| file.is_some_and(|file| !file.exists()))
-}
-
-/// Records, after this computer's commits were replayed on the hub's `onto`, that the hub holds `onto` and
-/// everything before it, so the next push sends the replayed commits alone.
-///
-/// `onto`'s save also goes into the branch's log ahead of the replayed ones, as a pull would have put it there.
-/// `dit-core` takes a commit's saves to be those logged after its parent's: without that entry the first replayed
-/// commit would claim the whole log, whose older saves a cloned repo holds no content for, and the push would fail.
-/// `dit-core` offers no call for this, so the log is written as it keeps it: one save id a line.
-pub(super) fn settle(
+/// Finishes with the hub's side once a rebase paused on it has ended: when the rebase `replayed` this computer's commits
+/// on what the hub holds, that is recorded for the next push; the temporary branch [`get_latest`] made goes either way.
+pub(super) fn finish_hub_copy(
     repo: &Repo,
-    set_id: &str,
-    branch: &str,
-    onto: ObjectId,
+    state: &RebaseState,
+    replayed: bool,
 ) -> Result<(), String> {
-    let onto_save = repo.read_commit(&onto).map_err(message)?.save;
-    let mut replayed = HashSet::new();
-    let mut current = repo.read_ref(set_id, branch).map_err(message)?;
-    while let Some(id) = current.filter(|id| *id != onto) {
-        let commit = repo.read_commit(&id).map_err(message)?;
-        replayed.insert(commit.save);
-        current = commit.parent;
+    let (set_id, onto_branch) = (&state.set_id, &state.onto_branch);
+    let hub_head = repo
+        .read_remote_ref(set_id, &state.target_branch)
+        .map_err(message)?;
+    if hub_head != Some(state.onto_commit) {
+        return Ok(());
     }
-    let mut log = repo.log(set_id, branch).map_err(message)?;
-    if !log.contains(&onto_save) {
-        let at = log
-            .iter()
-            .position(|save| replayed.contains(save))
-            .unwrap_or(log.len());
-        log.insert(at, onto_save);
-        let text: String = log.iter().map(|save| format!("{save}\n")).collect();
-        let path = repo.root().join(".dit/logs").join(set_id).join(branch);
-        let scratch = path.with_extension("tmp");
-        fs::write(&scratch, text)
-            .and_then(|()| fs::rename(&scratch, &path))
+    if replayed {
+        repo.rebased_onto_remote(set_id, &state.target_branch, state.onto_commit)
             .map_err(message)?;
     }
-    if let Some(mut pushed) = repo.pushed(set_id).map_err(message)?
-        && let Some(state) = pushed.branches.get_mut(branch)
-    {
-        state.commit = Some(onto);
-        state.lineage = Some(onto);
-        state.samples = state.samples.map(|_| onto);
-        if !state.saves.contains(&onto_save) {
-            state.saves.push(onto_save);
-        }
-        repo.write_pushed(set_id, &pushed).map_err(message)?;
+    let made_here = onto_branch.starts_with(HUB_COPY)
+        && repo
+            .branch_file_path(set_id, onto_branch)
+            .is_ok_and(|file| file.is_some_and(|file| !file.exists()));
+    if made_here {
+        let _ = repo.delete_branch(set_id, onto_branch, false, |_| false);
     }
     Ok(())
 }
@@ -379,7 +349,8 @@ pub fn get_latest(
             push: false,
         });
     }
-    settle(&repo, &set_id, &branch, hub_head)?;
+    repo.rebased_onto_remote(&set_id, &branch, hub_head)
+        .map_err(message)?;
     discard();
     Ok(Got {
         repo: root,
