@@ -126,7 +126,7 @@ describe("ExportCsvButton", () => {
 
     expect(calls[before]?.view).toEqual({
       sort: "title.desc",
-      status: 3,
+      status: "3",
       group: undefined,
     });
     expect(await savedLines()).toEqual([
