@@ -143,6 +143,12 @@ export const TRACK_FILTER_PARAMS = [
   "releaseDate",
   "hasAudio",
   "openComments",
+  "unlabeled",
+  "uncollected",
+  "hasNotes",
+  "hasLyrics",
+  "hasImage",
+  "hasSessions",
 ] as const;
 
 export type TrackFilterParam = (typeof TRACK_FILTER_PARAMS)[number];

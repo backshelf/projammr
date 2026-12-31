@@ -5,7 +5,7 @@ import {
   parseRange,
   type Range,
 } from "../../lib/ranges.js";
-import { idListParamSchema } from "../filters.js";
+import { idListParamSchema, statusListParamSchema } from "../filters.js";
 
 /** A relation filter names one relation type by id, or `any` for all of them. */
 export type RelationFilter = "any" | number;
@@ -48,7 +48,7 @@ const boolFilterParam = z.union([z.boolean(), z.stringbool()]).optional();
  * of the query layer so that package's drift guard can import it.
  */
 export const trackFilterSchema = z.object({
-  status: z.coerce.number().int().optional(),
+  status: statusListParamSchema,
   priority: idListParamSchema,
   collection: z.coerce.number().int().optional(),
   relation: relationFilterSchema,
@@ -76,16 +76,6 @@ export const trackFilterSchema = z.object({
   openComments: boolFilterParam.describe(
     "When true, tracks with a comment nobody has resolved, on the song or any version; when false, tracks with none."
   ),
-});
-
-/**
- * Catalogue audit filters for track listings. Kept separate from
- * {@link trackFilterSchema} so the web table's `TRACK_FILTER_PARAMS` /
- * `FILTER_VALUE_PARSERS` contract stays focused on table columns while REST
- * (`GET /projects/:id/tracks/paginated`), MCP (`list_tracks`), and bulk
- * selections all share these predicates.
- */
-export const trackAuditFilterSchema = z.object({
   unlabeled: boolFilterParam.describe(
     "When true, tracks with zero labels; when false, tracks with at least one label."
   ),

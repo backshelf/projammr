@@ -63,6 +63,21 @@ describe("table-params", () => {
     expect(bad.view).toBeUndefined();
   });
 
+  it("reads a several-status filter, and a missing filter only as missing", () => {
+    expect(
+      parseTableQuery({
+        status: "3,7",
+        hasLyrics: "false",
+        uncollected: "true",
+      })
+    ).toMatchObject({
+      status: "3,7",
+      hasLyrics: "false",
+      uncollected: "true",
+    });
+    expect(parseTableQuery({ hasImage: "true" }).hasImage).toBeUndefined();
+  });
+
   it("parsePageParam returns positive integers and falls back to page 1 otherwise", () => {
     expect(parsePageParam({ page: "3" })).toBe(3);
     expect(parsePageParam({ page: ["2", "5"] })).toBe(2);
@@ -81,7 +96,7 @@ describe("table-params", () => {
     const saved = filterViewQuery("priority=14&page=3&status=2");
     expect(
       parseTableQuery(Object.fromEntries(new URLSearchParams(saved)))
-    ).toMatchObject({ priority: "14", status: 2 });
+    ).toMatchObject({ priority: "14", status: "2" });
   });
 
   it("withFilters encodes filters for round-trip parsing and leaves empty hrefs bare", () => {

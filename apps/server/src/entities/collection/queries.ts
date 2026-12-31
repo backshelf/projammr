@@ -68,12 +68,12 @@ import {
   parseSort,
   selectionFilters,
   selectionIds,
-  selectionNumber,
   selectionScope,
   selectionString,
   settleAll,
   sortTerm,
   statusFilterSql,
+  selectionStatuses,
   type TableJoin,
   withJoins,
 } from "../../db/queries/pagination.js";
@@ -1240,7 +1240,7 @@ export const collectionGroupColumns: readonly string[] =
 type CollectionFilters = {
   archived?: ArchivedScope;
   q?: string;
-  status?: number;
+  status?: number[];
   priority?: number[];
 };
 
@@ -1472,7 +1472,7 @@ function collectionSelectionFilters(
   return {
     archived: archivedScopeSchema.safeParse(f.archived).data,
     q: selectionString(f.q),
-    status: selectionNumber(f.status),
+    status: selectionStatuses(f.status),
     priority: selectionIds(f.priority),
   };
 }

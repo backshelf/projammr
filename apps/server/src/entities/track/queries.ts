@@ -71,6 +71,7 @@ import {
   settleAll,
   sortTerm,
   statusFilterSql,
+  selectionStatuses,
   type TableJoin,
   withJoins,
 } from "../../db/queries/pagination.js";
@@ -158,7 +159,6 @@ import {
   numberRangeSchema,
   type RelationFilter,
   relationFilterSchema,
-  trackAuditFilterSchema,
   trackFilterSchema,
 } from "./filters.js";
 
@@ -885,7 +885,7 @@ export const trackGroupColumns: readonly string[] = [
 
 type TrackFilters = {
   q?: string;
-  status?: number;
+  status?: number[];
   priority?: number[];
   collection?: number;
   relation?: RelationFilter;
@@ -914,7 +914,6 @@ type TrackFilters = {
 export const trackQuerySchema = paginationQuerySchema
   .extend({
     ...trackFilterSchema.shape,
-    ...trackAuditFilterSchema.shape,
     archived: archivedScopeSchema.optional(),
   })
   .loose();
@@ -1623,7 +1622,7 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
   return {
     archived: archivedScopeSchema.safeParse(f.archived).data,
     q: selectionString(f.q),
-    status: selectionNumber(f.status),
+    status: selectionStatuses(f.status),
     priority: selectionIds(f.priority),
     collection: selectionNumber(f.collection),
     relation: relationFilterValue(f.relation),

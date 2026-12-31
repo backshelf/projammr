@@ -72,6 +72,33 @@ export function isFilterParam(
   return FILTER_PARAM_SET.has(key) || isCustomFieldKey(key);
 }
 
+/**
+ * The audit filters as the tracks table offers them, together as "Missing":
+ * each param with the one value that asks for what a track lacks.
+ */
+export const MISSING_FILTERS = {
+  hasLyrics: { value: "false", label: "No lyrics" },
+  hasImage: { value: "false", label: "No cover" },
+  uncollected: { value: "true", label: "No collection" },
+  unlabeled: { value: "true", label: "No labels" },
+  hasNotes: { value: "false", label: "No notes" },
+  hasSessions: { value: "false", label: "No set" },
+} as const satisfies Partial<
+  Record<TrackFilterParam, { value: string; label: string }>
+>;
+
+/**
+ * Whether a table can show `raw` as a filter on `key`. The server also answers
+ * the opposite of a "Missing" filter ("has lyrics"), which no control here
+ * shows, so a table does not read it.
+ */
+export function isShownFilter(key: string, raw: string): boolean {
+  return (
+    !Object.hasOwn(MISSING_FILTERS, key) ||
+    MISSING_FILTERS[key as keyof typeof MISSING_FILTERS].value === raw
+  );
+}
+
 /** Each declared filter's value, typed as its listing's query reads it. */
 type FilterValues = Pick<TracksPageQuery, TrackFilterParam> &
   Pick<CollectionsPageQuery, CollectionFilterParam> &
@@ -104,7 +131,7 @@ const RELATION_VALUE = /^\d+$/;
 const FILTER_VALUE_PARSERS: {
   [K in CheckedFilterParam]: FilterValueParser<K>;
 } & { [K in FilterParam]?: FilterValueParser<K> } = {
-  status: id,
+  status: (raw) => (ID_LIST.test(raw) ? raw : undefined),
   collection: id,
   label: id,
   track: id,
@@ -128,7 +155,7 @@ const FILTER_VALUE_PARSERS: {
 function readFilters(entries: Iterable<[string, string]>): TableFilters {
   const out: Record<string, FilterValues[FilterParam]> = {};
   for (const [key, raw] of entries) {
-    if (raw === "" || !isFilterParam(key)) continue;
+    if (raw === "" || !isFilterParam(key) || !isShownFilter(key, raw)) continue;
     const parse = isCustomFieldKey(key)
       ? undefined
       : (FILTER_VALUE_PARSERS[key] as FilterValueParser<FilterParam>);

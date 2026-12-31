@@ -28,6 +28,10 @@ import {
 } from "@/components/tables/peek-fields";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
+import {
+  statusFilterColumn,
+  unfinishedShortcuts,
+} from "@/components/tables/status-filter";
 import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
 import { duplicateRows } from "@/entities/duplicate";
 import { pageQueryOf, trackApi } from "@/entities/track/api";
@@ -50,12 +54,12 @@ import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
 import { toastActionResult } from "@/lib/action-toast";
 import { withoutArchived } from "@/lib/archived";
+import { MISSING_FILTERS, withFilters } from "@/lib/table-params";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { useSetting } from "@/lib/settings/provider";
 import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
-import { withFilters } from "@/lib/table-params";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import {
   Archive as ArchiveIcon,
@@ -440,13 +444,8 @@ export const trackTable = {
     const filterColumns: FilterColumnConfig[] = useMemo(
       () => [
         {
-          id: "status",
-          label: "Status",
-          param: "status",
-          options: statuses.map((s) => ({
-            value: String(s.id),
-            label: s.name,
-          })),
+          ...statusFilterColumn(statuses),
+          shortcuts: unfinishedShortcuts(statuses),
         },
         priorityFilterColumn(priorityLevels),
         {
@@ -546,6 +545,24 @@ export const trackTable = {
             { value: "true", label: "Has open comments" },
             { value: "false", label: "No open comments" },
           ],
+        },
+        {
+          id: "missing",
+          label: "Missing",
+          param: "missing",
+          multiple: true,
+          listed: true,
+          counted: false,
+          options: Object.entries(MISSING_FILTERS).map(([param, flag]) => ({
+            value: param,
+            label: flag.label,
+          })),
+          flags: Object.fromEntries(
+            Object.entries(MISSING_FILTERS).map(([param, flag]) => [
+              param,
+              flag.value,
+            ])
+          ),
         },
         ...customFieldFilterColumns(customFields),
       ],

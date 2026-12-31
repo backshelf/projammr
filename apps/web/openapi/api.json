@@ -2646,10 +2646,18 @@
             "in": "query",
             "name": "status",
             "schema": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            }
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A status id, or several comma-separated; 0 is no status."
           },
           {
             "in": "query",
@@ -41543,10 +41551,18 @@
             "in": "query",
             "name": "status",
             "schema": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            }
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A status id, or several comma-separated; 0 is no status."
           },
           {
             "in": "query",
@@ -42472,10 +42488,18 @@
             "in": "query",
             "name": "status",
             "schema": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            }
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A status id, or several comma-separated; 0 is no status."
           },
           {
             "in": "query",

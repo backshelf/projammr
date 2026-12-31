@@ -28,6 +28,7 @@ import {
   PriorityBadge,
   priorityFilterColumn,
 } from "@/components/tables/Priority";
+import { statusFilterColumn } from "@/components/tables/status-filter";
 import {
   collectionColumns,
   collectionHref,
@@ -234,15 +235,7 @@ export const collectionTable = {
 
     const filterColumns: FilterColumnConfig[] = useMemo(
       () => [
-        {
-          id: "status",
-          label: "Status",
-          param: "status",
-          options: statuses.map((s) => ({
-            value: String(s.id),
-            label: s.name,
-          })),
-        },
+        statusFilterColumn(statuses),
         priorityFilterColumn(priorityLevels),
         ...customFieldFilterColumns(customFields),
       ],

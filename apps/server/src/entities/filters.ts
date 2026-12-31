@@ -1,1 +1,4 @@
-export { idListParamSchema } from "../db/queries/pagination.js";
+export {
+  idListParamSchema,
+  statusListParamSchema,
+} from "../db/queries/pagination.js";

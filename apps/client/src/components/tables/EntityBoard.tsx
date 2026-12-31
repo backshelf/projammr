@@ -18,7 +18,11 @@ import {
 } from "@/components/tables/entity-table-props";
 import type { CellValue } from "@/components/tables/generic-table-types";
 import { validateDraft } from "@/components/tables/new-row";
-import { FilterMenu } from "@/components/tables/filter-controls";
+import {
+  FilterMenu,
+  filterPatch,
+  filterValue,
+} from "@/components/tables/filter-controls";
 import { SavedViewsMenu } from "@/components/tables/toolbar-menus";
 import { useSavedViews } from "@/components/tables/use-saved-views";
 import { useTableUrlState } from "@/components/tables/use-table-url-state";
@@ -343,8 +347,10 @@ export function EntityBoard<K extends TableEntityKind>({
           <FilterMenu
             key={column.param}
             config={column}
-            value={urlState.state.columnFilters[column.param] ?? null}
-            onChange={(value) => urlState.setColumnFilter(column.param, value)}
+            value={filterValue(column, urlState.state.columnFilters)}
+            onChange={(value) =>
+              urlState.setColumnFilters(filterPatch(column, value))
+            }
           />
         ))}
         {sortColumns.length > 0 && (
@@ -378,7 +384,7 @@ export function EntityBoard<K extends TableEntityKind>({
         <FilterSheetButton
           filterColumns={boardFilterColumns}
           columnFilters={urlState.state.columnFilters}
-          onFilterChange={urlState.setColumnFilter}
+          onFiltersChange={urlState.setColumnFilters}
           sortColumns={boardSortColumns(
             sortColumns,
             urlState.state.sorting[0],
