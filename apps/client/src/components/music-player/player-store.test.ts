@@ -2461,7 +2461,7 @@ describe("load failure", () => {
     expect(store.getSnapshot().loadError).toBeNull();
   });
 
-  it("retry reloads from 0, deduplicates in-flight retries, no-ops without error, and records retry failures", () => {
+  it("retry picks up where the track stopped, deduplicates in-flight retries, no-ops without error, and records retry failures", () => {
     const { store, engine, events } = failing();
 
     store.actions.retry();
@@ -2479,11 +2479,14 @@ describe("load failure", () => {
     expect(engine.play).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().loadError).toBeNull();
 
-    events().duration(180);
-    expect(engine.seek).not.toHaveBeenCalled();
-
+    // The retry fails too, before the reload got as far as its duration.
     events().error(7, "second");
     expect(store.getSnapshot().loadError?.message).toBe("second");
+    expect(engine.seek).not.toHaveBeenCalled();
+
+    store.actions.retry();
+    events().duration(180);
+    expect(engine.seek).toHaveBeenLastCalledWith(60);
   });
 
   it("togglePlay and play reload the active asset when loadError is set", () => {

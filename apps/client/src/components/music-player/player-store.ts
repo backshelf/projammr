@@ -1545,8 +1545,10 @@ export function createPlayerStore({
       if (!loadError) return;
       // Dropping the loaded source is what gets `loadCurrent` past its
       // same-source short-circuit; the reload it starts clears `loadError`.
+      // `pendingSeek` is where a load that never finished was to start.
       loadedSrc = null;
-      loadCurrent({ autoplay: true });
+      const position = pendingSeek ?? progress;
+      loadCurrent({ autoplay: true, position: position > 0 ? position : null });
     },
     retryLab() {
       if (lab.phase !== "unavailable" || !lab.retryable) return;
