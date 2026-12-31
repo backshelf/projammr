@@ -6,6 +6,7 @@ import { app } from "../../app.js";
 import { ENTITIES } from "../../entities/index.js";
 import { setRegistration } from "./settings.js";
 import { withMigratedDatabase } from "../../test/database.js";
+import { seedScale } from "../../test/priority.js";
 import {
   authUrl,
   baseUrl,
@@ -25,13 +26,14 @@ import { assets } from "../schema/assets.js";
 import { authSessions, users } from "../schema/auth.js";
 import { comments } from "../schema/comments.js";
 import { images } from "../schema/images.js";
-import { notes } from "../schema/notes.js";
+import { notes, noteVersions } from "../schema/notes.js";
 import { invites, projects } from "../schema/projects.js";
 import { storageUsage } from "../schema/storage-usage.js";
+import { tracks } from "../schema/tracks.js";
 import { deleteAccount, deletionPlan } from "./account-deletion.js";
 import { removeUserImages } from "./images.js";
 import { lockAdminsAndTarget } from "./instance-users.js";
-import { createNote, getNote, saveNote } from "./notes.js";
+import { createNote, getNote, linkNote, saveNote } from "./notes.js";
 
 /**
  * These tests genuinely delete accounts and projects and lock the instance's
@@ -475,6 +477,39 @@ describe("deleteAccount", () => {
     expect(
       await db.select().from(projects).where(eq(projects.id, shared))
     ).toHaveLength(1);
+  });
+
+  it("drops a leaving member's earlier lyrics that only they could read", async () => {
+    const owner = await signUpAndSignIn(`Delete Lyrics Owner ${randomUUID()}`);
+    const author = await signUpAndSignIn(
+      `Delete Lyrics Member ${randomUUID()}`
+    );
+    const shared = await createProject(owner.cookie, `Shared ${randomUUID()}`);
+    await inviteAndAccept(owner.cookie, shared, author);
+    const [track] = await db
+      .insert(tracks)
+      .values({
+        title: "Lyrics",
+        artists: [],
+        projectId: shared,
+        priorityId: await seedScale(shared),
+      })
+      .returning({ id: tracks.id });
+    const body = [
+      { type: "paragraph", content: [{ type: "text", text: "draft" }] },
+    ];
+    const draft = await createNote(author.userId, { body });
+    await saveNote(draft.id, author.userId, 1, { body: [] });
+    await linkNote(draft.id, author.userId, track!.id);
+
+    await deleteAccount(author.userId);
+
+    expect(
+      await db
+        .select()
+        .from(noteVersions)
+        .where(eq(noteVersions.noteId, draft.id))
+    ).toHaveLength(0);
   });
 
   it("keeps a member's upload in a shared project, with no uploader, once the account is gone", async () => {

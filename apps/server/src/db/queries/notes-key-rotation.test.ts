@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { notesMasterKeys } from "../../lib/env.js";
 import {
   type MasterKeys,
+  open,
   scopeFor,
   scopeKey,
   seal,
@@ -11,7 +12,7 @@ import {
 } from "../../lib/notes-crypto.js";
 import { db } from "../index.js";
 import { users } from "../schema/auth.js";
-import { notes } from "../schema/notes.js";
+import { notes, noteVersions } from "../schema/notes.js";
 import { trash } from "../schema/trash.js";
 import {
   assertNotesKeyOpensCurrentVersion,
@@ -110,6 +111,34 @@ describe("countNotesOnPreviousKeyVersion", () => {
 });
 
 describe("rotateNotesKeyBatch", () => {
+  it("leaves a note's earlier texts opening under its re-wrapped key", async () => {
+    const previous = randomBytes(32);
+    const current = randomBytes(32);
+    const keys: MasterKeys = { current, previous, version: CURRENT_VERSION };
+    const { id, dataKey } = await seedNote(previous, OLD_VERSION);
+    const text = Buffer.from("earlier");
+    await db.insert(noteVersions).values({
+      noteId: id,
+      version: 1,
+      body: seal(dataKey, text),
+      summary: seal(dataKey, text),
+      lyricsMode: true,
+      writtenAt: new Date(),
+    });
+    try {
+      while ((await rotateNotesKeyBatch(2, keys)) > 0);
+      const [row] = await db.select().from(notes).where(eq(notes.id, id));
+      const [kept] = await db
+        .select()
+        .from(noteVersions)
+        .where(eq(noteVersions.noteId, id));
+      const rotated = unwrap({ ...keys, previous: null }, row!);
+      expect(open(rotated, kept!.body)).toEqual(text);
+    } finally {
+      await db.delete(notes).where(eq(notes.id, id));
+    }
+  });
+
   it("counts and rotates a note in the trash, so a restore can still read it", async () => {
     const previous = randomBytes(32);
     const current = randomBytes(32);

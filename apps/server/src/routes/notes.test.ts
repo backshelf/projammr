@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
+import { db } from "../db/index.js";
+import { noteVersions } from "../db/schema/notes.js";
 import { setupSuite } from "../test/fixtures.js";
 
 const suite = setupSuite("Notes");
@@ -44,6 +47,9 @@ describe("notes routes", () => {
       ["GET", "/notes/search?q=x"],
       ["GET", "/notes/1"],
       ["GET", "/notes/1/text"],
+      ["GET", "/notes/1/versions"],
+      ["GET", "/notes/1/versions/1"],
+      ["POST", "/notes/1/versions/1/restore"],
       ["PATCH", "/notes/1", { body: JSON.stringify({ version: 1 }) }],
       ["POST", "/notes/1/link", { body: JSON.stringify({ trackId: 1 }) }],
       ["POST", "/notes/1/unlink"],
@@ -260,5 +266,121 @@ describe("notes routes", () => {
     expect(edited).toBeTruthy();
     expect(JSON.stringify(edited!.changes)).not.toContain("Secret verse");
     expect(feed.some((row) => row.changes?.lyrics?.to === null)).toBe(true);
+  });
+});
+
+describe("a note's earlier versions", () => {
+  type Note = { id: number; version: number };
+  type Kept = { id: number; title: string; writtenBy: { id: string } | null };
+
+  const save = async (caller: Writer, note: Note, text: string) => {
+    const res = await request(caller, `/notes/${note.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ version: note.version, body: doc(text) }),
+    });
+    expect(res.status).toBe(200);
+    return (await res.json()) as Note;
+  };
+  const kept = async (caller: Writer, id: number): Promise<Kept[]> => {
+    const res = await request(caller, `/notes/${id}/versions`);
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+  const titles = async (caller: Writer, id: number) =>
+    (await kept(caller, id)).map((version) => version.title);
+  const restore = (
+    caller: Writer,
+    id: number,
+    versionId: number,
+    version: number
+  ) =>
+    request(caller, `/notes/${id}/versions/${versionId}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ version }),
+    });
+
+  it("keeps replaced text, never shows private drafts to the project, and restores", async () => {
+    requireProject();
+    const trackId = await mkTrack("Version History");
+    let note: Note = await createNote("owner", doc("private one"));
+    note = await save("owner", note, "private two");
+    // The same writer's next save, moments later, keeps nothing more.
+    note = await save("owner", note, "private three");
+    expect(await titles("owner", note.id)).toEqual(["private one"]);
+
+    const linked = await request("owner", `/notes/${note.id}/link`, {
+      method: "POST",
+      body: JSON.stringify({ trackId }),
+    });
+    expect(linked.status).toBe(200);
+    note = await linked.json();
+
+    // Another person's text is kept however recent the last one is, but what
+    // was written before the link stays the author's.
+    note = await save("editor", note, "editor line");
+    expect(await titles("editor", note.id)).toEqual([]);
+    note = await save("owner", note, "owner line");
+    expect(await titles("owner", note.id)).toEqual([
+      "editor line",
+      "private three",
+      "private one",
+    ]);
+    expect(await titles("editor", note.id)).toEqual(["editor line"]);
+
+    const [editorLine, privateText] = await kept("owner", note.id);
+    const asViewer = await request("viewer", `/notes/${note.id}/versions`);
+    expect(asViewer.status).toBe(403);
+    const asOutsider = await request("outsider", `/notes/${note.id}/versions`);
+    expect(asOutsider.status).toBe(404);
+    const hidden = `/notes/${note.id}/versions/${privateText!.id}`;
+    expect((await request("editor", hidden)).status).toBe(404);
+    expect(
+      (await restore("editor", note.id, privateText!.id, note.version)).status
+    ).toBe(404);
+
+    expect(
+      (await restore("editor", note.id, editorLine!.id, note.version - 1))
+        .status
+    ).toBe(409);
+    const restored = await restore(
+      "editor",
+      note.id,
+      editorLine!.id,
+      note.version
+    );
+    expect(restored.status).toBe(200);
+    expect((await restored.json()).title).toBe("editor line");
+    expect((await titles("editor", note.id))[0]).toBe("owner line");
+
+    // Unlinking re-wraps the note's key, and the earlier texts still open.
+    await request("owner", `/notes/${note.id}/unlink`, { method: "POST" });
+    const read = await request("owner", hidden);
+    expect(read.status).toBe(200);
+    expect((await read.json()).body).toEqual(doc("private three"));
+  });
+
+  it("holds on to the newest 50", async () => {
+    const note: Note = await createNote("owner", doc("oldest kept"));
+    await save("owner", note, "current");
+    const [first] = await db
+      .select()
+      .from(noteVersions)
+      .where(eq(noteVersions.noteId, note.id));
+    const { id: firstId, ...copy } = first!;
+    const longAgo = new Date(Date.now() - 3_600_000);
+    await db
+      .update(noteVersions)
+      .set({ keptAt: longAgo })
+      .where(eq(noteVersions.id, firstId));
+    await db
+      .insert(noteVersions)
+      .values(
+        Array.from({ length: 49 }, () => ({ ...copy, keptAt: longAgo }))
+      );
+
+    await save("owner", { id: note.id, version: note.version + 1 }, "next");
+    const ids = (await kept("owner", note.id)).map((version) => version.id);
+    expect(ids).toHaveLength(50);
+    expect(ids).not.toContain(firstId);
   });
 });

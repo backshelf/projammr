@@ -333,6 +333,10 @@ describe("what is in the trash is nowhere else", () => {
         `/notes/${s.lyrics}/text`,
         `/notes/${s.note}/text`,
       ],
+      "/api/notes/{id}/versions": [
+        `/notes/${s.lyrics}/versions`,
+        `/notes/${s.note}/versions`,
+      ],
       "/api/dit/v1/repos/{id}": [`/dit/v1/repos/${s.set.repoId}`],
       "/api/dit/v1/repos/{id}/sets/{setId}/branches": [
         `/dit/v1/repos/${s.set.repoId}/sets/${s.set.ditSetId}/branches`,
@@ -363,6 +367,8 @@ describe("what is in the trash is nowhere else", () => {
   const NOT_ASKED: Record<string, string> = {
     "/api/projects/{id}/trash": "the trash's own",
     "/api/notes/trash": "the trash's own",
+    "/api/notes/{id}/versions/{versionId}":
+      "one earlier text, behind the same note gate as the list",
     "/api/projects/{id}/jobs/events": "a stream of job ids and their progress",
     "/api/invites/{token}": "names a project and an inviter",
     "/api/statuses/{id}": "one row of the project's vocabulary",
