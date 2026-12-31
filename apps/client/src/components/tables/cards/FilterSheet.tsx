@@ -25,7 +25,9 @@ import { type ReactNode, useState } from "react";
 
 import {
   filterControl,
+  filterPatch,
   filterSummary,
+  filterValue,
   listedOptions,
   memberValues,
   toggleMember,
@@ -123,6 +125,15 @@ function ChoiceOptions({
       <RadioRow checked={value == null} onSelect={() => onChange(null)}>
         Any
       </RadioRow>
+      {config.shortcuts?.map((shortcut) => (
+        <RadioRow
+          key={shortcut.label}
+          checked={value === shortcut.value}
+          onSelect={() => onChange(shortcut.value)}
+        >
+          {shortcut.label}
+        </RadioRow>
+      ))}
       {listedOptions(config, members).map((option) => (
         <CheckRow
           key={option.value}
@@ -197,7 +208,7 @@ export type FilterSheetProps = {
   filterColumns?: FilterColumnConfig[];
   columnFilters: ColumnFilterState;
   facets?: Facets;
-  onFilterChange: (param: string, value: string | null) => void;
+  onFiltersChange: (patch: Record<string, string | null>) => void;
   sortColumns: SortableColumn[];
   /** The order shown while no column is sorted. */
   defaultSort?: DefaultSort;
@@ -234,7 +245,7 @@ export function FilterSheet({
   filterColumns,
   columnFilters,
   facets,
-  onFilterChange,
+  onFiltersChange,
   sortColumns,
   defaultSort,
   groupByOptions,
@@ -316,9 +327,9 @@ export function FilterSheet({
                 <FilterDisclosure
                   key={fc.param}
                   config={fc}
-                  value={columnFilters[fc.param] ?? null}
+                  value={filterValue(fc, columnFilters)}
                   counts={facets && (facets[fc.param] ?? {})}
-                  onChange={(value) => onFilterChange(fc.param, value)}
+                  onChange={(value) => onFiltersChange(filterPatch(fc, value))}
                 />
               ))}
             </section>

@@ -1,3 +1,4 @@
+import { filterValue } from "../filter-controls";
 import { columnLabel, type LabelledColumn } from "../column-label";
 import type { FilterColumnConfig } from "../generic-table-types";
 import {
@@ -17,7 +18,8 @@ export function activeFilterCount(
   filterColumns: FilterColumnConfig[] | undefined
 ): number {
   if (!filterColumns) return 0;
-  return filterColumns.filter((fc) => Boolean(columnFilters[fc.param])).length;
+  return filterColumns.filter((fc) => filterValue(fc, columnFilters) !== null)
+    .length;
 }
 
 /** What the phone toolbar's button and the sheet it opens are both called. */

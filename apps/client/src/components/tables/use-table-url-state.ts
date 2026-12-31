@@ -5,6 +5,7 @@ import {
   filterViewQuery,
   filtersFromState,
   isFilterParam,
+  isShownFilter,
   type TableSearchParams,
 } from "@/lib/table-params";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -109,7 +110,9 @@ type State = {
 function stateFromParams(params: URLSearchParams): State {
   const columnFilters: ColumnFilterState = {};
   for (const [key, value] of params) {
-    if (value && isFilterParam(key)) columnFilters[key] = value;
+    if (value && isFilterParam(key) && isShownFilter(key, value)) {
+      columnFilters[key] = value;
+    }
   }
   return {
     globalFilter: params.get(TABLE_PARAM.search) ?? "",

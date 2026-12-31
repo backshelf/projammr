@@ -84,6 +84,36 @@ export function toggleMember(
   return next.length > 0 ? next.join(",") : null;
 }
 
+/** What `config`'s control holds, out of the table's column filters. */
+export function filterValue(
+  config: FilterColumnConfig,
+  columnFilters: Record<string, string>
+): string | null {
+  if (!("flags" in config) || !config.flags) {
+    return columnFilters[config.param] ?? null;
+  }
+  const { flags } = config;
+  const ticked = config.options
+    .map((option) => option.value)
+    .filter((param) => columnFilters[param] === flags[param]);
+  return ticked.length > 0 ? ticked.join(",") : null;
+}
+
+/** The column filters to write for `config`'s control holding `value`. */
+export function filterPatch(
+  config: FilterColumnConfig,
+  value: string | null
+): Record<string, string | null> {
+  if (!("flags" in config) || !config.flags) return { [config.param]: value };
+  const ticked = memberValues(value, true);
+  return Object.fromEntries(
+    Object.entries(config.flags).map(([param, on]) => [
+      param,
+      ticked.includes(param) ? on : null,
+    ])
+  );
+}
+
 /** The options a choice filter lists while it holds `members`. */
 export const listedOptions = (
   config: ChoiceFilterConfig,
@@ -400,6 +430,15 @@ function ChoiceFilterMenu({
         >
           All
         </DropdownMenuItem>
+        {config.shortcuts?.map((shortcut) => (
+          <DropdownMenuItem
+            key={shortcut.label}
+            closeOnClick={false}
+            onClick={() => onChange(shortcut.value)}
+          >
+            {shortcut.label}
+          </DropdownMenuItem>
+        ))}
         <DropdownMenuSeparator />
         {listedOptions(config, members).map((option) => (
           <DropdownMenuCheckboxItem

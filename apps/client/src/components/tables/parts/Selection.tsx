@@ -54,6 +54,14 @@ export function describeBulkScope({
   }
   for (const [param, raw] of Object.entries(columnFilters)) {
     if (!raw) continue;
+    // A grouped flag reads as its option alone ("No lyrics").
+    const flag = filterColumns
+      ?.flatMap((c) => ("flags" in c && c.flags?.[param] ? c.options : []))
+      .find((option) => option.value === param);
+    if (flag) {
+      parts.push(flag.label);
+      continue;
+    }
     const col = filterColumns?.find((c) => c.param === param);
     if (col && col.control !== "range" && col.control !== "text") {
       const optionMap = new Map(

@@ -12,15 +12,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A file can be removed from one track, collection, set or project and stay on the others, with Undo.
 - An AI assistant can move a version to another track with its comments and analysis, unpin a track's primary version,
   and take a file off a track.
+- The tracks table filters by several statuses at once, with "Unfinished" to tick every status below 100%.
+- A "Missing" filter on the tracks table finds tracks with no lyrics, cover, collection, labels, notes or set.
 
 ### Changed
 
 - Deleting a file names everything else it comes off first.
+- The collections table filters by several statuses at once.
 - A project's activity says which versions were removed from a track, and by whom.
 - An AI assistant reading a project's activity sees the lines of the notes that changed, not both whole documents.
 
 ### Fixed
 
+- A link or saved view filtered by loudness, release date, audio or open comments opens already filtered.
 - Retrying a track that failed to load, after a lost connection say, carries on from where it stopped.
 - A shared collection's zip numbers each file with its own track number, so a track with no audio yet no longer shifts
   the ones after it.

@@ -3,7 +3,11 @@
 import type { TableQuery } from "@/actions/projects";
 import type { CustomFieldParams } from "@/fields/custom-field";
 import { serverApi } from "@/lib/server-api";
-import { customFieldFilters } from "@/lib/table-params";
+import {
+  customFieldFilters,
+  declaredFilters,
+  type TableSearchParams,
+} from "@/lib/table-params";
 import { written } from "@/lib/write-action";
 import {
   isActionError,
@@ -20,6 +24,10 @@ import type {
   TracksPageQuery,
   TrackSummary,
 } from "@workspace/api/api";
+import {
+  TRACK_FILTER_PARAMS,
+  type TrackFilterParam,
+} from "@workspace/api/lib/enums";
 
 export const getTracksForCollection = async (
   collectionId: number
@@ -34,18 +42,8 @@ export const getTracksForCollection = async (
 export const getTracksPageForProject = async (
   projectId: number,
   query: TableQuery &
-    CustomFieldParams & {
-      status?: number;
-      collection?: number;
-      relation?: string;
-      label?: number;
-      artist?: string;
-      explicit?: string;
-      key?: string;
-      bpm?: string;
-      archived?: TracksPageQuery["archived"];
-      uncollected?: TracksPageQuery["uncollected"];
-    }
+    CustomFieldParams &
+    Pick<TracksPageQuery, TrackFilterParam | "archived">
 ): Promise<TracksPage | ActionError> => {
   const res = await serverApi.GET("/api/projects/{id}/tracks/paginated", {
     params: {
@@ -56,17 +54,8 @@ export const getTracksPageForProject = async (
         sort: query.sort,
         q: query.q,
         groupBy: query.groupBy,
-        status: query.status,
-        priority: query.priority,
-        collection: query.collection,
-        relation: query.relation as never,
-        label: query.label,
-        artist: query.artist,
-        explicit: query.explicit,
-        key: query.key,
-        bpm: query.bpm,
         archived: query.archived,
-        uncollected: query.uncollected,
+        ...declaredFilters(query as TableSearchParams, TRACK_FILTER_PARAMS),
         ...customFieldFilters(query),
       } as never,
     },

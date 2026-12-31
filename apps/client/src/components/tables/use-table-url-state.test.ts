@@ -101,7 +101,7 @@ describe("useTableUrlState adoption & serialisation", () => {
     expect(result.current.viewParams()).toMatchObject({
       q: "demo mix",
       sort: "title.desc,bpm.asc,key.asc",
-      status: 2,
+      status: "2",
       explicit: "true",
       cf_12: "3..9",
       group: "status,collection",
