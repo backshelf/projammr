@@ -1145,6 +1145,50 @@ describe("track create under the project's defaults", () => {
   });
 });
 
+describe("tracks under several statuses", () => {
+  it("lists and bulk-selects the tracks in any of them, 0 being no status", async () => {
+    const [idea, mixing, done] = [
+      await mkStatus("Any Idea", 10),
+      await mkStatus("Any Mixing", 70),
+      await mkStatus("Any Done", 100),
+    ];
+    const mk = async (statusId: number | null) => {
+      const id = await mkTrack("anystatus");
+      await db.update(tracks).set({ statusId }).where(eq(tracks.id, id));
+      return id;
+    };
+    const inIdea = await mk(idea.id);
+    const inMixing = await mk(mixing.id);
+    await mk(done.id);
+    const bare = await mk(null);
+
+    const list = async (status: string) => {
+      const res = await request(
+        "viewer",
+        `/projects/${suite.projectId}/tracks/paginated?q=anystatus&status=${status}`
+      );
+      const { rows } = (await res.json()) as { rows: { id: number }[] };
+      return rows.map((row) => row.id).sort((a, b) => a - b);
+    };
+    expect(await list(`${idea.id},${mixing.id}`)).toEqual([inIdea, inMixing]);
+    expect(await list(`0,${mixing.id}`)).toEqual([inMixing, bare]);
+
+    const res = await request("owner", "/tracks/bulk", {
+      method: "PATCH",
+      body: JSON.stringify({
+        projectId: suite.projectId,
+        selection: {
+          all: true,
+          q: "anystatus",
+          status: `${idea.id},${mixing.id}`,
+        },
+        patch: { explicit: true },
+      }),
+    });
+    expect((await res.json()).updated).toBe(2);
+  });
+});
+
 describe("track facets under the label and artist filters", () => {
   type Row = {
     id: number;

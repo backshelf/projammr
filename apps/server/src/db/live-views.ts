@@ -74,6 +74,7 @@ const HIDDEN_WHEN: Record<string, string> = {
   tracks: trashedThrough("track_id", "id"),
   collections: trashedThrough("collection_id", "id"),
   notes: trashedThrough("note_id", "id"),
+  note_versions: trashedThrough("note_id", "note_id"),
 
   track_audios: trashedThrough("track_id", "track_id"),
   track_attachments: trashedThrough("track_id", "track_id"),

@@ -252,7 +252,14 @@ async function saveTrackLyrics(
 
   const blocks = markdownToBlocks(markdown, "lyrics", note.body);
   const saved = await saveOrExplainStale("This track's lyrics", () =>
-    saveNote(noteId, actor.id, note.version, { body: blocks }, tx, afterCommit)
+    saveNote(
+      noteId,
+      actor.id,
+      note.version,
+      { body: blocks, keepReplaced: true },
+      tx,
+      afterCommit
+    )
   );
   return {
     markdown: blocksToMarkdown(saved.body, "lyrics"),
@@ -331,7 +338,10 @@ async function writeNote(
   const mode = noteMode(note);
   const blocks = markdownToBlocks(markdown, mode, note.body);
   const saved = await saveOrExplainStale("This note", () =>
-    saveNote(noteId, actor.id, note.version, { body: blocks })
+    saveNote(noteId, actor.id, note.version, {
+      body: blocks,
+      keepReplaced: true,
+    })
   );
   return noteStateOf(saved);
 }
@@ -536,7 +546,8 @@ export const NOTES_TOOLS = [
     title: "Write lyrics",
     description:
       "Writes a track's lyrics from markdown, creating and linking a note if the " +
-      "track has none. Answers 403 naming the author when someone else's note is " +
+      "track has none. It replaces the whole text; the previous text is kept in " +
+      "the note's earlier versions. Answers 403 naming the author when someone else's note is " +
       "not the caller's to overwrite, and 409 when the note changed since it was " +
       "last read.",
     scope: "write",
@@ -586,8 +597,9 @@ export const NOTES_TOOLS = [
     title: "Write a notebook note",
     description:
       "Replaces one of the caller's personal notebook notes from markdown, " +
-      "in whichever mode it is already stored in. Not an entity's own notes " +
-      "— use `write_notes` for those. Answers 409 when the note changed " +
+      "in whichever mode it is already stored in. It replaces the whole text; " +
+      "the previous text is kept in the note's earlier versions. Not an " +
+      "entity's own notes — use `write_notes` for those. Answers 409 when the note changed " +
       "elsewhere since it was last read.",
     scope: "write",
     auth: { kind: "actor" },

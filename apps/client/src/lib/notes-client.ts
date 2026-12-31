@@ -43,3 +43,23 @@ export const getNoteClient = (id: number) =>
   browserApi.GET("/api/notes/{id}", {
     params: { path: { id: String(id) } },
   });
+
+export const listNoteVersionsClient = (id: number) =>
+  browserApi.GET("/api/notes/{id}/versions", {
+    params: { path: { id: String(id) } },
+  });
+
+export const getNoteVersionClient = (id: number, versionId: number) =>
+  browserApi.GET("/api/notes/{id}/versions/{versionId}", {
+    params: { path: { id: String(id), versionId: String(versionId) } },
+  });
+
+export const restoreNoteVersionClient = (
+  id: number,
+  versionId: number,
+  version: number
+) =>
+  browserApi.POST("/api/notes/{id}/versions/{versionId}/restore", {
+    params: { path: { id: String(id), versionId: String(versionId) } },
+    body: { version },
+  });

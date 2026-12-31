@@ -24,6 +24,7 @@ import {
 import { useCurrentProjectId } from "@/components/layout/CurrentProjectProvider";
 import { useNotebook } from "@/components/notebook/NotebookShell";
 import { NoteConflict } from "@/components/notebook/NoteConflict";
+import { NoteVersionsDialog } from "@/components/notebook/NoteVersionsDialog";
 import type { Draft, SaveState } from "@/components/notebook/save-queue";
 import { restoredNote } from "@/components/trash/note-restore";
 import { TRASH_DAYS } from "@/entities/deletion-copy";
@@ -31,7 +32,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { toastActionResult } from "@/lib/action-toast";
 import { useBrand } from "@/lib/brand-context";
 import { notifyInvalidated } from "@/lib/mutation";
-import { getNoteClient } from "@/lib/notes-client";
+import { getNoteClient, restoreNoteVersionClient } from "@/lib/notes-client";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { useSetting } from "@/lib/settings/provider";
 import { noteHref, noteIdFromPath, NOTES_HREF, noteTitle } from "@/lib/utils";
@@ -340,6 +341,7 @@ function NoteEditorSession({
     null
   );
   const [linking, setLinking] = useState(false);
+  const [showingVersions, setShowingVersions] = useState(false);
   const [exporting, setExporting] = useState<NoteBlocks | null>(null);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -550,6 +552,37 @@ function NoteEditorSession({
     });
   };
 
+  const restoreVersion = async (versionId: number) => {
+    // What is on screen is saved first, so the restore keeps it too.
+    await queue.settle();
+    const held = queue.identity;
+    if (!held || queue.state !== "saved") {
+      toast.error("Your latest changes aren’t saved, so nothing was restored");
+      return;
+    }
+    const res = await restoreNoteVersionClient(
+      held.id,
+      versionId,
+      held.version
+    ).catch(() => undefined);
+    const moved = res?.response.status === 409;
+    const next = moved ? await loadOther(held.id) : res?.data;
+    if (!next) {
+      if (!moved) toast.error("Couldn’t restore that version");
+      return;
+    }
+    work.discard();
+    notebook?.upsert(next);
+    notifyInvalidated("notes");
+    onReplace(next);
+    startTransition(() => router.refresh());
+    if (moved) {
+      toast.error("This note changed elsewhere, so nothing was restored");
+    } else {
+      toast.success("Restored. What it replaced is in Earlier versions.");
+    }
+  };
+
   // The menu's own conditions: a note links to a track only while it is
   // saved, the author's and not linked already.
   const canCopy = noteId !== null || state !== "draft";
@@ -729,6 +762,17 @@ function NoteEditorSession({
         >
           Export or print…
         </button>
+        <button
+          type={"button"}
+          disabled={!noteId || !rights.write}
+          onClick={() => runSheetAction(() => setShowingVersions(true))}
+          className={cn(
+            SHEET_ROW,
+            "disabled:pointer-events-none disabled:opacity-40"
+          )}
+        >
+          Earlier versions
+        </button>
       </div>
       <div className={"border-t border-rule"}>
         {rights.unlink ? (
@@ -803,6 +847,12 @@ function NoteEditorSession({
           onSelect={() => setExporting(work.read())}
         >
           Export or print…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!noteId || !rights.write}
+          onSelect={() => setShowingVersions(true)}
+        >
+          Earlier versions
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {rights.unlink ? (
@@ -938,6 +988,13 @@ function NoteEditorSession({
           title={title}
           blocks={exporting}
           lyricsMode={lyricsMode}
+        />
+      )}
+      {showingVersions && noteId && (
+        <NoteVersionsDialog
+          noteId={noteId}
+          onClose={() => setShowingVersions(false)}
+          onRestore={restoreVersion}
         />
       )}
       {unlinkWarning && (

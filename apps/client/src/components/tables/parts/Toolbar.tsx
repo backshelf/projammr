@@ -19,7 +19,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { FilterSheetButton } from "../cards/FilterSheetButton";
 import { columnLabel, type LabelledColumn } from "../column-label";
 import { useDataTable } from "../data-table-context";
-import { FilterMenu } from "../filter-controls";
+import { FilterMenu, filterPatch, filterValue } from "../filter-controls";
 import { ColumnSettingsMenu, GroupByMenu } from "../toolbar-menus";
 
 /** The table's free-text filter. The two toolbars sit it in different room —
@@ -196,7 +196,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
     () =>
       filterColumns?.filter(
         (fc) =>
-          Boolean(urlState.state.columnFilters[fc.param]) ||
+          filterValue(fc, urlState.state.columnFilters) !== null ||
           revealedFilters.includes(fc.param)
       ) ?? [],
     [filterColumns, urlState.state.columnFilters, revealedFilters]
@@ -259,7 +259,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
 
         {ownsUrl &&
           visibleDesktopFilters.map((fc) => {
-            const value = urlState.state.columnFilters[fc.param] ?? null;
+            const value = filterValue(fc, urlState.state.columnFilters);
             return (
               <div key={fc.param} className="inline-flex items-center gap-0.5">
                 <FilterMenu
@@ -272,14 +272,17 @@ export function Toolbar<TData extends RowData, TChild = never>({
                       if (nextOpen) return fc.param;
                       return cur === fc.param ? null : cur;
                     });
-                    if (!nextOpen && !urlState.state.columnFilters[fc.param]) {
+                    if (
+                      !nextOpen &&
+                      !filterValue(fc, urlState.state.columnFilters)
+                    ) {
                       setRevealedFilters((prev) =>
                         prev.filter((p) => p !== fc.param)
                       );
                     }
                   }}
                   onChange={(nextValue) => {
-                    urlState.setColumnFilter(fc.param, nextValue);
+                    urlState.setColumnFilters(filterPatch(fc, nextValue));
                     if (!nextValue) {
                       setRevealedFilters((prev) =>
                         prev.filter((p) => p !== fc.param)
@@ -294,7 +297,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
                     size="icon-xs"
                     aria-label={`Clear ${fc.label} filter`}
                     onClick={() => {
-                      urlState.setColumnFilter(fc.param, null);
+                      urlState.setColumnFilters(filterPatch(fc, null));
                       setRevealedFilters((prev) =>
                         prev.filter((p) => p !== fc.param)
                       );
@@ -320,7 +323,8 @@ export function Toolbar<TData extends RowData, TChild = never>({
               className="max-h-80 overflow-y-auto"
             >
               {filterColumns.map((fc) => {
-                const active = Boolean(urlState.state.columnFilters[fc.param]);
+                const active =
+                  filterValue(fc, urlState.state.columnFilters) !== null;
                 return (
                   <DropdownMenuItem
                     key={fc.param}
@@ -386,7 +390,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           filterColumns={ownsUrl ? filterColumns : undefined}
           columnFilters={urlState.state.columnFilters}
           facets={facets}
-          onFilterChange={urlState.setColumnFilter}
+          onFiltersChange={urlState.setColumnFilters}
           sortColumns={sortableColumns}
           defaultSort={defaultSort}
           groupByOptions={ownsUrl ? groupByOptions : undefined}

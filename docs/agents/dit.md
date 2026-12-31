@@ -1633,9 +1633,9 @@ refused push; the check reads the repo's branch tips and, when they differ, the 
 `get_latest` fetches, then pulls that branch when only the hub moved. When both moved it replays this computer's commits
 on the hub's (`Repo::rebase` onto a temporary, fileless `from-<machine>` branch), since the hub takes only a push whose
 first parents continue its head; `merge` would keep this computer's commit as first parent and stay refused. Tracks both
-changed wait on the merge screen like any rebase. `sync::settle` then records the hub's head as pushed and adds its save
-to the branch's log (written directly: `dit-core` has no call for it), without which the first replayed commit claims
-the whole log, including saves a clone holds no content for. A local merge commit among the unpushed ones cannot be
+changed wait on the merge screen like any rebase. `Repo::rebased_onto_remote` then records the hub's head as pushed and
+adds its save to the branch's log, without which the first replayed commit claims the whole log, including saves a
+clone holds no content for; `sync::finish_hub_copy` does the same after a rebase that waited on the merge screen. A local merge commit among the unpushed ones cannot be
 replayed (`CannotRebaseMergeCommit`): the hub's side stays as a `from-<machine>` branch with its file.
 
 `remote::restore(repos, registry, remote, commit_id, name, progress) -> Result<Restored, RestoreError>` (and

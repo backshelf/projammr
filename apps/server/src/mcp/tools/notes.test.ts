@@ -100,6 +100,21 @@ describe("lyrics tools", () => {
     );
   });
 
+  it("keeps every text an assistant replaces, however soon", async () => {
+    suite.requireProject();
+    const trackId = await suite.mkTrack("Assistant rewrites");
+    const actor = actorFor(owner.userId);
+    const { noteId } = await writeLyrics(actor, trackId, "First");
+    await writeLyrics(actor, trackId, "Second");
+    await writeLyrics(actor, trackId, "Third");
+
+    const versions = await notesQueries.listNoteVersions(noteId, owner.userId);
+    expect(versions.map((version) => version.title)).toEqual([
+      "Second",
+      "First",
+    ]);
+  });
+
   it("answers 409 and leaves the note unchanged for a stale version", async () => {
     suite.requireProject();
     const trackId = await suite.mkTrack("Stale version");

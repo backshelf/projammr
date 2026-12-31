@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import { repoObjects, saveObjects } from "../db/schema/objects.js";
 import { saveFile } from "../lib/dit.js";
+import { clearArrangementCache } from "../lib/arrangement.js";
 import { clearDeepDiffCache } from "../lib/save-diff.js";
 import { objectKey, storedFilePath } from "../lib/storage.js";
 import { saves } from "../db/schema/saves.js";
@@ -2144,6 +2145,62 @@ describe("repo history", () => {
         `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveRaw!.id}`,
         { viewer: 200, editor: 200, owner: 200 }
       );
+    });
+  });
+});
+
+describe("GET /sessions/:id/arrangement", () => {
+  it("draws the newest stored save on main, falling back past one with no content", async () => {
+    requireProject();
+    clearArrangementCache();
+    const set = await adoptNewSet(suite, "Arrangement");
+    const url = `/sessions/${set.sessionId}/arrangement`;
+
+    const text = objectRecord(
+      `<Ableton><LiveSet><Tracks><MidiTrack Id="1"><DeviceChain><MainSequencer><ClipTimeable><ArrangerAutomation><Events><MidiClip Id="0" Time="4"><CurrentStart Value="4" /><CurrentEnd Value="12" /></MidiClip></Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain></MidiTrack></Tracks></LiveSet></Ableton>`,
+      1
+    );
+    const side = objectRecord("arrangement-side", 1);
+    const tree = objectRecord(
+      encodeTree({
+        parts: [{ kind: "gap", leaves: [{ kind: "text", object: text.hash }] }],
+      }),
+      3
+    );
+    for (const rec of [text, side, tree]) {
+      await acceptRecord(set.repoId, owner.userId, rec);
+    }
+
+    const stored = savePayload("arr-a", T0, {
+      tree: tree.hash,
+      side: side.hash,
+    });
+    const unpushed = savePayload("arr-b", T0 + MINUTE);
+    await pushSaves(suite, set, "main", [stored]);
+
+    const none = await request("viewer", url);
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual({ status: "no_content" });
+
+    const commit = commitPayload("arr-ca", null, [stored], {
+      saves: [
+        { hash: stored.hash, objects: [tree.hash, side.hash, text.hash] },
+      ],
+    });
+    expect((await pushCommits(suite, set, "main", [commit])).status).toBe(201);
+    await pushSaves(suite, set, "main", [unpushed]);
+    const [row] = await savesOf(set.sessionId);
+
+    const res = await request("viewer", url);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      status: "ok",
+      saveId: row!.id,
+      newerSaves: true,
+      arrangement: {
+        lengthBeats: 12,
+        tracks: [{ id: 1, clips: [{ start: 4, end: 12 }] }],
+      },
     });
   });
 });

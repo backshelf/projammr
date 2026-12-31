@@ -68,6 +68,14 @@ export type NoteDetail =
 export type NotePatch =
   operations["patchApiNotesById"]["requestBody"]["content"]["application/json"];
 
+/** A text a note held before, as the list shows it. */
+export type NoteVersionSummary =
+  operations["getApiNotesByIdVersions"]["responses"][200]["content"]["application/json"][number];
+
+/** One of those texts, body and all. */
+export type NoteVersion =
+  operations["getApiNotesByIdVersionsByVersionId"]["responses"][200]["content"]["application/json"];
+
 /** A note as it is first created: a body, and an optional track to link it to immediately. */
 export type NewNote =
   operations["postApiNotes"]["requestBody"]["content"]["application/json"];

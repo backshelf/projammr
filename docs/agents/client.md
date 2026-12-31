@@ -1324,7 +1324,9 @@ list, `StatusNote` portalled hover panel, `useHoveredStatus`). Chip
 shapes: `packages/ui` `status-chip.tsx` (`StatusPill`/`StatusChip`). `tables/Priority.tsx`: `PriorityBadge`
 (a `PriorityLevel`, `{ id, name, colour, rank }`, as a tinted flag `StatusChip` in the level's own colour; every
 level alike, the default included) and `priorityFilterColumn(levels)` (the priority filter every table kind
-offers: `multiple` and `listed`, so several levels sit in one `priority=3,7` param). The track table's own `relation` filter column (`entities/track/table.tsx`) is built the same way
+offers: `multiple` and `listed`, so several levels sit in one `priority=3,7` param).
+`tables/status-filter.ts`: `statusFilterColumn(statuses)` (tracks and collections, `status=3,7`) and
+`unfinishedShortcuts(statuses)`, the tracks table's "Unfinished" (ticks every status below 100%). The track table's own `relation` filter column (`entities/track/table.tsx`) is built the same way
 from its `relationTypes` prop (the project's own list, `getRelationTypes`): "Has any relation" plus one option
 per type. `StatusDropdown`'s `targetKind`
 is `StatusKind` (`entities/index.ts`), the `EntityKind`s whose module declares `hasStatus: true` (track and
@@ -1774,7 +1776,10 @@ id, filter param, sort and grouping key, and the save name): `custom-field-colum
 `initiallyHiddenColumns` and the draft ids; `customFieldFilterColumns` by type through `TABLE_TYPES`;
 `customFieldGroupings` / `customFieldGroupKey` / `customFieldSeed` for select and checkbox groupings). A filter
 is a `FilterColumnConfig` union: a choice (`options`, optionally `multiple` — sent comma-separated — with
-`listed` to name every chosen option in `options` order on the trigger, and `counted: false` to hide counts), a `range` (`<from>..<to>`, either end open, `input` the kind that checks each
+`listed` to name every chosen option in `options` order on the trigger, `counted: false` to hide counts,
+`shortcuts` to set a whole value at once, and `flags` to group on/off params under one filter: each option's
+`value` is a param, read and written through `filterValue`/`filterPatch`, which is how the tracks table's
+"Missing" holds `lib/table-params.ts`'s `MISSING_FILTERS`, one direction each), a `range` (`<from>..<to>`, either end open, `input` the kind that checks each
 end) or `text` (contains). `filter-controls.tsx` owns the controls: `FILTER_CONTROLS` gives each its trigger
 summary, its desktop `Menu` (`ChoiceFilterMenu`, or a popover around `RangeForm` / `TextForm`) and, for a typed
 one, the `Form` the phone `FilterSheet` opens in place of an option list. Per type: number and date a range,
@@ -3161,7 +3166,8 @@ A save that creates or retitles a note fires `notifyInvalidated("notes")`, which
 refetching notes alone, since a route refresh could take the caret. `ExportNoteDialog.tsx` (.txt download, or print
 through a `[data-print-sheet]` portal styled in `doc-prose.css`), `LinkNoteDialog` (note → track, project-scoped
 `LinkPickerDialog` starting on the current project, listing only projects the reader can edit and disabling tracks whose
-summary has `hasLyrics`). New links call `lib/hold-keyboard.ts` so iOS keeps the soft keyboard up into the editor. Note helpers in
+summary has `hasLyrics`), `NoteVersionsDialog` (the menu's Earlier versions: list, read-only look, restore; the
+editor settles its queue before restoring, then starts again from the answer). New links call `lib/hold-keyboard.ts` so iOS keeps the soft keyboard up into the editor. Note helpers in
 `lib/utils.ts`: `noteTitle`, `noteMatches`, `noteIdFromPath`. `lib/rich-text.ts` `richTextDocument` parses a
 BlockNote JSON string for `jsonb` fields (undefined on empty/invalid).
 
@@ -3321,6 +3327,11 @@ renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `dif
 `changedTrackCount`, `DiffChip { kind, sign, from, to }`, the facet registry) does the computation, gated by the
 session's `dawCapabilities`. `components/session/branch-state.ts`'s `resolveBranchSessionView` resolves the active branch's structure, rail metadata, latest-save diff, and `deepDiffRefs` (`save:<from>` / `save:<to>`): when viewing the session's current branch, the session row is authoritative; when viewing another branch, that branch's newest save supplies metadata and structure diffed against the prior save on that branch.
 Both standalone session/history pages (via `components/session/SessionSaveDiffCard.tsx`) and `TrackStudioDrawer` wire `useSessionDeepDiff(sessionId, fromRef, toRef)` (`components/session/use-session-deep-diff.ts`) into `SaveDiffCard` / `StructureOutline`: it stays `"idle"` with zero requests on mount, fetches `GET /sessions/:id/deep-diff` lazily when the user first expands a changed track row (or retries an error), caches up to 64 resolved (`"ok"` | `"pruned"` | `"unavailable"`) answers in memory keyed by `(sessionId, fromRef, toRef)`, and aborts stale in-flight requests whenever the session, branch, or compared pair changes.
+`components/session/SessionArrangement.tsx` reads `GET /sessions/:id/arrangement` from the browser and draws
+`ArrangementMap`: `SessionArrangement` near the top of the page of a set in a dit repo, and `TrackArrangement` in
+`TrackAudioSection` while a track has no version (its main set, else the one saved last). Any answer other than
+`ok` draws nothing, and so does an empty Arrangement on a track.
+
 The session page's STRUCTURE uses `SessionSaveDiffCard` (`defaultMode="whole"`,
 keyed by the compared pair) with `SaveDiffModeSwitch` and `SaveDiffStepper` in its `actions`, and `daw` is the
 `dawLabel(session, version)` (`lib/daw.ts`, "Ableton Live 12.2.1" however the file spells it), with `changesHeading` set ("Since the previous save"), so the card says nothing about changes when there are none. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by

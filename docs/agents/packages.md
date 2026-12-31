@@ -172,6 +172,9 @@ format?, timeZone?, className?, children?, ...deepDiffProps })` (glass; `childre
     `figure`; `when` replaces the save times, the history page's pickers; forwards optional `DeepDiffOutlineProps` to `StructureOutline`), `savePairLabel(saves, { asOf,
 format })`, `stampOf(save)` and the `SaveStamp` type;
     `set-skyline.tsx` `SetSkyline({ structure })` (`@container/skyline`, `data-diff-bar` per bar);
+    `arrangement-map.tsx` (`"use client"`) `ArrangementMap({ arrangement, sessionClips?, note?, className? })`: one
+    set's Arrangement as facts, section names, one SVG of clips and bar numbers, with a single tab stop whose arrow
+    keys read the clips;
     `diff-readouts.tsx` `DiffReadouts({ readouts, format? })` (one gauge per `Readout.gauge`: `ruler`, `meters`,
     `transition`); `structure-outline.tsx` `StructureOutline({ diff, collapseUnchanged?, colors?, deepDiff?, deepDiffStatus?, deepDiffReason?, onRequestDeepDiff? })`
     (native `<details>` groups, `+ ~ −` gutter, `data-diff-row`/`data-change` per row, wrapping changed track rows in `DeepTrackDisclosure` and rendering section-level deep diffs when `deepDiff` / `onRequestDeepDiff` are wired);
@@ -1495,6 +1498,8 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
   text a spreadsheet would run as a formula (plain numbers excepted). Here because both apps already import this package.
 - `src/ruler.ts` — `RulerConfig`, `RulerMark`, `tempoRuler(format)`: the tempo readout's ruler, the shape
   `RulerScale` draws.
+- `src/arrangement.ts` — the `Arrangement` type matching `dit-core`'s JSON, and the map's geometry and wording (rows,
+  bar ruler, section-name collisions, clip hit-testing and stepping, duration only for a known steady tempo).
 - `src/deep-diff.ts` — structured deep-diff types matching `dit-core`'s camelCase JSON (`DeepDiff`, `DeepTrackDiff`,
   `DeepMixerDiff` with DAW-supplied `panDisplay`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`,
   `DeepDeviceParamDiff`, `DeepClipDiff`, `DeepMidiSummary` with DAW-supplied `minKeyName`/`maxKeyName`,

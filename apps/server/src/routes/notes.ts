@@ -9,6 +9,11 @@ import {
   listNotes,
   listTrashedNotes,
   getNote,
+  getNoteVersion,
+  listNoteVersions,
+  noteVersionSchema,
+  noteVersionSummarySchema,
+  restoreNoteVersion,
   noteDetailSchema,
   noteMatchSchema,
   noteSummarySchema,
@@ -23,7 +28,13 @@ import {
 import { MAX_SEARCH_QUERY_LENGTH } from "../db/queries/search.js";
 import { blockDocumentSchema } from "../db/schema/base.js";
 import { blockLines } from "../lib/block-text.js";
-import { describer, idParam, respond, validator } from "../lib/http.js";
+import {
+  describer,
+  idParam,
+  idParams,
+  respond,
+  validator,
+} from "../lib/http.js";
 import { logLinkChange } from "./activity-log.js";
 
 const { describe, describeRaw } = describer("Notes");
@@ -54,6 +65,10 @@ const createBodySchema = z.object({
 });
 
 const noteTextSchema = z.object({ text: z.string() });
+
+const noteVersionsSchema = z.array(noteVersionSummarySchema);
+
+const restoreVersionSchema = z.object({ version: z.number().int() });
 
 app.get(
   "/",
@@ -175,6 +190,65 @@ app.get(
     return respond(c, noteTextSchema, {
       text: blockLines(note.body).join("\n"),
     });
+  }
+);
+
+app.get(
+  "/:id/versions",
+  describe(
+    "The note's earlier texts, newest first, for someone who may write it. " +
+      "Anyone but its author sees those written on the track it is on now.",
+    { schema: noteVersionsSchema, description: "Earlier versions" },
+    403,
+    404
+  ),
+  idParam(),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const versions = await listNoteVersions(id, c.get("user").id);
+    return respond(c, noteVersionsSchema, versions);
+  }
+);
+
+app.get(
+  "/:id/versions/:versionId",
+  describe(
+    "One earlier text of a note",
+    { schema: noteVersionSchema, description: "The earlier version" },
+    403,
+    404
+  ),
+  idParams("id", "versionId"),
+  async (c) => {
+    const { id, versionId } = c.req.valid("param");
+    const found = await getNoteVersion(id, c.get("user").id, versionId);
+    return respond(c, noteVersionSchema, found);
+  }
+);
+
+app.post(
+  "/:id/versions/:versionId/restore",
+  describe(
+    "Save an earlier text over the note, keeping the text it replaces. " +
+      "`version` is the one the caller last read; a note changed since answers 409.",
+    { schema: noteDetailSchema, description: "Note restored" },
+    400,
+    403,
+    404,
+    409
+  ),
+  idParams("id", "versionId"),
+  validator("json", restoreVersionSchema),
+  async (c) => {
+    const { id, versionId } = c.req.valid("param");
+    const { version } = c.req.valid("json");
+    const note = await restoreNoteVersion(
+      id,
+      c.get("user").id,
+      versionId,
+      version
+    );
+    return respond(c, noteDetailSchema, note);
   }
 );
 

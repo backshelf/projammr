@@ -2,10 +2,12 @@ import {
   and,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -26,7 +28,7 @@ import { db, type Tx, withTrash } from "../index.js";
 import { type ActivityCollector, recordActivity } from "./activity.js";
 import { users } from "../schema/auth.js";
 import { blockDocumentSchema, type BlockDocument } from "../schema/base.js";
-import { type Note, notes } from "../schema/notes.js";
+import { type Note, notes, noteVersions } from "../schema/notes.js";
 import { projects } from "../schema/projects.js";
 import { tracks } from "../schema/tracks.js";
 import { trash, trashExpiry } from "../schema/trash.js";
@@ -421,6 +423,8 @@ export async function createNote(
       authorId: userId,
       trackId,
       lyricsMode: input.lyricsMode ?? true,
+      bodyWrittenBy: userId,
+      bodyTrackId: trackId,
       ...envelope,
       body: sealJson(key, input.body),
       summary: sealJson(key, noteSummaryText(input.body)),
@@ -439,12 +443,60 @@ export type NotePatch = {
   body?: BlockDocument;
   lyricsMode?: boolean;
   pinned?: boolean;
+  /** Keep the text `body` replaces however recent the last kept one is. */
+  keepReplaced?: boolean;
 };
+
+/** How often a writer's own edits leave an earlier text behind. */
+const KEEP_EVERY_MINUTES = 10;
+/** How many earlier texts a note holds on to. */
+const KEPT_PER_NOTE = 50;
+
+/**
+ * Copies the text `row` holds into the note's earlier versions, ciphertext and
+ * all, and drops the oldest past the limit. Without `always` it does so only
+ * when the last one was kept a while ago, so autosave's steps are not.
+ */
+async function keepText(tx: Tx, row: Note, always: boolean) {
+  const ofNote = eq(noteVersions.noteId, row.id);
+  if (!always) {
+    const since = sql`now() - make_interval(mins => ${KEEP_EVERY_MINUTES})`;
+    const [recent] = await tx
+      .select({ id: noteVersions.id })
+      .from(noteVersions)
+      .where(and(ofNote, gt(noteVersions.keptAt, since)))
+      .limit(1);
+    if (recent) return;
+  }
+
+  await tx.insert(noteVersions).values({
+    noteId: row.id,
+    version: row.version,
+    body: row.body,
+    summary: row.summary,
+    lyricsMode: row.lyricsMode,
+    writtenBy: row.bodyWrittenBy,
+    writtenAt: row.bodyWrittenAt,
+    trackId: row.bodyTrackId,
+  });
+
+  const newestDropped = tx
+    .select({ id: noteVersions.id })
+    .from(noteVersions)
+    .where(ofNote)
+    .orderBy(desc(noteVersions.id))
+    .offset(KEPT_PER_NOTE)
+    .limit(1);
+  await tx
+    .delete(noteVersions)
+    .where(and(ofNote, lte(noteVersions.id, newestDropped)));
+}
 
 /**
  * One write per save. `version` is the counter the caller loaded; a row that
  * has moved on refuses the write rather than overwriting someone else's edit.
- * Only the fields sent are touched, and the summary follows the body.
+ * Only the fields sent are touched, and the summary follows the body. A body
+ * that replaces other text keeps that text, in the same transaction.
  */
 export async function saveNote(
   noteId: number,
@@ -460,12 +512,24 @@ export async function saveNote(
   if (patch.pinned !== undefined && !access.isAuthor) {
     throw new HTTPException(403);
   }
+  // The text kept below is the one just read, so the write is held to it.
+  const stale = () =>
+    new HTTPException(409, { message: "This note changed elsewhere" });
+  if (version !== access.row.version) throw stale();
 
   const set: Partial<typeof notes.$inferInsert> = { version: version + 1 };
+  let replaces = false;
   if (patch.body !== undefined) {
     const key = dataKey(access.row);
+    const held = openJson<BlockDocument>(key, access.row.body);
     set.body = sealJson(key, patch.body);
     set.summary = sealJson(key, noteSummaryText(patch.body));
+    if (!Bun.deepEquals(held, patch.body)) {
+      set.bodyWrittenBy = userId;
+      set.bodyWrittenAt = new Date();
+      set.bodyTrackId = access.row.trackId;
+      replaces = blockLines(held).some((line) => line.trim() !== "");
+    }
   }
   if (patch.lyricsMode !== undefined) set.lyricsMode = patch.lyricsMode;
   if (patch.pinned !== undefined) set.pinned = patch.pinned;
@@ -475,21 +539,25 @@ export async function saveNote(
       ? isNull(notes.trackId)
       : eq(notes.trackId, access.row.trackId);
 
-  const [updated] = await exec
-    .update(notes)
-    .set(set)
-    .where(
-      and(
-        eq(notes.id, noteId),
-        eq(notes.version, version),
-        expectedTrack,
-        eq(notes.keyScope, access.row.keyScope)
+  await exec.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(notes)
+      .set(set)
+      .where(
+        and(
+          eq(notes.id, noteId),
+          eq(notes.version, version),
+          expectedTrack,
+          eq(notes.keyScope, access.row.keyScope)
+        )
       )
-    )
-    .returning({ id: notes.id });
-  if (!updated) {
-    throw new HTTPException(409, { message: "This note changed elsewhere" });
-  }
+      .returning({ id: notes.id });
+    if (!updated) throw stale();
+    if (!replaces) return;
+    const always =
+      patch.keepReplaced === true || access.row.bodyWrittenBy !== userId;
+    await keepText(tx, access.row, always);
+  });
 
   // A lyrics edit is an event on the track, not a diffable field — recorded
   // the same way a link or unlink is, and never carrying the body itself.
@@ -511,6 +579,104 @@ export async function saveNote(
   }
 
   return getNote(noteId, userId, exec);
+}
+
+export const noteVersionSummarySchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  preview: z.string(),
+  lyricsMode: z.boolean(),
+  writtenAt: z.date(),
+  writtenBy: noteAuthorSchema.nullable(),
+});
+type NoteVersionSummary = z.infer<typeof noteVersionSummarySchema>;
+
+export const noteVersionSchema = noteVersionSummarySchema.extend({
+  body: blockDocumentSchema,
+});
+
+/**
+ * The note's earlier texts the caller may see, newest first, or the one
+ * `versionId` names. Writing the note is what opens them at all, and anyone
+ * but its author sees only those written on the track it is on now: linking a
+ * note never shows what was written in private.
+ */
+async function visibleVersions(
+  noteId: number,
+  userId: string,
+  versionId?: number
+) {
+  const access = await loadNoteAccess(noteId, userId);
+  assertRight(access, "write");
+  const rows = await db
+    .select({ version: noteVersions, writtenBy: authorColumns })
+    .from(noteVersions)
+    .leftJoin(users, eq(users.id, noteVersions.writtenBy))
+    .where(
+      and(
+        eq(noteVersions.noteId, noteId),
+        versionId === undefined ? undefined : eq(noteVersions.id, versionId),
+        // Whoever is not the author reads the note through its track.
+        access.isAuthor ? undefined : eq(noteVersions.trackId, access.track!.id)
+      )
+    )
+    .orderBy(desc(noteVersions.id));
+  return { access, rows };
+}
+
+type VersionRow = Awaited<ReturnType<typeof visibleVersions>>["rows"][number];
+
+const versionSummaryOf = (
+  key: Buffer,
+  { version, writtenBy }: VersionRow
+): NoteVersionSummary => ({
+  id: version.id,
+  lyricsMode: version.lyricsMode,
+  writtenAt: version.writtenAt,
+  writtenBy:
+    writtenBy?.id != null && writtenBy.name != null
+      ? { id: writtenBy.id, name: writtenBy.name, image: writtenBy.image }
+      : null,
+  ...openJson<{ title: string; preview: string }>(key, version.summary),
+});
+
+export async function listNoteVersions(
+  noteId: number,
+  userId: string
+): Promise<NoteVersionSummary[]> {
+  const { access, rows } = await visibleVersions(noteId, userId);
+  const key = dataKey(access.row);
+  return rows.map((row) => versionSummaryOf(key, row));
+}
+
+export async function getNoteVersion(
+  noteId: number,
+  userId: string,
+  versionId: number
+): Promise<z.infer<typeof noteVersionSchema>> {
+  const { access, rows } = await visibleVersions(noteId, userId, versionId);
+  const [row] = rows;
+  if (!row) throw new HTTPException(404);
+  const key = dataKey(access.row);
+  return {
+    ...versionSummaryOf(key, row),
+    body: openJson<BlockDocument>(key, row.version.body),
+  };
+}
+
+/** Saves an earlier text over the note, keeping the one it replaces. */
+export async function restoreNoteVersion(
+  noteId: number,
+  userId: string,
+  versionId: number,
+  expected: number
+): Promise<NoteDetail> {
+  const { body, lyricsMode } = await getNoteVersion(noteId, userId, versionId);
+  return saveNote(noteId, userId, expected, {
+    body,
+    lyricsMode,
+    keepReplaced: true,
+  });
 }
 
 /** The link a write made or removed, for the activity the route records. */

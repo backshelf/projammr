@@ -9,14 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- An arrangement map on a set's page, and on a track with no version yet: how long the song is, where the clips sit
+  and which sections it has, without opening Live.
+- Earlier versions in a note's or lyrics' menu: what the text said before it was rewritten, by you, someone else or
+  an AI assistant, with a button to restore it. Lyrics written before a note was shared with a track stay yours alone.
 - A file can be removed from one track, collection, set or project and stay on the others, with Undo.
 - An AI assistant can move a version to another track with its comments and analysis, unpin a track's primary version,
   and take a file off a track.
 - The dit panel says when another computer has newer commits of the open set, with a button to get them.
+- The tracks table filters by several statuses at once, with "Unfinished" to tick every status below 100%.
+- A "Missing" filter on the tracks table finds tracks with no lyrics, cover, collection, labels, notes or set.
 
 ### Changed
 
 - Deleting a file names everything else it comes off first.
+- The collections table filters by several statuses at once.
 - A project's activity says which versions were removed from a track, and by whom.
 - An AI assistant reading a project's activity sees the lines of the notes that changed, not both whole documents.
 
@@ -24,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - When two computers have both committed to a set, dit can combine them and push, asking which version to keep of any
   track both changed, instead of offering a retry that could never work.
+- A link or saved view filtered by loudness, release date, audio or open comments opens already filtered.
 - Retrying a track that failed to load, after a lost connection say, carries on from where it stopped.
 - A shared collection's zip numbers each file with its own track number, so a track with no audio yet no longer shifts
   the ones after it.

@@ -5,7 +5,7 @@ import { db, withTrash } from "../index.js";
 import { activity } from "../schema/activity.js";
 import { comments } from "../schema/comments.js";
 import { invites, members, projects } from "../schema/projects.js";
-import { notes } from "../schema/notes.js";
+import { notes, noteVersions } from "../schema/notes.js";
 import { ENTITIES } from "../../entities/index.js";
 import { recordAdminAction } from "./admin-audit.js";
 import { invalidateMembershipCache } from "./authorization.js";
@@ -248,6 +248,13 @@ export async function deleteAccount(
     await tx
       .delete(notes)
       .where(and(eq(notes.authorId, userId), isNull(notes.trackId)));
+    // Linked lyrics stay, with nobody left who may read what was written
+    // elsewhere; a later adopter of the note must not come to.
+    await tx.delete(noteVersions).where(
+      sql`exists (select 1 from ${notes} where ${notes.id} = ${noteVersions.noteId}
+        and ${notes.authorId} = ${userId}
+        and ${noteVersions.trackId} is distinct from ${notes.trackId})`
+    );
   }, database);
 
   invalidateMembershipCache(userId);

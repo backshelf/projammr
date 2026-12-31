@@ -2,9 +2,9 @@ import {
   and,
   asc,
   count,
-  eq,
   inArray,
   isNull,
+  or,
   type SQL,
   type SQLWrapper,
   sql,
@@ -30,6 +30,24 @@ export const idListParamSchema = z
       .map(Number)
   )
   .pipe(z.array(z.number().int().positive()).optional());
+
+/**
+ * The `status` filter: {@link idListParamSchema}'s form, with `0` naming rows
+ * that have no status. A lone number is what MCP and JSON callers send.
+ */
+export const statusListParamSchema = z
+  .union([z.number().int(), z.string()])
+  .optional()
+  .transform((raw) =>
+    raw
+      ?.toString()
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .map(Number)
+  )
+  .pipe(z.array(z.number().int().nonnegative()).optional())
+  .describe("A status id, or several comma-separated; 0 is no status.");
 
 /**
  * Shared query-parameter and response contract for the paginated project list
@@ -582,16 +600,22 @@ export async function expandedGroupSummaries(
 }
 
 /**
- * `status=0` is the reserved "no status" sentinel — status ids are a serial
- * primary key starting at 1, so 0 never names a real row and is safe to
- * repurpose for `IS NULL` (a plain equality match can't express that).
+ * Rows in any of the statuses `ids` names; no filter for none. `0` is the
+ * reserved "no status" sentinel: status ids are a serial primary key starting
+ * at 1, so it never names a real row and stands for `IS NULL`.
  */
 export function statusFilterSql(
   column: PgColumn,
-  statusId: number | undefined
+  ids: readonly number[] | undefined
 ): SQL | undefined {
-  if (statusId == null) return undefined;
-  return statusId === 0 ? isNull(column) : eq(column, statusId);
+  if (!ids || ids.length === 0) return undefined;
+  return or(
+    membershipFilterSql(
+      column,
+      ids.filter((id) => id !== 0)
+    ),
+    ids.includes(0) ? isNull(column) : undefined
+  );
 }
 
 /** Rows whose `column` holds any of `ids`; no filter for none. */
@@ -629,6 +653,13 @@ export function selectionString(
   v: string | number | undefined
 ): string | undefined {
   return v == null ? undefined : String(v);
+}
+
+/** A selection's status filter, ignored unless every id parses. */
+export function selectionStatuses(
+  v: string | number | undefined
+): number[] | undefined {
+  return statusListParamSchema.safeParse(v).data;
 }
 
 /**

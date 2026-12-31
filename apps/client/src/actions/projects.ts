@@ -100,7 +100,7 @@ export const getCollectionsPageForProject = async (
   projectId: number,
   query: TableQuery &
     CustomFieldParams & {
-      status?: number;
+      status?: CollectionsPageQuery["status"];
       archived?: CollectionsPageQuery["archived"];
     }
 ): Promise<CollectionsPage | ActionError> => {

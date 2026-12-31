@@ -61,7 +61,7 @@ const baseProps: Omit<FilterSheetProps, "savedViews"> = {
   open: true,
   onOpenChange: mock(),
   columnFilters: {},
-  onFilterChange: mock(),
+  onFiltersChange: mock(),
   sortColumns: [],
   activeGroupKey: null,
   onGroupChange: mock(),

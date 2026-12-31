@@ -611,7 +611,7 @@ const batchTrackUpdateItemSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Write the track's lyrics from markdown, creating and linking a note if none exists."
+      "Write the track's lyrics from markdown, creating and linking a note if none exists. Replaces the whole text; the previous text is kept in the note's earlier versions."
     ),
 });
 

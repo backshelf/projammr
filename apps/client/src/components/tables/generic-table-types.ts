@@ -138,6 +138,14 @@ export type ChoiceFilterConfig = FilterColumnBase & {
    */
   listed?: boolean;
   counted?: boolean;
+  /** Offered above the options: each sets the filter to its `value` at once. */
+  shortcuts?: FilterOption[];
+  /**
+   * Makes the filter a group of on/off params, its own `param` naming none:
+   * each option's `value` is a param, which `flags` gives the value it holds
+   * while ticked. Needs `multiple`; see `filterValue` and `filterPatch`.
+   */
+  flags?: Record<string, string>;
 };
 
 /**

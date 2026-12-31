@@ -16,12 +16,15 @@ import { FilterSheet } from "./cards/FilterSheet";
 import { customFieldFilterColumns } from "./custom-field-parts";
 import {
   FilterMenu,
+  filterPatch,
   filterSummary,
+  filterValue,
   rangeEnds,
   rangeValue,
   toggleMember,
 } from "./filter-controls";
 import { priorityFilterColumn } from "./Priority";
+import { unfinishedShortcuts } from "./status-filter";
 import type {
   ChoiceFilterConfig,
   FilterColumnConfig,
@@ -272,14 +275,14 @@ describe("FilterMenu controls", () => {
   });
 
   it("opens and applies a typed range filter inside the phone FilterSheet", async () => {
-    const onFilterChange = mock();
+    const onFiltersChange = mock();
     render(
       <FilterSheet
         open
         onOpenChange={mock()}
         filterColumns={[energy]}
         columnFilters={{ cf_2: "..9" }}
-        onFilterChange={onFilterChange}
+        onFiltersChange={onFiltersChange}
         sortColumns={[]}
         activeGroupKey={null}
         onGroupChange={mock()}
@@ -297,6 +300,45 @@ describe("FilterMenu controls", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     });
-    expect(onFilterChange).toHaveBeenCalledWith("cf_2", "2..9");
+    expect(onFiltersChange).toHaveBeenCalledWith({ cf_2: "2..9" });
+  });
+});
+
+describe("status and missing filters", () => {
+  it("offers Unfinished as every status short of 100%, or not at all", () => {
+    expect(
+      unfinishedShortcuts([
+        { id: 1, percentage: 0 },
+        { id: 2, percentage: 90 },
+        { id: 3, percentage: 100 },
+      ])
+    ).toEqual([{ value: "1,2", label: "Unfinished" }]);
+    expect(unfinishedShortcuts([{ id: 3, percentage: 100 }])).toEqual([]);
+  });
+
+  it("holds a group of flags as one value, and writes each flag's own param", () => {
+    const missing: FilterColumnConfig = {
+      id: "missing",
+      label: "Missing",
+      param: "missing",
+      multiple: true,
+      options: [
+        { value: "hasLyrics", label: "No lyrics" },
+        { value: "uncollected", label: "No collection" },
+      ],
+      flags: { hasLyrics: "false", uncollected: "true" },
+    };
+    expect(filterValue(missing, { uncollected: "true", status: "1" })).toBe(
+      "uncollected"
+    );
+    expect(filterValue(missing, {})).toBeNull();
+    expect(filterPatch(missing, "hasLyrics")).toEqual({
+      hasLyrics: "false",
+      uncollected: null,
+    });
+    expect(filterPatch(missing, null)).toEqual({
+      hasLyrics: null,
+      uncollected: null,
+    });
   });
 });
