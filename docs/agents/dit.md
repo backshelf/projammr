@@ -1626,6 +1626,18 @@ closed branches in place, and writes non-destructive `<stem> @hub-<YYYY-MM-DD>.a
 local edits (`SiblingReason::LocalEdits`), has diverged (`Diverged`), is open in the DAW (`OpenInDaw`), or a file already
 exists (`FileExists`).
 
+**The other computer's commits in the app (`apps/desktop/src-tauri/src/core/sync.rs`).** `snapshot.incoming`
+(`{count, machine, diverged, step}`) is what the hub holds of the open set's branch beyond this computer. It is checked
+when the set becomes the open one, when the panel is shown (at most once a minute a branch) and after a commit, push or
+refused push; the check reads the repo's branch tips and, when they differ, the set's commit list, and writes nothing.
+`get_latest` fetches, then pulls that branch when only the hub moved. When both moved it replays this computer's commits
+on the hub's (`Repo::rebase` onto a temporary, fileless `from-<machine>` branch), since the hub takes only a push whose
+first parents continue its head; `merge` would keep this computer's commit as first parent and stay refused. Tracks both
+changed wait on the merge screen like any rebase. `sync::settle` then records the hub's head as pushed and adds its save
+to the branch's log (written directly: `dit-core` has no call for it), without which the first replayed commit claims
+the whole log, including saves a clone holds no content for. A local merge commit among the unpushed ones cannot be
+replayed (`CannotRebaseMergeCommit`): the hub's side stays as a `from-<machine>` branch with its file.
+
 `remote::restore(repos, registry, remote, commit_id, name, progress) -> Result<Restored, RestoreError>` (and
 `remote::restore_into` for clone-on-restore when the repo is not tracked locally yet, features
 `store` and `remote`) brings a commit the hub holds into a repo on this computer as a new branch. It is what the

@@ -209,6 +209,22 @@ Halogen Project/
 
 When you are ready to bring edits from one branch into another, see [Merging and rebasing](/docs/dit/merging-and-rebasing/).
 
+## Working on two computers
+
+When the open set has newer commits on the hub, the panel says so (for example **3 newer commits from spenbook**). Close
+the set in Live, then press **Get latest**: the set file updates in place. If the file has work you haven't committed,
+dit leaves it as it is, writes the newer version beside it and tells you the file's name. Commit your work and you can
+combine the two.
+
+If both computers have committed, the panel says **This set also has commits from another computer**, and a push is
+refused until the two are combined. Commit your work, close the set in Live and press **Combine them**. dit puts this
+computer's commits after the other computer's and pushes the result. Changes to different tracks combine on their own;
+for a track both computers changed, you choose which version to keep. **Cancel update** on that screen leaves your set
+as it was.
+
+One case can't be combined this way: when the commits only this computer has include a branch merge. dit leaves your set
+as it is and puts the other computer's version beside it as a `from-<computer>` branch, so you can open both in Live.
+
 ## Syncing across computers (`clone`, `fetch` and `pull`)
 
 Because Projammr holds every pushed commit, tree, save and (when enabled) sample object, you can work on the same Live
