@@ -8,7 +8,7 @@
 # docker-compose.build.yml picks the target per service when building from
 # source (docker-compose.yml alone runs the published images).
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS base
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 WORKDIR /app
 ENV BUN_INSTALL_CACHE_DIR=/bun-cache
 
