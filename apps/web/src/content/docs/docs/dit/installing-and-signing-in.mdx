@@ -26,10 +26,10 @@ Grab the release package for your platform from **Connect dit** in Projammr, the
 
 1. Download `dit-macos-arm64.dmg` for Apple silicon Macs running macOS 14 or later.
 
-2. Open the disk image and drag **dit** into your **Applications** folder.
+2. Open the disk image and drag **Projammr Desktop** into your **Applications** folder.
 
-3. The first time you open **dit**, right-click the app in **Applications** and choose **Open** (then confirm **Open**
-   in the dialog).
+3. The first time you open **Projammr Desktop**, right-click the app in **Applications** and choose **Open** (then
+   confirm **Open** in the dialog).
 
 </Steps>
 
@@ -52,7 +52,7 @@ Grab the release package for your platform from **Connect dit** in Projammr, the
 2. Run the installer and follow the setup prompts. If Windows SmartScreen warns about an unrecognised publisher, choose
    **More info → Run anyway**.
 
-3. Launch **dit** from the Start menu; the app appears in your system tray (taskbar notification area).
+3. Launch **Projammr Desktop** from the Start menu; the app appears in your system tray (taskbar notification area).
 
 </Steps>
 
@@ -76,7 +76,17 @@ option to ignore untrusted certificates.
   certificate, your OS already trusts it.
 - Plain `http://` addresses are accepted for local development instances without TLS.
 
-If the certificate is not trusted, dit stops and reports: `<host> uses a certificate this computer doesn't trust. Install the instance's certificate and try again.`
+If the certificate is not trusted, dit stops and tells you. The app says:
+
+```text
+<host> uses a certificate this computer doesn't trust. Install the instance's certificate and try again.
+```
+
+The `dit` command line says:
+
+```text
+Can't verify <host>'s certificate. Install its CA: https://github.com/backshelf/dit#https
+```
 
 ## Signing in
 
@@ -93,7 +103,7 @@ dit signs in using an OAuth 2.0 device grant (RFC 8628). Your password is never 
 3. Sign in to Projammr in the browser if needed, check the code matches the one dit shows, and choose **Approve**.
 
 4. dit exchanges the approved code for a session token, stores the token in your OS credential store (service `dit`,
-   account set to the instance origin), and registers this computer as a machine on your account.
+   account set to the instance origin), and the app registers this computer as a machine on your account.
 
 </Steps>
 
@@ -108,11 +118,14 @@ config files, logs or terminal output:
 | Windows  | Windows Credential Manager                                                              | `%APPDATA%\dit\config.toml`                           |
 | Linux    | Secret Service over D-Bus (falls back to kernel `keyutils` in headless or SSH sessions) | `$XDG_CONFIG_HOME/dit/config.toml` (`~/.config/dit/`) |
 
-Setting `DIT_CONFIG_DIR` overrides the configuration directory on any platform. Non-secret preferences — instance address,
-machine name, generated machine ID, global shortcut, bounce-watching folders and AI provider preset — live in
-`config.toml`.
+Setting `DIT_CONFIG_DIR` overrides the configuration directory on any platform. Preferences that aren't secret live in
+`config.toml`, such as your instance address, machine name, generated machine ID, global shortcut, upload size limit,
+bounce-watching folders, **Never look in** folders and AI provider settings (provider, model and any custom address).
+The app keeps what it remembers about its first run in `app-state.json` beside it.
 
-You can also sign in from the terminal with `dit login https://<PUBLIC_HOST>`.
+You can also sign in from the terminal with `dit login https://<PUBLIC_HOST>`. With the app closed, signing in this
+way does not register the computer on its own; it appears under **Settings → Machines** once the app or a
+`dit projammr` command next talks to your instance.
 
 ### Signing out
 
@@ -158,9 +171,10 @@ dit locates Ableton Live's `Log.txt`, `Indexer.txt`, `Library.cfg` and executabl
 
 To run `dit` from a terminal, open **Settings → General → Install the dit command** and choose **Install**:
 
-- **macOS:** asks for an administrator password once and creates a symlink from the bundled binary inside `dit.app` to
-  `/usr/local/bin/dit`.
-- **Windows:** copies the bundled `dit.exe` into `%LOCALAPPDATA%\dit\bin\dit.exe` and adds that folder to your user
+- **macOS:** asks for an administrator password once and creates a symlink from the bundled binary inside
+  `Projammr Desktop.app` to `/usr/local/bin/dit`.
+- **Windows:** copies the bundled `dit.exe` and `dit-projammr.exe` (which runs the `dit projammr` commands) into
+  `%LOCALAPPDATA%\dit\bin\` and adds that folder to your user
   `PATH` (`HKCU\Environment\Path`), broadcasting `WM_SETTINGCHANGE` with no administrator privileges required. Open a
   fresh terminal to pick up the updated `PATH`.
 - **Linux:** creates a symlink to the bundled `dit` binary at `~/.local/bin/dit` with no root privileges required (make
@@ -169,13 +183,14 @@ To run `dit` from a terminal, open **Settings → General → Install the dit co
 ## Automatic updates
 
 Release builds of dit check for a newer version on GitHub Releases (`latest.json`) **at launch** and **every six hours**
-(and immediately on wake if your computer slept past a check). Update bundles cover macOS (`darwin-aarch64`), Windows
+(and within a minute of waking, if your computer slept past a check). Update bundles cover macOS (`darwin-aarch64`), Windows
 (`windows-x86_64`) and Linux AppImage (`linux-x86_64`).
 
 - Updates are **never installed silently**. When a newer version is available, an **Update to \<version\>** item appears
   in the `⋯` menu (even while signed out) and marks the menu button with an accent dot.
 - Selecting it downloads the update bundle, verifies its **minisign** cryptographic signature against the public key
-  built into dit, and waits until dit is **idle** — meaning no push is in flight, no pending push is about to start and
-  no backfill run is active (a paused backfill counts as idle).
+  built into dit, and waits until dit is **idle**: no push is in flight or about to start, no backfill run is active
+  (a paused backfill counts as idle), no restore is fetching or writing, no project is being adopted and no bounce is
+  uploading.
 - Once idle, dit installs the update, shuts the daemon down cleanly and relaunches. If any step fails, the running app
   stays untouched and you can try again later.

@@ -1040,23 +1040,27 @@ warnings and the sign-in code go, so stdout stays the result alone; `RemoteSourc
 config's path, the token store (`TokenStore` is `Send + Sync` too) and `open()`, the signed-in `Remote`. `SystemRemote`
 is the terminal's: the default config path and the platform token store. `run` returns `Done { text, refusal }` or a `CliError`;
 `finish` turns either into the `dit_ipc::Done { stdout, code, refusal }` that is printed locally and sent over
-the socket, so the text, `--json` bytes and exit code are one code path. `handle(run, err, remote, renders, backfill)`
-is the entry the app's `Handler` calls: it parses the argv with the same `Cli` and runs it with the app's own
-`RemoteSource` and, in `Context::renders` and `Context::backfill`, its render engine (`dit renders` asks that instead
-of the ledger; see "Renders") and its backfill run (`dit backfill` runs through it; see "The backfill"). The
+the socket, so the text, `--json` bytes and exit code are one code path. The app's `Handler` sends Projammr commands
+(`is_projammr_command`) to `dit_projammr::cli::handle(run, err, remote, renders, backfill)` and everything else to
+`dit_cli`. The Projammr handler runs with the app's own `RemoteSource` and, in `ProjammrContext::renders` and
+`ProjammrContext::backfill`, its render engine (`dit projammr renders` asks that instead of the ledger; see "Renders")
+and its backfill run (`dit projammr backfill` runs through it; see "The backfill"). The
 machine-name lookup that names a repo's saves can warn (a config that does not load) from inside a save, which cannot
 borrow `err`, so the warning is held in the context and written by `flush_notes` after each save.
 
 **Commands.** All run from the project folder or one folder inside it (`Repo::open` looks at the current folder and
-its parent).
+its parent). The Projammr commands (`adopt`, `link-track`, `push --project`, `comments`, `cover`, `renders`, backfill
+of named folders) live in `crates/dit-projammr` and run as `dit projammr <cmd>` (`dit-projammr <cmd>`).
 
-- `dit init [--project <name>]`: the current folder, or its parent when that is the project folder (`registry().for_project_folder`
+- `dit init` (no arguments): the current folder, or its parent when that is the project folder (`registry().for_project_folder`
   picks the DAW; none is `Not a Live project folder.`). `Repo::init`, then a save of every `daw.find_sets(root)`.
-  Run again it opens the repo and records what changed. Adds the repo to `repos.toml`; with `--project`, binds the repo
-  to that hub project immediately (`remote::bind_to_project`).
-- `dit adopt [<set>] [--project <name>] [--session <id> | --track <id> | --new-track <title>]`: `src/adopt.rs`. Binds
+  Run again it opens the repo and records what changed. Adds the repo to `repos.toml`. It does not bind to a hub.
+- `dit projammr adopt [<set>] [--project <name>] [--session <id> | --track <id> | --new-track <title>]`:
+  `dit-projammr/src/cli/adopt.rs`. Binds
   an unbound repo and adopts all sets (or one `<set>`) onto the hub, optionally targeting an existing session
   (`--session`, single set only), existing track (`--track`) or new track title (`--new-track`).
+- `dit projammr link-track <title> [<set>]`: links a pushed set's hub session to the track with that title, creating it
+  when absent.
 - `dit status [<set>]`: one row per working file, sorted by file. With no `<set>` it first records every set file
   `find_sets` returns, so a set saved into the project since the last command joins as a new set. Each row also
   carries `pendingSaves`, `pendingCommits` and `pendingSamples` from one `pending` call matched by `(set id, branch)`;
@@ -1064,12 +1068,11 @@ its parent).
   `samples: pushed (instance)` or `samples: local only` (JSON `samples`: `pushed`, `instance`, `localOnly`); a repo
   that has never heard it prints no line and has no `samples` key.
 - `dit log [<set>] [-b|--branch <name>]`: `Repo::history` of the set's branch (or `-b <name>`), newest first.
-- `dit commit [-m <message> | --ai] [--no-push] [--track <title>] [--rename-of <file>] [<set>]`: commits the working file's latest save as a `User` commit. The
+- `dit commit [-m <message> | --ai] [--no-push] [--rename-of <file>] [<set>]`: commits the working file's latest save as a `User` commit. The
   author is `DIT_AUTHOR`, else `USER` (or `USERNAME` on Windows), else `unknown`. With no message it is `summary_line` of the change from the
   branch head's save to the latest save (or LLM-generated with `--ai`), `Initial commit` when the branch has no
   head (`INITIAL_COMMIT`), or `Unreadable save` when either save holds its file whole. `--rename-of <old>` calls
-  `Repo::rename_set` (and `POST /repos/:id/sets/:setId/rename` when already pushed) before committing; `--track <title>`
-  links the pushed session to that hub track (creating it when absent). Unless `--no-push` is
+  `Repo::rename_set` (and `POST /repos/:id/sets/:setId/rename` when already pushed) before committing. Unless `--no-push` is
   given it then pushes the committed set (`PushOptions { set, project: None, skip_samples: true }`; a first push binds
   to the only project). The push is a try: whatever it does, the commit stands and the command exits 0, with `pushed`
   or `pushError` in the JSON (see "Pushing"). It runs the set phase only; when the push worked and the repo's setting
@@ -1087,7 +1090,7 @@ its parent).
 - `dit clone <url-or-id> [<dir>]`, `dit fetch [<set>]`, `dit pull [<set>] [-b|--branch <name>]`: `src/sync.rs`. Drives
   `dit_core::remote::{clone, fetch, pull}` (see "Syncing and restoring from the hub"); `clone` accepts a numeric repo id
   or hub repo URL and adds the cloned repo to `repos.toml`.
-- `dit push [<set>] [--project <name>]`: `<set>` is resolved like any other, and naming any file of a set pushes the
+- `dit push [<set>]` (generic) and `dit projammr push [<set>] [--project <name>]`: `<set>` is resolved like any other, and naming any file of a set pushes the
   whole set; with none every set is pushed. Errors exit 1 with the `PushError` line. `src/push.rs` opens the remote
   through `RemoteSource::open`: it loads the user config, returns `No instance to sign in to.` when it names no
   instance without touching the token store, else takes the token store and `Remote::open`.
@@ -1099,7 +1102,7 @@ its parent).
   (and the keychain) is touched (`This repo has not been pushed yet. Run dit push first.`); an editor-only refusal prints the hub's own line and
   caches nothing. `samples: pushed` is the repo's switch, `samples: pushed (instance)` the instance forcing it for
   every repo, `samples: local only` neither. Anything but `on` or `off` is a usage error.
-- `dit remote [-v] | set <url>`: `src/remote.rs`. Without a subcommand prints the repo's remote binding offline (`hub`,
+- `dit remote [-v] | add <path> | set <url>`: `src/remote.rs`. `add` initialises (if needed) and binds a folder remote. Without a subcommand prints the repo's remote binding offline (`hub`,
   or with `-v` the bound instance URL and hub repo id). `set <url>` calls `dit_core::remote::rebind` with
   `cx.remote.open` (see "Pushing", "Moving the binding"). Prints `This repo pushes to <url> now, not <old>: <n> sets
 moved.` or `This repo already pushes to <url>.`; errors exit 1 with the `RebindError` line.
@@ -1135,8 +1138,11 @@ file…` go to stderr. It is the cli face of the app panel's restore and needs a
   lines of `Log.txt`; `unknown` with no Live log); connected is `needs the dit app`. Neither touches Live's own files.
 - `dit login [<url>]`, `dit logout`, `dit whoami`: sign this machine in to an instance, end its session, and say who
   it is signed in as (see "Signing in"). They run anywhere, not only in a project folder.
-- `dit renders [accept <id> [--set <session>] | reject <id> [--never-here] | add <file> --track <id> [--session <id>] [--primary] | scan <dir> [--dry-run | --apply] [--min-confidence <0..1>] [--max-upload-mb <n>]]`: the audio renders the app found (see
-  "Renders"), plus direct render upload and historical directory scanning (`dit-daemon/src/renders/scan.rs`). They run anywhere, not only in a project folder. The list is one line per render not rejected, `<id>
+- `dit active-set [--sample <path>...]`: reports the set open in the DAW and its repo metadata (the Live extension uses it).
+- `dit projammr comments target|list --session <id>`, `add --target-type <track_audio|session> --target-id <id>
+--content <text> [--position-ms <ms>]`: reads and posts hub comments for a bound session.
+- `dit projammr renders [accept <id> [--set <session>] | reject <id> [--never-here] | add <file> --track <id> [--session <id>] [--primary] | scan <dir> [--dry-run | --apply] [--min-confidence <0..1>] [--max-upload-mb <n>] [--export-dir <dir>]...]`: the audio renders the app found (see
+  "Renders"), plus direct render upload and historical directory scanning (`dit-projammr/src/daemon/renders/scan.rs`). They run anywhere, not only in a project folder. The list is one line per render not rejected, `<id>
 <state> <name> (<N files>, <size>)`, or `No renders.`; with no app answering it is read from `renders.json` and ends
   with `The dit app isn't running; this list may be out of date.` (on stderr under `--json`, which prints the array of
   cards). `accept` has the app upload in the background, or with no app uploads here (`Uploading <file>…` on stderr)
@@ -1146,7 +1152,7 @@ file…` go to stderr. It is the cli face of the app panel's restore and needs a
   when `--session` is given); `scan` walks `<dir>` applying pair deduping (`.wav`/`.flac`/`.mp3`), stem-batch exclusion,
   and the render scorer against pushed sets from `repos.toml`, previewing by default (`--dry-run`) or uploading matches
   with `--apply`.
-- `dit cover set <file> (--track <id> | --collection <id> | --project <id>)`: streams a local image file to
+- `dit projammr cover set <file> (--track <id> | --collection <id> | --project <id>)`: streams a local image file to
   `POST /images/upload` under the target's project and pins it via `PUT /images/parent/:kind/:parentId`
   (`dit-core/src/remote/cover.rs`, sharing `dit-core/src/remote/multipart.rs` with render uploads).
 - `dit backfill [--in <root>...]`: with no folder, lists the project folders found under the roots (`--in`, repeatable,
@@ -1155,7 +1161,7 @@ file…` go to stderr. It is the cli face of the app panel's restore and needs a
 already in dit` or ` · synced by <service>` after it, or `No Live projects found.`. `--json` is the array of
   `{path, sets, bytes, newest, already, syncedBy}`. Sizes are 1024-based with one decimal (`2.3 GB`, the unit of the
   hub's caps), dates are UTC.
-- `dit backfill <folder>... [--project <id>] [--no-fuzzy-match | --create-new | --match-threshold <0..1>] [--concurrency <1..4>]`: brings those project folders in (see "The backfill"). Track matching defaults to fuzzy matching at `0.6`; `--no-fuzzy-match` requires exact normalized title equality, `--create-new` always creates fresh tracks, and `--match-threshold` tunes the fuzzy threshold. `--concurrency` runs up to 4 independent folders in parallel via `Driver::start_with_concurrency`. Completed folders persist a `FolderManifest` (`repoId`, `trackId`, `trackTitle`, `matchedExisting`, `sessionIds`) in `backfill.json`, emitted per folder in `--json` alongside `folder` and `path`. Each argument must
+- `dit projammr backfill <folder>... [--project <id>] [--no-fuzzy-match | --create-new | --match-threshold <0..1>] [--concurrency <1..4>]`: brings those project folders in (see "The backfill"). Track matching defaults to fuzzy matching at `0.6`; `--no-fuzzy-match` requires exact normalized title equality, `--create-new` always creates fresh tracks, and `--match-threshold` tunes the fuzzy threshold. `--concurrency` runs up to 4 independent folders in parallel via `Driver::start_with_concurrency`. Completed folders persist a `FolderManifest` (`repoId`, `trackId`, `trackTitle`, `matchedExisting`, `sessionIds`) in `backfill.json`, emitted per folder in `--json` alongside `folder` and `path`. Each argument must
   be a project folder of a DAW; a folder already in dit (on `repos.toml`, or holding a `.dit/`) is skipped with a note
   (`Everything here is already in dit.` when none is left), except a folder the stopped run in the state file still
   holds, which is that run being resumed. The project is `--project`, else the last backfill's, else the account's only
@@ -1296,7 +1302,7 @@ has `run(Run, &mut dyn Write) -> Done` (its stderr writes become frames at once)
 `dit_cli::handle`.
 
 **A command that outlives its reader.** The server writes each stderr frame as the command produces it and a write
-that fails ends the connection, so a command that keeps going after the client has gone (`dit backfill`) finds out
+that fails ends the connection, so a command that keeps going after the client has gone (`dit projammr backfill`) finds out
 from its own stderr: `Context::tell` reports whether a line was written, and a backfill that learns nobody is
 listening pauses its run. No protocol change carries it.
 
@@ -1524,7 +1530,7 @@ the config still names the old origin, the files left behind are rewritten, and 
 is idempotent, so the next push resumes where it stopped.
 
 **Messages** (`PushError`; each Display is the line the cli prints). `This repo pushes to <bound url>; dit is signed
-in to <url>. Run dit login <bound url>.`, `You're in several projects (<names>). Run dit push --project <name>.`,
+in to <url>. Run dit login <bound url>.`, `You're in several projects (<names>). Run dit projammr push --project <name>.`,
 `You have no projects on <host>.`, `No project named <name> on <host>.`, `This repo has no set <id>.`, `Can't push
 branch <b>: it was checked out from branch <f>, which can't be pushed before it.` (the fork is not in the set, or the
 forks form a cycle), `This repo has not been pushed yet. Run dit push first.` (`set_push_samples` on an unbound repo), `Can't reach <host>. Saved here; dit push when it's back.` and `<host>
@@ -1547,9 +1553,10 @@ test never reads a real sign-in.
 
 ## Machines and the push queue
 
-**Machine identity on the wire.** `dit login` makes the machine id in memory (`UserConfig::ensure_machine_id`), saves
+**Machine identity on the wire.** `dit_projammr::remote::login` (the desktop app's sign-in) registers the machine;
+the generic `dit login` does not, and relies on the 409 retry below when the remote has the Projammr hook. Login makes the machine id in memory (`UserConfig::ensure_machine_id`), saves
 it with the config only once the sign-in stands, sends it on every request of the sign-in and, once the session is
-known, registers the machine (`register`, a beat with nothing open). A hub refusal of that registration (a name another
+known, the Projammr wrapper registers the machine (`register`, a beat with nothing open). A hub refusal of that registration (a name another
 machine of the account has) is the error `login` returns, with the sign-in kept; a registration the hub could not be
 asked for is left to the first request. `RemoteSource::open` (the default the cli and the app share) makes the id for
 a sign-in that predates ids (`machine_id_at`) before opening. Every `Remote` method but `post_stream` is wrapped by
@@ -1764,7 +1771,7 @@ what the hub took. `sync` is flush, then the one-time upload of the ledger's own
 lists become the hub's (every machine's "Not a bounce", this machine's folders), plus what still waits, less what was
 taken back; nothing changes unless every request answered. `Service::start` runs `sync` on a thread of its own and,
 when it ends, replaces the engine's never-here filter and sends `DaemonEvent::RejectionsSynced` (the app republishes
-its lists); `Control::reject_render` flushes on a thread after the ledger write; `dit renders reject` with no app
+its lists); `Control::reject_render` flushes on a thread after the ledger write; `dit projammr renders reject` with no app
 opens the remote (`RemoteSource::open`) and flushes, saying one line on stderr if the hub could not be told. The
 app's `forget_rejection` flushes on a thread; `forget_never_here` re-attaches the hub, and that attach's sync sends
 the removal.
@@ -1777,7 +1784,7 @@ the never-here folders. The app and the cli both write it, so every change is `L
 an error and is never reset, since that would forget every rejection. Ids are allocated once and never reused.
 
 **Adding to the hub.** `driver::run_upload(remote, ledger_path, id, on_change)` is the one routine the app's
-uploader and `dit renders accept` (no app) both run, over the steps of `upload.rs`, each written to the ledger
+uploader and `dit projammr renders accept` (no app) both run, over the steps of `upload.rs`, each written to the ledger
 before the next: (1) the proposal becomes `Uploading`; (2) `POST /assets/lookup` by fingerprint for the session's
 project (`GET /sessions/<id>` names the project); (3) a miss is `POST /assets/upload`, a multipart body of known length
 streamed from the disk, its progress written to the ledger and reported about four times a second; (4) the asset id is
@@ -1823,10 +1830,10 @@ set_session)`, `reject_render(id, never_here)` and `render_control()` (an `Arc<d
 `Send + Sync` where `Running` is not, for the socket's handler) are the calls; `accept_render` returns the card at once
 and the upload goes on in the background.
 
-**The cli.** `dit renders` lists one line per proposal that was not rejected, `<id> <state> <name> (<N files>,
-<size>)`; `--json` is the array of cards. `dit renders accept <id> [--set <session>]` and `dit renders reject <id>
-[--never-here]` follow. The cli is handed the app's `RenderControl` when the app answers (`dit_cli::handle(run, err,
-remote, renders)`, `Context::renders`): the app lists, accepts (the upload goes on in the app) and rejects, and the
+**The cli.** `dit projammr renders` lists one line per proposal that was not rejected, `<id> <state> <name> (<N files>,
+<size>)`; `--json` is the array of cards. `dit projammr renders accept <id> [--set <session>]` and `dit projammr renders reject <id>
+[--never-here]` follow. The cli is handed the app's `RenderControl` when the app answers (`dit_projammr::cli::handle(run, err,
+remote, renders, backfill)`, `ProjammrContext::renders`): the app lists, accepts (the upload goes on in the app) and rejects, and the
 list is the app's. With no app the cli reads and writes the ledger itself: the list ends with the line `The dit app
 isn't running; this list may be out of date.` (on stderr under `--json`), a reject is a ledger write followed by a flush to the hub, and an accept
 uploads here, synchronously, with `driver::run_upload` and the cli's own sign-in, saying `Uploading <file>…` on stderr;
@@ -1858,7 +1865,7 @@ Bringing the projects a producer already has into dit, in one batch. Generic fol
 `dit-daemon/src/discover.rs` (re-exported as `backfill::discover`), while the hub-binding half lives in
 `dit-daemon/src/backfill/hub/` (re-exported at `dit-daemon/src/backfill/`): `run.rs` reads a folder into its `.dit/`
 (Check) and holds the pieces a run is made of, `propose.rs` proposes where each set goes on the hub, `state.rs` is the
-state file and the run lock, and `driver.rs` is the run. `dit backfill` (see "The cli") drives it, with the app's
+state file and the run lock, and `driver.rs` is the run. `dit projammr backfill` (see "The cli") drives it, with the app's
 `BackfillControl` when the app answers the socket and its own `Driver` when none does, and both read one state file, so
 a run started by either shows to the other.
 
@@ -1927,7 +1934,7 @@ is held), `Paused`, `Nothing` (an empty plan), `State(message)`, `Remote(RemoteE
 there never was a run) and `last_project()` is the project of the last planned folder, where the next backfill goes by
 default. `BackfillControl { start(plan, out), status(), pause() }` is what the app hands the cli (like
 `RenderControl`): `Control { driver, remote }` implements it over a `Driver` and a closure that opens the signed-in
-connection, which is how both the app and the terminal's `dit backfill` build theirs. `Owner { hold, release, join }`
+connection, which is how both the app and the terminal's `dit projammr backfill` build theirs. `Owner { hold, release, join }`
 is what the run asks of the app's daemon: `hold(folder)` before a folder is touched (`Running::hold`, which keeps the
 push queue off the repo), `release(folder)` when the run is done with it, `join(folder)` after a folder is `Done`
 (`Input::AddRepo`: the daemon tracks it and records what Live saves in it from then on). `Alone` is the owner of a run
@@ -2030,7 +2037,7 @@ carries `artVarsFromAccent(artwork.accentHue, artwork.accentChroma, artUrl(artwo
 reaches the masthead's blurred band and every `text-art` below it; with no artwork there is no band and the accent is
 grayscale. `SetMasthead` is song-first: when assigned to a track (`open.track !== null`, from `TrackBody { id, title }`), it heads with a `"Song · {open.track.title}"` eyebrow and links `"Open song on the web"` (`open_web` with `open.webPath`), rendering the set name in `text-subtitle/[1.08]` with `.on-art` / `.on-art-soft`, `BranchPicker` (`set/branch-picker.tsx` calling `switch_branch` / `create_branch` + live `validate_branch_name`), `MergeActions` (`set/merge-actions.tsx` offering **Merge** and **Rebase** branch pickers calling `start_merge` / `start_rebase`), and `timeInSet` since the last commit (`"Open on the web"` when unassigned). `RenameProposals` (`set/rename-proposal.tsx`) renders `"Set renamed?"` cards from daemon rename proposals with **Keep history** (`accept_rename`) and **Track as new set** (`decline_rename`). `DeepDiffTracks` (`set/deep-diff-tracks.tsx` + `deep-diff-details.tsx`) renders expandable rows for changed tracks (capped at 5 with toggle) and lazily invokes `get_deep_diff` (offline local Rust `Repo::deep_diff` over `.dit/objects/`) only when expanded, invalidating and refetching when `cacheKey` moves and collapsing when `setKey` changes.
 
-**Merge/rebase conflict screen** (`screens/merge-conflict.tsx`, `src-tauri/src/core/merge.rs`). When `.dit/MERGE_STATE` or `.dit/REBASE_STATE` is active (`Snapshot.mergeConflict`), `screenOf` switches to `MergeConflictScreen`: progress header (`resolved / total`, plus `Step X/Y` for rebase), an auto-clearing waiting banner whenever `merge.targetOpenInLive` is true (disabling completion until the file is closed in Live), side-by-side track cards showing `ours`/`theirs` summaries and `DeepTrackDetails` with keyboard-accessible **Keep ours** / **Keep theirs** radiogroups (`pick_merge_conflict`), and **Complete merge** / **Continue rebase** (`continue_merge`) + **Abort** (`abort_merge`).
+**Merge/rebase conflict screen** (`screens/merge-conflict.tsx`, `src-tauri/src/core/merge.rs`). When `.dit/MERGE_STATE` or `.dit/REBASE_STATE` is active (`Snapshot.mergeConflict`), `screenOf` switches to `MergeConflictScreen`: title **Choose track versions**, progress header (`{resolved} / {total} resolved`, plus `Step X/Y` for rebase), an auto-clearing waiting banner whenever `merge.targetOpenInLive` is true (disabling completion until the file is closed in Live), a card per conflicting track with two stacked radio choices, **Your current version** and **Incoming version** (`pick_merge_conflict`; in a rebase these map to `theirs` and `ours`), with `DeepTrackDetails`, **Apply choices** (`continue_merge`) and **Cancel update** then **Yes, cancel update** (`abort_merge`). `--pick <key>=ours|theirs` is CLI only.
 
 `SkylineReadout` wraps `SetSkyline` in
 `group/save-diff` (clipped in `.skyline-readout .skyline { overflow: clip; }` so `.skyline__bar::after` never overlaps the masthead) over `skylineStructure` (`skyline-model.ts`): `diffStructure(headMeta, liveTracks as a synthetic
@@ -2099,7 +2106,7 @@ each on only in the steps that use it). `picker.tsx` is the one combobox. Layout
 `DESIGN.md`, "The backfill window (dit)".
 
 **The socket.** The app claims `dit_ipc::default_path()` (`dit/dit.sock` in the platform config folder, mapped to a
-per-path named pipe on Windows) at start and answers the cli through `dit_cli::handle` (see "The local socket"); a
+per-path named pipe on Windows) at start and answers the cli through `dit_cli` and `dit_projammr::cli` (see "The local socket"); a
 second instance sends `show-panel` to the first and exits.
 
 **The machine.** OS-specific integrations in `src-tauri/src/` are split behind `#[cfg(target_os = ...)]` modules (the
@@ -2177,7 +2184,7 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
 - _Renders_ (`core/renders.rs`, `renders.rs`). `start_daemon` gives the daemon `RenderOptions` from `UserConfig`
   (`max_upload_mb`, `watch_roots`, `excluded`; the ledger is `renders.json` beside the config), so the
   engine runs while a hub is attached and `Core.render_control` holds its `RenderControl` for as long: `accept_render`,
-  `reject_render` and `dit renders` over the socket (`dit_cli::handle`'s fourth argument) call it. A hub attached or
+  `reject_render` and `dit projammr renders` over the socket (`dit_projammr::cli::handle`'s `renders` argument) call it. A hub attached or
   detached (`reconcile`) seeds or clears `Snapshot.renders`; `DaemonEvent::Render` folds into it by id (a rejected card
   leaves, `added` ones from before this run never show, the newest three of this run stay) and `derive_renders` adds
   what only the app knows: the file's length (`probe`, read once per file), the matched set and the other sets of its
@@ -2230,7 +2237,7 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
   `https://github.com/backshelf/projammr/releases/latest/download/latest.json`, the public half of the signing key
   (the private half and its password are the release secrets `TAURI_SIGNING_PRIVATE_KEY` and
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; losing either ends updates for every install) and, beside it,
-  `bundle.createUpdaterArtifacts`, which makes `tauri build` write `dit.app.tar.gz` and its `.sig` and demand the
+  `bundle.createUpdaterArtifacts`, which makes `tauri build` write `Projammr Desktop.app.tar.gz` (released as `dit-macos-arm64.app.tar.gz`) and its `.sig` and demand the
   secret. The base config and `tauri.dev.conf.json` carry none of it, so `bun run dev` and a local `bun run package`
   need no key and have no updater: `update::plugin` registers the plugin only when the config has `plugins.updater`, and
   no `Updates` is made or managed without it (`install_update` then rejects with "This build doesn't update itself.").
@@ -2264,7 +2271,7 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
   at most ten times a second. The step is `find`, `check`, `bring-in` or `done`; a folder stays chosen whenever any is
   listed. The run is an `Engine` (`engine.rs`: the daemon's `Driver` with `Owner` calling the app's daemon, `Running::hold`
   before a folder is touched and `Input::AddRepo` once it is done), so the tests run it with a scripted one. `Backfill`
-  is also the `BackfillControl` `Core::run_for_cli` hands `dit_cli::handle`: a cli run and the window's are one run,
+  is also the `BackfillControl` `Core::run_for_cli` hands `dit_projammr::cli::handle`: a cli run and the window's are one run,
   every event folded into the one view, and `status()` is the state file's. Commands (`commands.rs`): `open_backfill`,
   `get_backfill`, `backfill_roots`, `backfill_find`, `backfill_choose`, `backfill_check`, `backfill_set_target`,
   `backfill_set_project`, `backfill_back`, `backfill_start`, `backfill_pause`, `backfill_resume`, `backfill_retry` (the
@@ -2282,8 +2289,8 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
   quit left stopped is `paused` from launch.
 - _The hub_ (`core/hub.rs`). The account's projects fill the adopt offer's picker (`AdoptOffer.projects`) and, with
   each project's repos, tell the repo list which project a hub repo is in, so `RepoRow.webPath` is
-  `/project/<id>/repo/<id>`. `adopt {folder, projectId}` tracks the folder and, with a project chosen, runs `dit push
---project <name>` once the daemon reports it tracked. It also starts `Snapshot.adopting` (`Reducer::begin_adopting`):
+  `/project/<id>/repo/<id>`. `adopt {folder, projectId}` tracks the folder and, with a project chosen, pushes to it
+  once the daemon reports it tracked. It also starts `Snapshot.adopting` (`Reducer::begin_adopting`):
   the folder's sets (`FolderFacts.sets`, the file stems `find_sets` gives) as `saving`, each flipping to `saved` on its
   `DaemonEvent::SaveRecorded { origin: Adopt }`, and the list goes when every set has landed. A set that stays torn
   would keep it, so `adopt` also sends the daemon an `Input::AddRepo` for a path no repo is at (`ADOPT_PROBE` and the
@@ -2357,7 +2364,7 @@ codesign -dvv "/Applications/Projammr Desktop.app" 2>&1 | grep Authority   # Aut
 ```
 
 **Plugins and the OS in the dev loop.** Most macOS integrations cannot be tested under `bun run dev`; copy a built
-`dit.app` into `/Applications` (quitting any running instance first):
+`Projammr Desktop.app` into `/Applications` (quitting any running instance first):
 
 - **`projammr://` links** reach only a bundled app registered with LaunchServices (`tauri.dev.conf.json` empties
   `plugins.deep-link`); test with `open projammr://session/<id>` or `open projammr://dit/checkout/<id>`.

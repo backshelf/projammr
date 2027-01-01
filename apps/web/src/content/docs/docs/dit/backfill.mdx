@@ -1,6 +1,6 @@
 ---
 title: Bringing in existing projects
-description: Import your existing Ableton Live project folders and Backup history into dit and Projammr using Bring in projects or dit backfill.
+description: Import your existing Ableton Live project folders and Backup history into dit and Projammr using Bring in projects or dit projammr backfill.
 sidebar:
   order: 50
 ---
@@ -8,7 +8,7 @@ sidebar:
 import { Aside, Steps } from "@astrojs/starlight/components";
 
 You do not have to start from scratch when you install dit. **Bring in projects** (and its CLI equivalent,
-`dit backfill`) discovers your existing Ableton Live project folders, imports each set's `Backup/` history as earlier
+`dit projammr backfill`) discovers your existing Ableton Live project folders, imports each set's `Backup/` history as earlier
 saves, proposes where each set belongs in Projammr and uploads everything in one resumable run.
 
 Nothing is committed or sent to your server until you review the proposals and press **Start**.
@@ -17,7 +17,7 @@ Nothing is committed or sent to your server until you review the proposals and p
 
 - **In the dit app:** open the `⋯` menu in the panel and choose **Bring in projects…** (or select it from the empty
   repositories screen on first run).
-- **In the terminal:** run `dit backfill` to list projects, then `dit backfill <folder>...` to import them.
+- **In the terminal:** run `dit backfill` to list projects, then `dit projammr backfill <folder>...` to import them.
 
 Both the window and the CLI share the same state file (`backfill.json` inside dit's config folder —
 `~/Library/Application Support/dit/` on macOS, `%APPDATA%\dit\` on Windows, or `$XDG_CONFIG_HOME/dit/` on Linux) and
@@ -48,8 +48,8 @@ resumed from the other.
    - **Goes into:** pick the Projammr project the folder belongs to.
    - **Track** and **Matches** per set: dit matches a file to an unbound set already in Projammr when its path or
      file fingerprint matches, preserving all existing comments, versions and notes on that set. Unmatched files
-     are proposed under an existing track whose title matches the folder name, or a new track named after the folder
-     (with ` Project` trimmed off). You can override any file's track or match before starting.
+     are proposed under the track most of the folder's matched sets are already on, then an existing track whose title
+     matches the folder name, then a new track named after the folder (with ` Project` trimmed off). You can override any file's track or match before starting.
    - **Warnings:** dit flags project folders sitting inside cloud-sync folders (iCloud Drive, Dropbox, Google Drive,
      OneDrive or Box), sets with unreadable saves stored as raw files, and sets that could not be read.
    - **Storage check:** the footer shows how much data the run will upload after deduplication against objects the hub
@@ -91,9 +91,9 @@ order with the rest, marked **dit** like any other save dit sent.
 Large backfills are designed to be stopped and continued safely:
 
 - **Pausing:** click **Pause** in the footer, close the **Bring in projects** window, put your computer to sleep, quit
-  dit, or press `Ctrl-C` in `dit backfill`. dit finishes the current step or upload pack cleanly and records its
+  dit, or press `Ctrl-C` in `dit projammr backfill`. dit finishes the current step or upload pack cleanly and records its
   progress in `backfill.json`.
-- **Resuming:** reopen **Bring in projects…** (or run the same `dit backfill` command again). Finished folders stay
+- **Resuming:** reopen **Bring in projects…** (or run the same `dit projammr backfill` command again). Finished folders stay
   finished, already-committed sets are skipped, and already-uploaded packs are left out on resume.
 - **Network drops:** if your Projammr hub becomes unreachable mid-run, the current folder switches to **Waiting for hub**
   and retries with exponential backoff until the server returns.
@@ -101,28 +101,32 @@ Large backfills are designed to be stopped and continued safely:
   folder is marked failed (its local `.dit/` saves are kept) while the remaining folders continue. Select **Try again**
   on any failed folder after fixing the issue.
 
-## Using `dit backfill` from the terminal
+## Backfill from the terminal
 
-List discoverable Live project folders (defaults to Live's project roots and `~/Music`):
+`dit backfill` only lists the Live project folders it finds (by default under Live's project roots and your Music
+folder):
 
 ```sh
 dit backfill
 ```
 
-Search specific directories instead:
+Search specific folders instead:
 
 ```sh
 dit backfill --in ~/Studio --in /Volumes/Projects
 ```
 
-Check and bring specific project folders into a Projammr project (pass `--project <id>` if your account belongs to more
-than one project):
+To bring folders into Projammr, use `dit projammr backfill`. Pass `--project <id>` to choose the Projammr project;
+without it dit uses the last one you used, or your only one:
 
 ```sh
-dit backfill "~/Music/Ableton/Low Tide/Halogen Project" --project 1
+dit projammr backfill ~/"Music/Ableton/Low Tide/Halogen Project" --project 1
 ```
 
+By default dit matches existing tracks by similar names. `--no-fuzzy-match` requires the same title,
+`--match-threshold <score>` changes how close a name must be, and `--create-new` always makes a new track.
+
 <Aside>
-  Add `--json` to either form of `dit backfill` for machine-readable output. See
-  the [Command-line reference](/docs/dit/cli/) for all flags.
+  Add `--json` to either command for machine-readable output. See the
+  [Command-line reference](/docs/dit/cli/) for all flags.
 </Aside>

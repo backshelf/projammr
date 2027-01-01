@@ -7,12 +7,13 @@ sidebar:
 
 import { Aside } from "@astrojs/starlight/components";
 
-Every core workflow in the dit desktop app is also available from the `dit` command-line tool. To put `dit` on your
+Every core workflow in the dit desktop app is also available from the `dit` command-line tool. Commands that are
+specific to Projammr, such as adopting, comments and bounces, sit under `dit projammr`. To put `dit` on your
 `PATH`, open **Settings → General → Install the dit command** and select **Install**:
 
 - **macOS:** creates `/usr/local/bin/dit` (asks for an administrator password once).
-- **Windows:** copies `dit.exe` to `%LOCALAPPDATA%\dit\bin\dit.exe` and adds that folder to your user `PATH` (no
-  administrator privileges needed).
+- **Windows:** copies `dit.exe` and `dit-projammr.exe` to `%LOCALAPPDATA%\dit\bin\` and adds that folder to your user
+  `PATH` (no administrator privileges needed).
 - **Linux:** creates `~/.local/bin/dit` (no root privileges needed).
 
 ## How the CLI connects to the app
@@ -28,7 +29,9 @@ controller. No token ever crosses IPC.
   `%APPDATA%\dit\dit.sock`), protected by a DACL restricted to the current user and Local System with remote clients
   rejected.
 
-Setting `DIT_CONFIG_DIR` overrides the directory used for `config.toml` and IPC path derivation on every platform.
+Setting `DIT_CONFIG_DIR` overrides the directory on every platform. The config is then `<DIT_CONFIG_DIR>/config.toml`
+and the socket `<DIT_CONFIG_DIR>/dit.sock` (on Windows the pipe name is derived from that path), with no extra `dit/`
+folder. `repos.toml`, `renders.json`, `backfill.json`, `backfill.running` and `app-state.json` sit beside them.
 
 When the desktop app is not running, `dit` runs locally in the terminal.
 
@@ -38,8 +41,7 @@ When the desktop app is not running, `dit` runs locally in the terminal.
 - `DIT_AUTHOR`: author name written into new commits (falls back to `USER` / `USERNAME`, then `unknown`).
 - `DIT_MACHINE`: machine name recorded on saves and sent to the hub when `machine` is not explicitly set in
   `config.toml` (otherwise falls back to the computer's hostname).
-- `DIT_CONFIG_DIR`: overrides the directory storing `config.toml`, `repos.toml`, `renders.json`, `backfill.json` and the
-  local IPC endpoint.
+- `DIT_CONFIG_DIR`: overrides the directory holding dit's config, state files and local IPC endpoint.
 
 ### Naming sets and IDs
 
@@ -48,7 +50,8 @@ When the desktop app is not running, `dit` runs locally in the terminal.
   `"halogen long outro @alt-outro"`). When omitted, commands default to the only working file or the one most recently
   saved.
 - **ID prefixes**: `dit diff`, `dit branch --from` and `dit checkout <commit> -b` accept lowercase hex prefixes of at
-  least 4 characters. `dit restore` takes the numeric commit ID from your Projammr instance.
+  least 4 characters. `dit restore` takes the numeric commit ID from your Projammr instance (a folder remote takes a
+  commit hash prefix).
 
 ## Account and remote
 
@@ -59,6 +62,7 @@ When the desktop app is not running, `dit` runs locally in the terminal.
 | `dit whoami`                        | Prints the signed-in instance, user name, email and machine name.                                                                                                                  |
 | `dit remote [-v]`                   | Prints the repository's remote binding offline (`-v` / `--verbose` shows the bound instance URL and hub repo ID).                                                                  |
 | `dit remote set <url>`              | Points an already-bound repository at a new instance address (for example after moving domains), verifying the hub holds the same sets before rewriting local refs.                |
+| `dit remote add <path>`             | Sets up (if needed) a folder remote at `<path>`, such as a NAS or synced folder, and binds the current repository to it.                                                           |
 | `dit config push-samples [on\|off]` | Prints whether this repository pushes `Samples/` blobs to the hub, or toggles the setting on the instance (`on` or `off`).                                                         |
 
 <Aside>
@@ -69,16 +73,15 @@ When the desktop app is not running, `dit` runs locally in the terminal.
 
 ## Tracking, saves and commits
 
-| Command                                                                                        | What it does                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dit init [--project <name>]`                                                                  | Turns the current Live project folder into a dit repository (`.dit/`), records a save of every `.als` set inside it and registers the folder in `repos.toml`. With `--project`, binds it to that hub project immediately.                                                                                              |
-| `dit adopt [<set>] [--project <name>] [--session <id> \| --track <id> \| --new-track <title>]` | Binds the repository (if unbound) and adopts all sets — or a single `<set>` — into Projammr, optionally targeting an existing session ID (`--session`, single set only), existing track ID (`--track`) or a new track title (`--new-track`).                                                                           |
-| `dit status [<set>]`                                                                           | Records a save of any changed working file and reports saves since the last commit, whether uncommitted changes exist, pending saves/commits/samples to push and the sample-push setting.                                                                                                                              |
-| `dit save [<set>]`                                                                             | Records a save of `<set>` (or the most recently modified working file) now, printing the short save ID or `No change`.                                                                                                                                                                                                 |
-| `dit commit [-m <message> \| --ai] [--no-push] [--track <title>] [--rename-of <file>] [<set>]` | Commits the latest save of `<set>`. Omits `-m` for the generated diff summary (`--ai` generates via your configured LLM). `--rename-of` preserves lineage across a renamed set file; `--track` links the hub session to that track title (creating it when absent). Pushes automatically unless `--no-push` is passed. |
-| `dit log [<set>] [-b\|--branch <name>]`                                                        | Lists commits on the set's branch (or `-b <name>`), newest first, with each commit's folded saves indented underneath.                                                                                                                                                                                                 |
-| `dit diff [<a> [<b>]] [--set <name>]`                                                          | Compares two commits or saves. With no IDs, compares the branch head to the latest save; with `<a>`, compares `<a>` to the latest save; with `<a> <b>`, compares those two directly.                                                                                                                                   |
-| `dit time [<set>]`                                                                             | Shows how long each set was open: total time, time since the last commit and time per commit.                                                                                                                                                                                                                          |
+| Command                                                                      | What it does                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dit init`                                                                   | Turns the current Live project folder into a dit repository (`.dit/`), records a save of every `.als` set inside it and registers the folder in `repos.toml`. Takes no arguments and does not bind to Projammr.                               |
+| `dit status [<set>]`                                                         | Records a save of any changed working file and reports saves since the last commit, whether uncommitted changes exist, pending saves/commits/samples to push and the sample-push setting.                                                     |
+| `dit save [<set>]`                                                           | Records a save of `<set>` (or the most recently modified working file) now, printing the short save ID or `No change`.                                                                                                                        |
+| `dit commit [-m <message> \| --ai] [--no-push] [--rename-of <file>] [<set>]` | Commits the latest save of `<set>`. Without `-m` it uses the generated diff summary (`--ai` generates one with your configured LLM). `--rename-of` keeps history across a renamed set file. Pushes automatically unless you pass `--no-push`. |
+| `dit log [<set>] [-b\|--branch <name>]`                                      | Lists commits on the set's branch (or `-b <name>`), newest first, with each commit's folded saves indented underneath.                                                                                                                        |
+| `dit diff [<a> [<b>]] [--set <name>]`                                        | Compares two commits or saves. With no IDs, compares the branch head to the latest save; with `<a>`, compares `<a>` to the latest save; with `<a> <b>`, compares those two directly.                                                          |
+| `dit time [<set>]`                                                           | Shows how long each set was open: total time, time since the last commit and time per commit.                                                                                                                                                 |
 
 ## Branches, syncing and restoring
 
@@ -90,11 +93,11 @@ When the desktop app is not running, `dit` runs locally in the terminal.
 | `dit branch -d <name> [--keep-file] [--set <set>]`  | Deletes a non-`main` branch locally (removing its `.als` file unless `--keep-file` is passed; refusing if open in Live) and soft-deletes it on the hub when bound.                                             |
 | `dit checkout <branch> [--set <set>] [--no-open]`   | Opens an existing branch's `.als` file in Ableton Live, or prints its path without launching Live when `--no-open` is passed.                                                                                  |
 | `dit checkout <commit> -b <name>`                   | Materialises `<commit>` as a new branch file (`<stem> @<name>.als`) beside the main set file and points the new branch ref at it.                                                                              |
-| `dit clone <url-or-id> [<dir>]`                     | Clones a hub repo (by repo URL or numeric repo ID) into `<dir>` (or `<Repo Name> Project`), materialising branches and held samples and registering the folder in `repos.toml`.                                |
+| `dit clone <url-or-id> [<dir>]`                     | Clones a hub repo (by repo URL, numeric repo ID or folder remote path) into `<dir>` (or `<Repo Name> Project`), materialising branches and held samples and registering the folder in `repos.toml`.            |
 | `dit fetch [<set>]`                                 | Fetches remote tracking refs and missing objects from the hub without touching working `.als` files.                                                                                                           |
 | `dit pull [<set>] [-b\|--branch <name>]`            | Fetches updates from the hub and fast-forwards clean, closed branches in place — or writes a non-destructive `@hub-<YYYY-MM-DD>.als` sibling when the branch has local edits, has diverged or is open in Live. |
-| `dit push [<set>] [--project <name>]`               | Pushes saves, time spans, commits, lineage objects and (when enabled) sample objects to the instance. Use `--project` on a repository's first push if you belong to several projects.                          |
-| `dit restore <commit> [--name <branch>]`            | Fetches commit `<commit>` (numeric instance commit ID) and any missing objects from the hub into the matching local repository, creating a new branch (`restore-<7 hex>` by default).                          |
+| `dit push [<set>]`                                  | Pushes saves, time spans, commits and (when enabled) sample objects for a repository already bound to a remote. For a first push use `dit projammr push`.                                                      |
+| `dit restore <commit> [--name <branch>]`            | Fetches commit `<commit>` and any missing objects from the remote into the matching local repository, creating a new branch (`restore-<7 hex>` by default).                                                    |
 
 ## Merging and rebasing
 
@@ -107,17 +110,32 @@ When the desktop app is not running, `dit` runs locally in the terminal.
 | `dit rebase --continue [--pick <key>=ours\|theirs ...]`             | Applies any `--pick` choices and advances a rebase paused in `.dit/REBASE_STATE`.                                                                                                        |
 | `dit rebase --abort`                                                | Aborts an in-progress rebase, clears `.dit/REBASE_STATE` and restores the original branch head and working file.                                                                         |
 
-## Bounces, cover artwork, backfill and Live integration
+## Discovery and Live integration
 
-| Command                                                                                                                         | What it does                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dit renders`                                                                                                                   | Lists pending and recent audio bounces detected by the dit app.                                                                                                                                                           |
-| `dit renders accept <id> [--set <session>]`                                                                                     | Uploads bounce `<id>` and attaches it as a version of its matched session's track (or `--set <session>` to target another session).                                                                                       |
-| `dit renders reject <id> [--never-here]`                                                                                        | Marks bounce `<id>` as **Not a bounce** (synced across your account), or with `--never-here` also ignores its folder on this computer.                                                                                    |
-| `dit renders add <file> --track <id> [--session <id>] [--primary]`                                                              | Streams a local audio file to the instance and attaches it as a version of track `<id>`, optionally linking a source `--session` and pinning it as `--primary`.                                                           |
-| `dit renders scan <dir> [--dry-run \| --apply] [--min-confidence <score>] [--max-upload-mb <mb>]`                               | Recursively scans `<dir>` for historical audio bounces, scores them against pushed sessions, and previews (`--dry-run`, default) or uploads (`--apply`) matches above `--min-confidence` (0.45).                          |
-| `dit cover set <file> (--track <id> \| --collection <id> \| --project <id>)`                                                    | Uploads a local image file and sets it as the cover artwork on the chosen track, collection or project.                                                                                                                   |
-| `dit backfill [--in <root>...]`                                                                                                 | Lists discoverable Ableton Live project folders under Live's roots and your Music folder (or repeatable `--in <root>` paths), sorted newest-saved first.                                                                  |
-| `dit backfill <folder>... [--project <id>] [--no-fuzzy-match \| --create-new \| --match-threshold <score>] [--concurrency <n>]` | Checks the given project folders, imports their `Backup/` history, checks hub storage and brings them into Projammr (with optional track-matching policy and `1..=4` concurrent folder pushes). Resumable if interrupted. |
-| `dit script install`                                                                                                            | Installs or updates Ableton Live's `dit` control-surface script in `<User Library>/Remote Scripts/dit`.                                                                                                                   |
-| `dit script status`                                                                                                             | Reports whether Live's `dit` script is installed, up to date and enabled in Live's last run.                                                                                                                              |
+| Command                               | What it does                                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `dit active-set [--sample <path>...]` | Reports the set open in Live and its dit repository details. `--sample` paths (repeatable) help find the project.               |
+| `dit backfill [--in <root>...]`       | Lists Live project folders under Live's roots and your Music folder (or the `--in` folders), newest saved first. It only lists. |
+| `dit script install`                  | Installs or updates Ableton Live's `dit` control-surface script in `<User Library>/Remote Scripts/dit`.                         |
+| `dit script status`                   | Reports whether Live's `dit` script is installed, up to date and enabled in Live's last run.                                    |
+
+## Projammr commands
+
+These are run as `dit projammr <command>` (or `dit-projammr <command>`). `--json` works with all of them.
+
+| Command                                                                                                                                  | What it does                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dit projammr adopt [<set>] [--project <name>] [--session <id> \| --track <id> \| --new-track <title>]`                                  | Binds the repository (if unbound) and adopts all sets, or one `<set>`, into Projammr. `--session` targets an existing set (one set only), `--track` an existing track and `--new-track` a new track title.                                       |
+| `dit projammr link-track <title> [<set>]`                                                                                                | Links a pushed set to the track with that title, creating the track when there isn't one.                                                                                                                                                        |
+| `dit projammr push [<set>] [--project <name>]`                                                                                           | Pushes to Projammr, binding the repository first if needed. Pass `--project` on the first push if you belong to several projects.                                                                                                                |
+| `dit projammr comments target --session <id>`                                                                                            | Shows where a comment for that set would go: its track's version, or the set itself.                                                                                                                                                             |
+| `dit projammr comments list --session <id>`                                                                                              | Lists the comments at that target.                                                                                                                                                                                                               |
+| `dit projammr comments add --target-type <track_audio\|session> --target-id <id> --content <text> [--position-ms <ms>]`                  | Posts a comment, optionally at a position on the waveform.                                                                                                                                                                                       |
+| `dit projammr cover set <file> (--track <id> \| --collection <id> \| --project <id>)`                                                    | Uploads an image and sets it as the cover of that track, collection or project.                                                                                                                                                                  |
+| `dit projammr renders`                                                                                                                   | Lists the bounces dit has found.                                                                                                                                                                                                                 |
+| `dit projammr renders accept <id> [--set <session>]`                                                                                     | Uploads bounce `<id>` as a version of its matched set's track, or of the set `--set` names.                                                                                                                                                      |
+| `dit projammr renders reject <id> [--never-here]`                                                                                        | Marks bounce `<id>` as **Not a bounce** (synced across your account). `--never-here` also ignores its folder on this computer.                                                                                                                   |
+| `dit projammr renders add <file> --track <id> [--session <id>] [--primary]`                                                              | Uploads an audio file as a version of track `<id>`, optionally linking the source set and making it primary.                                                                                                                                     |
+| `dit projammr renders scan <dir> [--dry-run \| --apply] [--min-confidence <score>] [--max-upload-mb <mb>] [--export-dir <dir>]...`       | Looks through `<dir>` for old bounces and matches them to pushed sets. Previews by default; `--apply` uploads matches above `--min-confidence` (0.45). `--export-dir` (repeatable) marks a folder you export into, which counts towards a match. |
+| `dit projammr backfill [--in <root>...]`                                                                                                 | Lists project folders, like `dit backfill`.                                                                                                                                                                                                      |
+| `dit projammr backfill <folder>... [--project <id>] [--no-fuzzy-match \| --create-new \| --match-threshold <score>] [--concurrency <n>]` | Imports the folders with their `Backup/` history, checks storage and brings them into Projammr. `--concurrency` pushes 1 to 4 folders at once. You can resume an interrupted run.                                                                |

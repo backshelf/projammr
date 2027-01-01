@@ -27,7 +27,7 @@ theirs)`. Because volatile view state and internal IDs are masked out, merely sc
    - Opaque binary plugin leaves (`ProcessorState`, `ControllerState`, `Buffer`) are never parsed or altered — they pass
      through verbatim.
    - Tracks modified on **both sides** (or modified on one side and deleted on the other) are reported as track-level
-     conflicts so you can choose **Keep ours** or **Keep theirs** for each conflicting track.
+     conflicts so you can choose which version of each conflicting track to keep.
 3. **Remap IDs and validate Live invariants:** before writing a merged `.als` file, dit remaps colliding internal IDs
    from incoming tracks and checks every Ableton Live XML invariant:
    - balanced XML tag structure and clean round-trip through `split` / `join` / `parse`;
@@ -49,52 +49,46 @@ and CLI refuse to write a merged or rebased set file while Live currently has th
 
 - **In the CLI:** `dit merge`, `dit merge --continue`, `dit rebase` and `dit rebase --continue` stop immediately and ask
   you to close the file in Ableton Live before retrying.
-- **In the dit app:** starting a merge or rebase refuses cleanly if the target file is open in Live. On the conflict
-  resolution screen, if Live still holds the target file open, a **waiting banner** appears and disables **Complete
-  merge** / **Continue rebase** — and clears automatically the moment you close the set in Live.
+- **In the dit app:** you can't start a merge or rebase while the target file is open in Live. If Live holds it while
+  you're choosing versions, the screen asks you to close the set in Live and disables **Apply choices** until you do.
 
 ## Merging and rebasing in the dit app
 
-When an open set has more than one branch, the set screen masthead displays **Merge** and **Rebase** pickers beside the
-branch switcher:
+When an open set has more than one branch, the set screen shows **Merge** and **Rebase** beside the branch switcher.
+Both need the set closed in Live and your changes committed.
 
 - **Merge (`Merge into <current>`):** chooses another branch to merge into the current branch.
-  - If the branches are already up to date or can fast-forward cleanly, dit updates the branch immediately and queues a
+  - If the branches are already up to date or can fast-forward cleanly, dit updates the branch straight away and queues a
     push to Projammr.
-  - If both sides edited different tracks, dit creates a two-parent merge commit, updates the `.als` file and queues a
+  - If the two sides edited different tracks, dit creates a two-parent merge commit, updates the `.als` file and queues a
     push.
-  - If both sides modified the same track or section, dit saves `.dit/MERGE_STATE` and opens the **Resolve merge
-    conflicts** screen.
+  - If both sides changed the same track or section, dit pauses and opens **Choose track versions**.
 - **Rebase (`Rebase <current> onto`):** replays each commit on the current branch since the common ancestor onto the
-  chosen base branch in oldest-first order (branches containing merge commits cannot be rebased).
-  - If a replayed commit conflicts on one or more tracks, dit saves `.dit/REBASE_STATE` without modifying the target
-    branch ref, save log or working file, and opens the **Resolve rebase conflicts** screen.
+  branch you choose, oldest first. Branches containing merge commits cannot be rebased.
+  - If a replayed commit conflicts, dit pauses and opens **Choose track versions** without changing the branch or the
+    working file.
 
-### The conflict resolution screen
+### Choosing track versions
 
-When a merge or rebase pauses on conflicts, the panel switches to **Resolve merge conflicts** or **Resolve rebase
-conflicts**:
+The **Choose track versions** screen is the same for a merge and a rebase:
 
 <Steps>
 
-1. **Review progress:** the header shows how many conflicts have been decided (`resolved / total`) alongside a progress
-   bar. During a multi-commit rebase, it also shows which commit step is being replayed (`Commit X of Y` / `Step X/Y`).
+1. **Check your progress:** the header counts the tracks you've decided, such as `1 / 3 resolved`, beside a progress bar.
+   A rebase also shows the commit being replayed, such as `Step 2/4`.
 
-2. **Compare both sides per track:** each conflicting track lists both branches side by side (`ours` vs `theirs`) with
-   track colour swatch, name, track kind, device chain and structured deep diff details (mixer, devices, clips and
-   automation) showing what each branch changed since the common base.
+2. **Compare the two versions:** each conflicting track has two stacked choices, **Your current version** and
+   **Incoming version**. Each shows its branch, its devices and what changed in the mixer, devices, clips and
+   automation.
 
-3. **Pick a side:** select **Keep ours** or **Keep theirs** for every conflicting track. Each pick is persisted
-   immediately to `.dit/MERGE_STATE` or `.dit/REBASE_STATE`.
+3. **Pick one for every track:** your picks are saved as you make them.
 
-4. **Complete or abort:**
-   - Once every conflict has a pick (and the target set is closed in Live), click **Complete merge** or **Continue
-     rebase**. For a rebase, dit advances to the next commit in the queue and either pauses again on its conflicts or
-     finishes and pushes the rebased branch.
-   - Click **Abort** at any time to cancel the operation cleanly, clear `.dit/MERGE_STATE` or `.dit/REBASE_STATE`, and
-     leave the target branch ref and working file at its original state.
+4. **Apply choices:** the button is available once every track has a pick and the set is closed in Live. During a rebase,
+   dit moves on to the next commit and either pauses again or finishes and pushes the branch.
 
 </Steps>
+
+To give up, choose **Cancel update** and then **Yes, cancel update**. Your branch and working file are left as they were.
 
 ## Merging and rebasing from the CLI
 
@@ -129,6 +123,9 @@ which side should win.
 # Replay commits from `alt-drums` onto `main`
 dit rebase main --set "Song @alt-drums"
 ```
+
+`--pick <key>=ours|theirs` is a command-line option only. In a rebase, `ours` is the branch you're rebasing onto and
+`theirs` is the commit of your branch being replayed.
 
 When a replayed commit hits track conflicts, resolve that commit's conflicts and continue to the next commit, or abort
 to restore the original branch head and working file:

@@ -21,13 +21,14 @@ adds three right-click actions directly inside Live.
 Available when you right-click any **Audio Track**, **MIDI Track**, **Scene**, **Audio Clip**, **MIDI Clip** or **Clip
 Slot**.
 
-- Connects directly to the running `dit` menu bar app over its local socket (`dit.sock`).
+- Connects directly to the running `dit` menu bar app over a local connection (the Unix socket `dit.sock`, or a named pipe on Windows).
 - Opens a modal dialog showing the current set, branch, how many saves have landed since your last commit, and dit's
   suggested diff summary.
-- Lets you edit the commit message and press `⌘↩` to commit and push — or tick **Keep local only (`--no-push`)** to
-  commit locally without pushing — or select **Open dit panel** to jump straight to the menu bar panel.
+- Lets you edit the commit message and press `⌘↩` (`Ctrl+Enter` on Windows) to commit and push. Tick
+  **Commit locally only (don't push)** to keep the commit on your computer, or select **Open dit panel** to jump to the
+  menu bar panel.
 
-If you have not saved your latest edits in Live yet, press `⌘S` first so dit sees them on disk.
+If you have not saved your latest edits in Live yet, press `⌘S` (`Ctrl+S` on Windows) first so dit sees them on disk.
 
 ### 2. Projammr: Add Note / Cue Point…
 
@@ -35,27 +36,25 @@ Available when you right-click an **Arrangement time selection** on an **Audio T
 
 - Captures the selected track names, the 1-based bar range (`Bars X.Y–A.B`), and the selection's start time in
   milliseconds (`positionMs`).
-- Lets you choose either or both destinations before pressing `⌘↩`:
-  - **Add Live cue point:** creates a named Ableton Live Cue Point (locator) at the start of the selection in a single
-    undo step.
-  - **Post to Projammr:** posts a timestamped comment (`POST /api/comments`) to your bound set's primary or latest
-    version (so it pins directly onto the waveform), or falls back to the set itself if the track has no audio
-    versions yet.
+- Lets you write a note and choose either or both destinations, then select **Save** (`⌘↩` or `Ctrl+Enter`):
+  - **Add Live cue point:** creates a cue point (locator) at the start of the selection, then names it.
+  - **Post to Projammr:** posts a comment to your set's primary or latest version, timestamped so it pins onto the
+    waveform. If the track has no versions yet, the comment goes on the set, without a timestamp.
 
 ### 3. Projammr: Sync Comments to Cue Points…
 
 Available when you right-click any **Audio Track**, **MIDI Track** or **Scene**.
 
-- Finds the track the open set belongs to in Projammr, and its primary (or latest) version and fetches every open
+- Finds the track the open set belongs to in Projammr and its primary (or latest) version, and fetches every open
   (unresolved) timestamped comment.
 - Converts each comment's `positionMs` into beats at your set's current tempo and displays its timecode and target bar.
 - Automatically marks comments that already have a matching Cue Point in Live as **already in Live** so duplicates are
   skipped.
-- Adds all ticked comments as Ableton Live Cue Points in one undo step (`withinTransaction`).
+- Creates all the ticked cue points in one undo step and names them in a second.
 
 ## Authentication & sandbox
 
-Ableton Live runs installed `.ablx` extensions inside a restricted filesystem sandbox (`--permission`). All Projammr and `.dit` operations — active-set discovery (`dit active-set`), committing (`dit status`, `dit diff`, `dit commit`), and reading/posting comments (`dit comments`) — are routed over `dit.sock` through the running `dit` menu bar app.
+Ableton Live runs installed `.ablx` extensions inside a restricted filesystem sandbox (`--permission`). All Projammr and `.dit` operations are routed over that local connection through the running `dit` menu bar app: finding the active set (`dit active-set`), committing (`dit status`, `dit diff`, `dit commit`), and reading and posting comments (`dit projammr comments`).
 
 If you are signed in with `dit`, committing, posting notes, and syncing comments work automatically with no separate credentials or environment variables. Adding a local Live Cue Point via **Projammr: Add Note / Cue Point…** still works even when `dit` isn't running or the set hasn't been saved to a tracked project yet.
 

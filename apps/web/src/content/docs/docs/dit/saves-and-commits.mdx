@@ -18,12 +18,12 @@ There are three ways to start tracking a Live project folder:
 - **Open a set in Live:** when dit sees an open `.als` set inside an untracked project folder, the panel offers to track
   it and asks which Projammr project it belongs to.
 - **Track a folder manually:** open the `⋯` menu in the dit panel and choose **Track a folder…**, or run `dit init`
-  inside the folder (pass `--project <name>` to bind it to a Projammr project immediately, or run `dit adopt` later to
-  bind and adopt files into specific sets or tracks).
+  inside the folder. `dit init` takes no arguments and stays on your computer. To bind the folder to a Projammr project,
+  run `dit projammr adopt --project <name>`, or `dit projammr push --project <name>` on the first push.
 - **Bring in existing projects in bulk:** use [Bring in projects](/docs/dit/backfill/) to import an entire folder tree
   along with each project's `Backup/` history.
 
-When a folder is adopted, dit records an initial save of every `.als` file inside it (ignoring Live's `Backup/`,
+When you track a folder from the app, dit records an initial save of every `.als` file inside it (ignoring Live's `Backup/`,
 `Samples/`, `Freeze/`, `Recorded/` and `Ableton Project Info/` subfolders) and pushes to your chosen Projammr project.
 
 ## Automatic saves
@@ -80,7 +80,8 @@ opens the set screen:
   before you even commit.
 - **Expandable per-track deep diffs (offline):** beneath the skyline, changed tracks appear as compact expandable rows
   (showing up to 5 tracks at first with a toggle for the rest). Expanding any track lazily runs dit's local deep diff
-  against `.dit/objects/` — completely offline, without reading opaque plugin blobs — to reveal:
+  against `.dit/objects/`, completely offline. Where a plugin's saved state differs, dit compares a normalised digest of
+  it and does not try to read the plugin's settings. The rows show:
   - **Mixer, routing & freeze:** volume (dB), pan, mute, named return sends, audio/MIDI input and output routing, and
     track freeze state.
   - **Devices & parameters:** added, removed or changed stock devices and plugins, bypass toggles, parameter before →
@@ -118,9 +119,9 @@ finishing a drum arrangement, locking a vocal pass or bouncing a mix for feedbac
 If nothing has changed since your last commit (or only view-only saves landed), dit reports **Nothing to commit** and
 refuses an empty commit.
 
-From the terminal, `dit commit` also supports:
+From the terminal, you can link a pushed set to a Projammr track by title with
+`dit projammr link-track <title> [<set>]`, which creates the track when there isn't one. `dit commit` also supports:
 
-- `--track <title>`: links the pushed set to a Projammr track with that title (creating the track when absent).
 - `--rename-of <old-file>`: re-points an existing tracked set's lineage to a renamed `.als` file before committing (see
   [Renaming sets without losing history](#renaming-sets-without-losing-history)).
 
@@ -231,10 +232,10 @@ Because Projammr holds every pushed commit, tree, save and (when enabled) sample
 project across multiple computers:
 
 - **`dit clone <url-or-id> [<dir>]`:** clones a repository from your signed-in Projammr instance (accepting a hub repo
-  URL such as `https://<host>/repos/<id>` or a numeric repo ID) into `<dir>` (or `<Repo Name> Project` inside the
+  URL such as `https://<host>/repos/<id>` or a numeric repo ID, or the path of a folder remote) into `<dir>` (or `<Repo Name> Project` inside the
   current directory). Downloads all branch histories, materialises each set's branches and held `Samples/`, binds the
   remote and registers the folder in `repos.toml`.
-- **`dit fetch [<set>]`:** fetches remote tracking refs (`.dit/refs/remotes/hub/<set-id>/<branch>`) and any missing
+- **`dit fetch [<set>]`:** fetches remote tracking refs (`.dit/refs/remotes/<set-id>/<branch>`) and any missing
   commits/objects from the hub without touching your working `.als` files.
 - **`dit pull [<set>] [--branch <name>]`:** fetches from the hub and applies remote updates safely:
   - When a local branch is **clean** (no uncommitted edits), **closed in Live**, and behind the hub, dit fast-forwards

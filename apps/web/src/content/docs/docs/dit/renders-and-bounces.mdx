@@ -22,14 +22,15 @@ While dit is signed in to a Projammr instance, its render watcher listens for ne
    a WAV) or a multi-file export has time to land.
 2. **Filter out non-bounces:** dit automatically ignores hidden dot-files and dot-folders, sync and temporary files
    (`~*`, `*.icloud`, `*.dropbox`, `*.tmp`), `Library`, `Application Support`, `Trash`, `node_modules`, `Ableton`, Live's
-   managed subfolders (`Backup`, `Samples`, `Freeze`, `Recorded`, `Ableton Project Info`), any path containing the word
-   `stem`, `stems` or `stemz`, and any extra folders you add under **Settings → Bounces → Never look in**.
+   managed subfolders (`Backup`, `Samples`, `Freeze`, `Recorded`, `Ableton Project Info`), `AppData`, `$RECYCLE.BIN`,
+   `RECYCLER`, `System Volume Information`, `ProgramData`, `lost+found`, `*.~tmp` files, names with `stem`, `stems` or
+   `stemz` as a whole word (`system` does not count), and any extra folders you add under **Settings → Bounces → Never look in**.
 3. **Match to a set:** dit scores each settled file against sets already pushed to your Projammr hub using the file name
-   versus the track, set and project folder names, where the file sits, how close in time it was written to a recent save
-   and whether it meets the 30-second length floor.
+   versus the track, set and project folder names, where the file sits, how close in time it was written to a recent save.
+   A file shorter than 30 seconds is skipped unless its name clearly matches the song.
 
 Files that do not relate to a tracked set are dropped quietly. Matching files appear under **New bounce** in the dit
-panel (and show a `♪` indicator in the menu bar on macOS, along with a desktop notification offering **Add as version**).
+panel, with a desktop notification offering **Add as version**. On macOS the menu bar also shows `♪`.
 
 <Aside>
   dit does not scan your home folder on launch. Only bounces written (or
@@ -57,9 +58,11 @@ Inside the **New bounce** list, you can work without a mouse:
 | --------- | --------------------------------------------------- |
 | `↑` / `↓` | Move between bounce cards (`Home` / `End` for ends) |
 | `Space`   | Play or pause the selected bounce                   |
-| `←` / `→` | Seek back or forward 10 seconds while playing       |
+| `←` / `→` | Seek 10 seconds once the bounce's preview is loaded |
 | `Y`       | **Add as version**                                  |
 | `N`       | **Not a bounce**                                    |
+
+`Y` and `N` work only on a card that is still waiting for your decision.
 
 ## WAV / MP3 pairing and batches
 
@@ -69,8 +72,8 @@ Ableton Live commonly exports a WAV and an MP3 at the same time (for example `ha
 - **Pairs:** files in the same folder with the same stem (case-insensitive) are grouped into a single card naming both
   files. dit chooses the largest file that fits within your size limit, breaking ties in favour of a lossless format, and
   tells you which file will upload (for example `Only the largest file under your size limit is uploaded.`).
-- **Batches:** if three or more bounces land within 60 seconds of each other, dit waits until the whole export settles
-  before proposing them.
+- **Batches:** three or more bounces in one folder, each written within 60 seconds of the one before, are held until
+  they have all settled. Each card then says how many files arrived together.
 
 ## Size limits
 
@@ -80,32 +83,31 @@ Two limits govern bounce uploads:
 - **Your Projammr instance's limit:** configured by `MAX_UPLOAD_MB` (default `128 MB`, or the instance's **Largest
   upload** setting).
 
-If every file in a proposed bounce is larger than the active limit, the card shows **Over your size limit** and will not
-upload until the limit is raised (in dit's settings or on your Projammr instance).
+If every file in a proposed bounce is larger than dit's limit, the card shows **Over your size limit**. Select **Raise
+limit** to change it, or **Add anyway** to upload the file regardless. Your instance's own limit still applies.
 
 ## Accepting or turning down a bounce
 
-Every card offers four decisions:
+A card waiting for your decision offers:
 
-- **Add as version** (`Y`): checks whether the file's fingerprint is already on the server for this project, streams the
-  file from disk if not, and attaches it to the set's track as the next version — linked to the newest save at or
-  before the bounce's timestamp. If the server is temporarily unreachable, the card moves to **Queued** and retries
-  automatically when the hub is back. If the set is not yet linked to a track in Projammr, the upload stays saved and
-  dit asks you to link the set to a track first.
-- **Not this set**: opens a picker listing the repository's other sets on the hub and uploads the bounce as a version of
-  the set you pick.
-- **Not a bounce** (`N`): records the file's fingerprint (`dit:<size>:<sha256 of first and last 64 KiB>`) and syncs it to
-  your Projammr account. Because the rejection is by content fingerprint and synced across your account, that file is
-  never proposed again on **any** computer you sign in to — even if you rename or move it.
-- **Never here**: records the file's folder for **this computer** (and syncs the per-machine list to your hub) so nothing
-  written in that folder is proposed again on that computer.
+- **Add as version** (`Y`), or **Add anyway** on a card over your size limit: checks whether the file is already on the
+  server for this project, uploads it if not, and attaches it to the set's track as the next version, linked to the
+  newest save at or before the bounce's timestamp. If the server is unreachable, the card shows **Queued** and uploads
+  when dit can reach it again. If the set is not yet linked to a track in Projammr, the upload stays saved and dit asks
+  you to link the set to a track first.
+- **Not a bounce** (`N`): remembers the file by its size and content and syncs that to your Projammr account. That file
+  is never proposed again on **any** computer you sign in to, even if you rename or move it.
+- **Other → Wrong set…**: lists the folder's other sets that are on Projammr, and adds the bounce to the set you pick.
+- **Other → Never watch `<folder>`/**: stops proposing bounces from that folder on **this computer**.
 
 ### Undoing a rejection
 
-You can reverse either rejection at any time in **Settings → Bounces**:
+Open **Settings → Bounces** and expand **Ignored bounces & folders**:
 
-- **Files marked Not a bounce** lists rejected files with a **Forget** button on each.
-- **Folders marked Never here** lists ignored folders with a **Forget** button on each.
+- **Files marked Not a bounce** lists rejected files.
+- **Folders marked Never here** lists ignored folders.
+
+Select the **×** (Forget) button beside an entry to remove it.
 
 You can also list, accept, reject, add and scan bounces from the terminal with
-[`dit renders`](/docs/dit/cli/#bounces-cover-artwork-backfill-and-live-integration).
+[`dit projammr renders`](/docs/dit/cli/#projammr-commands).
