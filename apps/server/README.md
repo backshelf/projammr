@@ -14,30 +14,34 @@ bun run dev                 # bun --watch src/server.ts → http://localhost:808
 
 ### Environment
 
-| Variable             | Required | Default                                    | Purpose                                                                                                                                                                                                                      |
-| -------------------- | -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`       | yes      | —                                          | PostgreSQL connection string                                                                                                                                                                                                 |
-| `BETTER_AUTH_SECRET` | yes      | —                                          | Session cookie signing key; the server refuses to boot without one                                                                                                                                                           |
-| `NOTES_MASTER_KEY`   | yes      | —                                          | Root of every note's key hierarchy, 32 bytes base64-encoded; the server refuses to boot without one, and losing it makes every note unreadable                                                                               |
-| `BETTER_AUTH_URL`    | no       | `http://localhost:3000`                    | The browser-facing origin Better Auth is served from. In development that is the Next dev server, which proxies `/api` here. The OAuth issuer, its JWKS URL and the MCP resource derive from it                              |
-| `TRUSTED_ORIGINS`    | no       | `CLIENT_URL`, else `http://localhost:3000` | Comma-separated origins allowed to call the API with credentials; feeds both CORS and Better Auth                                                                                                                            |
-| `CLIENT_URL`         | no       | —                                          | Fallback for `TRUSTED_ORIGINS` when it is unset                                                                                                                                                                              |
-| `BASE_URL`           | no       | `http://localhost:8080`                    | Server URL advertised in the OpenAPI document                                                                                                                                                                                |
-| `MAX_UPLOAD_MB`      | no       | `128`                                      | Upload size cap for assets and images, in MiB, at most 2048 (the fixed transport ceiling the server reads bodies up to). The server holds a whole upload in memory, so a higher cap costs that much RAM per upload in flight |
-| `MEDIA_CONCURRENCY`  | no       | `2`                                        | Background jobs running at once; each analysis spawns an ffmpeg child                                                                                                                                                        |
-| `JOB_RETRY_DELAY_MS` | no       | `5000`                                     | Delay before a failed job is retried, multiplied by the attempt number                                                                                                                                                       |
-| `DB_POOL_MAX`        | no       | `20`                                       | Maximum PostgreSQL connections held by the pool                                                                                                                                                                              |
-| `LOG_FORMAT`         | no       | readable lines                             | `json` writes one JSON object per line for a log aggregator                                                                                                                                                                  |
-| `LOG_LEVEL`          | no       | `info`                                     | Lowest level written: `debug`, `info`, `warn` or `error`                                                                                                                                                                     |
-| `FFMPEG_PATH`        | no       | `./deps/ffmpeg/bin/ffmpeg`                 | The ffmpeg binary. Set it to `ffmpeg` when it is installed system-wide                                                                                                                                                       |
-| `MCP_DISABLED`       | no       | —                                          | `1` turns the MCP endpoint and its OAuth provider off outright (typegen sets it, since it runs without a database)                                                                                                           |
+| Variable             | Required | Default                                    | Purpose                                                                                  |
+| -------------------- | -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `DATABASE_URL`       | yes      | none                                       | PostgreSQL connection string                                                             |
+| `BETTER_AUTH_SECRET` | yes      | none                                       | Session cookie signing key; the server refuses to boot without one                       |
+| `NOTES_MASTER_KEY`   | yes      | none                                       | Root of every note's key, 32 bytes base64-encoded; losing it makes every note unreadable |
+| `BETTER_AUTH_URL`    | no       | `http://localhost:3000`                    | The browser-facing origin; the OAuth issuer and the MCP resource derive from it          |
+| `TRUSTED_ORIGINS`    | no       | `CLIENT_URL`, else `http://localhost:3000` | Extra origins allowed to call with credentials; a request's own origin is always trusted |
+| `CLIENT_URL`         | no       | none                                       | The web app's address, used when `TRUSTED_ORIGINS` is unset                              |
+| `BASE_URL`           | no       | `http://localhost:8080`                    | Server URL advertised in the OpenAPI document                                            |
+| `PORT`               | no       | `8080`                                     | Port to listen on                                                                        |
+| `FFMPEG_PATH`        | no       | `./deps/ffmpeg/bin/ffmpeg`                 | The ffmpeg binary; `ffmpeg` when it is on your `PATH`                                    |
+| `MAX_UPLOAD_MB`      | no       | `128`                                      | Largest upload in MiB, at most 2048; uploads stream through a temporary file             |
+| `MEDIA_CONCURRENCY`  | no       | `1`                                        | Background jobs running at once                                                          |
+| `DB_POOL_MAX`        | no       | `20`                                       | Most database connections held                                                           |
+| `LOG_LEVEL`          | no       | `info`                                     | `debug`, `info`, `warn` or `error`                                                       |
+| `LOG_FORMAT`         | no       | readable lines                             | `json` writes one JSON object per line                                                   |
+| `MCP_DISABLED`       | no       | none                                       | `1` turns MCP off; Docker Compose does not pass it, so use Settings there                |
+
+[`.env.example`](../../.env.example) at the repository root describes the rest, including storage (`S3_*`), mail,
+storage caps and key rotation. `MAX_UPLOAD_MB`, `MEDIA_CONCURRENCY` and `LOG_LEVEL` only seed settings an admin can
+change in the app.
 
 ### Media binaries
 
 Track audio processing runs `ffmpeg` through `src/lib/media.ts`, the only module that spawns a child process. It
 decodes an audio once into `@workspace/dsp`'s analysis session, which produces peaks, loudness, spectrum, tempo,
-key, sections and the rest together. The decode is queued when an audio is linked and runs in the background at
-`MEDIA_CONCURRENCY` at a time, so no request waits on a spawn. Local development expects the binary either on
+key, sections and the rest together. The decode is queued when an audio is linked and runs in the background, as
+many at a time as the **Jobs at once** setting allows (`MEDIA_CONCURRENCY` seeds it), so no request waits on a spawn. Local development expects the binary either on
 `PATH` (`FFMPEG_PATH=ffmpeg`) or vendored under `deps/` (gitignored):
 
 ```
@@ -128,12 +132,9 @@ Order in `src/app.ts` matters:
   calls `info`/`warn`/`error`/`debug` with a message and fields; the codebase never uses `console.*`.
   `LOG_FORMAT=json` writes one JSON object per line. Every request logs once on completion with its `requestId`,
   and failures repeat that id in the response body, so a user can quote it and it can be grepped.
-- **Rate limits** come in two layers. Better Auth meters its own endpoints (60 a minute in general, 5 sign-ins a
-  minute, 5 sign-ups an hour), counted in the `rate_limits` table so the limits survive a restart. The limiter keys
-  on the caller's address taken from `X-Forwarded-For`, which is only trustworthy if a proxy in front of this server
-  overwrites it. On top of that, `src/middleware/rate-limit.ts` is an in-process token bucket keyed per user,
-  applied to the endpoints that cost real work: uploads, conversion, backfills, bulk moves, note saves, the lyrics
-  analysis, OAuth client registration and the MCP endpoint. It answers 429 with `Retry-After`.
+- **Rate limits** are an in-process token bucket (`src/middleware/rate-limit.ts`), keyed per account or per client
+  address; Better Auth's own limiter is off. The client address comes from `X-Forwarded-For` only as far as
+  `TRUSTED_PROXY_HOPS` says. Each allowance is a setting an admin can change. A refusal is a 429 with `Retry-After`.
 - **Shutdown** is graceful: in-flight requests and event streams are given a moment, running jobs are marked so a
   restart resumes them, and the Docker image's healthcheck keeps the web container waiting until the database is
   actually reachable.
@@ -160,7 +161,7 @@ OAuth provider Better Auth runs (dynamic client registration, PKCE, `read` and `
 the web client), verified against the server's own JWKS. A read-only token gets a 403 naming the missing scope on
 any write tool; every caller is rate limited per user.
 
-It is only on when `BETTER_AUTH_URL` is HTTPS or a loopback host; a plain-HTTP LAN address turns it off and the
+It is on when the **MCP server** setting allows it (the default) and `BETTER_AUTH_URL` is HTTPS or a loopback host; a plain-HTTP LAN address turns it off and the
 server answers 404 there like any unknown path.
 
 ```bash
@@ -214,7 +215,7 @@ current analysis version), `convert` (an ffmpeg transcode) and `image_variants` 
 registers its handler, its step ladder and, where its unfinished state persists on its own rows, an
 "outstanding work" finder the boot pass uses to queue what nobody asked for. Progress is real (frames decoded
 against ffmpeg's own duration), written at most every 250 ms, and published to the project's event stream. A
-killed process resumes its interrupted jobs on boot; finished rows are pruned after a week.
+killed process resumes its interrupted jobs on boot; finished rows are pruned after a week by default.
 
 ## Database rules
 

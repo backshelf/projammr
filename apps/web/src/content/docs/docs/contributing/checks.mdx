@@ -9,22 +9,24 @@ import { Aside } from "@astrojs/starlight/components";
 
 Run these checks yourself before you open a pull request; a change is ready when they are all clean. GitHub Actions
 runs the full static, build, unit, desktop Rust and live integration CI suite on every pull request and push to
-`master`, and adds the Docker smoke, Playwright + axe browser suite and desktop packaging for every release.
+`master`. A release tag builds and publishes the images and the desktop installers; the Docker smoke check and the
+Playwright + axe browser suite are run by hand.
 
 ## The checks
 
-| Command                          | What it checks                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `bun run typecheck`              | Regenerates the API types, then type-checks every workspace. **The check that matters most**   |
-| `bun run lint`                   | ESLint and `cargo clippy` across every workspace                                               |
-| `bun run format`                 | Formats everything with Prettier (and sorts Tailwind classes) and `cargo fmt`                  |
-| `bun run knip`                   | Unused files, exports, types and dependencies across workspaces (run after `typecheck`)        |
-| `bun run version:check`          | Every workspace manifest, Rust crate and lockfile carries the root `package.json` version      |
-| `bun run check:dit-pin`          | Every `backshelf/dit` Cargo tag, `@backshelf/dit-wasm` tarball URL, and CI pin agrees          |
-| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp`)                    |
-| `cd apps/server && bun run test` | The API's suite, which needs a database                                                        |
-| `bun run build`                  | Builds every workspace: the WASM crates first, then the API types, then the apps               |
-| `bun run audit`                  | `bun audit` for known vulnerabilities at the `high` level                                      |
+| Command                          | What it checks                                                                               |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `bun run typecheck`              | Regenerates the API types, then type-checks every workspace. **The check that matters most** |
+| `bun run lint`                   | ESLint across every workspace, and `cargo clippy` for `packages/dsp`                         |
+| `bun run format`                 | Formats everything with Prettier (and sorts Tailwind classes) and `cargo fmt`                |
+| `bun run knip`                   | Unused files, exports, types and dependencies across workspaces (run after `typecheck`)      |
+| `bun run version:check`          | Every workspace manifest, Rust crate and lockfile carries the root `package.json` version    |
+| `bun run check:dit-pin`          | Every `backshelf/dit` Cargo tag, `@backshelf/dit-wasm` tarball URL, and CI pin agrees        |
+| `bun run check:focus`            | Focus rings and interactive borders have enough contrast                                     |
+| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp`)                  |
+| `cd apps/server && bun run test` | The API's suite, which needs a database                                                      |
+| `bun run build`                  | Builds every workspace: the WASM crates first, then the API types, then the apps             |
+| `bun run audit`                  | `bun audit` for known vulnerabilities at the `high` level                                    |
 
 All of them run from the root of the repository.
 
@@ -35,8 +37,9 @@ API as it is on your branch. A route change that breaks a caller fails here.
 
 ### Lint and format
 
-Locally, every lint rule is a warning, so `bun run lint` never fails; CI runs it with `--max-warnings 0`, where any
-warning fails the job. Read its output and leave none behind.
+Locally, every ESLint rule is a warning, so ESLint alone never fails `bun run lint`; CI runs it with
+`--max-warnings 0`, where any warning fails the job. Read its output and leave none behind. Clippy in `packages/dsp`
+treats warnings as errors everywhere, and CI's `desktop-rust` job runs clippy over the root Cargo workspace.
 
 `bun run format` rewrites files in place. CI runs it and fails if anything changed, so format before you commit.
 Prettier is configured once, in `.prettierrc` at the root, with the Tailwind plugin sorting class names.
@@ -74,21 +77,20 @@ publish: the multi-arch Docker images, and the macOS, Windows and Linux Projammr
 (`desktop-package.yml`). The Docker Compose boot smoke check and the full Playwright + axe browser suite on Chromium
 and WebKit run by hand (`.github/workflows/e2e.yml`).
 
-| Job            | When                        | What it runs                                                                                                                    |
-| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `build`        | Every run                   | `bun run build` |
-| `test`         | Every run                   | `bun run test:ci` (every suite but the server's) and the Ableton extension's tests |
-| `server`       | Every run                   | The server suite on PostgreSQL 17 |
-| `dit`          | Every run                   | Live `dit`↔`server` integration and `dit-conformance` |
-| `desktop-rust` | Every run                   | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
-| `lint`         | Every run                   | `bun run lint:ci` (`--max-warnings 0`), `bun run version:check`, and `bun run check:dit-pin`                                    |
-| `format`       | Every run                   | `bun run format`, then fails if any file changed                                                                                |
-| `typecheck`    | Every run                   | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |
-| `audit`        | Every run                   | `bun run audit`                                                                                                                 |
+| Job            | When      | What it runs                                                                                                                                                             |
+| -------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `build`        | Every run | `bun run build`                                                                                                                                                          |
+| `test`         | Every run | `bun run test:ci` (every suite but the server's) and the Ableton extension's tests                                                                                       |
+| `server`       | Every run | The server suite on PostgreSQL 17                                                                                                                                        |
+| `dit`          | Every run | Live `dit`↔`server` integration and `dit-conformance`                                                                                                                    |
+| `desktop-rust` | Every run | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
+| `lint`         | Every run | `bun run lint:ci` (`--max-warnings 0`), `bun run version:check`, `bun run check:dit-pin` and `bun run check:focus`                                                       |
+| `format`       | Every run | `bun run format`, then fails if any file changed                                                                                                                         |
+| `typecheck`    | Every run | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                                                         |
+| `audit`        | Every run | `bun run audit`                                                                                                                                                          |
 
 <Aside>
   If `enums.ts` fails the `typecheck` job (or `apps/web/test/openapi.test.ts`
-  fails in `test`), a route or a database enum changed without the
-  generated files being committed. Run `bun run typegen` and commit what it
-  writes.
+  fails in `test`), a route or a database enum changed without the generated
+  files being committed. Run `bun run typegen` and commit what it writes.
 </Aside>

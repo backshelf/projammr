@@ -22,9 +22,9 @@ docker compose exec api bun dist/scripts/make-admin.js you@example.com
 ```
 
 This promotes an existing account to instance admin, and enables it again if it was disabled: the way back for an
-instance whose only admin has left, disabled their own account, or forgotten their password with no way to reset it.
-The account has to exist already; the script does not create one. An account promoted while signed in may need to
-sign in again before [the admin pages](/docs/admin/) appear.
+instance that has no admin who can sign in, because they have left or were disabled. The account has to exist
+already; the script does not create one. An account promoted while signed in sees [the admin pages](/docs/admin/)
+the next time the page loads. It does not change a password: for a forgotten one, print a reset link.
 
 ### Print a password reset link
 
@@ -32,7 +32,8 @@ sign in again before [the admin pages](/docs/admin/) appear.
 docker compose exec api bun dist/scripts/reset-link.js you@example.com
 ```
 
-This prints a one-time link that sets a new password for the account. The link works for one hour, and the script also
+This prints a one-time link that sets a new password for the account. The link works for one hour by default (the
+**Emailed links last** setting), and the script also
 clears any sign-in lockout on the address. [An instance admin can issue the same link from the web app](/docs/admin/accounts/#create-a-password-reset-link); this is the
 route for when the admin is the one who cannot sign in.
 
@@ -86,20 +87,20 @@ It also checks that no note is left on an older key with nothing to open it. Whe
 These variables are not in `.env.example`, but `docker-compose.yml` passes each one to the API when `.env` sets it.
 Left unset, the API's own default applies.
 
-| Variable         | Default | What it does                                                                                        |
-| ---------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `DB_POOL_MAX`    | `20`    | The most database connections the API holds open at once.                                           |
-| `LOG_LEVEL`      | `info`  | The lowest level the API logs: `debug`, `info`, `warn` or `error`. It seeds the instance's **Log level** setting, which an admin can change in the app. |
+| Variable         | Default | What it does                                                                                          |
+| ---------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `DB_POOL_MAX`    | `20`    | The most database connections the API holds open at once.                                             |
 | `LOG_FORMAT`     | text    | `json` writes each log line as one JSON object, for a log collector; anything else writes plain text. |
-| `MIGRATE_BACKUP` | on      | `0` skips the [pre-migrate dump](/docs/self-hosting/backups/#the-pre-migrate-dump).                 |
+| `MIGRATE_BACKUP` | on      | `0` skips the [pre-migrate dump](/docs/self-hosting/backups/#the-pre-migrate-dump).                   |
 
-Two more tuning variables, `MEDIA_CONCURRENCY` and `JOB_RETRY_DELAY_MS`, are in `.env.example`; see
+Three more, `MEDIA_CONCURRENCY`, `JOB_RETRY_DELAY_MS` and `LOG_LEVEL`, are in `.env.example`; see
 [Configuration](/docs/self-hosting/configuration/), which also lists the variables that
 [seed a setting](/docs/self-hosting/configuration/#variables-that-seed-a-setting).
 
 <Aside type="caution">
-  At `debug`, the API logs the body of every email it sends, and those carry password reset and verification links.
-  Keep `LOG_LEVEL` at `info` or above unless you are chasing a problem.
+  At `debug`, the API logs the body of every email it sends, and those carry
+  password reset and verification links. Keep `LOG_LEVEL` at `info` or above
+  unless you are chasing a problem.
 </Aside>
 
 Each service logs to Docker. Follow one with `docker compose logs -f <service>`, for example

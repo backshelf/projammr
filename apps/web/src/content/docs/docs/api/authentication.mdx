@@ -16,8 +16,9 @@ exactly what that account can do in the app, and nothing more.
 - **Bearer tokens** are for anything that is not a browser: a script, a cron job, [dit](/dit/). The token goes in an
   `Authorization: Bearer …` header on every request. (dit signs in through the OAuth device flow under
   `/api/auth/device/*` and also identifies its computer with an `X-Machine-Id` header.)
-- **The session cookie** is what the web app uses. Signing in to the app sets `better-auth.session_token`, an
-  `HttpOnly` cookie, and the browser sends it with every request to your instance.
+- **The session cookie** is what the web app uses. Signing in to the app sets an `HttpOnly` cookie, named
+  `__Secure-better-auth.session_token` over HTTPS and `better-auth.session_token` over plain HTTP, and the browser
+  sends it with every request to your instance.
 
 Sign-in, sign-out and sessions are handled by [Better Auth](https://better-auth.com), mounted at `/api/auth`. Its
 routes are listed in the auth endpoint reference, beside the Projammr API's.
@@ -70,9 +71,10 @@ routes are listed in the auth endpoint reference, beside the Projammr API's.
 
 </Steps>
 
-A token is a session like any other. A new one expires seven days after sign-in (`session.expiresAt` says when
-yours does), and a request made with an expired or signed-out token answers `401`. When that happens, sign in
-again for a new one.
+A token is a session like any other. By default it lasts seven days, set by **Stay signed in for** under
+Settings → Instance → Access, and using it pushes that date back, at most once a day. `session.expiresAt` says when
+it stops. A request made with an expired or signed-out token answers `401`. When that happens, sign in again for a
+new one.
 
 To end a session before it expires, sign it out:
 
@@ -98,7 +100,8 @@ account. The API answers it `403` with `"This needs an account"` everywhere outs
 
 ## Sign-in limits
 
-Signing in is metered twice:
+Signing in is metered twice. The figures here are the defaults, which an instance admin can change under
+Settings → Instance → Rate limits (per address) and Settings → Instance → Access (per account).
 
 - **Per address.** `POST /api/auth/sign-in/email` allows a burst of 10 requests from one client address, refilling
   at 20 a minute. Past that it answers `429` with a `Retry-After` header in seconds.
@@ -115,10 +118,14 @@ A script that signs in once and reuses its token for days never comes near eithe
 A page served from your instance itself, such as the web app, needs nothing extra: the browser sends the session
 cookie with every same-origin request.
 
-A page on another origin (a dashboard on a different host, say) can only use the cookie if your instance trusts
-that origin. The API answers cross-origin requests with CORS headers, credentials included, only for its trusted
-origins: the ones listed in [its `TRUSTED_ORIGINS` setting](/docs/self-hosting/configuration/) or, when that is empty, the web app's own address
-(`CLIENT_URL`). A list replaces that default rather than adding to it, so include the web app's own address in it.
+The API always trusts the origin a request is addressed to. A page on another origin (a dashboard on a different
+host, say) can only use the cookie if your instance trusts that origin too: list it in [the `TRUSTED_ORIGINS`
+setting](/docs/self-hosting/configuration/). The API answers cross-origin requests with CORS headers, credentials
+included, only for those origins.
+
+Behind the Docker Compose proxy, the web app needs no entry. If you run the API without a proxy, with the web app
+forwarding requests to it under a different address, keep the web app's address in the list when you set one: the
+list takes the place of its default, `CLIENT_URL`.
 
 The API also refuses cross-site form posts outright. A request that carries the session cookie, changes something,
 and uses a content type a plain HTML form can send (`multipart/form-data`, `application/x-www-form-urlencoded`,

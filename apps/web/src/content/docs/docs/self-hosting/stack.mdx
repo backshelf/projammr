@@ -19,7 +19,8 @@ by `.env`. Only one of them, the proxy, can be reached from outside the machine.
 The proxy publishes ports 80 and 443, and 443 over UDP for HTTP/3. Nothing else in the stack is published, so every
 client reaches the API the same way: the browser and [dit](/dit/) both send their `/api` requests to the proxy, which
 forwards them straight to the API. `/media` is the address clients use for uploaded files, and the proxy rewrites it
-to the API's own `/static` route. Everything else goes to the web app.
+to the API's own `/static` route. `/.well-known` requests, which MCP clients use to find out how to sign in, go to
+the API too. Everything else goes to the web app.
 
 The web app renders pages on its own server. When it needs data for a page, it calls the API directly on the compose
 network at `http://api:8080` rather than going back out through the proxy.

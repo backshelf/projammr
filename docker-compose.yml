@@ -33,8 +33,7 @@ services:
       BETTER_AUTH_URL: https://${PUBLIC_HOST:-localhost}
       CLIENT_URL: https://${PUBLIC_HOST:-localhost}
       # Only for a page on another origin that calls the API from a browser.
-      # Setting it replaces the CLIENT_URL default above, so the list must
-      # include https://<PUBLIC_HOST> too.
+      # The app's own origin is always trusted, so the list needs only others.
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       NOTES_MASTER_KEY: ${NOTES_MASTER_KEY:?set NOTES_MASTER_KEY in .env}

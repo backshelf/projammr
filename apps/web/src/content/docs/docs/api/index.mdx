@@ -27,7 +27,7 @@ Every route is served under `/api` on your instance. On an instance at `music.ex
 | Health check                       | `https://music.example.com/api/health` |
 
 `GET /api/health` needs no sign-in. It answers `200` with
-`{"status":"ok","db":true,"media":{"ffmpeg":true},"queue":0,"version":"0.9.0"}` (carrying the instance's running
+`{"status":"ok","db":true,"media":{"ffmpeg":true},"queue":0,"version":"1.1.0"}` (carrying the instance's running
 version) when the instance can serve requests, `200` with `"status":"degraded"` when it cannot find ffmpeg to decode
 audio, and `503` when its database is unreachable.
 
@@ -54,7 +54,8 @@ Two things have another name here than in the app: a set is a `session`, and a v
 Operations are grouped the way the product is: projects, and the collections, tracks and sessions inside them;
 repositories, saves, commits, diffs and registered machines; audio versions, comments, statuses, labels, notes and
 lyrics; members, invites and share links; uploaded files and images; background jobs; your own account; and, for
-instance admins, the instance itself. The server also exposes an OAuth-authenticated MCP endpoint at `/api/mcp`.
+instance admins, the instance itself. The server also exposes an OAuth-authenticated MCP endpoint at `/api/mcp`, for
+[connecting an AI assistant](/docs/api/mcp/).
 
 Access follows project roles. A member with the viewer role can read everything in a project, an editor can change
 it, and some operations (members, invites, audio backfill) need an admin or the owner. The same rules apply to a
@@ -86,6 +87,11 @@ script as to the app.
   title="Worked examples"
   description="Real tasks end to end with curl."
   href="/docs/api/examples/"
+/>
+<LinkCard
+  title="Connect an AI assistant"
+  description="Let Claude Code or another MCP client read your projects, and change them if you allow it."
+  href="/docs/api/mcp/"
 />
 <LinkCard
   title="Endpoint reference"

@@ -50,7 +50,8 @@ It answers `201` with the new asset:
 ```
 
 - `name` keeps the file's own name; the stored copy gets a random one, which is what `assetPath` names.
-- `type` is the content type you declared for the part (`;type=audio/wav` in curl), so declare it.
+- `type` is detected from the file's contents, so what you declare for the part counts for little. Send the real
+  file.
 - The `local…` fields and `fingerprint` are optional form fields [dit](/dit/) fills in to tie a file to where it came
   from on disk. A script can leave them out.
 
@@ -64,19 +65,33 @@ changes it. Ask the instance rather than assuming:
 ```bash
 curl -s https://music.example.com/api/uploads/limits \
   -H "Authorization: Bearer $PROJAMMR_TOKEN"
-# {"maxBytes":134217728,"pushSamplesEverywhere":false}
 ```
 
-A file over the limit answers `400` with a validation error whose `code` is `too_big`. The API reads a request body
-only up to the limit plus a mebibyte for the rest of the form, so a request far over it is turned away before it is
-read, with a bare `413` and no body. Check the size before sending: some HTTP clients see that answer only after
-they have sent the whole body.
+```json
+{
+  "maxBytes": 134217728,
+  "audioTypes": [
+    ".wav",
+    ".mp3",
+    ".aiff",
+    ".aif",
+    ".flac",
+    ".m4a",
+    ".aac",
+    ".ogg"
+  ],
+  "imageTypes": ["image/webp", "image/jpeg", "image/png", "image/gif"],
+  "pushSamplesEverywhere": false
+}
+```
 
-<Aside>
-  The endpoint reference on this site shows a 128 MB maximum on the upload
-  routes: that is the default the reference was built with. Your instance's own
-  limit is whatever `GET /api/uploads/limits` says.
-</Aside>
+A file over the limit answers `400` with `"code": "invalid_request"` and an issue in `details.issues` whose `code`
+is `too_big`, carrying the `maximum`. The API reads a request body only up to the limit plus a mebibyte for the rest
+of the form, and answers the same way when a request declares more than that. Check the size before sending: some
+HTTP clients see the answer only after they have sent the whole body.
+
+An instance admin can narrow `audioTypes` and `imageTypes`. An upload of a type the instance does not take, or a
+file named as audio whose contents are not audio, answers `400`.
 
 ### Storage caps
 
@@ -111,8 +126,8 @@ curl -s -X POST https://music.example.com/api/tracks/7/audios \
 - A new version takes the number after the highest one the track has ever used, and keeps it: removing a version
   leaves a gap. Files linked in one call are numbered by when each was made, oldest first: the
   `localFileCreatedAt` dit records, or the upload time for a file uploaded without one.
-- Add `"primaryAssetId": 12` to make that file the track's primary version. Without it, a track that had no primary
-  version gets its newest one.
+- Add `"primaryAssetId": 12` to make that file the track's primary version, and pin it there. Without it, the
+  newest file becomes primary, unless a primary was pinned by hand.
 - Linking a file that is already a version of the track changes nothing, so the call is safe to repeat.
 
 The answer is `{ "audios": [ … ], "analysisJobIds": [ … ] }`: every version of the track, and the ids of the jobs
@@ -167,8 +182,9 @@ curl -s -o "Track 3 v2.wav" \
 API of directly (a development setup, or behind a proxy of your own), the same file is at `/static/assets/…`.
 
 - Fetching a file needs a session, like the rest of the API: a project's files are readable by any member of the
-  project, and an avatar by anyone signed in. A file that does not exist answers `404`; one that does answers `401`
-  when you are signed out and `403` when it belongs to a project you are not a member of.
+  project, and an avatar by anyone signed in. Signed out, you get `401`, whether or not the file exists (the
+  instance's own logo and icon are public). Signed in, a file that does not exist answers `404`, and one in a project
+  you are not a member of answers `403`.
 - `Range` requests work, so audio can be streamed and seeked.
 - Audio and images are served inline with their stored content type; anything else downloads. Add `?download` to
   download any file under its own name.

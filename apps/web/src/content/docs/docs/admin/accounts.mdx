@@ -30,9 +30,8 @@ People who comment on a share page without signing in are not accounts, so they 
 ## Disable an account
 
 **Disable** stops an account from using Projammr without deleting anything. The server treats a disabled
-account as signed out and ends its sessions, so the person is signed out everywhere; a browser tab that was
-already open can keep working for up to five minutes before it notices. Their projects, uploads, comments and
-activity all stay as they were.
+account as signed out and ends its sessions, so the person is signed out everywhere: a page they already have open
+stops working at its next request. Their projects, uploads, comments and activity all stay as they were.
 
 **Enable** lets them sign in again with their existing password.
 
@@ -41,8 +40,8 @@ You cannot disable the last admin who can sign in. Make someone else an admin fi
 ## Create a password reset link
 
 Projammr can only email a reset link to someone who forgot their password when the instance is [set up to send
-mail](/docs/self-hosting/configuration/). Without mail, the sign-in page tells people to "Ask your instance admin for a password reset link.", and
-this is how you make one.
+mail](/docs/self-hosting/configuration/). Without mail, the sign-in page tells people "Ask your instance admin for a reset link. If that’s you, make one
+on the server.", and this is how you make one.
 
 <Steps>
 
@@ -59,7 +58,8 @@ this is how you make one.
   alt="The Reset link dialog open over the Users page, with the one-time link in a read-only field beside a copy button"
 />
 
-The link works once and expires after an hour. It is shown only in that dialog: once you close it, the only
+The link works once and by default expires after an hour, set by **Emailed links last** under
+Settings → Instance → Access. It is shown only in that dialog: once you close it, the only
 way to get another is to create a new one. Opening the link takes the person to a page where they choose a new
 password, then on to sign in.
 
@@ -67,15 +67,15 @@ Creating a reset link also lifts any sign-in lockout on that account, so it is t
 early after too many wrong passwords.
 
 <Aside type="caution">
-  Treat a reset link like a password: anyone who opens it within the hour can
+  Treat a reset link like a password: anyone who opens it before it expires can
   set the account's password. Send it to the person directly, not to a shared
   channel.
 </Aside>
 
 ## Sign-in lockout
 
-Projammr slows down password guessing on each email address. Five failed sign-ins within 15 minutes are
-allowed. Each failure after that locks the address for longer: one minute, then two, four, eight, and so on,
+Projammr slows down password guessing on each email address. The figures here are the defaults, set under
+Settings → Instance → Access. Five failed sign-ins within 15 minutes are allowed. Each failure after that locks the address for longer: one minute, then two, four, eight, and so on,
 up to an hour. While locked, the sign-in form answers "Too many failed sign-in attempts. Try again later."
 whether or not the account exists.
 
@@ -85,5 +85,6 @@ link you create for the account.
 ## Deleting accounts
 
 There is no way for an admin to delete someone's account. Disabling it is the admin's tool. Account holders
-can [delete their own account from their settings](/docs/guide/settings-and-profile/#deleting-your-account); Projammr refuses while they are the only owner of a project
+can [delete their own account from their settings](/docs/guide/settings-and-profile/#deleting-your-account), unless
+an admin has turned off **Members can delete their account** under Settings → Instance → Access. Projammr refuses while they are the only owner of a project
 that other people are still in, and refuses for the instance's last admin.

@@ -1,0 +1,102 @@
+---
+title: Connect an AI assistant
+description: Let Claude Code or another MCP client read your projects, and change them if you allow it.
+sidebar:
+  order: 7
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Your instance serves [the Model Context Protocol](https://modelcontextprotocol.io) (MCP), so an AI assistant can work
+with your catalogue as you. The endpoint is `/api/mcp` on your instance, for example
+`https://music.example.com/api/mcp`. The assistant signs in through your instance, and you choose what it may do.
+
+## Connect Claude Code
+
+<Steps>
+
+1. Add your instance as an MCP server:
+
+   ```bash
+   claude mcp add --transport http projammr https://<your host>/api/mcp
+   ```
+
+2. Sign in:
+
+   ```bash
+   claude mcp login projammr
+   ```
+
+3. Your browser opens on your instance. Sign in if you are not already, then on the **Allow access** page choose what
+   the assistant gets and select **Allow**.
+
+</Steps>
+
+Any other MCP client that supports remote servers and OAuth connects to the same address. The computer the assistant
+runs on has to trust your instance's certificate, like any other device: see
+[HTTPS and your devices](/docs/self-hosting/https/).
+
+## Read, or read and write
+
+The **Allow access** page offers:
+
+- **Read**: view your projects. It is always granted.
+- **Write**: create and change things. Untick it and the assistant is only offered tools that read.
+- **Stay connected**: refresh the connection in the background. Without it, you sign in again when the access token
+  expires, after a day by default.
+
+The assistant acts with your project roles. As a viewer in a project it can only read there, whatever you granted,
+and it cannot see projects you are not a member of.
+
+## What it can do
+
+The tools are grouped like this:
+
+- **Reading the catalogue**: projects, collections, tracks and sets, search and project activity.
+- **History**: repositories, branches, commits and the differences between two states of a set, plus the
+  [dit](/dit/) machines you have.
+- **Organising**: create, edit, delete, archive and move things, singly or in bulk; statuses, labels and custom
+  fields; relations between tracks; collection order; and linking sets to tracks.
+- **Artwork**: list a project's images, and set or remove a cover.
+- **Words**: notes, lyrics and your own notebook.
+- **Audio**: audit a project's audio, make files into versions, move or remove versions, choose the primary version,
+  and run and follow analysis jobs.
+
+It cannot upload audio: upload with the app, dit or [the API](/docs/api/files-and-media/), and the assistant can make
+the file a version. It has no tools for members, invites, share links or comments.
+
+<Aside type="caution">
+  With **Write**, an assistant can delete things. Tracks, collections and notes
+  go to the trash, but deleting a project or a set is permanent.
+</Aside>
+
+## Who cannot use it
+
+Share-page guests have no account, so they cannot connect. A disabled account is refused, and so is an assistant you
+have disconnected. Calls are rate limited per account.
+
+## When it is on
+
+MCP is on by default, as long as your instance is served over HTTPS (the Docker Compose stack is) or on the same
+computer at `localhost`. Served over plain HTTP on a network address, it is off and `/api/mcp` answers `404`.
+
+An instance admin can change it under **Settings → Instance → Integrations**:
+
+| Setting                       | What it does                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| **MCP server**                | Turns the endpoint on or off                                                 |
+| **Agent tools**               | Whether assistants may **Read**, **Change**, or both                         |
+| **Agent access tokens last**  | How long an access token lasts, a day by default                             |
+| **Agent refresh tokens last** | How long an assistant stays connected without signing in, 90 days by default |
+
+All but **Agent tools** are read when the server starts, so restart the API after changing them
+(`docker compose restart api`).
+
+If you run the server without Docker Compose, setting `MCP_DISABLED=1` also turns MCP off. The Compose files do not
+pass that variable to the API, so on the Docker stack use the **MCP server** setting.
+
+## See and disconnect assistants
+
+Open **Settings → Account** and find **Connected apps**. Each entry shows the assistant's name, whether it **Can
+read** or **Can read and change**, and when it last signed in. Choose **Disconnect** to take it out: it loses access
+at once, and has to ask you again to come back.

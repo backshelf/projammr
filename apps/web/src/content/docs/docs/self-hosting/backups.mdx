@@ -24,8 +24,8 @@ docker compose --profile backup run --rm backup
 The instance keeps running while it works. It writes two files to the volume and prints their names:
 
 - `manual-<time>.dump`: the whole database, in PostgreSQL's custom format.
-- `static-<time>.tar.gz`: everything in the `static-data` volume, which is every uploaded audio file and image and
-  the analysis made from them.
+- `static-<time>.tar.gz`: everything in the `static-data` volume, which is every uploaded audio file and image,
+  converted files, the analysis made from them, and [dit](/dit/)'s objects (saves, commits and samples).
 
 `<time>` is when the backup ran, in UTC, like `20260923T101500Z`. Manual backups stay until you delete them.
 
@@ -156,7 +156,7 @@ When `STORAGE_BACKEND=s3` is enabled (see [Object storage (S3 and R2)](/docs/sel
 service still works the same way for PostgreSQL, while your media durability moves to the bucket:
 
 - **PostgreSQL dumps (`manual-<time>.dump` and pre-migrate dumps) stay the same.** Continue taking regular database
-  backups and copying them off the host — PostgreSQL holds every project, track, session, save metadata, commit,
+  backups and copying them off the host — PostgreSQL holds every project, track, set, save metadata, commit,
   comment, note, lyric and account.
 - **`static-<time>.tar.gz` covers only the local `static-data` volume.** Once you run with `STORAGE_BACKEND=s3`, new
   audio files, artwork, spectrograms and `dit` objects are written to your S3 or R2 bucket rather than `static-data`,

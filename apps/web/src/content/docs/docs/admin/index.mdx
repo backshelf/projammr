@@ -19,8 +19,8 @@ projects; to work in a project you still need to be one of its members.
 
 The first account created on a new instance becomes its admin. The sign-in page says so before you register:
 it reads "Create the first account" and explains that the account you create will administer the instance.
-Creating that account also closes registration, so nobody else can sign up until you open it again or invite
-them. [Registration](/docs/admin/registration/) covers both.
+By default, creating that account also closes registration, so nobody else can sign up until you open it again or
+invite them. [Registration](/docs/admin/registration/) covers both.
 
 ## Open the instance's settings
 
@@ -30,18 +30,25 @@ settings list. The section only appears for admins.
 
 It has these pages:
 
-- **Access**: whether anyone can create an account. See [Registration](/docs/admin/registration/).
-- **Branding**: the instance's name and outgoing email sender name.
-- **Limits**: largest upload size, storage caps per project and per account, and whether every repository pushes samples.
-- **Background work**: concurrent analysis jobs and how long the content of uncommitted saves is kept.
-- **Integrations**: logging level and MCP integration settings.
+- **Access**: who can create an account, how long sign-ins and emailed links last, password length and lockouts. See
+  [Registration](/docs/admin/registration/).
+- **Branding**: the instance's name, logo, icon and colours, the sender name on its email, and whether it looks for
+  new releases.
+- **Limits**: largest upload, storage caps, the audio and image formats accepted, storage audits, and other ceilings.
+- **Background work**: how many jobs run at once, and how long finished jobs, activity and the content of
+  uncommitted saves are kept.
+- **Integrations**: the [MCP server](/docs/api/mcp/), what assistants may do and how long their tokens last, and the
+  log level.
+- **Rate limits**: how often one caller may do the things that are metered.
 - **Users**: every account on the instance, with the actions an admin can take on each. See
   [Accounts](/docs/admin/accounts/).
 - **Storage**: how much the instance stores in total, per project and per account, including repository storage and
   space saved by sharing. See [Storage and version](/docs/admin/storage/).
-- **Machines**: every computer running [dit](/dit/) registered across the instance.
+- **Everyone's machines**: every computer running [dit](/dit/) registered across the instance.
 - **About**: the version of Projammr the instance runs.
 - **Member defaults**: what every member starts with until they choose their own, each of which you can lock.
+- **Defaults**, **Sharing**, **Project home** and **Audio**: instance-wide values for the settings each project has.
+- **Recent changes**: who changed which of these settings, and when.
 
 <Screenshot
   id="admin-users"
@@ -53,9 +60,8 @@ account's role on every admin request, so there is nothing to find by guessing t
 
 ## Make someone an admin
 
-On the **Users** page, choose **Make admin** on their row. They become an admin straight away, but their browser
-may keep showing Settings without the **Instance** section for up to five minutes, until their session
-refreshes. Signing out and back in shows it at once.
+On the **Users** page, choose **Make admin** on their row. They become an admin straight away; the **Instance**
+section appears in their Settings the next time the page loads.
 
 **Remove admin** takes the role away again. Removing it signs that person out everywhere, so they cannot keep
 the instance's settings open after losing the role.

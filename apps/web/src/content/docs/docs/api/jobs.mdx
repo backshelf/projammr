@@ -11,12 +11,15 @@ to its end in one of two ways: ask for it now and then, or hold open the project
 
 ## What runs as a job
 
-| Kind             | Started by                                                    | Retried automatically |
-| ---------------- | ------------------------------------------------------------- | --------------------- |
-| `audio_analysis` | Linking audio to a track (`POST /api/tracks/{id}/audios`)     | Up to 3 attempts      |
-| `audio_backfill` | `POST /api/projects/{id}/audio-backfill`                      | Up to 3 attempts      |
-| `convert`        | `POST /api/assets/{id}/convert`                               | No                    |
-| `image_variants` | Uploading project artwork (`POST /api/images/upload`)         | No                    |
+| Kind             | Started by                                                | Retried automatically |
+| ---------------- | --------------------------------------------------------- | --------------------- |
+| `audio_analysis` | Linking audio to a track (`POST /api/tracks/{id}/audios`) | Up to 3 attempts      |
+| `audio_backfill` | `POST /api/projects/{id}/audio-backfill`                  | Up to 3 attempts      |
+| `convert`        | `POST /api/assets/{id}/convert`                           | No                    |
+| `image_variants` | Uploading project artwork (`POST /api/images/upload`)     | No                    |
+
+Two more kinds, `storage_audit` and `save_content_sweep`, are maintenance jobs for the whole instance. They belong
+to no project, so the job routes on this page do not show them, but they share the same queue.
 
 An analysis job measures one version's duration, waveform, loudness, spectrum, tempo and key. A backfill runs the
 same analysis over every audio file in a project that has not been measured yet, which needs the project's admin
@@ -37,7 +40,11 @@ role. A conversion transcodes an audio file to another format (`.wav`, `.mp3`, `
   "percent": 42.5,
   "steps": [
     { "key": "decode", "label": "Decoding and measuring", "weight": 80 },
-    { "key": "analyse", "label": "Detecting tempo, key and sections", "weight": 15 },
+    {
+      "key": "analyse",
+      "label": "Detecting tempo, key and sections",
+      "weight": 15
+    },
     { "key": "store", "label": "Saving", "weight": 5 }
   ],
   "stepIndex": 0,
@@ -105,11 +112,11 @@ a client that can set headers, as curl does above.
 
 ## Retry, cancel and clear
 
-| Request                                  | What it does                                                                                     |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `POST /api/jobs/{id}/retry`              | Puts a failed job back in the queue with a fresh attempt count. Anything but a failed job is `409` |
-| `POST /api/jobs/{id}/cancel`             | Cancels a job that has not finished: a queued one at once, a running one as soon as it can stop  |
-| `DELETE /api/projects/{id}/jobs/failed`  | Deletes the project's failed jobs and answers `{ "deleted": n }`                                  |
+| Request                                 | What it does                                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `POST /api/jobs/{id}/retry`             | Puts a failed job back in the queue with a fresh attempt count. Anything but a failed job is `409` |
+| `POST /api/jobs/{id}/cancel`            | Cancels a job that has not finished: a queued one at once, a running one as soon as it can stop    |
+| `DELETE /api/projects/{id}/jobs/failed` | Deletes the project's failed jobs and answers `{ "deleted": n }`                                   |
 
 All three need the editor role. A job that fails with attempts to spare is retried on its own, after a delay that
 grows with each attempt, before it is marked `failed`.

@@ -21,7 +21,7 @@ API at `http://localhost:8080`.
 
 ## Prerequisites
 
-- **Bun 1.4**, the version the repository's `package.json` pins.
+- **Bun 1.4.5**, the version the repository's `package.json` pins.
 - **PostgreSQL.** 17 is the version the Docker stack runs. Any time zone will do: Projammr keeps every date in UTC,
   whatever the server is set to ([dates that look hours off](#dates-that-look-hours-off)).
 - **The PostgreSQL client tools**, if the database runs on another machine. They bring `pg_dump`, which takes a copy
@@ -53,7 +53,8 @@ to PostgreSQL. The API refuses to start behind one that drops it, because delete
 
 `BETTER_AUTH_SECRET` has to be the same in both, because the web app checks the session cookie in its own process.
 `FFMPEG_PATH` can be left out if you place an ffmpeg binary at `apps/server/deps/ffmpeg/bin/ffmpeg`, the default
-path. Everything else has a default; `apps/server/README.md` and `apps/client/README.md` list every variable.
+path. Everything else has a default. `apps/server/README.md` and `apps/client/README.md` cover what each app
+needs, and `.env.example` at the root describes the rest.
 
 ## Run it
 
@@ -89,7 +90,7 @@ path. Everything else has a default; `apps/server/README.md` and `apps/client/RE
    cd apps/client && bun run dev
    ```
 
-4. Open `http://localhost:3000` and create the first account. To push sessions and bounces, choose **Connect dit**:
+4. Open `http://localhost:3000` and create the first account. To push sets and bounces, choose **Connect dit**:
    the page has the download for your platform and the address to put in [dit](/dit/), which is the same
    `http://localhost:3000`.
 

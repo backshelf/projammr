@@ -91,12 +91,12 @@ bun run dev
 
 Turborepo builds `packages/dsp` first, then starts every app's development server:
 
-| What        | Where                   | Started by                               |
-| ----------- | ----------------------- | ---------------------------------------- |
-| The API     | `http://localhost:8080` | `bun --watch src/server.ts`              |
-| The web app | `http://localhost:3000` | `next dev`                               |
-| Projammr Desktop | Menu bar / system tray | `tauri dev` (`apps/desktop`)          |
-| This site   | `http://localhost:4321` | `astro dev`                              |
+| What             | Where                   | Started by                   |
+| ---------------- | ----------------------- | ---------------------------- |
+| The API          | `http://localhost:8080` | `bun --watch src/server.ts`  |
+| The web app      | `http://localhost:3000` | `next dev`                   |
+| Projammr Desktop | Menu bar / system tray  | `tauri dev` (`apps/desktop`) |
+| This site        | `http://localhost:4321` | `astro dev`                  |
 
 Each one also runs on its own: `bun run dev` inside `apps/server`, `apps/client`, `apps/desktop` or
 `apps/web`. The API takes another port from `PORT`, the web app from `next dev -p`, and this site from `WEB_PORT`.
@@ -105,7 +105,7 @@ Open `http://localhost:3000` and create an account. The first account on an inst
 registration behind it; after that, others join by invite, or once [the admin opens registration](/docs/admin/registration/) again. Create a
 project, and the app is ready to use.
 
-To push real sessions, open Projammr Desktop (or run `dit login`), enter `http://localhost:8080` as the
+To push real sets, open Projammr Desktop (or run `dit login`), enter `http://localhost:8080` as the
 server, approve the sign-in in your browser, and either track a folder or run **Bring in projects…**.
 
 <Aside>

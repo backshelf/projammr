@@ -23,9 +23,9 @@ what those files say. Each variable is marked with what Compose does with it:
 <EnvReference />
 
 A page on another origin that calls your API from a browser needs that origin in `TRUSTED_ORIGINS`, as
-[Calling the API from a browser](/docs/api/authentication/#calling-the-api-from-a-browser) explains. Setting it
-replaces the default, `https://<PUBLIC_HOST>`, so keep that in the list too. The web app itself needs nothing here, and
-the proxy answers only `PUBLIC_HOST`: to open the stack by a different name, change `PUBLIC_HOST` and recreate the services.
+[Calling the API from a browser](/docs/api/authentication/#calling-the-api-from-a-browser) explains. The web app
+itself needs nothing here: the API trusts the origin it is addressed by. The proxy answers only `PUBLIC_HOST`, so to
+open the stack by a different name, change `PUBLIC_HOST` and recreate the services.
 
 ## Variables that seed a setting
 

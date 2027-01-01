@@ -15,8 +15,8 @@ the first admin account, you can optionally turn on [Funnel](https://tailscale.c
 also work for people outside your tailnet.
 
 `docker-compose.tailscale.yml` is the override that does it. It adds a `tailscale` service, leaves the Caddy
-`proxy` service stopped, and routes the node's requests the way the `Caddyfile` does: `/api` and `/media` to the
-API, and everything else to the web app. `tailscale-serve.json` holds those routes.
+`proxy` service stopped, and routes the node's requests the way the `Caddyfile` does: `/api`, `/media` and
+`/.well-known` to the API, and everything else to the web app. `tailscale-serve.json` holds those routes.
 
 ## What your tailnet needs
 
@@ -76,7 +76,10 @@ In the [Tailscale admin console](https://login.tailscale.com/admin):
 during setup. Once you have created the first admin account and confirmed registration is closed, you can expose
 the same address to the internet so share links work for people outside your tailnet.
 
-<Aside type="caution" title="Create the first admin account before enabling Funnel">
+<Aside
+  type="caution"
+  title="Create the first admin account before enabling Funnel"
+>
   Funnel puts your sign-in page on the internet, and certificates are published
   in public logs, so your address can be found. On a new instance the first
   account created becomes its admin. Always claim your admin account over your

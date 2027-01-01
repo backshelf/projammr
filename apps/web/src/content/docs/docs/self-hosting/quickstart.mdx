@@ -70,7 +70,7 @@ This gets your instance running on one machine and signs you in as its admin. Yo
    [HTTPS and your devices](/docs/self-hosting/https/) walks through each platform.
 
 7. Create the first account. On a new instance the sign-in page reads **Create the first account**. The account you
-   create there administers the instance, and registration closes behind it: after that, a new account needs an
+   create there administers the instance, and by default registration closes behind it: after that, a new account needs an
    invite, [unless an admin opens registration](/docs/admin/registration/).
 
 </Steps>
@@ -85,12 +85,12 @@ The API reports on itself at `https://<PUBLIC_HOST>/api/health`:
   "db": true,
   "media": { "ffmpeg": true },
   "queue": 0,
-  "version": "0.9.0"
+  "version": "1.1.0"
 }
 ```
 
 `db` is whether the API can reach the database, `media.ffmpeg` whether it can find ffmpeg, and `status` is `ok` when
-both are true and `degraded` otherwise. `queue` is the length of the audio and image analysis queue. When
+both are true and `degraded` otherwise. `queue` is the number of background jobs waiting or running. When
 something is wrong, the logs say why:
 
 ```sh

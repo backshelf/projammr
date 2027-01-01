@@ -140,10 +140,11 @@ counts of tracks and scenes, and its structure. Reading a session's changes is r
    {"id":3,"name":"Track 3","main":true}
    ```
 
-2. Read its saves, newest first. `limit` caps how many come back (100 unless you say, at most 500):
+2. Read its saves, newest first. `limit` caps how many come back (100 unless you say, at most 500). Each save's
+   `meta` is left out unless you add `includeMeta=true`:
 
    ```bash
-   curl -s "$PROJAMMR_URL/api/sessions/3/saves?limit=2" \
+   curl -s "$PROJAMMR_URL/api/sessions/3/saves?limit=2&includeMeta=true" \
      -H "Authorization: Bearer $PROJAMMR_TOKEN" |
      jq -c '.[] | {fileUpdatedAt, tempo: .meta.tempo, tracks: .meta.tracksCount}'
    ```

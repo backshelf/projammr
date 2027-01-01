@@ -59,17 +59,20 @@ A failure answers with a status code and a JSON body in one shape:
 
 The status codes the API uses:
 
-| Status | Means                                                                          |
-| ------ | ------------------------------------------------------------------------------ |
-| `400`  | The request is malformed: a bad id, a missing field, a value of the wrong type |
-| `401`  | Not signed in, or the session has expired                                      |
-| `403`  | Signed in, but not allowed (role too low, a guest session, a refused origin)   |
-| `404`  | No such row, or not one you can see                                            |
-| `409`  | Conflicts with the current state (attaching an asset that is already attached) |
-| `410`  | No longer available (an expired invite or share link)                          |
-| `413`  | The upload is too large, or it would pass a storage cap                        |
-| `429`  | Too many requests; wait for the `Retry-After` header's seconds                 |
-| `500`  | The server failed; the `requestId` finds it in the logs                        |
+| Status | Means                                                                                                                |
+| ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `202`  | Accepted: the work was queued as a [job](/docs/api/jobs/)                                                            |
+| `400`  | The request is malformed (a bad id, a missing field, a value of the wrong type), or an upload is over the size limit |
+| `401`  | Not signed in, or the session has expired                                                                            |
+| `403`  | Signed in, but not allowed (role too low, a guest session, a refused origin)                                         |
+| `404`  | No such row, or not one you can see                                                                                  |
+| `409`  | Conflicts with the current state (attaching an asset that is already attached)                                       |
+| `410`  | No longer available (an expired invite or share link)                                                                |
+| `411`  | A dit pack was sent without a `Content-Length`                                                                       |
+| `413`  | It would pass a storage cap, or a request body or dit pack is too large                                              |
+| `426`  | dit speaks a protocol version the server does not support                                                            |
+| `429`  | Too many requests; wait for the `Retry-After` header's seconds                                                       |
+| `500`  | The server failed; the `requestId` finds it in the logs                                                              |
 
 ### Validation failures
 
@@ -159,7 +162,12 @@ or everything a list filter matches, with the same filters the page route takes:
 ```
 
 Ids that belong to another project are left out of the selection rather than refused. The answer counts what
-changed: `{ "updated": 3 }`, `{ "moved": 3 }` or `{ "deleted": 3, "ids": [4, 7, 9] }`.
+changed:
+
+- `PATCH …/bulk` and `…/bulk/labels` answer `{ "updated": 3, "undo": … }`, where `undo` holds the writes to the
+  same route that put the rows back.
+- `POST …/bulk/move` answers `{ "moved": 3, "droppedFields": […], "priorityFallbacks": […] }`.
+- `DELETE …/bulk` answers `{ "deleted": 3, "ids": [4, 7, 9] }`.
 
 ## Deleting and restoring
 
@@ -179,6 +187,9 @@ Most routes are not metered. The ones that do heavy work, or that anyone can rea
 its own allowance. An allowance is a burst of requests that refills at a steady rate per minute; past it, the route
 answers `429` with a `Retry-After` header giving the seconds until the next request will be accepted.
 
+The figures below are the defaults. An instance admin can change each one under Settings → Instance → Rate limits,
+and a change applies to the next request.
+
 | What                                                       | Burst   | Refills per minute | Counted per        |
 | ---------------------------------------------------------- | ------- | ------------------ | ------------------ |
 | `POST /api/auth/sign-in/email`                             | 10      | 20                 | client address     |
@@ -194,6 +205,10 @@ answers `429` with a `Retry-After` header giving the seconds until the next requ
 | `PATCH /api/me/email`                                      | 5       | 10                 | account            |
 | Share page reads and streams                               | 60 / 20 | 120 / 60           | account or address |
 | Share page comments                                        | 5       | 10                 | account or address |
+
+Also metered are moving sets to other tracks, passwords on share links, saving settings, dit pushes, repository
+zip downloads, registering an AI assistant and its [MCP](/docs/api/mcp/) calls, guest and device sign-ins, and
+machines reporting in.
 
 The three single moves share one allowance: moving a track and then a collection draws on the same bucket.
 

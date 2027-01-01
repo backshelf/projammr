@@ -42,8 +42,8 @@ workspace that has the matching script.
 
 **`apps/server`** is the source of truth. It owns the database, and every other surface reads and writes through
 it. The API is OpenAPI-first: each route is declared with its request and response schemas, and the specification
-at `/api/openapi` is generated from those declarations. Entities (projects, collections, tracks, sessions) are
-modules in a registry under `src/entities/`, so a new entity is one directory and one line of registration rather
+at `/api/openapi` is generated from those declarations. Entities (projects, collections, tracks and sessions, which the app calls sets)
+are modules in a registry under `src/entities/`, so a new entity is one directory and one line of registration rather
 than a case added to every consumer.
 
 **`apps/client`** is the web app. Pages are React server components that fetch through the API with the typed
@@ -59,21 +59,21 @@ reads is a Rust crate behind `dit-daws`.
 
 ## How they depend on each other
 
-| Workspace      | Uses                                                                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server`  | `@workspace/dsp`, `@backshelf/dit-wasm`, `@workspace/media`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings` |
-| `apps/client`  | `@workspace/api`, `@workspace/ui`, `@workspace/dsp`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings`    |
-| `apps/desktop` | `@workspace/ui`, `@workspace/session-diff`, `crates/dit-projammr`, and the pinned `backshelf/dit` Rust crates                           |
-| `apps/web`     | `@workspace/ui`, `@workspace/session-diff`, and the server's OpenAPI document for the endpoint reference                                |
-| `packages/api` | The server's OpenAPI document, from which its types are generated                                                                       |
+| Workspace      | Uses                                                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`  | `@workspace/dsp`, `@backshelf/dit-wasm`, `@workspace/media`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings`             |
+| `apps/client`  | `@workspace/api`, `@workspace/ui`, `@workspace/dsp`, `@workspace/media`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings` |
+| `apps/desktop` | `@workspace/ui`, `@workspace/session-diff`, `crates/dit-projammr`, and the pinned `backshelf/dit` Rust crates                                            |
+| `apps/web`     | `@workspace/ui`, `@workspace/session-diff`, and the server's OpenAPI document for the endpoint reference                                                 |
+| `packages/api` | The server's OpenAPI document, from which its types are generated                                                                                        |
 
 - The web client calls the API through `@workspace/api` and never imports the server's code; dit talks to the same
   HTTP API from `dit-core`.
 - `@workspace/ui` is consumed as source: there is no build step, and each app compiles what it imports.
-- `@workspace/dsp` runs the same analysis in two places: in the server's analysis jobs, and in the browser's audio
-  worklet for live metering.
-- `@workspace/test` and the two config packages are development dependencies of every workspace that tests, lints or
-  type-checks.
+- `@workspace/dsp` runs in the server's analysis jobs, and in the browser's audio worklets for live metering and the
+  Lab's playback chain.
+- `@workspace/test` and the two config packages are development dependencies: the test helpers where a suite needs
+  them, the configs where a workspace lints or type-checks.
 
 ## The generated API types
 

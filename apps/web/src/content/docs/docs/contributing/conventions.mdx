@@ -73,7 +73,7 @@ refactor(ui): extract StatusPill from the track table
 
 - Prettier formats everything: two-space indents, semicolons, double quotes, a print width of 80, and Tailwind
   classes sorted by its plugin. `bun run format` applies it.
-- TypeScript is strict everywhere, with `noUncheckedIndexedAccess`.
+- TypeScript is strict everywhere, with `noUncheckedIndexedAccess` in every workspace but `apps/web`.
 - Generated files are never edited by hand; regenerate them. See
   [The repository](/docs/contributing/repository/#the-generated-api-types).
 
@@ -83,7 +83,7 @@ Every surface (the web app, dit, the share page and this site) shares one design
 room lit by the music's own artwork. `DESIGN.md` at the root of the repository defines it, and `PRODUCT.md` says
 who the product is for and the words it uses. Read both before changing anything a person sees.
 
-- **Colour comes from tokens, never Tailwind's palette.** Classes like `green-600` or `bg-black/50` are not used:
+- **Colour comes from tokens, never Tailwind's palette.** Classes like `green-600` are not used:
   colour comes from the artwork tokens, the status and label colours, and the warning and danger tokens in
   `packages/ui/src/styles/globals.css`. Lint enforces it where the design-tokens config is enabled.
 - **Components live in `@workspace/ui`.** New shadcn components are added from the root, pointed at the web app's
