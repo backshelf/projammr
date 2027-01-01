@@ -56,7 +56,7 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 
 Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.config.ts`:
 
-- `index.mdx`: `/docs/`.
+- `index.mdx`: `/docs/`, the front page: where to start, every section, and what the last release added.
 - `guide/`, "Using Projammr": the web app.
 - `dit/`, "dit": installing and signing in, saves and commits, branches/merging/rebasing, renders and bounces,
   backfill, the Ableton Live extension, and the CLI reference. Retired `/scanner/` and `/docs/scanner/` URLs redirect
@@ -139,7 +139,10 @@ themes (the spine switches with `.dark`):
 - Greys: `--sl-color-white` and `gray-1` → `--ink`, `gray-2`/`gray-3` → `--ink-soft`, `gray-4` → `--ink-faint`,
   `gray-5` → `--rule-strong`, `gray-6` → `--rule`, `gray-7` → `--paper-sunk`, `black` → `--paper`.
 - Hues (asides, badges, method labels): blue, green and purple sit on the ink ramp; orange is `--warn`, red is
-  `--danger`.
+  `--danger`. starlight-openapi's method badges carry hues of their own, so `docs.css` overrides them, naming
+  `.main-pane` to outrank the plugin's scoped rules.
+- Chrome: the sidebar, contents panel, tables, pagination and API panels are dressed as the app's furniture at the end of
+  the file, over Starlight's own markup. `.docs-rows` sets a Markdown list as the docs front page's section rows.
 - Accent: `--sl-color-accent` is `--art`, which in the docs is always its grayscale fallback, since they carry no
   artwork; the text accent and the accent background are ink.
 - Type: `--sl-font` → `--font-sans` and `--sl-font-mono` → `--font-mono`; the `--sl-text-*` sizes → the type scale (`--t-title`,

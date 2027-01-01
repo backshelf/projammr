@@ -1,7 +1,71 @@
 ---
 title: Projammr docs
-description: How to use Projammr, its API, and how to run and contribute to it.
+description: How to use Projammr and dit, work with other people, and run an instance of your own.
 ---
 
-Projammr keeps a producer's catalogue organised as projects, collections, tracks and sessions, with the audio,
-feedback and history of every song in one place.
+Projammr keeps a producer's catalogue organised as projects, collections, tracks and sets, with the audio, feedback and
+history of every song in one place. dit is the desktop app that reads your Ableton Live sets and keeps that history for
+you.
+
+## Start here
+
+- **You have an account already.** [Getting started](/docs/guide/getting-started/) goes from signing in to your first
+  track.
+- **You want your own instance.** The [quickstart](/docs/self-hosting/quickstart/) sets one up on your server with
+  Docker Compose.
+- **You work in Ableton Live.** [Install dit](/docs/dit/installing-and-signing-in/), then
+  [bring your projects in](/docs/dit/backfill/).
+- **Someone sent you an invite.** See [Invites](/docs/collaboration/invites/).
+
+## All the docs
+
+<div class="docs-rows">
+
+- [Using Projammr](/docs/guide/)
+
+  The web app, part by part: [the catalogue](/docs/guide/catalogue/), [tables](/docs/guide/tables/),
+  [versions](/docs/guide/audio-versions/), [the player](/docs/guide/player-and-queue/),
+  [lyrics](/docs/guide/lyrics/) and [shortcuts](/docs/guide/search-and-shortcuts/).
+
+- [dit](/docs/dit/)
+
+  The desktop app and command line: [saves and commits](/docs/dit/saves-and-commits/),
+  [branches and merging](/docs/dit/merging-and-rebasing/) and [bounces](/docs/dit/renders-and-bounces/).
+
+- [Working together](/docs/collaboration/)
+
+  [Members and roles](/docs/collaboration/members-and-roles/), [invites](/docs/collaboration/invites/) and
+  [share links](/docs/collaboration/share-links/) for people outside the project.
+
+- [Running an instance](/docs/admin/)
+
+  What an instance admin does from inside the app: [accounts](/docs/admin/accounts/),
+  [registration](/docs/admin/registration/) and [storage](/docs/admin/storage/).
+
+- [API](/docs/api/)
+
+  The REST API the web app and dit use, with [worked examples](/docs/api/examples/) and a reference for every endpoint.
+
+- [Self-hosting](/docs/self-hosting/)
+
+  [Setting up](/docs/self-hosting/quickstart/), [configuration](/docs/self-hosting/configuration/),
+  [HTTPS](/docs/self-hosting/https/), [backups](/docs/self-hosting/backups/) and
+  [upgrades](/docs/self-hosting/upgrades/).
+
+- [Contributing](/docs/contributing/)
+
+  [Setting up to develop](/docs/contributing/development-setup/), the [conventions](/docs/contributing/conventions/) and
+  the [checks](/docs/contributing/checks/).
+
+</div>
+
+## New in 1.1.0
+
+- An [arrangement map](/docs/guide/sessions/) on a set's page, and on a track with no version yet.
+- [Earlier versions](/docs/guide/notebook/) of a note or a lyric, and a way to restore one.
+- A file can come off [one place and stay on the others](/docs/guide/relations-attachments-links/).
+- [Filters](/docs/guide/tables/) for several statuses at once, for unfinished work and for what a track is missing.
+- dit says when [another computer](/docs/dit/saves-and-commits/#working-on-two-computers) has newer commits, and combines
+  the two when both have some.
+
+The [changelog](https://github.com/backshelf/projammr/blob/master/CHANGELOG.md) has the rest.

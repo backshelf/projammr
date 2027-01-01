@@ -8,7 +8,7 @@ colors:
   ink-soft: "oklch(0.44 0 0)"
   ink-faint: "oklch(0.52 0 0)"
   rule: "oklch(0.89 0 0)"
-  rule-strong: "oklch(0.78 0 0)"
+  rule-strong: "oklch(0.62 0 0)"
   glass: "oklch(1 0 0 / 62%)"
   glass-edge: "oklch(0.89 0 0)"
   paper-dark: "oklch(0.135 0 0)"
@@ -17,7 +17,7 @@ colors:
   ink-soft-dark: "oklch(0.68 0 0)"
   ink-faint-dark: "oklch(0.58 0 0)"
   rule-dark: "oklch(1 0 0 / 11%)"
-  rule-strong-dark: "oklch(1 0 0 / 22%)"
+  rule-strong-dark: "oklch(1 0 0 / 38%)"
   glass-dark: "oklch(0.2 0 0 / 55%)"
   art-fallback: "oklch(0.45 0 0)"
   art-glow-fallback: "oklch(0.65 0 0)"
@@ -86,7 +86,7 @@ typography:
     lineHeight: 1.2
     letterSpacing: "0.1em"
   claim:
-    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
     fontSize: "2.5rem"
     fontWeight: 400
     lineHeight: 1.1
@@ -103,7 +103,7 @@ spacing:
   rail-block: "1.125rem"
   column: "52rem"
   column-wide: "74rem"
-  rail: "20rem"
+  rail: "18.5rem"
   rail-wide: "24rem"
   measure: "68ch"
   page: "76rem"
@@ -1082,7 +1082,9 @@ it. The pages take the token layer's foundation, atmosphere and motion parts, no
 `globals.css` (`apps/web/src/styles/site.css`), so every spine token, type utility, variant and motion utility
 means what it means in the app. The docs under `/docs` are Read mode in the same world: Starlight with its palette
 mapped onto the spine and the grain from `atmosphere.css` (`apps/web/src/styles/docs.css`), no artwork, and none
-of what follows.
+of what follows. Its furniture is the app's: sidebar groups and table heads in the label face, each sidebar page on a
+2px spine with the current one on the sidebar's accent plate, tables and the way to the next page on hairlines, code in
+a sunk well, and an API method as its name on a hairline, red only for a deletion.
 
 **Anatomy.** `SiteLayout` puts the art variables of the page's cover on `<body>`, paints the masthead into an
 `atmosphere` slot behind everything, and sets the header, `main` and footer over it:
@@ -1171,7 +1173,7 @@ call to action takes, a size up from the app's buttons because a page, not a for
 - **Quiet:** a soft-ink text link with a 16px arrow; hover takes it to ink and nudges the arrow 2px right
   (`motion-move`).
 - **Unavailable** (`href={null}`): a destination that does not exist yet (a hosted plan, an unpublished
-  installer) renders as the button shape on a dashed `--rule-strong` border in soft ink, `aria-disabled`, with its
+  installer) renders as the button shape on a dashed `--rule-strong` border in soft ink, a plain `<span>`, with its
   reason beside the label in the faint label shape (`ComingSoon`). Never a link to nowhere.
 - **Focus:** a 2px `--ring` ring at 30%, on every action, link and mark in the chrome.
 
