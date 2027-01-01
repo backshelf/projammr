@@ -71,15 +71,15 @@ and Projammr is built around them:
   collection-level loudness, spectrum, tempo and key summaries.
 - **The Lab**: speed and pitch, an EQ drawn over the live spectrum, a compressor with a gain-reduction meter,
   reverb, auditions (mono, crossfeed, dim, normalise, band solo, polarity), match EQ against another version, and
-  a bounce that uploads the result as a new attachment. All of the maths is one Rust crate compiled to
+  a 24-bit FLAC download of the result, which you can also add to the track. All of the maths is one Rust crate compiled to
   WebAssembly, shared by the server's analysis job, the page and the worklet.
 
-**Session intelligence**
+**Sets, saves and history**
 
 - A set is the Ableton Live file behind a track, with its tempo, key, time signature, track and scene counts, Live version, sample paths and
   the full track/device structure, all read from the file.
-- Every save dit sees (and every file in Live's `Backup/` folder) becomes a revision. The history page
-  diffs any two saves: tracks added or removed, devices added, clip and sample counts.
+- Every save dit sees becomes a revision, and bringing an existing project in adds the older saves from Live's
+  `Backup/` folder. The history page diffs any two saves: tracks added or removed, devices added, clip and sample counts.
 - A work heatmap per track, per project and across every project; a plugin inventory that names each device, whether
   it is Live's own or third party, and which sets use it.
 - "Open in DAW" links (`projammr://`) open the set on the machine that has the file.
@@ -134,8 +134,8 @@ waveforms are so tidy.
     <td><em>Every track in the project, with filters, grouping and saved views.</em></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/session.jpg" alt="Session page: an Ableton set's tempo, key, tracks and scenes, with the set structure below"></td>
-    <td><img src="docs/screenshots/session-history.jpg" alt="Session history: a timeline of saves with tracks, devices and clips added between them"></td>
+    <td><img src="docs/screenshots/session.jpg" alt="Set page: an Ableton set's tempo, key, tracks and scenes, with the set structure below"></td>
+    <td><img src="docs/screenshots/session-history.jpg" alt="Save history: a timeline of saves with tracks, devices and clips added between them"></td>
   </tr>
   <tr>
     <td><em>A set read from the <code>.als</code>: 91 tracks, 2,452 audio clips, and the device chain per track.</em></td>
@@ -150,7 +150,7 @@ waveforms are so tidy.
     <td><em>What an outsider sees through a share link.</em></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/plugins.jpg" alt="Plugin inventory: devices ranked by how many sessions and tracks use them"></td>
+    <td><img src="docs/screenshots/plugins.jpg" alt="Plugin inventory: devices ranked by how many sets and tracks use them"></td>
     <td><img src="docs/screenshots/collection-light.jpg" alt="The same collection page in the light theme"></td>
   </tr>
   <tr>
@@ -213,7 +213,7 @@ agents raise, approves each plan before production code is written, and reads an
 **What that review does not cover.** Small fixes are committed straight to `master` without a pull request, and a
 large pull request does not always get a line-by-line read. Assume any given line was written by an AI, and do not
 assume a human has read it. The automated build and test gates described under [Development](#development) run on
-every pull request to `master`, and the full static and end-to-end gate set runs on every release.
+every pull request to `master`, and the end-to-end browser suite is started by hand.
 
 People have their reasons for not using or not trusting AI-generated code, and many of those reasons are sound. If
 that is you, Projammr may not be the right fit, and that is completely fair. This section is here so you can make
@@ -269,7 +269,7 @@ A Bun workspace driven by Turborepo.
 | [`apps/client`](apps/client/README.md)                               | `client`                       | Next.js 16 web app: App Router, React 19, server components first                                                                                                           |
 | [`apps/server`](apps/server/README.md)                               | `server`                       | Hono REST API on Bun, PostgreSQL through Drizzle, Better Auth, the job runner, the MCP endpoint                                                                             |
 | [`apps/desktop`](apps/desktop/CLAUDE.md)                             | `desktop`                      | Projammr Desktop: Tauri 2 menu bar app that watches sets, records saves as revisions and pushes them to your instance                                                       |
-| `apps/web`                                                           | `web`                          | Static Astro + Starlight site: the project website and the docs (guide, collaboration, admin, API, self-hosting, contributing), under `src/content/docs/docs/`              |
+| `apps/web`                                                           | `web`                          | Static Astro + Starlight site: the project website and the docs (guide, dit, collaboration, admin, API, self-hosting, contributing), under `src/content/docs/docs/`         |
 | [`apps/e2e`](apps/e2e/CLAUDE.md)                                     | `e2e`                          | Docker Compose stack driver, boot smoke check and Playwright + axe browser suite                                                                                            |
 | [`packages/ui`](packages/ui/README.md)                               | `@workspace/ui`                | shadcn/ui-based component library and the design-token stylesheet every surface shares                                                                                      |
 | [`packages/api`](packages/api/README.md)                             | `@workspace/api`               | Generated API types, the `openapi-fetch` client, the Better Auth client, shared enums                                                                                       |
@@ -284,6 +284,8 @@ A Bun workspace driven by Turborepo.
 | [`packages/test`](packages/test/README.md)                           | `@workspace/test`              | The few helpers `bun:test` lacks, shared by every suite                                                                                                                     |
 | [`packages/eslint-config`](packages/eslint-config/README.md)         | `@workspace/eslint-config`     | Shared ESLint 10 flat configs                                                                                                                                               |
 | [`packages/typescript-config`](packages/typescript-config/README.md) | `@workspace/typescript-config` | Shared tsconfig presets                                                                                                                                                     |
+| `extensions/ableton`                                                 |                                | The Ableton Live extension that talks to dit, outside the Bun workspace                                                                                                     |
+| `docs/agents`                                                        |                                | References for working on each area of the code                                                                                                                             |
 | `docs/screenshots`                                                   |                                | The images in this file                                                                                                                                                     |
 | `samples`                                                            |                                | A real Ableton project used as a dit fixture (gitignored)                                                                                                                   |
 
@@ -295,7 +297,7 @@ Every root script is a thin Turborepo wrapper that fans out to the workspaces.
 
 | Script              | What it does                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
-| `bun run dev`       | Start the client, the API, the dit app (macOS) and the docs site (`apps/web`, :4321) in dev mode  |
+| `bun run dev`       | Start the client, the API, the dit app and the docs site (`apps/web`, :4321) in dev mode          |
 | `bun run build`     | Build every package (the WASM crates first, then the API types, then the apps)                    |
 | `bun run typecheck` | Regenerate the API types, then `bun check` in every workspace. **The real gate.**                 |
 | `bun run lint`      | ESLint across the workspaces. Every rule is a warning locally; CI runs it with `--max-warnings 0` |
