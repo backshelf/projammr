@@ -105,7 +105,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     lines={[
       {
         sign: "+",
-        text: "When a note or a lyric is rewritten, the text it replaced is kept.",
+        text: "A note or a lyric keeps what it said before as you rewrite it, up to its last 50 versions.",
       },
       {
         sign: "+",
@@ -116,7 +116,10 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
         text: "What you wrote before you shared a note with a track stays yours alone.",
       },
     ]}
-    link={{ href: "/docs/guide/lyrics/", label: "Writing lyrics" }}
+    link={{
+      href: "/docs/guide/notebook/#earlier-versions",
+      label: "Earlier versions",
+    }}
   />
 
   <Hunk

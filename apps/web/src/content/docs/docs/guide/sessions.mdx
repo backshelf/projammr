@@ -26,19 +26,20 @@ See [Saves, commits and branches](/docs/dit/saves-and-commits/) for how dit reco
 ## The masthead and branch picker
 
 A set's masthead reads "Set", or "Main set" with a star when it is its track's
-[main set](/docs/guide/catalogue/#sets). Under the title, a line gives the DAW, the tempo, the key, and when the
-set was last saved, such as "saved 2 days ago".
+[main set](/docs/guide/catalogue/#sets). Under the title, a line gives the DAW, the branch, the tempo, the key, and
+when the set was last saved, such as "saved 2 days ago".
 
-When a set pushed from dit has multiple active branches, a **branch picker** appears beside the set heading:
+When a set pushed from dit has branches, a **branch picker** appears in the rail under **Branch**:
 
-- **Default branch:** without a branch specified in the URL, Projammr defaults to the set's current branch — the
+- **Default branch:** without a branch specified in the URL, Projammr defaults to the set's current branch, the
   branch most recently saved across all machines.
 - **Switching branches (`?branch=`):** picking another branch updates the `?branch=<name>` query parameter so the
-  **Structure** diff, the rail's tempo/key/track metadata, the **History** list and **Open in DAW** all switch together.
-  You can share or bookmark a link to any specific branch directly.
+  **Structure** diff, the rail's tempo, key and track details, the **History** list and **Open in DAW** all switch
+  together. You can share or bookmark a link to any specific branch directly.
 
 ## What the page shows
 
+- **Arrangement**: a map of the song as it is laid out in Live's Arrangement. See [The arrangement map](#the-arrangement-map).
 - **Notes**: your own notes on the set, typed straight into the page.
 - **Structure**: the set as the active branch's latest save left it, with what that save changed marked on it: every
   track in order, the tracks in a group nested under it, and each track's chain of devices beside it. The heading
@@ -48,8 +49,26 @@ When a set pushed from dit has multiple active branches, a **branch picker** app
 - **Samples**: the sample files the set uses, by their paths on the computer the set was pushed from, along with
   whether each is held on the hub. It only appears when the set uses samples.
 - **History**: the latest commits and saves on the active branch, each with what changed since the one before. When
-  there are more, **All** followed by the count opens the full [save history](/docs/guide/session-history/).
+  there are more, **All** followed by the count opens the full [save history](/docs/guide/session-history/);
+  otherwise the link reads **View full history**.
 - **Comments**: see [Comments and activity](/docs/guide/comments-and-activity/).
+
+### The arrangement map
+
+For a set pushed from dit whose saved contents the hub holds, **Arrangement** sits at the top of the page, so you can
+see the shape of a song without opening Live. It shows how many bars it runs, about how long that is and how many
+sections it has. Below, each track with clips gets a thin row, in set order, with its clips as blocks in their own
+colour. Section names from the locators run along the top and bar numbers along the bottom. Muted clips are faded.
+
+Point at a clip, or tap it, to read its track, its name and the bars it covers. With the map focused, the arrow keys
+move between clips.
+
+The map is drawn from the latest stored save on the `main` branch, whichever branch you have picked. If the set has
+been saved since, it says which save it is from. A set with nothing in the Arrangement says so, with a count of its
+Session View clips.
+
+A track that has a set but no version yet shows the same map on its own page, from its main set, or else the one
+saved last.
 
 ### Structure and expandable deep diffs
 
@@ -114,22 +133,25 @@ When the save changed any tracks:
 
 When there is no structure to show, the section says why:
 
-- "Sets added by hand have no structure to show."
 - "Track this set with dit to read its tracks and devices."
 - For a DAW dit cannot read tracks from, that DAW "doesn't report tracks and devices."
 
+A set added by hand has no **Structure** section at all.
+
 ## The rail
 
-The rail holds what dit reported about the set (updating to match the selected branch):
+The rail holds what dit reported about the set, updating to match the selected branch:
 
-- **Repository**: the dit repository holding the set, when pushed from dit.
-- **Local filepath**: where the set lives on the computer that has it. You can copy it, and edit it if the set has
-  moved.
-- **File created at**, **File modified** and the **Machine** it was last seen on.
 - **Main**: the star that makes this the track's main set, "The set that carries this track's work."
-- **DAW**, **Tempo**, **Time signature**, **Key**, **Tracks**, **Scenes** and **DAW version**, each when the set
-  reports it.
-- **Created** and **Updated**: when the set was added to Projammr and last changed there.
+- **Machine** it was last seen on, and **File modified**, or **Last saved** when there is no file date.
+- **DAW** (with its version), **Tempo**, **Time signature**, **Key**, **Set tracks** and **Scenes**, each when the
+  set reports it.
+- **Repository**: the [repository](/docs/guide/repositories/) holding the set, when pushed from dit.
+- **Time in the set**: what dit has counted across every commit.
+- **Branch**: the branch picker.
+- **Local filepath**: where the set lives on the computer that has it. You can copy it, and edit it if the set has
+  moved. With it are **File created at**, **Created** and **Details edited** (when the set was added to Projammr and
+  last changed there). On a narrow window these are folded at the end of the rail.
 
 ## Open in DAW
 
@@ -160,15 +182,20 @@ You can add a set without dit, with a **Title**, **Notes** and the **DAW** it li
 to hang notes, attachments and comments on. With no file behind it, it has no structure, samples or history, and it
 cannot be opened in a DAW. The first set on a track is its main set, however it got there.
 
-## Moving a set to another track
+## Renaming and moving a set
 
-A set is on one track at a time. Its **…** menu, in the Studio drawer and on its own page, moves it to another track or
-unlinks it. Linking a set that is already on a track asks before taking it from there. Each of these can be undone from
-the message that confirms it.
+A set's **…** menu (**Set actions**), in the Studio drawer and on its own page, renames it, moves it to another
+track, unlinks it or deletes it. Choose **Rename**, type the new name and select **Save**. On its own page you can
+also select the name in the masthead.
+
+A set is on one track at a time. Linking a set that is already on a track asks before taking it from there. Moving
+and unlinking can be undone from the message that confirms them.
 
 ## Where sets appear
 
-- On their track's page, in its **Sets** table and Studio drawer.
-- In the sets table for the whole project, with a column for each of the set's details. See
-  [Tables and views](/docs/guide/tables/).
-- In the sidebar's **Sets** group, the five edited most recently.
+- On their track's page, in the **Studio / DAW** block of the rail. Select **Inspect DAW & history →**, or press
+  <kbd>W</kbd>, to open the Studio drawer, where you switch between the track's
+  sets and see each one's **Overview**, **History** and **Gear & Samples**.
+- In the tracks table, under a track's row when you open it.
+- In the sets table for the whole project (**Studio** → **Sets** in the sidebar), with a column for each of the
+  set's details. See [Tables and views](/docs/guide/tables/).

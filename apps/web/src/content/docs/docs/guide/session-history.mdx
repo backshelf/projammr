@@ -27,8 +27,8 @@ A set's history tracks every active branch pushed from dit:
 - **Branch picker (`?branch=`):** sits at the top of the history view and defaults to the set's current branch — the
   branch most recently saved across your machines. Switching branches updates `?branch=<name>` in the URL and filters
   the commit log and save ruler to that branch.
-- **Per-set branch graph:** when a set has commits across branches, the **Branch graph** renders all active branches
-  together on one vertical lane per branch:
+- **Per-set branch graph:** when a set has commits across branches, the branch graph, under
+  **Branches**, shows all active branches together on one vertical lane per branch:
   - curved connectors show where each branch forked from its parent commit and where a two-parent
     [merge commit](/docs/dit/merging-and-rebasing/) joined two branches back together;
   - branch head labels highlight the currently viewed branch and act as buttons — click any branch chip to switch
@@ -40,9 +40,11 @@ A set's history tracks every active branch pushed from dit:
 
 ## The history page
 
-A set's page lists its latest commits and saves under **History**. When it has more, the section's link ("All 48
-saves", say) opens the full history page (or the **History** tab of the track's Studio drawer). It is headed "History",
-with a summary such as "48 saves over 3 months on 2 machines · first seen" and the date.
+A set's page lists its latest commits and saves under **History**. The section's link ("All 48 saves", say, or
+**View full history**) opens the full history page. The track's [Studio drawer](/docs/guide/sessions/#where-sets-appear)
+has a **History** tab too. The page is headed with the set's name, and its breadcrumbs end at **History**. Under the
+name is a summary of how many commits, saves and machines there are, when the set was first seen, and the time dit
+has counted in it, such as "12 commits · 48 saves · 2 machines · first seen" and the date.
 
 <Screenshot
   id="session-history"
@@ -87,7 +89,7 @@ account is online with dit running — it does not require that computer to alre
 
 <Steps>
 
-1. On the history page, pick a save or commit in the timeline — or click any two commit nodes in the **Branch graph**
+1. On the history page, pick a save or commit in the timeline, or click any two commit nodes in the branch graph
    (including commits on different branches). The comparison appears under **Comparing**.
 
 2. To compare a different pair, change **From** and **To** at the top of the comparison. **Clear** starts again, and **Back to log** returns to the row you came from.

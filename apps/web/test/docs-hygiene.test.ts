@@ -35,7 +35,9 @@ describe("docs hygiene", () => {
 
     const filesAndMedia = await readDocFile("docs/api/files-and-media.mdx");
     expect(filesAndMedia).toContain(`${serverMb} MB`);
-    expect(filesAndMedia).toContain(`"maxBytes":${serverBytes}`);
+    expect(filesAndMedia.replaceAll(/\s/g, "")).toContain(
+      `"maxBytes":${serverBytes},`
+    );
 
     const audioVersions = await readDocFile("docs/guide/audio-versions.mdx");
     expect(audioVersions).toContain(`${serverMb} MB`);

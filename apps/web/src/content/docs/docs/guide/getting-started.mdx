@@ -29,11 +29,12 @@ The heading on the card tells you how the instance takes new accounts:
 | The card says                                                   | What it means                                                                                                                                                                       |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Create the first account"                                      | Nobody has an account yet. The account you create here runs the instance: it becomes the instance's admin, and registration closes behind it, so nobody else can sign up uninvited. |
-| "Sign in or create an account"                                  | Registration is open. Choose **Register** and give your name, your email and a password of at least 8 characters.                                                                   |
+| "Sign in or create an account"                                  | Registration is open. Choose **Register** and give your name, your email and a password of at least 8 characters by default.                                                        |
 | "Sign in", with "Accounts on this instance are by invite only." | Registration is closed. You need an invite to a project, or an account the instance's admin makes for you.                                                                          |
 
-Five wrong passwords within 15 minutes are allowed. The sixth locks the account for a minute, and each wrong
-password after that doubles the wait, up to an hour. Signing in successfully clears the count.
+By default, five wrong passwords within 15 minutes are allowed. The sixth locks the account for a minute, and each
+wrong password after that doubles the wait, up to an hour. Signing in successfully clears the count. The instance's
+admin can change these limits, and the shortest password, under **Settings → Instance → Access**.
 
 ### If you forget your password
 
@@ -42,11 +43,12 @@ What you do depends on whether the instance can send email.
 - **It can:** the password field has a **Forgot password?** link. Enter your email on the "Reset your password"
   page, and Projammr emails you a link to choose a new password. The page says the same thing whether or not the
   address has an account, so nobody can use it to find out who is signed up.
-- **It can't:** the sign-in card says "Ask your instance admin for a password reset link." [The admin can make a
-  reset link](/docs/admin/accounts/#create-a-password-reset-link) for your account and pass it on to you.
+- **It can't:** the sign-in card says "Ask your instance admin for a reset link. If that's you, make one on the
+  server." [The admin can make a reset link](/docs/admin/accounts/#create-a-password-reset-link) for your account
+  and pass it on to you.
 
-Either link opens a page where you choose a new password of at least 8 characters, then sign in with it. A link
-that has expired or been used says "This link is invalid or has expired."; ask for a new one.
+Either link opens a page where you choose a new password, then sign in with it. A link that has expired or been used
+says "This link is invalid or has expired."; ask for a new one.
 
 ## Joining a project from an invite
 
@@ -57,13 +59,16 @@ you, and [the role you will have](/docs/collaboration/members-and-roles/#the-rol
 
 1. Open the invite link. The page reads "Join", then the project's name.
 
-2. If you are not signed in, sign in, or create an account on the **Register** tab. On an instance that is invite
-   only, register with the email address the invite was sent to: an invite for that exact address is what lets a
-   new account in.
+2. If you are not signed in, sign in, or create an account on the **Register** tab. The email address is filled
+   in with the one the invite was sent to, and cannot be changed. You join as soon as you are signed in: Projammr
+   says "You've joined the project" and opens it.
 
-3. Select **Accept invite**. Projammr says "You've joined the project" and opens it.
+3. If you were already signed in with that address, select **Accept invite**.
 
 </Steps>
+
+If you are signed in with a different address, the page says so; choose **Sign out and use** followed by the invited
+address. On an instance that is invite only, an invite lets you create an account by default.
 
 If the link does not work, the page says why:
 

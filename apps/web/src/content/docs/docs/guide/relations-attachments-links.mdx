@@ -74,17 +74,21 @@ Attaching files needs an editor, admin or owner.
   version** makes the file one of the track's [versions](/docs/guide/audio-versions/). A track's versions are not
   listed again among its attachments.
 - **Download** gives you the file. For audio, you can have a copy converted to another format instead.
-- **Delete** removes the file at once, without asking.
+- **Remove from project**, **collection**, **track** or **set** takes the file off that page only. It stays wherever
+  else it is attached, and **Undo** in the message puts it back.
+- **Delete** deletes the file itself, everywhere. By default Projammr asks first (**Ask before deleting** in your
+  settings), naming everything else the file comes off. If the file is a version of a track, the version and its
+  comments go too.
 
 <Aside type="caution">
-  Deleting an attachment deletes the file itself, and there is no undo. Download
-  anything you might need again first.
+  **Delete** cannot be undone. To take a file off one page, use **Remove from**
+  instead, or download anything you might need again first.
 </Aside>
 
 ### Every file in the project
 
 **Settings** → **Project** → **Assets** shows the project's storage (how much it uses, of how much when there is a limit, and how that
-splits between audio, attachments, images and [dit](/dit/) repositories, which lead to the Repositories page), a drop zone that uploads straight to the project, and a table of every file in it: **Name**, **Format**, **Size**,
+splits between audio, attachments, images and [dit](/dit/) repositories, which lead to the [Repositories](/docs/guide/repositories/) page), a drop zone that uploads straight to the project, and a table of every file in it: **Name**, **Format**, **Size**,
 **Attached To**, **Uploaded By** and **Uploaded**. A file that is on no page any more shows as "Unattached". The
 table searches, sorts and deletes in bulk like [every other table](/docs/guide/tables/).
 

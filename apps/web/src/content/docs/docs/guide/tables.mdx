@@ -17,13 +17,13 @@ filter, search and group any of them, save the arrangement as a view, and see tr
 | ----------- | --------------------------------------- |
 | Collections | the project page, as its collections    |
 | Tracks      | a collection page, as its running order |
-| Sets        | a track page, as its sets               |
 
 Those offer search, sorting and **Columns**. On a collection of more than 20 tracks, **Filter or group in All tracks**
 opens the same tracks in the full table, which has filters, grouping, saved views and the board.
 
-To open a table on its own page, select the group's name in the sidebar (**Collections**, **Tracks** or
-**Sets**), or **Show all tracks** and **Show all sets** under the recent ones.
+To open a table on its own page, select **Collections** or **Recent tracks** in the sidebar, or **Show all
+tracks** under the recent ones. For sets, choose **Studio**, then **Sets**. A track page has no table of its sets:
+they are in its [Studio drawer](/docs/guide/sessions/#where-sets-appear).
 
 <Screenshot
   id="tracks-table"
@@ -38,8 +38,8 @@ Every row starts with a button (play on tracks and collections, [Open in DAW](/d
 on sets). After it, each table shows some columns to begin with and keeps the rest hidden until you ask for them.
 
 - **Tracks:** Title, Artists, Status, Priority, Collections, Key, BPM, LUFS, Labels and Last activity. You can also
-  show the release date, ISRC, ISWC, Explicit, Relations, Last save, Saves, the ID and the dates its details were
-  edited and it was added. The # column, the running-order number, only appears on the page of a collection that
+  show the release date, ISRC, ISWC, Explicit, Relations, Last save, Open comments, Saves, the ID and the
+  dates its details were edited and it was added. The # column, the running-order number, only appears on the page of a collection that
   numbers its tracks.
 - **Collections:** Title, Status, Tracks, Finished, Last activity, Last save, the release date and Labels, with Priority,
   UPC, the ID and more dates to show.
@@ -64,16 +64,27 @@ first, such as by status and then by title.
 
 The **Search...** box in the toolbar narrows the table to rows that match what you type.
 
-The filter menus narrow it to rows with one value, each showing how many rows have it. Pick **All** to clear one.
+The filter menus narrow it further, most of them showing how many rows have each value. **All** clears a menu.
 
-| Table       | Filter by                                                                                            |
-| ----------- | ---------------------------------------------------------------------------------------------------- |
-| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit, Key, BPM, LUFS, Release date, Audio |
-| Collections | Status, Priority                                                                                     |
-| Sets        | DAW, In dit, Track, Priority                                                                         |
+| Table       | Filter by                                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Tracks      | Status, Priority, Collection, Relation, Label, Artist, Explicit, Key, BPM, LUFS, Release date, Audio, Open comments, Missing |
+| Collections | Status, Priority                                                                                                             |
+| Sets        | DAW, Track, Priority, In dit, Track link                                                                                     |
 
-BPM, LUFS and Release date take a **From** and a **To**; leave either empty for no limit that way. **Audio** finds the
-tracks with no audio yet.
+Your project's custom fields can be filtered too.
+
+- **Status** and **Priority** take several values at once: tick each one you want. On the tracks table, **Unfinished**
+  in the Status menu ticks every status below 100%, and you can then untick any of them.
+- **Missing** finds tracks with **No lyrics**, **No cover**, **No collection**, **No labels**, **No notes** or
+  **No set**. Tick several to find tracks that lack all of them.
+- **Audio** is **Has audio** or **No audio**, and **Open comments** is **Has open comments** or **No open comments**.
+- BPM, LUFS and Release date take a **From** and a **To**; leave either empty for no limit that way.
+
+The sets table also offers **All**, **Unassigned** and **Not in dit** as one-step choices.
+
+The page's address keeps the search and the filters, so a bookmark, a link you send or a saved view opens the table
+already filtered.
 
 ## Grouping
 
@@ -83,8 +94,9 @@ tracks with no audio yet.
 - **Collections:** Status or Priority.
 - **Sets:** DAW, Priority or Track.
 
-Each section header shows how many rows it holds. A group shows its first 10 rows; when there are more,
-**Show all** takes you to the whole group on its own. Choose **None** to go back to one list.
+Each section header shows how many rows its group holds. A group shows the rows loaded so far; when it holds more,
+**Show all**, followed by the count and an arrow, narrows the table to that group. Choose **None** to go back to one
+list.
 
 ## Coming back to a table
 
@@ -133,7 +145,8 @@ collection. Switch between **List** and **Board** at the top of the table.
   alt="The tracks table as a board: a column for each status, with a card for each track"
 />
 
-- The columns follow your statuses, in order of completion.
+- The columns are your statuses, in the order you set in **Settings** → **Project** →
+  [**Statuses**](/docs/guide/statuses-labels-priority/#statuses).
 - Drag a card to another column to change its status.
 - **Add track** (or **Add collection**) at the top of a column creates one there. Type a title and press
   <kbd>Enter</kbd>; the field stays open for the next.
@@ -150,8 +163,8 @@ Sets have no status, so they have no board.
 
 ## Loading more rows
 
-A table loads 50 rows at a time and fetches more as you scroll toward the end. The foot of the table counts the
-rows, or the rows and groups when it is grouped. If a batch fails to load, "Couldn't load more rows" appears with
+A table loads 50 rows at a time by default (**Rows per load**, under **Tables** in your settings) and fetches more
+as you scroll toward the end. The foot of the table counts the rows, or the rows and groups when it is grouped. If a batch fails to load, "Couldn't load more rows" appears with
 a **Retry** button.
 
 ## Exporting a list

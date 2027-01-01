@@ -1,0 +1,45 @@
+---
+title: Repositories
+description: The Ableton project folders dit pushes to your hub, which tracks their sets are on, and the samples that are not stored.
+sidebar:
+  order: 35
+---
+
+A repository is an Ableton project folder that [dit](/docs/dit/) tracks and pushes to your Projammr hub. It can hold
+more than one [set](/docs/guide/sessions/), each with its branches and commits. Repositories are named after their
+folders, without the " Project" that Live adds to the end.
+
+## The list
+
+Open **Studio** → **Repositories** in the sidebar, or press <kbd>G</kbd> then <kbd>R</kbd>. A set's page also links to
+its own repository, in the rail.
+
+Each row shows the repository's name, the tracks its sets are on ("No track linked" when there are none), how many
+sets it holds, when it was last pushed and from which machine, and the storage its sets and samples take. With more
+than one repository you can search by repository or track, sort by **Recent**, **Name** or **Size**, and select
+**Unlinked**, when there is one, to see only the repositories whose sets are on no track.
+
+A line such as "3 sets are not in dit" links to the project's sets that no repository holds.
+
+## A repository's page
+
+- The line under the title says when it was last pushed, and from which machine.
+- **Storage** shows what its sets and samples take, and what sharing identical content saved.
+- **Sets** lists each set with its track and its branches, with the latest commit on each. **Download set** gets that
+  branch's set file.
+- **Download repository** gets a zip laid out like the project folder: each set as it stands on `main`, and every
+  sample the hub holds. It appears once a set has a commit on `main`.
+
+## Samples that are not stored
+
+dit only uploads a repository's samples when **Push samples** is on. Otherwise the hub holds the sets without them,
+and the page says so, such as "Sets only: 12 samples are not stored here". Downloads and restores leave those samples
+out.
+
+To store them, an editor, admin or owner turns on **Push samples** on the repository's page, or selects **Push samples
+for all** on the list to turn it on for every repository in the project. The samples upload with each repository's
+next push, and use storage. Where dit has reported their sizes, Projammr says about how much that is. An instance can
+also keep **Push samples** on for every repository.
+
+For the samples your sets use, and the ones dit could not find, see
+[Samples](/docs/guide/plugins-and-heatmaps/#samples).

@@ -45,7 +45,8 @@ A track's audio lives in its **versions**: every bounce you upload is one, and o
 
 A set is the project file a track is made in, such as an Ableton Live set. When [dit](/dit/) reads one on
 your computer, its page in Projammr carries what the file says about itself: tempo, key, time signature, the
-tracks and devices inside it, its samples, and a history of every save. See [Sets](/docs/guide/sessions/).
+tracks and devices inside it, its samples, and a history of every save. See [Sets](/docs/guide/sessions/). The Ableton project
+folders dit pushes are listed under [Repositories](/docs/guide/repositories/).
 
 - **A set does not need a track.** dit can record a set before you have decided which song it belongs to, and you
   can assign it later.
@@ -78,26 +79,32 @@ previous and next track in that collection's running order.
 
 ### What each page shows
 
-| Page       | Main sections                                                                                           | In the rail                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project    | What is new, what to continue, activity, description, collections, tracks, links, attachments, comments | Collection count, links, members, created and updated dates                                                                                       |
-| Collection | Notes, artwork, tracks in running order, attachments, comments, activity                                | Status and progress, loudness, spectrum, tempo and keys across the tracks, release date, UPC, sharing, runtime                                    |
-| Track      | Notes, artwork, lyrics, sets, relations, attachments, comments, activity                                | Key and BPM, loudness and spectrum, the "Worked on" heatmap, sharing, ISRC and ISWC, status, priority, explicit, collections, labels              |
-| Set        | Notes, structure, attachments, samples, history, comments                                               | Repository, local file path and dates, the main-set star, machine, and what the DAW reported: tempo, time signature, key, tracks, scenes, version |
+| Page       | Main sections                                                                                                                             | In the rail                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project    | New, open feedback, continue, activity, unassigned sets, gone quiet, jobs, description, collections, tracks, links, attachments, comments | Collection count, links, members, created and updated dates                                                                                                   |
+| Collection | Notes, artwork, tracks in running order, attachments, comments, activity                                                                  | Status and progress, loudness, spectrum, tempo and keys across the tracks, release date, UPC, sharing, runtime                                                |
+| Track      | Notes, artwork, lyrics, relations, attachments, comments, activity                                                                        | Studio / DAW (its sets), key and BPM, loudness and spectrum, the "Worked on" heatmap, sharing, ISRC and ISWC, status, priority, explicit, collections, labels |
+| Set        | Arrangement, notes, structure, attachments, samples, history, comments                                                                    | Main-set star, machine, what the DAW reported, repository, time in the set, branch, local file path and dates                                                 |
 
 ### The project page
 
-The project page opens on what you came back for:
+The project page opens on what you came back for. A section with nothing to show stays off the page.
 
 - **New** lists what happened since your last visit: tracks with new versions and who added them, comments other people
   left, and saves. It stays the same while you look around, reload, or open a second tab; it starts counting again on your next
-  visit, a few hours or more later. On your first visit it covers the last seven days.
+  visit, a few hours or more later. On your first visit it covers the last seven days by default.
+- **Open feedback** lists comments still waiting on someone.
 - **Continue** lists the last five tracks and sets that were worked on. The title opens the track, and "saved 2 days ago"
   opens the set that was saved.
 - **Activity** says who did what. See [Comments and activity](/docs/guide/comments-and-activity/#activity).
+- **Unassigned sets** lists sets that are not on a track yet.
+- **Gone quiet** lists tracks nobody has touched for a while, 30 days by default (**Quiet after**, in the project's
+  settings).
+- **Jobs** shows background work in progress.
 
-**Tracks** lists tracks in no collection first, so nothing is out of sight. To change which sections show and in what
-order, use **Customise this page** at the foot.
+**Tracks** lists tracks in no collection first, so nothing is out of sight. **Plugins**, **Samples** and
+**Work heatmap** are hidden until you turn them on. To change which sections show and in what order, use
+**Customise this page** at the foot.
 
 <Screenshot
   id="collection"

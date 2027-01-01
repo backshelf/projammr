@@ -24,6 +24,9 @@ One version is the **primary**: the one people hear first.
 
 </Steps>
 
+A track with no version yet, but with a set [dit](/docs/dit/) tracks, shows that set's arrangement above the dashed
+box, under "Arrangement of" and the set's name. It is the track's main set, or else the one saved last.
+
 The page moves to the new version when it arrives, unless you are listening to an older one or have the comments
 open. Then a message offers to take you there.
 
@@ -31,8 +34,8 @@ You can also drop a bounce anywhere on the track's page. When you drop several a
 the track's **Attachments**, Projammr asks whether they are bounces of the whole track or stems and references to
 keep as attachments.
 
-Projammr takes WAV, MP3, AIFF, FLAC, M4A, AAC and OGG files, up to your instance's upload limit per file (128 MB
-unless whoever runs it has changed it).
+Projammr takes WAV, MP3, AIFF (`.aif` or `.aiff`), FLAC, M4A, AAC and OGG files by default (your instance may take
+fewer, under **Audio formats**), up to its upload limit per file (128 MB unless whoever runs it has changed it).
 
 An audio file already attached to the track or one of its sets can become a version too: choose **Add as version**
 from the attachment, or beside the file in **Manage versions…**.
@@ -63,7 +66,11 @@ files on the track and its sets. Each has its own menu:
 
 - **Remove version…** stops the file being a version. The comments left on it are deleted, so Projammr first tells
   you which version it is and how many comments go. The file stays with the track's attachments.
-- **Delete file…** deletes the file itself as well, wherever it is attached.
+- **Delete file…** deletes the file itself as well, wherever it is attached. The window names everything else it
+  comes off first.
+
+To take a file off one place and keep it everywhere else, see [what you can do with an
+attachment](/docs/guide/relations-attachments-links/#what-you-can-do-with-an-attachment).
 
 ## Choosing the version you hear
 
@@ -76,13 +83,19 @@ The version menu under the track's waveform lists every version with its number,
 and note when it has them.
 
 - **Pick a version** to load it into the page: its waveform, comments and measurements.
-- **The star** beside a version makes it the primary: "Make v2 the primary version". The primary shows "· Primary"
-  after its file name.
+- **The star** beside a version makes it the primary: "Make v2 the primary version". The primary's star is filled,
+  and **Manage versions…** marks it "· Primary".
 
 Changing the primary changes what everyone hears first, so Projammr says so and offers **Undo**.
 
 The page opens on the primary version. When you are looking at another one, **Back to primary** returns to it.
-When a track has no primary yet, the newest version you add becomes the primary.
+
+### Pinning the primary
+
+Until you choose one yourself, the primary follows the newest bounce: the version whose file was made last. Choosing
+a version with its star pins it, so newer bounces do not replace it. A pinned primary has a pin beside it under the
+waveform and reads "Pinned" in the version menu. To let the primary follow the newest bounce again, choose **Unpin
+primary version** at the foot of the menu.
 
 ### The same bounce twice
 
@@ -122,8 +135,9 @@ The tracks table shows the same values, detected ones in faint type, and can sor
 
 ## Downloading
 
-Open the play button's menu and choose **Download**. You can take the original file as it is, or have Projammr
-convert a copy to WAV, FLAC, AIFF, MP3, M4A, AAC or OGG. For MP3 you also pick the bitrate, from 320 kbps down to
+Open the **⋮** menu at the end of the line under the waveform and choose **Download**. It downloads the version you
+are looking at. You can take the original file as it is, or have Projammr convert a
+copy to WAV, FLAC, AIFF, MP3, M4A, AAC or OGG. For MP3 you also pick the bitrate, from 320 kbps down to
 16 kbps. The window tells you what the conversion keeps: "Lossless. Every sample is preserved." or a warning when
 the source is already lossy.
 
