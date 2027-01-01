@@ -99,7 +99,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -110,7 +110,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -994,7 +994,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1027,12 +1027,38 @@ source = "git+https://github.com/backshelf/dit.git?tag=v0.2.0#d5637d7816985916a6
 dependencies = [
  "clap",
  "dirs 7.0.0",
- "dit-core",
- "dit-daemon",
- "dit-daws",
- "dit-ipc",
+ "dit-core 0.2.0",
+ "dit-daemon 0.2.0",
+ "dit-daws 0.2.0",
+ "dit-ipc 0.2.0",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dit-core"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
+dependencies = [
+ "apple-native-keyring-store",
+ "dirs 7.0.0",
+ "gethostname",
+ "getrandom 0.4.4",
+ "hex",
+ "keyring-core",
+ "libc",
+ "linux-keyutils-keyring-store",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "thiserror 2.0.21",
+ "toml",
+ "ureq",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+ "zstd",
 ]
 
 [[package]]
@@ -1063,6 +1089,26 @@ dependencies = [
 
 [[package]]
 name = "dit-daemon"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
+dependencies = [
+ "clap",
+ "core-foundation 0.10.1",
+ "core-graphics",
+ "dirs 7.0.0",
+ "dit-core 0.1.0",
+ "dit-daws 0.1.0",
+ "dit-ipc 0.1.0",
+ "getrandom 0.4.4",
+ "libc",
+ "notify",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "dit-daemon"
 version = "0.2.0"
 source = "git+https://github.com/backshelf/dit.git?tag=v0.2.0#d5637d7816985916a6e0aebb416c115e33d84df1"
 dependencies = [
@@ -1070,9 +1116,9 @@ dependencies = [
  "core-foundation 0.10.1",
  "core-graphics",
  "dirs 7.0.0",
- "dit-core",
- "dit-daws",
- "dit-ipc",
+ "dit-core 0.2.0",
+ "dit-daws 0.2.0",
+ "dit-ipc 0.2.0",
  "getrandom 0.4.4",
  "libc",
  "notify",
@@ -1083,11 +1129,26 @@ dependencies = [
 
 [[package]]
 name = "dit-daw-ableton"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
+dependencies = [
+ "dit-core 0.1.0",
+ "hex",
+ "libz-sys",
+ "quick-xml",
+ "regex",
+ "serde_json",
+ "sha2",
+ "zstd",
+]
+
+[[package]]
+name = "dit-daw-ableton"
 version = "0.2.0"
 source = "git+https://github.com/backshelf/dit.git?tag=v0.2.0#d5637d7816985916a6e0aebb416c115e33d84df1"
 dependencies = [
  "als",
- "dit-core",
+ "dit-core 0.2.0",
  "hex",
  "quick-xml",
  "regex",
@@ -1098,11 +1159,33 @@ dependencies = [
 
 [[package]]
 name = "dit-daws"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
+dependencies = [
+ "dit-core 0.1.0",
+ "dit-daw-ableton 0.1.0",
+]
+
+[[package]]
+name = "dit-daws"
 version = "0.2.0"
 source = "git+https://github.com/backshelf/dit.git?tag=v0.2.0#d5637d7816985916a6e0aebb416c115e33d84df1"
 dependencies = [
- "dit-core",
- "dit-daw-ableton",
+ "dit-core 0.2.0",
+ "dit-daw-ableton 0.2.0",
+]
+
+[[package]]
+name = "dit-ipc"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
+dependencies = [
+ "dirs 7.0.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1124,11 +1207,11 @@ version = "1.1.0"
 dependencies = [
  "clap",
  "dit-cli",
- "dit-core",
- "dit-daemon",
- "dit-daw-ableton",
- "dit-daws",
- "dit-ipc",
+ "dit-core 0.2.0",
+ "dit-daemon 0.1.0",
+ "dit-daw-ableton 0.2.0",
+ "dit-daws 0.2.0",
+ "dit-ipc 0.2.0",
  "libc",
  "lofty",
  "serde",
@@ -1302,7 +1385,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1682,7 +1765,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3477,10 +3560,10 @@ dependencies = [
  "core-graphics",
  "dirs 7.0.0",
  "dit-cli",
- "dit-core",
- "dit-daemon",
- "dit-daws",
- "dit-ipc",
+ "dit-core 0.2.0",
+ "dit-daemon 0.1.0",
+ "dit-daws 0.2.0",
+ "dit-ipc 0.2.0",
  "dit-projammr",
  "minisign",
  "objc2",
@@ -3748,7 +3831,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3805,7 +3888,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4867,10 +4950,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5585,7 +5668,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5940,7 +6023,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
